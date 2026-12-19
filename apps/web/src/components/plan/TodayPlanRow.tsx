@@ -1,3 +1,4 @@
+import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Bell } from "lucide-react";
 import { AuctionTailBadge } from "@/components/screener/AuctionTailBadge";
@@ -8,7 +9,10 @@ export function TodayPlanRow({ row, selected, select, save, busy }: {
   row: Item; selected: boolean; select: (s: string) => void; save: Save; busy: boolean;
 }) {
   const { symbol, low, high, stop, tier } = row;
-  const decision = (decision: "confirm" | "dismiss") => save({ kind: "decision", symbol, body: { decision } });
+  const [confirmed, setConfirmed] = useState<NonNullable<Item["formal_revisions"]>>([]);
+  const decision = (decision: "confirm" | "dismiss") => row.ai_pick_id && save({
+    kind: "decision", symbol, body: { decision, pick_id: row.ai_pick_id },
+  });
   return (
     <li className={css.row} data-selected={selected}>
       <button className={css.pick} aria-pressed={selected} data-plan-symbol={symbol}
@@ -36,22 +40,23 @@ export function TodayPlanRow({ row, selected, select, save, busy }: {
       </button>
       <div className={css.rowActions}>
         {tier === "ai_pending" ? <>
-          <button disabled={busy} onClick={() => decision("confirm")}>保留</button>
-          <button disabled={busy} onClick={() => decision("dismiss")}>忽略</button>
+          <button disabled={busy || !row.ai_pick_id} onClick={() => decision("confirm")}>保留</button>
+          <button disabled={busy || !row.ai_pick_id} onClick={() => decision("dismiss")}>忽略</button>
         </> : tier === "formal" ? (
-          <Dialog.Root>
+          <Dialog.Root onOpenChange={(open) => { if (open) setConfirmed(row.formal_revisions ?? []); }}>
             <Dialog.Trigger disabled={busy} aria-label={"移出" + row.name}>移出</Dialog.Trigger>
             <Dialog.Portal>
               <Dialog.Overlay className={css.scrim} />
               <Dialog.Content className={css.modal}>
                 <Dialog.Title className="text-base font-semibold">移出{row.name}</Dialog.Title>
                 <Dialog.Description>
-                  仅移出观察会保留正式预案。选择一并归档，将归档该股全部正式预案，版本记录可在历史档案查看。
+                  仅移出观察会保留正式预案。选择一并归档，将归档该股 {confirmed.length} 份正式预案，版本记录可在历史档案查看。
                 </Dialog.Description>
                 <footer>
                   <Dialog.Close>取消</Dialog.Close>
                   <Dialog.Close onClick={() => save({ kind: "remove", symbol })}>仅移出观察</Dialog.Close>
-                  <Dialog.Close className={css.primary} onClick={() => save({ kind: "remove", symbol, archive: true })}>
+                  <Dialog.Close className={css.primary} disabled={busy || !confirmed.length}
+                    onClick={() => save({ kind: "remove", symbol, archive: confirmed })}>
                     移出并归档
                   </Dialog.Close>
                 </footer>

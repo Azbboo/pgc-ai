@@ -298,13 +298,20 @@ def get_monthly_clips_count(db: DuckDBClient, user_id: str) -> int:
     )
 
 
-def get_monthly_research_pool_count(db: DuckDBClient, user_id: str) -> int:
-    start = _month_start_utc_naive()
+EXEMPT_POOL_SOURCE = "AI精选自动"
+
+
+def monthly_pool_billable(added_at: datetime, source: str | None, now: datetime) -> bool:
+    return added_at >= _month_start_utc_naive(now) and source != EXEMPT_POOL_SOURCE
+
+
+def get_monthly_research_pool_count(db: DuckDBClient, user_id: str, *, now: datetime | None = None) -> int:
+    start = _month_start_utc_naive(now)
     return int(
         db.fetch_scalar(
             "SELECT COUNT(*) FROM user_research_pool "
-            "WHERE user_id = ? AND added_at >= ? AND COALESCE(source_tag, '') <> 'AI精选自动'",
-            [user_id, start],
+            "WHERE user_id = ? AND added_at >= ? AND COALESCE(source_tag, '') <> ?",
+            [user_id, start, EXEMPT_POOL_SOURCE],
         )
         or 0
     )

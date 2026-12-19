@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from app.config import get_settings
 from app.domains.auction import hot_cache
-from app.domains.market import marks, sessions
+from app.domains.market import freshness, marks, sessions
 from app.engines.call_auction import evaluate_seal_state
 from app.engines.call_auction.tail_guard import compute_tail_score_adjustment, format_tail_feature_row
 from app.storage.duckdb_client import DuckDBClient
@@ -23,14 +23,14 @@ def distance(current: float, base: float) -> float | None:
     return round(pct, 2) if pct is not None else None
 
 
-def trigger(row: dict) -> dict:
-    current = price(row.get("cur_price")) or price(row.get("m_price"))
+def trigger(row: dict, *, auction_only: bool = False) -> dict:
+    current = price(row.get("m_price" if auction_only else "cur_price"))
     low, high, stop, target = (price(row.get(k)) for k in ("low", "high", "stop", "target"))
     delta = None
-    if not any((low, high, stop, target)):
-        key, label = "unpriced", "待设价位"
-    elif not current:
+    if not current:
         key, label = "waiting", "待出价"
+    elif not any((low, high, stop, target)):
+        key, label = "unpriced", "待设价位"
     elif stop and current <= stop:
         key, label, delta = "defense", "跌破防守", distance(current, stop)
     elif target and current >= target:
@@ -42,7 +42,7 @@ def trigger(row: dict) -> dict:
     elif low or high:
         key, label, delta = "inside", "落入买区", 0.0
     else:
-        key, label = "unpriced", "待设价位"
+        key, label = "inside", "未触及防守或目标"
     return {"trigger_position": key, "trigger_label": label, "dist_to_trigger_pct": delta}
 
 
@@ -80,7 +80,7 @@ def phase_label(day: date, at: datetime) -> tuple[str, str]:
 def _auctions(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> dict[str, dict]:
     hot = hot_cache.load_hot_auction_matrix(get_settings(), td)
     matches = {}
-    if hot and hot_cache.visible_at(hot, at):
+    if hot and hot.get("trade_date") == td and hot_cache.visible_at(hot, at):
         for item in [*hot["candidates"], *hot["bellwethers"]]:
             sym = item["symbol"].upper()
             if (
@@ -124,9 +124,19 @@ def _auctions(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> di
     return matches
 
 
-def _closing(db: DuckDBClient, td: str, symbols: list[str]) -> dict[str, dict]:
+def _closing(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> dict[str, dict]:
     result = {}
-    for table in ("screener_daily_snapshot", "daily_quotes"):
+    # The last intraday batch may still occupy the snapshot when settlement is delayed.
+    meta = (
+        marks.get_redis_runtime().get_json(f"pgc:screener:last_sync:{td}")
+        if td == at.date().isoformat()
+        else None
+    )
+    provisional = (
+        isinstance(meta, dict) and meta.get("trade_date") == td and meta.get("is_closed_final") is False
+    )
+    tables = ("daily_quotes",) if provisional else ("screener_daily_snapshot", "daily_quotes")
+    for table in tables:
         pending = [s for s in symbols if s not in result]
         if not pending:
             break
@@ -138,6 +148,31 @@ def _closing(db: DuckDBClient, td: str, symbols: list[str]) -> dict[str, dict]:
             if price(r["close"]):
                 result[r["symbol"].upper()] = {"price": r["close"], "chg": r["pct_chg"]}
     return result
+
+
+def _usable_hot_quote(auc: dict, day: date, at: datetime, closed: bool) -> bool:
+    if auc.get("trade_date", day.isoformat()) != day.isoformat():
+        return False
+    if closed:
+        return auc.get("quote_status") == "CLOSED"
+    if day != at.date() or auc.get("quote_status") != "SNAPSHOT" or not freshness.in_session(at):
+        return False
+    # The auction matrix freeze or AI revision is not an observation of the live price.
+    raw = auc.get("synced_at") or auc.get("quote_time")
+    if not isinstance(raw, str):
+        return False
+    try:
+        stamp = (
+            datetime.fromisoformat(raw) if "-" in raw[:10] else datetime.combine(day, time.fromisoformat(raw))
+        )
+        stamp = stamp.astimezone(sessions.CN) if stamp.tzinfo else stamp.replace(tzinfo=sessions.CN)
+    except (ValueError, OverflowError):
+        return False
+    return (
+        stamp.date() == day
+        and freshness.in_session(stamp)
+        and 0 <= (at - stamp).total_seconds() <= freshness.MAX_SYNC_AGE_SECONDS
+    )
 
 
 def hydrate(db: DuckDBClient, rows: dict[str, dict], day: date, at: datetime) -> None:
@@ -154,7 +189,9 @@ def hydrate(db: DuckDBClient, rows: dict[str, dict], day: date, at: datetime) ->
         row.update(name=stock["name"] or row["name"], industry=stock["industry"] or "")
     closed = day <= sessions.closed_through(at)
     pre = day == at.date() and at.time() < time(9, 30)
-    quotes = _closing(db, td, symbols) if closed else ({} if pre else marks.verified_marks(db, symbols, at))
+    quotes = (
+        _closing(db, td, symbols, at) if closed else ({} if pre else marks.verified_marks(db, symbols, at))
+    )
     for sym, row in rows.items():
         auc = matched.get(sym, {})
         mp = price(auc.get("m_price"))
@@ -163,12 +200,7 @@ def hydrate(db: DuckDBClient, rows: dict[str, dict], day: date, at: datetime) ->
         pct = value_of(q.get("chg"))
         status = "PRE_OPEN" if pre else ("CLOSED" if closed else "SNAPSHOT")
         after = None
-        if (
-            not pre
-            and not cp
-            and price(auc.get("cur_price"))
-            and (not closed or auc.get("quote_status") == "CLOSED")
-        ):
+        if not pre and not cp and price(auc.get("cur_price")) and _usable_hot_quote(auc, day, at, closed):
             cp = price(auc["cur_price"])
             pct = value_of(auc.get("cur_pct_chg"))
             status = auc.get("quote_status") or status
@@ -195,4 +227,4 @@ def hydrate(db: DuckDBClient, rows: dict[str, dict], day: date, at: datetime) ->
             quote_status=status,
             after_auc_pct=after if after is not None else (distance(cp, mp) if cp and mp else None),
         )
-        row.update(trigger(row))
+        row.update(trigger(row, auction_only=pre and at.time() >= time(9, 25)))

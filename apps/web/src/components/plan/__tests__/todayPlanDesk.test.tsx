@@ -28,12 +28,12 @@ const first: Item = {
   symbol: "600410.SH", name: "样本一", tier: "watch", sources: ["09:25竞价", "复盘观察"],
   origin_label: "09:25竞价", added_at: null, m_price: 10, auc_pct_chg: 2.35, cur_price: 10.2, after_auc_pct: 2,
   tail_pattern: "TAIL_SURGE", trigger_label: "落入买区", trigger_position: "inside", dist_to_trigger_pct: 0,
-  low: 10, high: 11, stop: 9, target: 12,
+  low: 10, high: 11, stop: 9, target: 12, watch_version: "watch-v1",
 };
 const second: Item = {
   symbol: "000001.SZ", name: "样本二", tier: "ai_pending", sources: ["AI精选"],
   origin_label: "AI精选", added_at: null, trigger_label: "待出价", trigger_position: "waiting",
-  dist_to_trigger_pct: null,
+  dist_to_trigger_pct: null, ai_pick_id: "pick-01",
 };
 let client: QueryClient;
 
@@ -70,6 +70,20 @@ function render(node: React.ReactNode) {
       );
       expect(btn, label).toBeTruthy();
       return (btn![1] as { onClick: () => void }).onClick();
+    },
+    enter(isComposing: boolean, keyCode: number) {
+      const input = calls.find(([tag, props]) => tag === "input" && (props as {role?: string}).role === "combobox");
+      const preventDefault = vi.fn();
+      (input![1] as { onKeyDown: (event: object) => void }).onKeyDown({
+        key: "Enter", nativeEvent: { isComposing, keyCode }, preventDefault,
+      });
+      return preventDefault.mock.calls.length;
+    },
+    changeWeight(value: string) {
+      const input = calls.find(([tag, props]) => tag === "input" && (props as {max?: number}).max === 100);
+      (input![1] as { onChange: (event: object) => void }).onChange({
+        target: { value, valueAsNumber: Number(value) },
+      });
     },
     submit() {
       const form = calls.find(([tag]) => tag === "form");
@@ -119,10 +133,39 @@ describe("今日预案作战台", () => {
     row(second).click("忽略");
     row(first).click("移出");
     expect(save.mock.calls.map(([change]) => deskRequest(change))).toEqual([
-      {method:"POST",path:"/plans/today-desk/000001.SZ/ai-decision",body:'{"decision":"confirm"}'},
-      {method:"POST",path:"/plans/today-desk/000001.SZ/ai-decision",body:'{"decision":"dismiss"}'},
+      {method:"POST",path:"/plans/today-desk/000001.SZ/ai-decision",body:'{"decision":"confirm","pick_id":"pick-01"}'},
+      {method:"POST",path:"/plans/today-desk/000001.SZ/ai-decision",body:'{"decision":"dismiss","pick_id":"pick-01"}'},
       {method:"DELETE",path:"/plans/today-desk/600410.SH",body:undefined},
     ]);
+  });
+  it("输入法确认不拦截或提交，普通回车才交给加股逻辑", () => {
+    const toolbar = render(<TodayPlanWorkspace/>);
+    expect(toolbar.enter(true, 13)).toBe(0);
+    expect(toolbar.enter(false, 229)).toBe(0);
+    expect(toolbar.enter(false, 13)).toBe(1);
+  });
+  it("保留小数仓位，保存备注不带入仓位或刷新后的版本", async () => {
+    const save = vi.fn();
+    const draft = { note: "仅备注", expected_version: "before" };
+    const editor = render(<TodayPlanLevelEditor row={{...first, planned_pct: 12.5}} draft={draft}
+      edit={vi.fn()} save={save} busy={false}/>);
+    expect(editor.html).toMatch(/step="any" value="12.5"/);
+    await editor.submit();
+    expect(save).toHaveBeenCalledWith({ kind: "levels", symbol: first.symbol, body: draft });
+  });
+  it("仓位改回原小数后只提交备注", () => {
+    const edit = vi.fn();
+    const row = { ...first, planned_pct: 12.5 };
+    const draft = { note: "仅备注", planned_pct: 20, expected_version: "watch-v1" };
+    const editor = render(<TodayPlanLevelEditor row={row} draft={draft} edit={edit} save={vi.fn()} busy={false}/>);
+    editor.changeWeight("12.5");
+    expect(edit).toHaveBeenCalledWith({ note: "仅备注", expected_version: "watch-v1" });
+  });
+  it("移出并归档带齐确认时的修订号", () => {
+    const archive = [{ plan_id: "a".repeat(32), revision: 1 }, { plan_id: "b".repeat(32), revision: 3 }];
+    const request = deskRequest({kind:"remove", symbol:first.symbol, archive});
+    const url = new URL(request.path, "https://example.com/");
+    expect(url.searchParams.get("formal_revisions")).toBe(archive[0].plan_id + ":1," + archive[1].plan_id + ":3");
   });
   it("改价保存后才结束编辑", async () => {
     const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -135,7 +178,7 @@ describe("今日预案作战台", () => {
     await form.submit();
     expect(edit).toHaveBeenCalledWith(null);
     expect(deskRequest(save.mock.calls[0][0])).toEqual({
-      path: "/plans/today-desk/600410.SH/levels", method:"PATCH", body:JSON.stringify(draft),
+      path: "/plans/today-desk/600410.SH/levels", method:"PATCH", body:JSON.stringify({ ...draft, expected_version: "watch-v1" }),
     });
   });
 });

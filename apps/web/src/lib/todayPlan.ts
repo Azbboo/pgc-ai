@@ -1,5 +1,5 @@
 import type {
-  ApiTodayPlanDecision, ApiTodayPlanDeskPayload, ApiTodayPlanLevels,
+  ApiFormalPlanRef, ApiTodayPlanDecision, ApiTodayPlanDeskPayload, ApiTodayPlanEdit,
   ApiTodayPlanMutationReceipt, ApiTodayPlanQuickAdd,
 } from "@pgc-ai/api-contract";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
@@ -21,14 +21,17 @@ export function todayPlanQuery(owner: string, token: string, day: string | null 
 
 export type DeskChange =
   | { kind: "add"; body: ApiTodayPlanQuickAdd }
-  | { kind: "levels"; symbol: string; body: ApiTodayPlanLevels }
+  | { kind: "levels"; symbol: string; body: ApiTodayPlanEdit }
   | { kind: "decision"; symbol: string; body: ApiTodayPlanDecision }
-  | { kind: "remove"; symbol: string; archive?: boolean };
+  | { kind: "remove"; symbol: string; archive?: ApiFormalPlanRef[] };
 
 export function deskRequest(change: DeskChange) {
   const path = change.kind === "add" ? "/quick-add" : "/" + encodeURIComponent(change.symbol);
   const tail = change.kind === "decision" ? "/ai-decision" : change.kind === "levels" ? "/levels"
-    : change.kind === "remove" && change.archive ? "?archive_formal=true" : "";
+    : change.kind === "remove" && change.archive
+      ? "?archive_formal=true&formal_revisions=" + encodeURIComponent(
+          change.archive.map(({ plan_id, revision }) => plan_id + ":" + revision).join(",")
+        ) : "";
   const method = change.kind === "remove" ? "DELETE" : change.kind === "levels" ? "PATCH" : "POST";
   return { path: base + path + tail, method, body: "body" in change ? JSON.stringify(change.body) : undefined };
 }

@@ -73,6 +73,12 @@ def add(c, *symbols, **kwargs):
     return c.post(ADD, json={"symbols": list(symbols), **kwargs})
 
 
+def edit(c, path, **changes):
+    sym = path.split("/")[-2]
+    row = next(r for r in c.get(PATH).json()["items"] if r["symbol"] == sym)
+    return c.patch(path, json={"expected_version": row["watch_version"], **changes})
+
+
 def save_formal(c):
     terms = {
         "symbol": A,
@@ -147,7 +153,7 @@ def test_sources_and_archive(desk, monkeypatch):
     assert data["summary"] == dict(
         total=3, formal_count=1, watch_count=2, ai_pending_count=0, auction_ready_count=0, alert_count=1
     )
-    r = c.patch(PATH + "/" + A + "/levels", json={"low": 8}).json()
+    r = edit(c, PATH + "/" + A + "/levels", low=8).json()
     assert r["formal_plan_id"] == "book:" + PLAN
     assert db.fetch_scalar("SELECT strike_low FROM user_research_pool") == 7
     assert c.delete(PATH + "/" + A).json()["has_formal_plan"]
@@ -157,7 +163,7 @@ def test_sources_and_archive(desk, monkeypatch):
     risk = db.fetchone_dict("SELECT * FROM user_risk_book")
     assert json.loads(risk["sop_picks_json"]) == [B] and risk["revision"] == 1
     assert json.loads(risk["slots_json"])[0]["symbol"] == ""
-    assert c.delete(PATH + "/" + A + "?archive_formal=true").status_code == 200
+    assert c.delete(PATH + "/" + A + f"?archive_formal=true&formal_revisions={PLAN}:1").status_code == 200
     assert db.fetchall_tuples("SELECT revision, action FROM user_plan_versions ORDER BY revision") == [
         (1, "save"),
         (2, "archive"),
@@ -176,17 +182,18 @@ def test_edit_partial_levels(desk):
         {"stop": 11, "low": 10},
         {"target": 8, "high": 10},
     ):
-        assert c.patch(path, json=body).status_code == 422
+        assert edit(c, path, **body).status_code == 422
     assert (
-        c.patch(path, content='{"low":1e999}', headers={"content-type": "application/json"}).status_code
+        c.patch(
+            path,
+            content='{"expected_version":"bad","low":1e999}',
+            headers={"content-type": "application/json"},
+        ).status_code
         == 422
     )
-    assert (
-        c.patch(path, json=dict(low=9, high=10, stop=8, target=12, planned_pct=10, note="缩量")).status_code
-        == 200
-    )
-    assert c.patch(path, json={"low": 7}).status_code == 422
-    assert c.patch(path, json={"low": 8.8, "target": None}).status_code == 200
+    assert edit(c, path, low=9, high=10, stop=8, target=12, planned_pct=10, note="缩量").status_code == 200
+    assert edit(c, path, low=7).status_code == 422
+    assert edit(c, path, low=8.8, target=None).status_code == 200
     b = next(i for i in c.get(PATH).json()["items"] if i["symbol"] == B)
     assert (b["low"], b["high"], b["stop"], b["target"], b["planned_pct"], b["note"]) == (
         8.8,
@@ -205,8 +212,15 @@ def test_pending(desk):
     db.execute("UPDATE user_battle_plan_meta SET plan_status='AI_PENDING'")
     assert c.get(PATH).json()["summary"]["ai_pending_count"] == 4
     for s, decision in ((A, "confirm"), (B, "dismiss")):
+        pick_id = next(r for r in c.get(PATH).json()["items"] if r["symbol"] == s)["ai_pick_id"]
+        assert pick_id
         for _ in range(2):
-            assert c.post(PATH + "/" + s + "/ai-decision", json={"decision": decision}).status_code == 200
+            assert (
+                c.post(
+                    PATH + "/" + s + "/ai-decision", json={"decision": decision, "pick_id": pick_id}
+                ).status_code
+                == 200
+            )
     assert B not in [i["symbol"] for i in c.get(PATH).json()["items"]]
     assert add(c, B, C).status_code == 200
     db.execute("UPDATE user_research_pool SET lifecycle_stage='EXITED' WHERE symbol=?", [D])
@@ -219,6 +233,7 @@ def test_hydration(desk, monkeypatch):
     c, db, market, _, clock = desk
     assert add(c, A, B, C, low=10, high=11, stop=9, target=12).status_code == 200
     hot = {
+        "trade_date": DAY,
         "candidates": [
             dict(
                 symbol=A,
@@ -228,6 +243,7 @@ def test_hydration(desk, monkeypatch):
                 auc_vol_ratio=4,
                 seal_state="strong",
                 cur_price=10.5,
+                quote_time="09:59:58",
                 cur_pct_chg=7.1,
                 quote_status="SNAPSHOT",
                 after_auc_pct=5,
@@ -286,9 +302,11 @@ def test_hydration(desk, monkeypatch):
     ],
 )
 def test_trigger(price, expected, distance):
-    result = trigger(dict(low=10, high=10, stop=8, target=12, m_price=price))
+    result = trigger(dict(low=10, high=10, stop=8, target=12, m_price=price), auction_only=True)
     assert result["trigger_position"] == expected and result["dist_to_trigger_pct"] == distance
-    assert trigger(dict(cur_price=price, low=0, high=float("inf")))["trigger_position"] == "unpriced"
+    assert trigger(dict(cur_price=price, low=0, high=float("inf")))["trigger_position"] == (
+        "unpriced" if price else "waiting"
+    )
 
 
 def test_slot_only_and_duplicate_import_keep_independent_defense(desk):
@@ -298,7 +316,7 @@ def test_slot_only_and_duplicate_import_keep_independent_defense(desk):
         "INSERT INTO user_risk_book(user_id,slots_json,trade_logs_json) VALUES ('member',?,'[]')",
         [json.dumps(slots)],
     )
-    assert c.patch(PATH + "/" + A + "/levels", json={"note": "核对"}).status_code == 200
+    assert edit(c, PATH + "/" + A + "/levels", note="核对").status_code == 200
     db.execute("UPDATE user_research_pool SET stop_price=8, target_price=14 WHERE symbol=?", [A])
     assert add(c, A, origin_tag="09:25竞价").status_code == 200
     assert add(c, A, origin_tag="09:25竞价").status_code == 200
@@ -319,9 +337,9 @@ def test_note_and_reimport_do_not_reset_a_raised_trailing_stop(desk):
     assert add(c, A, low=10, high=11, stop=9, target=15, planned_pct=20).status_code == 200
     db.execute("UPDATE user_research_pool SET trailing_stop=12 WHERE symbol=?", [A])
     path = PATH + "/" + A + "/levels"
-    assert c.patch(path, json={"note": "移动防守"}).status_code == 200
+    assert edit(c, path, note="移动防守").status_code == 200
     assert add(c, A, origin_tag="选股雷达").status_code == 200
-    assert c.patch(path, json={"stop": 11}).status_code == 422
+    assert edit(c, path, stop=11).status_code == 422
     row = c.get(PATH).json()["items"][0]
     assert (row["note"], row["stop"], row["planned_pct"]) == ("移动防守", 12, 20)
     assert db.fetch_scalar("SELECT stop_price FROM user_research_pool WHERE symbol=?", [A]) == 9

@@ -1,10 +1,10 @@
-import type { ApiTodayPlanItem, ApiTodayPlanLevels } from "@pgc-ai/api-contract";
+import type { ApiTodayPlanItem, ApiTodayPlanEdit } from "@pgc-ai/api-contract";
 import type { Plan } from "@/components/trade/journal";
 import type { DeskChange } from "@/lib/todayPlan";
 import { SEAL_LABELS } from "@/components/screener/auctionTableHelpers";
 
 export type Item = ApiTodayPlanItem;
-export type Levels = ApiTodayPlanLevels;
+export type Levels = Partial<ApiTodayPlanEdit>;
 export type Save = (change: DeskChange) => Promise<boolean>;
 export const filters = [
   ["all", "全部"], ["formal", "正式预案"], ["watch", "观察备选"],

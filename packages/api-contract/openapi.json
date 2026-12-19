@@ -10262,6 +10262,28 @@
         "title": "Forecast",
         "type": "object"
       },
+      "FormalPlanRef": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "revision": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_id",
+          "revision"
+        ],
+        "title": "FormalPlanRef",
+        "type": "object"
+      },
       "Group": {
         "properties": {
           "code": {
@@ -26587,10 +26609,17 @@
             ],
             "title": "Decision",
             "type": "string"
+          },
+          "pick_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Pick Id",
+            "type": "string"
           }
         },
         "required": [
-          "decision"
+          "decision",
+          "pick_id"
         ],
         "title": "TodayPlanDecision",
         "type": "object"
@@ -26630,6 +26659,93 @@
         "title": "TodayPlanDeskPayload",
         "type": "object"
       },
+      "TodayPlanEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Version",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 999999.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 999999.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "planned_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Pct"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 999999.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 999999.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "TodayPlanEdit",
+        "type": "object"
+      },
       "TodayPlanItem": {
         "properties": {
           "added_at": {
@@ -26653,6 +26769,17 @@
               }
             ],
             "title": "After Auc Pct"
+          },
+          "ai_pick_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Pick Id"
           },
           "alerts_mounted": {
             "default": false,
@@ -26750,6 +26877,13 @@
               }
             ],
             "title": "Formal Plan Id"
+          },
+          "formal_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/FormalPlanRef"
+            },
+            "title": "Formal Revisions",
+            "type": "array"
           },
           "high": {
             "anyOf": [
@@ -26942,6 +27076,17 @@
             ],
             "title": "Trigger Position",
             "type": "string"
+          },
+          "watch_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watch Version"
           }
         },
         "required": [
@@ -26956,84 +27101,6 @@
           "dist_to_trigger_pct"
         ],
         "title": "TodayPlanItem",
-        "type": "object"
-      },
-      "TodayPlanLevels": {
-        "additionalProperties": false,
-        "properties": {
-          "high": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 999999.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "High"
-          },
-          "low": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 999999.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Low"
-          },
-          "note": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Note",
-            "type": "string"
-          },
-          "planned_pct": {
-            "anyOf": [
-              {
-                "maximum": 100.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Pct"
-          },
-          "stop": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 999999.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop"
-          },
-          "target": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 999999.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target"
-          }
-        },
-        "title": "TodayPlanLevels",
         "type": "object"
       },
       "TodayPlanMutationReceipt": {
@@ -40689,6 +40756,25 @@
               "title": "Archive Formal",
               "type": "boolean"
             }
+          },
+          {
+            "description": "确认归档的正式预案，按 计划编号:修订号 用逗号分隔",
+            "in": "query",
+            "name": "formal_revisions",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}:[1-9][0-9]{0,18}(,[0-9a-f]{32}:[1-9][0-9]{0,18})*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "确认归档的正式预案，按 计划编号:修订号 用逗号分隔",
+              "title": "Formal Revisions"
+            }
           }
         ],
         "responses": {
@@ -40799,7 +40885,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TodayPlanLevels"
+                "$ref": "#/components/schemas/TodayPlanEdit"
               }
             }
           },

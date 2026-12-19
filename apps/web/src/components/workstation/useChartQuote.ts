@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { chartQuoteKey, isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KlinePeriod, KlineRange, UniversalKlineResponse } from "@/types/terminal";
+import { historicalQuote } from "./historicalQuote";
 import { positivePrice } from "./tacticalModel";
 
 /** Reuse the chart cache without starting a second quote request for each chat. */
@@ -27,34 +28,36 @@ export function useReferencePrice(symbol: string) {
 }
 
 /** Share the same dated bars across the chart, its annotations and the copilot. */
-export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineRange, unadjusted = false) {
+export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineRange, unadjusted = false, asOfDay?: string) {
   const adjust = useTerminalStore((s) => (unadjusted || period === "intraday" ? "none" : s.klineAdjustMode));
   const owner = useAuthStore((s) => s.authUser?.user_id ?? null);
   const client = useQueryClient();
   const options = useMemo(() => {
-    const queryKey = chartQuoteKey(owner, symbol, period, range, adjust);
+    const key = chartQuoteKey(owner, symbol, period, range, adjust);
+    const queryKey = asOfDay ? [...key, "as-of", asOfDay] : key;
+    const requested = asOfDay && period === "week" ? "day" : period;
     const fetchQuote = async (refresh: boolean) => {
-      const result = await api.kline(symbol, period, range, { adjust, refresh });
+      const result = await api.kline(symbol, requested, range, { adjust, refresh: refresh && !asOfDay });
       if (
         result.symbol.toUpperCase() !== symbol.toUpperCase() ||
-        result.period !== period ||
+        result.period !== requested ||
         (result.range && result.range !== range) ||
         (result.adjust_mode && result.adjust_mode !== adjust)
       ) {
         throw new Error("行情与选中股票或周期不符");
       }
-      return result;
+      return asOfDay ? historicalQuote(result, period, asOfDay) : result;
     };
     return {
       queryKey,
       queryFn: () => fetchQuote(false),
       manual: () => fetchQuote(true),
       retry: false,
-      staleTime: 15_000,
+      staleTime: asOfDay ? Infinity : 15_000,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
     };
-  }, [symbol, period, range, adjust, owner]);
+  }, [symbol, period, range, adjust, owner, asOfDay]);
   const query = useQuery(options);
   const reload = useRef<() => void>(() => {});
 
@@ -72,6 +75,7 @@ export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineR
         });
     }
     reload.current = () => load(true);
+    if (asOfDay) return () => { reload.current = () => {}; };
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible" && isAshareIntradayWindow()) load(false);
     }, 30_000);
@@ -79,7 +83,7 @@ export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineR
       reload.current = () => {};
       window.clearInterval(timer);
     };
-  }, [client, options]);
+  }, [client, options, asOfDay]);
 
   return { data: query.data ?? null, busy: query.isFetching, failed: query.isError, reload };
 }

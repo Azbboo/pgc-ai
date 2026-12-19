@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ApiTodayPlanDeskPayload } from "@pgc-ai/api-contract";
 import { ClosePreparation } from "@/components/trade/ClosePreparation";
 import { usePlans } from "@/components/trade/usePlans";
+import { composing } from "@/lib/composition";
 import { api } from "@/lib/api";
 import { TodayPlanAuctionImportModal } from "./TodayPlanAuctionImportModal";
 import { number, pastedCodes, type Save } from "./model";
@@ -59,7 +60,7 @@ function QuickSearch({ save, busy }: { save: Save; busy: boolean }) {
           }
         }}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (composing(e.nativeEvent)) return;
           if (e.key === "Escape") setOpen(false);
           if (e.key === "Enter") { e.preventDefault(); void choose(); }
           if (hits.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {

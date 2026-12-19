@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from .plan_versions import PlanInput, Price
+from .plan_versions import Id, PlanInput, Price
 from .response_schemas import PlanVersion
 
 
@@ -27,6 +27,15 @@ class TodayPlanLevels(PlanInput):
         return self
 
 
+class TodayPlanEdit(TodayPlanLevels):
+    expected_version: str = Field(min_length=1, max_length=128)
+
+
+class FormalPlanRef(PlanInput):
+    plan_id: Id
+    revision: int = Field(gt=0, le=2**63 - 1)
+
+
 class TodayPlanQuickAdd(TodayPlanLevels):
     symbols: list[Annotated[str, Field(max_length=16)]] = Field(min_length=1, max_length=20)
     origin_tag: str = Field(default="手动秒加", max_length=32)
@@ -37,6 +46,7 @@ Decision = Literal["confirm", "dismiss"]
 
 class TodayPlanDecision(PlanInput):
     decision: Decision
+    pick_id: str = Field(min_length=1, max_length=256)
 
 
 class TodayPlanMutationReceipt(BaseModel):
@@ -58,6 +68,9 @@ class TodayPlanItem(BaseModel, allow_inf_nan=False):
     in_sop_picks: bool = False
     alerts_mounted: bool = False
     formal_plan_id: str | None = None
+    formal_revisions: list[FormalPlanRef] = Field(default_factory=list)
+    watch_version: str | None = None
+    ai_pick_id: str | None = None
     book: PlanVersion | None = None
     selection: dict[str, Any] | None = None
     note: str = ""

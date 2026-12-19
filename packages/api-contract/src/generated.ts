@@ -1589,6 +1589,10 @@ export interface components {
       hour: string;
       revenue_estimate: number | null;
     };
+    FormalPlanRef: {
+      plan_id: string;
+      revision: number;
+    };
     Group: {
       code: string;
       day: string;
@@ -4039,6 +4043,7 @@ export interface components {
     };
     TodayPlanDecision: {
       decision: "confirm" | "dismiss";
+      pick_id: string;
     };
     TodayPlanDeskPayload: {
       auction_phase: string;
@@ -4047,9 +4052,19 @@ export interface components {
       summary: components["schemas"]["TodayPlanSummary"];
       trade_date: string;
     };
+    TodayPlanEdit: {
+      expected_version: string;
+      high?: number | null;
+      low?: number | null;
+      note?: string;
+      planned_pct?: number | null;
+      stop?: number | null;
+      target?: number | null;
+    };
     TodayPlanItem: {
       added_at: string | null;
       after_auc_pct?: number | null;
+      ai_pick_id?: string | null;
       alerts_mounted?: boolean;
       auc_amt_yi?: number | null;
       auc_pct_chg?: number | null;
@@ -4060,6 +4075,7 @@ export interface components {
       cur_price?: number | null;
       dist_to_trigger_pct: number | null;
       formal_plan_id?: string | null;
+      formal_revisions?: components["schemas"]["FormalPlanRef"][];
       high?: number | null;
       in_sop_picks?: boolean;
       industry?: string;
@@ -4083,14 +4099,7 @@ export interface components {
       tier: "formal" | "ai_pending" | "watch";
       trigger_label: string;
       trigger_position: "defense" | "target" | "inside" | "above" | "below" | "unpriced" | "waiting";
-    };
-    TodayPlanLevels: {
-      high?: number | null;
-      low?: number | null;
-      note?: string;
-      planned_pct?: number | null;
-      stop?: number | null;
-      target?: number | null;
+      watch_version?: string | null;
     };
     TodayPlanMutationReceipt: {
       formal_plan_id?: string | null;
@@ -5743,7 +5752,7 @@ export interface paths {
   };
   "/api/v1/plans/today-desk/{symbol}/levels": {
     patch: {
-      requestBody: components["schemas"]["TodayPlanLevels"];
+      requestBody: components["schemas"]["TodayPlanEdit"];
       response: components["schemas"]["TodayPlanMutationReceipt"];
     };
   };
@@ -6978,6 +6987,7 @@ export type ApiFollowMarkReadRequest = components["schemas"]["FollowMarkReadRequ
 export type ApiForceLogoutRequest = components["schemas"]["ForceLogoutRequest"];
 export type ApiForceLogoutResponse = components["schemas"]["ForceLogoutResponse"];
 export type ApiForecast = components["schemas"]["Forecast"];
+export type ApiFormalPlanRef = components["schemas"]["FormalPlanRef"];
 export type ApiGroup = components["schemas"]["Group"];
 export type ApiHTTPValidationError = components["schemas"]["HTTPValidationError"];
 export type ApiHealthResponse = components["schemas"]["HealthResponse"];
@@ -7260,8 +7270,8 @@ export type ApiTimelineSegment = components["schemas"]["TimelineSegment"];
 export type ApiTimelineSummary = components["schemas"]["TimelineSummary"];
 export type ApiTodayPlanDecision = components["schemas"]["TodayPlanDecision"];
 export type ApiTodayPlanDeskPayload = components["schemas"]["TodayPlanDeskPayload"];
+export type ApiTodayPlanEdit = components["schemas"]["TodayPlanEdit"];
 export type ApiTodayPlanItem = components["schemas"]["TodayPlanItem"];
-export type ApiTodayPlanLevels = components["schemas"]["TodayPlanLevels"];
 export type ApiTodayPlanMutationReceipt = components["schemas"]["TodayPlanMutationReceipt"];
 export type ApiTodayPlanQuickAdd = components["schemas"]["TodayPlanQuickAdd"];
 export type ApiTodayPlanSummary = components["schemas"]["TodayPlanSummary"];

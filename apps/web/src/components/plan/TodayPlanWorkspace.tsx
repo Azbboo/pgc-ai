@@ -14,6 +14,7 @@ import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { TodayPlanDetailPane } from "./TodayPlanDetailPane";
 import { TodayPlanListPane } from "./TodayPlanListPane";
 import { TodayPlanToolbar } from "./TodayPlanToolbar";
+import { observeDeskClock } from "./deskClock";
 import { visibleRows, type Filter, type Order, type Save } from "./model";
 import css from "./Plan.module.css";
 
@@ -67,26 +68,7 @@ function Desk({ owner, token, day, requested }: {
       date ? onAuctionRevision(date, refresh) : undefined);
     return () => stop.forEach((unsubscribe) => unsubscribe?.());
   }, [day, session, refresh]);
-  useEffect(() => {
-    const now = cnSession(new Date());
-    if (day && day !== now.day) return;
-    let previous = now;
-    let last = Date.now();
-    const timer = window.setInterval(() => {
-      const next = cnSession(new Date());
-      const rollover = next.day !== previous.day;
-      const close = previous.minute < 905 && next.minute >= 905;
-      previous = next;
-      const auction = next.minute >= 555 && next.minute < 570;
-      const active = next.minute >= 570 && next.minute <= 690 || next.minute >= 780 && next.minute < 905;
-      if (rollover || (next.state === "trading" && (close ||
-          ((auction || active) && Date.now() - last >= (auction ? 14_000 : 29_000))))) {
-        last = Date.now();
-        if (document.visibilityState === "visible") refresh();
-      }
-    }, 15_000);
-    return () => window.clearInterval(timer);
-  }, [day, refresh]);
+  useEffect(() => observeDeskClock(day, refresh), [day, refresh]);
 
   const rows = visibleRows(data?.items ?? [], filter, order);
   const current = rows.find((r) => r.symbol === choice) ?? rows[0];
@@ -136,6 +118,8 @@ function Desk({ owner, token, day, requested }: {
         state.pushToast({ title: result.message, tone: result.has_formal_plan ? "info" : "success" });
       return true;
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && useAuthStore.getState().authUser?.user_id === owner)
+        refresh();
       if (useAuthStore.getState().authUser?.user_id === owner && !useTerminalStore.getState().privacyMode)
         state.pushToast({ title: err instanceof ApiError && err.status < 500 ? err.message : "保存未确认，请刷新核对", tone: "warn" });
       return false;

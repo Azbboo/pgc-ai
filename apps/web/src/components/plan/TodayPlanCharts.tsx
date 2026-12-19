@@ -14,11 +14,13 @@ import css from "./Plan.module.css";
 
 const periods = [["day", "日 K"], ["intraday", "分时"], ["week", "周 K"]] as const;
 
-export function PlanChart({ symbol, values, dirty }: { symbol: string; values: Levels; dirty: boolean }) {
+export function PlanChart({ symbol, values, dirty, asOfDay }: {
+  symbol: string; values: Levels; dirty: boolean; asOfDay?: string;
+}) {
   const [period, change] = useState<typeof periods[number][0]>("day");
   const [hover, setHover] = useState<UniversalKlineBar | null>(null);
   const theme = useTerminalStore((s) => s.opticTheme);
-  const { data, failed, busy, reload } = useChartQuote(symbol, period, "1y", true);
+  const { data, failed, busy, reload } = useChartQuote(symbol, period, asOfDay && period !== "intraday" ? "all" : "1y", true, asOfDay);
   const { low, high, stop, target } = values;
   const levels = useMemo(() => ({
     low: low ?? undefined, high: high ?? undefined, stop: stop ?? undefined, target: target ?? undefined,
@@ -29,16 +31,19 @@ export function PlanChart({ symbol, values, dirty }: { symbol: string; values: L
       <div className={css.periods}>
         {periods.map(([id, label]) => <button key={id} aria-pressed={period === id}
           onClick={() => { change(id); setHover(null); }}>{label}</button>)}
+        {asOfDay && <span>回看截至 {asOfDay}</span>}
         <span>{dirty ? "未保存" : "不复权"}</span>
         <span data-level="low">观察 {number(low)}–{number(high)}</span>
         <span data-tone="fall">防守 {number(stop)}</span>
         <span data-tone="rise">目标 {number(target)}</span>
       </div>
-      {!available || (period !== "intraday" && !data.bars.length)
+      {asOfDay && period === "intraday" && !busy && !failed && !data?.intraday_available
+        ? <p className={css.empty}>历史回看无该日实时分时</p>
+        : !available || (period !== "intraday" && !data.bars.length)
         ? <p className={css.empty}>{busy ? "正在读取行情…" : <>
           {failed ? "暂时无法读取行情" : "暂无可核对的不复权行情"}　
           <button onClick={() => reload.current()}>重试</button></>}</p>
-        : period === "intraday" ? <MinuteChart data={data} levels={levels} onReturn={() => change("day")} />
+        : period === "intraday" ? <MinuteChart data={data} levels={levels} onReturn={() => { change("day"); setHover(null); }} />
         : <>
           <ChartLegend data={data} hover={hover} showMA failed={failed} />
           <div className="relative min-h-0 flex-1">

@@ -20,6 +20,7 @@ from .today_desk_quotes import hydrate, phase_label, target_day
 from .today_desk_schemas import (
     Decision,
     TodayPlanDeskPayload,
+    TodayPlanEdit,
     TodayPlanItem,
     TodayPlanLevels,
     TodayPlanMutationReceipt,
@@ -78,13 +79,19 @@ def _sync_decision(tx, owner, sym, meta, status, now):
     if meta.get("agent_pick_id"):
         tx.execute(
             """UPDATE user_agent_sync_log SET status=?, updated_at=?
-               WHERE user_id=? AND UPPER(symbol)=? AND pick_id=? AND target_module='RESEARCH_POOL'""",
-            ["CONFIRMED" if status == "WATCH" else "DISMISSED", now, owner, sym, meta["agent_pick_id"]],
+               WHERE user_id=? AND UPPER(symbol)=? AND pick_id=? AND trade_date=? AND target_module='RESEARCH_POOL'""",
+            [
+                "CONFIRMED" if status == "WATCH" else "DISMISSED",
+                now,
+                owner,
+                sym,
+                meta["agent_pick_id"],
+                meta["added_trade_date"],
+            ],
         )
 
 
-def _save(tx, owner, sym, name, existing, meta, body, origin, slot):
-    now = datetime.now(UTC).replace(tzinfo=None)
+def _save(tx, owner, sym, name, existing, meta, body, source, slot, now):
     expired = existing.get("lifecycle_stage") in ("EXITED", "ELIMINATED")
     if expired:
         # An explicit new observation must not inherit a previous holding's prices or audit.
@@ -95,10 +102,21 @@ def _save(tx, owner, sym, name, existing, meta, body, origin, slot):
         existing, meta = {}, {}
     summary = sources.decode(existing.get("ai_summary_json"), {})
     fields = sources.pool_levels({**existing, **meta}) if existing else sources.slot_levels(slot)
-    if not existing and fields.get("planned_pct") is not None:
-        legacy_pct = fields["planned_pct"]
-        fields["planned_pct"] = int(legacy_pct) if legacy_pct.is_integer() else None
     changes = body.model_dump(exclude_unset=True, include=set(TodayPlanLevels.model_fields))
+    if existing and isinstance(body, TodayPlanEdit):
+        current = {**fields, "note": sources.pool_note(existing)}
+        changes = {k: v for k, v in changes.items() if v != current[k]}
+        if not changes:
+            return
+    # The legacy five-slot record accepts fractions. The metadata column accepts integers only.
+    pct = fields.get("planned_pct")
+    if "planned_pct" in changes:
+        summary.pop("desk_planned_pct", None)
+    elif isinstance(pct, float) and not pct.is_integer():
+        summary["desk_planned_pct"] = pct
+        fields["planned_pct"] = None
+    elif pct is not None:
+        fields["planned_pct"] = int(pct)
     # A held stock's trailing stop can move above the original entry. Only revalidate
     # that range when changing prices, not when adding a source or editing a note.
     if existing and not changes.keys() & {"low", "high", "stop", "target"}:
@@ -108,21 +126,22 @@ def _save(tx, owner, sym, name, existing, meta, body, origin, slot):
         levels = TodayPlanLevels.model_validate(fields)
     except ValidationError as exc:
         raise HTTPException(422, str(exc.errors()[0]["msg"]).removeprefix("Value error, ")) from None
-    if "note" in body.model_fields_set:
+    if "note" in changes:
         summary["desk_note"] = levels.note
     elif not existing:
         summary["desk_note"] = slot.get("note") or slot.get("theme") or ""
-    source = existing.get("source_tag") or origin
     status = meta.get("plan_status")
     activate = status in ("AI_PENDING", "AI_ARCHIVED")
     if isinstance(body, TodayPlanQuickAdd) and existing:
-        history = [sources.label(source), *(summary.get("desk_sources") or []), origin]
+        history = [
+            sources.label(existing.get("source_tag") or source),
+            *(summary.get("desk_sources") or []),
+            sources.label(body.origin_tag or "手动秒加"),
+        ]
         normalized = list(dict.fromkeys(history))
         if not changes and not activate and meta and normalized == list(dict.fromkeys(history[:-1])):
             return
         summary["desk_sources"] = normalized[:32]
-        if activate:
-            source = origin
     values = [
         levels.low or 0,
         levels.high or 0,
@@ -189,28 +208,47 @@ def _write(tx, owner, names, body, origin):
 
     meta = read("user_battle_plan_meta")
     pool = read("user_research_pool")
-    missing = {
-        sym
-        for sym in symbols
-        if sym not in pool or pool[sym].get("lifecycle_stage") in ("EXITED", "ELIMINATED")
-    }
-    if missing:
-        entitlement.enforce_monthly_quota(
-            tx,
-            owner,
-            used_count=entitlement.get_monthly_research_pool_count(tx, owner),
-            requested_units=len(missing),
-            quota_key="research_pool_monthly",
-            item_label="研选池入池",
-        )
-    slots, picks = sources.risk_lists(tx, owner) if missing else ([], [])
+    editing = isinstance(body, TodayPlanEdit)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    slots, picks, revision = sources.risk_lists(tx, owner, lock=editing)
     observed = {normalize_symbol(s) for s in picks if isinstance(s, str)}
+    batch = []
+    new_billable_units = 0
     for sym in symbols:
         slot = next(
             (s for s in slots if isinstance(s, dict) and normalize_symbol(s.get("symbol")) == sym), {}
         )
-        source = origin or ("核心计划" if slot else "复盘观察" if sym in observed else "手动秒加")
-        _save(tx, owner, sym, names[sym], pool.get(sym, {}), meta.get(sym, {}), body, source, slot)
+        picked = sym in observed
+        old, info = pool.get(sym, {}), meta.get(sym, {})
+        expired = old.get("lifecycle_stage") in ("EXITED", "ELIMINATED")
+        status = info.get("plan_status")
+        if editing:
+            row = {**old, **info, "meta_updated_at": info.get("updated_at")} if old else {}
+            version = sources.watch_version(owner, sym, row, slot, picked, revision)
+            if expired or status in ("AI_PENDING", "AI_ARCHIVED") or version != body.expected_version:
+                raise HTTPException(409, "观察记录已变化或已移出，请刷新核对")
+        source = origin or ("核心计划" if slot else "复盘观察" if picked else "手动秒加")
+        if old and not expired and status not in ("AI_PENDING", "AI_ARCHIVED"):
+            source = old.get("source_tag") or source
+        # Use the very same timestamp and source for accounting and persistence.
+        before = old and entitlement.monthly_pool_billable(old["added_at"], old.get("source_tag"), now)
+        added_at = old["added_at"] if old and not expired else now
+        if not before and entitlement.monthly_pool_billable(added_at, source, now):
+            new_billable_units += 1
+        batch.append((sym, old, info, source, slot))
+    if new_billable_units:
+        entitlement.enforce_monthly_quota(
+            tx,
+            owner,
+            used_count=entitlement.get_monthly_research_pool_count(tx, owner, now=now),
+            requested_units=new_billable_units,
+            quota_key="research_pool_monthly",
+            item_label="研选池入池",
+        )
+    if editing:
+        names = _directory(tx, symbols)
+    for sym, old, info, source, slot in batch:
+        _save(tx, owner, sym, names[sym], old, info, body, source, slot, now)
 
 
 def quick_add_today_plan(db: DuckDBClient, owner: str, body: TodayPlanQuickAdd) -> TodayPlanMutationReceipt:
@@ -223,7 +261,7 @@ def quick_add_today_plan(db: DuckDBClient, owner: str, body: TodayPlanQuickAdd) 
 
 
 def update_today_plan_levels(
-    db: DuckDBClient, owner: str, symbol: str, body: TodayPlanLevels
+    db: DuckDBClient, owner: str, symbol: str, body: TodayPlanEdit
 ) -> TodayPlanMutationReceipt:
     sym = _symbol(symbol)
     with entitlement.get_user_quota_lock(owner), db.oltp_transaction() as tx:
@@ -235,18 +273,47 @@ def update_today_plan_levels(
                 formal_plan_id="book:" + plans[0]["plan_id"],
                 message="已有正式条件单，请在修改正式预案中确认新版本",
             )
-        _write(tx, owner, _directory(tx, [sym]), body, None)
+        _write(tx, owner, {sym: None}, body, None)
     return TodayPlanMutationReceipt(symbols=[sym], message="已保存观察价位与备注")
 
 
+def _archive_replay(tx, owner, sym, plans, raw):
+    if not raw:
+        raise HTTPException(422, "请提供要归档的正式预案和修订号")
+    expected = {}
+    for pair in raw.split(","):
+        plan_id, number = pair.split(":")
+        if plan_id in expected or int(number) > 2**63 - 1:
+            raise HTTPException(422, "正式预案编号重复或修订号不合法")
+        expected[plan_id] = int(number)
+    if {p["plan_id"]: p["revision"] for p in plans} == expected:
+        return False
+    if not plans:
+        archived = tx.fetchall_dicts(
+            """SELECT plan_id, MAX(revision) AS revision FROM user_plan_versions
+               WHERE user_id=? AND UPPER(symbol)=? AND action='archive' GROUP BY plan_id""",
+            [owner, sym],
+        )
+        revisions = {p["plan_id"]: p["revision"] for p in archived}
+        if all(revisions.get(pid) == rev + 1 for pid, rev in expected.items()):
+            return True
+    raise HTTPException(409, "正式预案已更新，请刷新核对后再归档")
+
+
 def remove_today_plan(
-    db: DuckDBClient, owner: str, symbol: str, archive_formal: bool = False
+    db: DuckDBClient,
+    owner: str,
+    symbol: str,
+    archive_formal: bool = False,
+    formal_revisions: str | None = None,
 ) -> TodayPlanMutationReceipt:
     sym = _symbol(symbol)
     with db.oltp_transaction() as tx:
         lock_member(tx, owner)
         plans = sources.books(tx, owner, sym)
         if archive_formal:
+            if _archive_replay(tx, owner, sym, plans, formal_revisions):
+                return TodayPlanMutationReceipt(symbols=[sym], message="正式预案已归档")
             for plan in plans:
                 event = ArchiveTerms(
                     action="archive", confirmed=True, plan_id=plan["plan_id"], revision=plan["revision"]
@@ -263,7 +330,7 @@ def remove_today_plan(
         )
         tx.execute("DELETE FROM user_research_pool WHERE user_id=? AND UPPER(symbol)=?", [owner, sym])
         tx.execute("DELETE FROM user_battle_plan_meta WHERE user_id=? AND UPPER(symbol)=?", [owner, sym])
-        slots, picks = sources.risk_lists(tx, owner, lock=True)
+        slots, picks, _ = sources.risk_lists(tx, owner, lock=True)
         remaining = [p for p in picks if not isinstance(p, str) or normalize_symbol(p) != sym]
         cleared = [
             {"slot_idx": i, "symbol": "", "status": "EMPTY"}
@@ -287,7 +354,7 @@ def remove_today_plan(
 
 
 def resolve_ai_pending_today_plan(
-    db: DuckDBClient, owner: str, symbol: str, decision: Decision
+    db: DuckDBClient, owner: str, symbol: str, decision: Decision, pick_id: str
 ) -> TodayPlanMutationReceipt:
     sym = _symbol(symbol)
     status = "WATCH" if decision == "confirm" else "AI_ARCHIVED"
@@ -295,13 +362,45 @@ def resolve_ai_pending_today_plan(
         lock_member(tx, owner)
         suffix = " FOR UPDATE" if hasattr(tx, "oltp") else ""
         meta = tx.fetchone_dict(
-            "SELECT plan_status,agent_pick_id FROM user_battle_plan_meta WHERE user_id=? AND UPPER(symbol)=?"
-            + suffix,
+            "SELECT * FROM user_battle_plan_meta WHERE user_id=? AND UPPER(symbol)=?" + suffix,
             [owner, sym],
         )
-        if not meta or meta["plan_status"] not in ("AI_PENDING", status):
-            raise HTTPException(409, "候选已变化，请刷新后重新核对")
-        if meta["plan_status"] == "AI_PENDING":
+        conflict = HTTPException(409, "候选已变化，请刷新后重新核对")
+        pool = tx.fetchone_dict(
+            "SELECT * FROM user_research_pool WHERE user_id=? AND UPPER(symbol)=?" + suffix, [owner, sym]
+        )
+        if not meta or not pool or pool["lifecycle_stage"] in ("EXITED", "ELIMINATED"):
+            raise conflict
+        pending = meta["plan_status"] == "AI_PENDING"
+        if not pending and meta["plan_status"] != status:
+            raise conflict
+        candidate = {**pool, **meta, "meta_updated_at": meta["updated_at"]}
+        if (pending or meta["agent_pick_id"]) and sources.candidate_id(candidate) != pick_id:
+            raise conflict
+        if meta["agent_pick_id"]:
+            delivery = tx.fetchone_dict(
+                """SELECT status FROM user_agent_sync_log WHERE user_id=? AND UPPER(symbol)=?
+                   AND trade_date=? AND pick_id=? AND target_module='RESEARCH_POOL'"""
+                + suffix,
+                [owner, sym, meta["added_trade_date"], pick_id],
+            )
+            expected = "ACTIVE" if pending else ("CONFIRMED" if decision == "confirm" else "DISMISSED")
+            if not delivery or delivery["status"] != expected:
+                raise conflict
+        else:
+            # An unlinked legacy recommendation has no delivery log. Record only the
+            # accepted decision so a retry cannot be confused with automatic expiry.
+            summary = sources.decode(pool["ai_summary_json"], {})
+            receipt = {"pick_id": pick_id, "decision": decision}
+            if pending:
+                summary["desk_last_decision"] = receipt
+                tx.execute(
+                    "UPDATE user_research_pool SET ai_summary_json=? WHERE user_id=? AND pool_id=?",
+                    [json.dumps(summary, ensure_ascii=False, allow_nan=False), owner, pool["pool_id"]],
+                )
+            elif summary.get("desk_last_decision") != receipt:
+                raise conflict
+        if pending:
             now = datetime.now(UTC).replace(tzinfo=None)
             tx.execute(
                 """UPDATE user_battle_plan_meta SET plan_status=?, updated_at=?,

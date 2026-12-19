@@ -11,6 +11,7 @@ export function TodayPlanLevelEditor({ row, draft, edit, save, busy }: {
   row: Item; draft: Levels | null; edit: (draft: Levels | null) => void; save: Save; busy: boolean;
 }) {
   const plan = asPlan(row);
+  const pick_id = row.ai_pick_id;
   if (plan.book) {
     const { terms, checks } = plan.book;
     const main = terms.scenarios[terms.primary];
@@ -31,34 +32,46 @@ export function TodayPlanLevelEditor({ row, draft, edit, save, busy }: {
   if (row.tier === "ai_pending") {
     return <div className={css.formal}>
       <p>{row.note || "请核对入选依据，保留观察后可编辑价位。"}</p>
-      <button className={css.primary} disabled={busy} onClick={() => save({
-        kind: "decision", symbol: row.symbol, body: { decision: "confirm" },
+      <button className={css.primary} disabled={busy || !pick_id} onClick={() => pick_id && save({
+        kind: "decision", symbol: row.symbol, body: { decision: "confirm", pick_id },
       })}>保留观察</button>
-      <button disabled={busy} onClick={() => save({
-        kind: "decision", symbol: row.symbol, body: { decision: "dismiss" },
+      <button disabled={busy || !pick_id} onClick={() => pick_id && save({
+        kind: "decision", symbol: row.symbol, body: { decision: "dismiss", pick_id },
       })}>忽略候选</button>
     </div>;
   }
   // Only submit the edited fields. A note must not overwrite a trailing stop updated elsewhere.
   const values = { ...initialLevels(row), ...draft };
+  // Capture the version on the first keystroke and keep it through background refreshes.
+  const version = draft?.expected_version ?? row.watch_version;
+  const update = (patch: Levels) => {
+    if (!version) return;
+    const next = { ...draft, ...patch, expected_version: version };
+    if (next.planned_pct === (row.planned_pct ?? null)) delete next.planned_pct;
+    edit(Object.keys(next).length === 1 ? null : next);
+  };
   return (
     <form className={css.editor} onSubmit={async (e) => {
       e.preventDefault();
-      if (draft && await save({ kind: "levels", symbol: row.symbol, body: draft })) edit(null);
+      if (draft && version && await save({
+        kind: "levels", symbol: row.symbol, body: { ...draft, expected_version: version },
+      })) edit(null);
     }}>
       {fields.map(([field, title]) => <label key={field} data-level={field}>
         {title}
         <input type="number" inputMode="decimal" placeholder="—" disabled={busy}
           min={field === "planned_pct" ? 0 : 0.01} max={field === "planned_pct" ? 100 : 999999}
-          step={field === "planned_pct" ? 1 : "any"}
+          step={field === "planned_pct" && draft?.planned_pct !== undefined ? 1 : "any"}
           value={values[field] ?? ""}
-          onChange={(e) => edit({ ...draft, [field]: e.target.value === "" ? null : e.target.valueAsNumber })}/>
+          onChange={(e) => update({ [field]: e.target.value === "" ? null : e.target.valueAsNumber })}/>
       </label>)}
       <label className={css.note}>一句话逻辑
         <input value={values.note ?? ""} disabled={busy} maxLength={500} placeholder="写下关注理由或等待条件"
-          onChange={(e) => edit({ ...draft, note: e.target.value })} />
+          onChange={(e) => update({ note: e.target.value })} />
       </label>
-      <button className={css.primary} disabled={busy || !draft}>保存价位</button>
+      {draft && version !== row.watch_version
+        ? <button type="button" className={css.primary} onClick={() => edit(null)}>已变化，重读价位</button>
+        : <button className={css.primary} disabled={busy || !draft || !version}>保存价位</button>}
     </form>
   );
 }

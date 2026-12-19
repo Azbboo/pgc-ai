@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, Bell, ReceiptText } from "lucide-react";
 import { useState } from "react";
+import { cnSession } from "@/lib/domesticSession";
 import { stockIntent } from "@/lib/stockIntents";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { StockIntelTab } from "@/components/workstation/StockIntelTab";
@@ -40,6 +41,7 @@ export function TodayPlanDetailPane({ row, day, back, save, busy, tab, setTab }:
   const [draft, edit] = useState<Levels | null>(null);
   const values = row.book ? initialLevels(row) : { ...initialLevels(row), ...draft };
   const { symbol } = row;
+  const asOfDay = day < cnSession(new Date()).day ? day : undefined;
   const store = useTerminalStore.getState;
   const plan = asPlan(row);
   const enterWatch = () => {
@@ -90,7 +92,7 @@ export function TodayPlanDetailPane({ row, day, back, save, busy, tab, setTab }:
       <nav aria-label="个股详情切换" className={css.tabs}>
         {tabs.map((name, i) => <button key={name} aria-pressed={tab === i} onClick={() => setTab(i)}>{name}</button>)}
       </nav>
-      {tab === 0 && <PlanChart symbol={symbol} values={values} dirty={!!draft} />}
+      {tab === 0 && <PlanChart key={day} asOfDay={asOfDay} symbol={symbol} values={values} dirty={!!draft} />}
       {tab === 1 && <AuctionTrack row={row} day={day} />}
       {tab === 2 && <div className={css.intel}><StockIntelTab symbol={symbol}
         onAskIntelDiagnose={(question) => store().openFullWatch(symbol, { rightTab: "copilot", question })}/></div>}

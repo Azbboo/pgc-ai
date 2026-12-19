@@ -219,7 +219,7 @@ def quick_add(
 
 @_desk.patch("/{symbol}/levels")
 def update_levels(
-    symbol: str, body: desk.TodayPlanLevels, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
+    symbol: str, body: desk.TodayPlanEdit, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
 ) -> desk.TodayPlanMutationReceipt:
     return today.update_today_plan_levels(db, owner, symbol, body)
 
@@ -227,16 +227,20 @@ def update_levels(
 @_desk.delete("/{symbol}")
 def remove_today(
     symbol: str, archive_formal: bool = False,
+    formal_revisions: str | None = Query(
+        None, pattern=r"^[0-9a-f]{32}:[1-9][0-9]{0,18}(,[0-9a-f]{32}:[1-9][0-9]{0,18})*$",
+        description="确认归档的正式预案，按 计划编号:修订号 用逗号分隔",
+    ),
     owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db),
 ) -> desk.TodayPlanMutationReceipt:
-    return today.remove_today_plan(db, owner, symbol, archive_formal)
+    return today.remove_today_plan(db, owner, symbol, archive_formal, formal_revisions)
 
 
 @_desk.post("/{symbol}/ai-decision")
 def ai_decision(
     symbol: str, body: desk.TodayPlanDecision, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
 ) -> desk.TodayPlanMutationReceipt:
-    return today.resolve_ai_pending_today_plan(db, owner, symbol, body.decision)
+    return today.resolve_ai_pending_today_plan(db, owner, symbol, body.decision, body.pick_id)
 
 
 router.include_router(_desk)
