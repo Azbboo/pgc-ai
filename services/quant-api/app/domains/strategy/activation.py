@@ -39,7 +39,7 @@ def archive_active(db: DuckDBClient, now: datetime, *, strategy_id: str = "", ve
     field, key = ("version_id", version_id) if version_id else ("strategy_id", strategy_id)
     current = db.execute_returning_one(
         f"""UPDATE strategy_versions SET status='ARCHIVED' WHERE {field}=? AND status='ACTIVE'
-            RETURNING version_id, created_at, promoted_at, summary_json""", [key],
+            RETURNING version_id, strategy_id, params_json, created_at, promoted_at, summary_json""", [key],
     )
     if not current:
         return None

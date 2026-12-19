@@ -20,6 +20,7 @@ from app.domains.strategy.verification_service import (
     compute_shadow_forward_eval,
 )
 from app.engines.strategy_arena import get_strategy_track
+from app.engines.strategy_arena.evolution import RESCAN_DAYS, verification_history_days, verification_window
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
 from app.storage.duckdb_client import DuckDBClient
@@ -78,9 +79,11 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
 
     if shadow_versions:
         sessions = tracking.observations(db, latest_td)
+        active_by_sid = {v["strategy_id"]: v for v in active_versions}
         for version in shadow_versions:
+            current = active_by_sid.get(version["strategy_id"], {})
             version["summary"] = {
-                **version["summary"], "shadow_forward": tracking.shadow_verdict(sessions, version),
+                **version["summary"], "shadow_forward": tracking.shadow_verdict(sessions, version, current),
             }
 
     # Build top-level Agent executive reflection summary
@@ -156,10 +159,15 @@ def _rescan_or_enqueue_version(
             {"version_id": version_id, "force_rescan": force_rescan},
         )
         return True
-    bundle = load_market_history_bundle(db)
     versions = list_strategy_versions(db)
     ver_obj = next((v for v in versions if v["version_id"] == version_id), None)
-    if not ver_obj or not bundle.dates:
+    if not ver_obj:
+        raise ValueError("暂无可复核的行情或版本")
+    bundle = verification_window(
+        load_market_history_bundle(db, max_days=verification_history_days(), use_cache=False),
+        ver_obj["strategy_id"], RESCAN_DAYS,
+    )
+    if not bundle.dates:
         raise ValueError("暂无可复核的行情或版本")
     if ver_obj and bundle.dates:
         res = _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=force_rescan)
@@ -368,7 +376,7 @@ def rollback_strategy_version(
         if target["status"] == "SHADOW":
             history = tracking.observations(tx, datetime.now(tracking.CN).date().isoformat())
             if (current["version_id"] != target["parent_version_id"]
-                    or tracking.shadow_verdict(history, target)["verdict"] != "READY_TO_PROMOTE"):
+                    or tracking.shadow_verdict(history, target, current)["verdict"] != "READY_TO_PROMOTE"):
                 raise ValueError("影子版本尚未通过同一基础版本的收盘跟测")
             tx.execute(
                 """UPDATE strategy_evolution_proposals SET status='ADOPTED', resolved_at=?

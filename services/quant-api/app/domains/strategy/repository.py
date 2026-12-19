@@ -12,12 +12,13 @@ from typing import Any
 
 from app.domains.strategy import activation
 from app.domains.strategy.history_loader import _load_market_history_bundle_unlocked
+from app.domains.strategy.version_params import version_params
 from app.engines.strategy_arena import (
-    get_exit_profile,
+    AUCTION_STRATEGY_IDS,
     get_strategy_track,
     resolve_canonical_entry_price,
-    simulate_trade_exit_on_bundle,
 )
+from app.engines.strategy_arena.evolution import SCAN_HISTORY_DAYS
 from app.engines.strategy_arena.outcomes import entry_day
 from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.engines.strategy_arena_engine import (
@@ -227,7 +228,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
                 "version_tag": str(r["version_tag"]),
                 "parent_version_id": str(r.get("parent_version_id") or ""),
                 "status": str(r["status"]),
-                "params": _parse_json(r.get("params_json"), {}),
+                "params": version_params(r),
                 "summary": _parse_json(r.get("summary_json"), {}),
                 "change_note": str(r.get("change_note") or ""),
                 "created_at": str(r.get("created_at") or ""),
@@ -238,7 +239,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
 
 
 def load_market_history_bundle(
-    db: DuckDBClient, max_days: int = 60, use_cache: bool = True, *, initialize: bool = True,
+    db: DuckDBClient, max_days: int = SCAN_HISTORY_DAYS, use_cache: bool = True, *, initialize: bool = True,
     as_of: str | None = None,
 ) -> MarketHistoryBundle:
     """Load up to `max_days` trading days of quotes, limit-pools, market pulse, LHB & hot ranks into RAM.
@@ -385,7 +386,6 @@ def _persist_version_picks_and_outcomes(
         bounds,
     )
     now = datetime.now(UTC).replace(tzinfo=None)
-    profile = get_exit_profile(sid, version.get("version_tag"))
     outcome_batch = []
     entry_fix_batch = []
     combined_for_sim: list[dict[str, Any]] = []
@@ -394,31 +394,33 @@ def _persist_version_picks_and_outcomes(
         sym = str(sp["symbol"])
         stored_entry = safe_float(sp["entry_close"])
         f_obj = _parse_json(sp.get("factors_json"), {})
-        entry_mode = str(f_obj.get("entry_mode") or "") if isinstance(f_obj, dict) else ""
+        if not isinstance(f_obj, dict):
+            f_obj = {}
+        entry_mode = f_obj.get("entry_mode") or params.get("entry_mode") or (
+            "AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else ""
+        )
         entry_c = resolve_canonical_entry_price(
             bundle, sym, td, stored_entry, strategy_id=sid, entry_mode=entry_mode
         )
         sp["entry_mode"] = entry_mode
-        out = compute_pick_outcome(bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode)
+        out = compute_pick_outcome(
+            bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode, version_tag=version.get("version_tag"),
+        )
         opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
-        if opening or (entry_c > 0 and stored_entry > 0 and abs(entry_c - stored_entry) / max(stored_entry, 0.01) > 0.02):
-            if opening:
-                buy = entry_day(bundle, td, entry_mode)
-                entry_c = safe_float(out.get("canonical_entry_price"))
-                close = bundle.bars_by_sym.get(sym, {}).get(buy, {}).get("close") if entry_c else None
-                f_obj.update(entry_price=entry_c or None, close_price=close, t0_o2c_pct=out.get("t0_o2c_pct"))
-            sp["entry_close"] = round(entry_c, 4 if opening else 2)
-            entry_fix_batch.append((sp["entry_close"], json.dumps(f_obj, ensure_ascii=False), date.fromisoformat(td), vid, sym))
+        if opening:
+            buy = entry_day(bundle, td, entry_mode)
+            entry_c = safe_float(out.get("canonical_entry_price"))
+            close = bundle.bars_by_sym.get(sym, {}).get(buy, {}).get("close") if entry_c else None
+            f_obj.update(entry_price=entry_c or None, close_price=close, t0_o2c_pct=out.get("t0_o2c_pct"))
+        sp["entry_close"] = round(entry_c, 4 if opening else 2)
         nxt_d = date.fromisoformat(out["next_trade_date"]) if out.get("next_trade_date") else None
-        split_ret: float | None = None
-        exit_rsn = ""
-        if profile.mode == "split_trail" and entry_c > 0 and out["outcome_status"] != "UNBUYABLE":
-            ex = simulate_trade_exit_on_bundle(bundle, sym, td, entry_c, profile)
-            if ex is not None:
-                split_ret = safe_float(ex.get("net_ret_pct"), 0.0)
-                exit_rsn = str(ex.get("exit_reason") or "")
-            else:
-                out["outcome_status"] = "PENDING"
+        split_ret = out.get("split_trail_ret_pct")
+        exit_rsn = out.get("exit_reason", "")
+        f_obj["exit_trade_date"] = out.get("exit_trade_date")
+        factors = json.dumps(f_obj, ensure_ascii=False)
+        if sp["entry_close"] != stored_entry or factors != sp.get("factors_json"):
+            sp["factors_json"] = factors
+            entry_fix_batch.append((sp["entry_close"], factors, date.fromisoformat(td), vid, sym))
         outcome_batch.append(
             (
                 date.fromisoformat(td),

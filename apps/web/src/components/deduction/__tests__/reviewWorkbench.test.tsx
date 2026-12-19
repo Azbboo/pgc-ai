@@ -177,6 +177,7 @@ describe("复盘工作台", () => {
     } as UniversalKlineResponse);
     await button("推演").onClick();
     expect(kline).toHaveBeenCalledWith(first.symbol, "day", "6m", { adjust: "none" });
+    client.setQueryData(["signals/history", 45, "", "ALL", day], { summary, total: 3, items: [pending, winner, loser] });
     const dated = ledger(true);
     expect(dated.html).toContain("查看全窗口");
     expect(dated.html).not.toContain(">推演</button>");

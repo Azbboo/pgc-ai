@@ -4,7 +4,6 @@ from typing import Any
 
 from app.engines.call_auction.seal_state_machine import is_locked_yizi
 from app.engines.strategy_arena.models import AUCTION_STRATEGY_IDS, MarketHistoryBundle
-from app.engines.strategy_arena.stock_dna import limit_up_threshold
 from app.utils.math_safe import safe_float, safe_pct_change
 
 
@@ -18,20 +17,25 @@ def entry_day(bundle: MarketHistoryBundle, day: str, mode: str) -> str:
 def locked_entry(bundle: MarketHistoryBundle, sym: str, day: str, opening: bool) -> bool:
     bar = bundle.bars_by_sym.get(sym, {}).get(day, {})
     auc = bundle.auction_by_date.get(day, {}).get(sym, {})
-    threshold = limit_up_threshold(sym)
-    if opening:
-        seal = bundle.fd_frames_by_date.get(day, {}).get(sym, {}).get("ztwme_0925")
-        pct = safe_float(auc.get("auc_pct_chg"))
-        if auc.get("is_locked_yizi") or (pct >= threshold if threshold > 20 else is_locked_yizi(sym, pct, safe_float(seal))):
-            return True
-    prices = [safe_float(bar.get(k)) for k in ("open", "high", "low", "close")]
-    if prices[0] <= 0 or max(prices) != min(prices):
-        return False
-    prior = safe_float(bar.get("prev_close"))
+    ratio = safe_float(bar.get("qfq_ratio")) or 1.0
+    prior = safe_float(bar.get("raw_prev_close")) or round(safe_float(bar.get("prev_close")) / ratio, 2)
     idx = bundle.date_to_idx.get(day, 0)
     if prior <= 0 and idx:
-        prior = safe_float(bundle.bars_by_sym.get(sym, {}).get(bundle.dates[idx - 1], {}).get("close"))
-    return safe_float(bar.get("pct_chg")) >= threshold or safe_pct_change(prices[0], prior) >= threshold
+        prior = round(safe_float(bundle.bars_by_sym.get(sym, {}).get(bundle.dates[idx - 1], {}).get("close")) / ratio, 2)
+    price = safe_float(bar.get("raw_open")) or safe_float(bar.get("open")) / ratio
+    if opening:
+        seal = bundle.fd_frames_by_date.get(day, {}).get(sym, {}).get("ztwme_0925")
+        auction_price = safe_float(auc.get("m_price"))
+        if auction_price and is_locked_yizi(sym, safe_float(auc.get("auc_pct_chg")), price=auction_price, prior=prior):
+            return True
+        price = price or auction_price
+        if not price and auc.get("is_locked_yizi"):
+            return True
+        return is_locked_yizi(sym, safe_float(auc.get("auc_pct_chg")), safe_float(seal), price=price, prior=prior)
+    prices = [safe_float(bar.get(k)) for k in ("open", "high", "low", "close")]
+    return price > 0 and max(prices) == min(prices) and is_locked_yizi(
+        sym, safe_float(bar.get("pct_chg")), price=price, prior=prior,
+    )
 
 
 def resolve_canonical_entry_price(
@@ -99,6 +103,7 @@ def compute_pick_outcome(
     *,
     strategy_id: str = "",
     entry_mode: str = "",
+    version_tag: str | None = None,
 ) -> dict[str, Any]:
     """Compute strictly forward real T+1 / T+3 / T+5 / T+10 / T+20 performance on unified QFQ scale."""
     signal_day = trade_date
@@ -124,14 +129,13 @@ def compute_pick_outcome(
             t0_o2c_pct = round(safe_pct_change(safe_float(b0["close"]), t0_base, 0.0), 2)
 
     future_bars: list[tuple[str, dict[str, Any]]] = []
-    for i in range(d_idx + 1, min(len(bundle.dates), d_idx + 21)):
+    for i in range(d_idx + 1, len(bundle.dates)):
         td = bundle.dates[i]
         b = sym_bars.get(td)
         if b is not None and safe_float(b.get("close")) > 0:
             future_bars.append((td, b))
-
-    if entry_mode == "NEXT_OPEN" and (not future_bars or future_bars[0][0] != bundle.dates[d_idx + 1]):
-        return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": buy_px, "outcome_status": "PENDING"}
+            if len(future_bars) == 20:
+                break
     if not future_bars:
         return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": round(buy_px, 4 if opening else 2), "outcome_status": "PENDING"}
 
@@ -145,21 +149,28 @@ def compute_pick_outcome(
         or (t0_o2c_pct is not None and t0_o2c_pct <= -5.0 and next_close_pct < 0.0)
     )
 
+    from .exit_simulator import get_exit_profile, simulate_trade_exit_on_bundle
+
+    profile = get_exit_profile(strategy_id, version_tag)
+    if (opening or (strategy_id and profile.mode == "t1_close")) and nxt_td != bundle.dates[d_idx + 1]:
+        nxt_td = next_open_pct = next_high_pct = next_close_pct = None
+        is_big_noodle = False
+
     t3_slice = future_bars[:3]
-    t3_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t3_slice), 2) if len(t3_slice) >= 2 else None
+    t3_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t3_slice), 2) if len(t3_slice) >= 3 else None
     t3_close_pct = round(safe_pct_change(safe_float(t3_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t3_slice) >= 3 else None
 
     t5_slice = future_bars[:5]
-    t5_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t5_slice), 2) if len(t5_slice) >= 4 else None
+    t5_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t5_slice), 2) if len(t5_slice) >= 5 else None
     t5_close_pct = round(safe_pct_change(safe_float(t5_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t5_slice) >= 5 else None
 
     # ADR-007 T+10 / T+20 swing horizon & 20D max drawdown from entry
     t10_slice = future_bars[:10]
-    t10_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t10_slice), 2) if len(t10_slice) >= 8 else None
+    t10_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t10_slice), 2) if len(t10_slice) >= 10 else None
     t10_close_pct = round(safe_pct_change(safe_float(t10_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t10_slice) >= 10 else None
 
     t20_slice = future_bars[:20]
-    t20_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t20_slice), 2) if len(t20_slice) >= 15 else None
+    t20_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t20_slice), 2) if len(t20_slice) >= 20 else None
     t20_close_pct = round(safe_pct_change(safe_float(t20_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t20_slice) >= 20 else None
 
     peak_20 = buy_px
@@ -171,10 +182,19 @@ def compute_pick_outcome(
         if peak_20 > 0 and lo > 0:
             dd = max(0.0, (1.0 - lo / peak_20) * 100.0)
             max_dd_20 = max(max_dd_20, dd)
-    max_dd_20d_pct = round(max_dd_20, 2) if len(t20_slice) >= 3 else None
+    max_dd_20d_pct = round(max_dd_20, 2) if len(t20_slice) >= 20 else None
 
     status = "COMPLETE" if len(future_bars) >= 5 else "PARTIAL"
+    execution = {}
+    if opening or strategy_id:
+        mode = entry_mode or ("AUCTION_OPEN" if opening else "CLOSE")
+        ex = simulate_trade_exit_on_bundle(bundle, sym, signal_day, buy_px, profile, entry_mode=mode)
+        status = "COMPLETE" if ex else "PENDING"
+        if ex:
+            execution = dict(exit_trade_date=ex["exit_trade_date"], split_trail_ret_pct=ex["net_ret_pct"],
+                             exit_reason=ex["exit_reason"])
     return {
+        **execution,
         "next_trade_date": nxt_td,
         "canonical_entry_price": round(buy_px, 4 if opening else 2),
         "t0_o2c_pct": t0_o2c_pct,

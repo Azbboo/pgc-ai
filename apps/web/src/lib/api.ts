@@ -1,3 +1,4 @@
+import { dayIsValid } from "@/components/theme/discoveryRoute";
 import { saveMemberList } from "./memberChanges";
 import type { ApiPublicAuthConfigResponse, components as ApiContractComponents } from "@pgc-ai/api-contract";
 import { accountApi } from "./accountApi";
@@ -44,7 +45,6 @@ import type {
   VolumeScreenerItem,
   WatchlistPayload,
 } from "@/types/terminal";
-
 type ApiSchemas = ApiContractComponents["schemas"];
 export type AgentConfigContract = ApiSchemas["AgentConfigResponse"];
 export type LogoutContract = ApiSchemas["LogoutResponse"];
@@ -55,6 +55,11 @@ export type HealthContractResponse = ApiSchemas["HealthResponse"];
 export { API_BASE, ApiError, WS_BASE };
 export { resolveWsBase, resolveStreamBase } from "./httpClient";
 
+function setCutoff(qs: URLSearchParams, day?: string) {
+  if (day === undefined) return;
+  if (!dayIsValid(day) || day.startsWith("0000")) throw new Error("截止日期无效");
+  qs.set("as_of", day);
+}
 export const api = {
   health: () => request<HealthContractResponse>("/health"),
   rolling20d: (days = 120) => request<RollingDayPulse[]>(`/overview/rolling20d?days=${days}`),
@@ -421,12 +426,14 @@ export const api = {
     if (opts?.sector_level) qs.set("sector_level", opts.sector_level);
     return request<StrategyArenaPayload>(`/strategy/arena?${qs.toString()}`);
   },
-  strategyPerformance: (windowDays = 45, strategyId?: string) => {
+  strategyPerformance: (windowDays = 45, strategyId?: string, asOf?: string) => {
     const qs = new URLSearchParams({ window_days: String(windowDays) });
     if (strategyId) qs.set("strategy_id", strategyId);
+    setCutoff(qs, asOf);
     return request<StrategyPerformancePayload>(`/strategy/performance?${qs.toString()}`);
   },
   strategyHistory: (params?: {
+    as_of?: string;
     strategy_id?: string;
     stage_key?: string;
     outcome_filter?: string;
@@ -439,6 +446,7 @@ export const api = {
     if (params?.outcome_filter) qs.set("outcome_filter", params.outcome_filter);
     if (params?.days) qs.set("days", String(params.days));
     if (params?.limit) qs.set("limit", String(params.limit));
+    setCutoff(qs, params?.as_of);
     return request<{ total: number; summary?: StrategyHistorySummary; items: StrategyHistoryItem[] }>(
       `/strategy/history?${qs.toString()}`
     );

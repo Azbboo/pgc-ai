@@ -12,7 +12,6 @@ from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.connectors.meoz_flagship import fetch_auction_tick_evolution_batch
 from app.domains.auction.active_params import (
-    filter_auction_candidates_by_params,
     load_active_auction_params,
 )
 from app.domains.auction.calibration_service import get_latest_calibration_map
@@ -22,7 +21,6 @@ from app.domains.auction.sector_members_helper import (
 )
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.engines.call_auction import (
-    apply_tail_guard_to_candidate,
     build_8dim_stock_brief,
     compute_sector_strength_v3,
     eval_r03_leader_relay_auction,
@@ -37,6 +35,7 @@ from app.engines.call_auction import (
 )
 from app.engines.call_auction.dual_scorer import observation_only
 from app.engines.call_auction.strategies import rank_auction_candidates
+from app.engines.strategy_arena.selection import finalize_hunter_candidates
 from app.engines.unified_selection import evaluate_unified_batch
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import session_symbol
@@ -309,10 +308,6 @@ def run_matrix_computation(
         previous = prev_ctx.get(candidate["symbol"], {})
         candidate["dna"] = previous.get("dna", {})
         candidate["prev_sector_zt"] = previous.get("prev_sector_zt", 0)
-    hunter_buyable = filter_auction_candidates_by_params(
-        "auction_hunter", hunter_raw, active_auc_params.get("auction_hunter", {}),
-        emotion_stage=stage, has_theme_map=bool(sec_res.get("sym_themes")),
-    )
     auction_args = dict(
         sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage,
     )
@@ -329,7 +324,7 @@ def run_matrix_computation(
         auc_rows, **auction_args, index_regime=idx_regime, params=active_auc_params.get("r09_anti_nuke", {}),
     )
 
-    symbols = _tick_shortlist(r08, r03, hunter_buyable, r09)
+    symbols = _tick_shortlist(r08, r03, hunter_raw, r09)
     tick_features = _load_or_fetch_tick_features(
         db, cfg, td, symbols, persist_olap=is_frozen,
         fetch_live_ticks=effective_fetch_ticks, is_live_today=is_live_today,
@@ -337,7 +332,10 @@ def run_matrix_computation(
     r08 = rank_auction_candidates(r08, tick_features, 25)
     r03 = rank_auction_candidates(r03, tick_features, 20)
     r09 = rank_auction_candidates(r09, tick_features, 20)
-    hunter_buyable = [apply_tail_guard_to_candidate(r, tick_features.get(r["symbol"])) for r in hunter_buyable]
+    hunter_buyable = finalize_hunter_candidates(
+        hunter_raw, tick_features, active_auc_params.get("auction_hunter", {}),
+        emotion_stage=stage, has_theme_map=bool(sec_res.get("sym_themes")),
+    )
     merged: dict[str, dict[str, Any]] = {}
     for row in r08 + r03 + hunter_buyable + r09:
         sym, sid = row["symbol"], row["strategy_id"]

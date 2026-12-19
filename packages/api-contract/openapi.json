@@ -43422,6 +43422,22 @@
         "parameters": [
           {
             "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
             "name": "strategy_id",
             "required": false,
             "schema": {
@@ -44075,6 +44091,22 @@
       "get": {
         "operationId": "strategy_performance_api_v1_strategy_performance_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
           {
             "in": "query",
             "name": "window_days",

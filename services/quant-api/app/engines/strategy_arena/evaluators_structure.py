@@ -1,5 +1,6 @@
 """Confirmed daily structures, using only bars through the signal session."""
 
+from dataclasses import replace
 from typing import Any
 
 from app.utils.math_safe import safe_float, safe_pct_change
@@ -9,6 +10,7 @@ from .evaluators_trend import _make_trend_levels, _resolve_symbol_sector_info, i
 from .exit_simulator import get_exit_profile
 from .models import EvalContext, _compute_symbol_rolling_stats
 from .selection import daily_evidence, quality_note
+from .signal_prices import original, through_signal
 from .stock_dna import close_position
 
 Row = dict[str, Any]
@@ -65,6 +67,7 @@ def _evaluate(ctx: EvalContext, sid: str) -> list[Row]:
     max_box_ratio = 1 + safe_float(p.get("max_box_amp_pct"), 20) / 100
     picks = []
     for bar in ctx.day_bars:
+        bar = original(bar)
         sym = bar["symbol"]
         c, amt = safe_float(bar.get("close")), safe_float(bar.get("amount_yi"))
         if c <= safe_float(bar.get("open")) or amt < p["min_amount_yi"] or bar.get("is_volume_projected"):
@@ -80,13 +83,18 @@ def _evaluate(ctx: EvalContext, sid: str) -> list[Row]:
         bars = [history[d] for d in bundle.dates[:ctx.date_idx + 1] if d in history]
         if len(bars) < 22 or td not in history:
             continue
-        base = safe_float(bars[-11].get("close"))
+        prefix = through_signal(bars)
+        base = safe_float(prefix[-11].get("close"))
         if base <= 0 or (c / base - 1) * 100 >= min(65, p["max_gain_10d_pct"]):
             continue
-        signal = evaluate_chan_buy_signal(bars) if chan else breakout_pullback(bars, max_box_ratio=max_box_ratio)
+        signal = evaluate_chan_buy_signal(prefix) if chan else breakout_pullback(prefix, max_box_ratio=max_box_ratio)
         if not signal:
             continue
-        stats = _compute_symbol_rolling_stats(bundle, sym, ctx.date_idx)
+        view = bundle
+        if prefix is not bars:
+            days = (d for d in bundle.dates[:ctx.date_idx + 1] if d in history)
+            view = replace(bundle, bars_by_sym={sym: dict(zip(days, prefix, strict=True))})
+        stats = _compute_symbol_rolling_stats(view, sym, ctx.date_idx)
         ma10, ma20 = stats["ma10"], stats["ma20"]
         if chan and c < ma20 * 0.99:
             continue

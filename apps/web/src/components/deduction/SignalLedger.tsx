@@ -26,17 +26,18 @@ export function SignalLedger({ switcher, day, historical, onSelectStock, onAddTo
   const [strategy, setStrategy] = useSheetField("signals/focus", "");
   const [outcome, setOutcome] = useSheetField("signals/outcome", "ALL");
   const [date, setDate] = useSheetField("signals/date/" + day + "/" + historical, historical ? day : "");
+  const asOf = historical ? day : undefined;
   const performance = useQuery({
-    ...performanceQuery(days),
+    ...performanceQuery(days, asOf),
     ...queryPolicy,
-    placeholderData: keepPreviousData,
+    placeholderData: historical ? undefined : keepPreviousData,
   });
   const history = useQuery({
     ...queryPolicy,
-    placeholderData: keepPreviousData,
-    queryKey: ["signals/history", days, strategy, outcome],
+    placeholderData: historical ? undefined : keepPreviousData,
+    queryKey: ["signals/history", days, strategy, outcome, ...(asOf ? [asOf] : [])],
     queryFn: () => api.strategyHistory({
-      days, strategy_id: strategy || "ALL", outcome_filter: outcome, limit: 300,
+      days, as_of: asOf, strategy_id: strategy || "ALL", outcome_filter: outcome, limit: 300,
     }),
   });
   const busy = performance.isFetching || history.isFetching;
@@ -57,7 +58,7 @@ export function SignalLedger({ switcher, day, historical, onSelectStock, onAddTo
             <button className="font-mono-num tabular-nums" key={n} aria-pressed={days === n} onClick={() => setDays(n)}>近{n}日</button>
           ))}
         </div>
-        <div className={css.group} role="group" aria-label="按次日收盘及大面标记筛选" title="按次日收盘涨跌筛选，大面包含策略标记或次日收跌至少4%">
+        <div className={css.group} role="group" aria-label="按平仓净收益筛选" title="按平仓净收益筛选，大面指平仓净亏至少4%">
           {outcomes.map(([value, label]) => (
             <button key={value} aria-pressed={outcome === value} onClick={() => setOutcome(value)}>{label}</button>
           ))}

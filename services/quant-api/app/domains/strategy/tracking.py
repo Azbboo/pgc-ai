@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.domains.market import sessions
+from app.domains.strategy.version_params import comparable, version_params
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
     EMOTION_LABEL_MAP,
@@ -147,7 +148,7 @@ def _next(before: str) -> str | None:
 
 
 def _horizon(sid: str, version: Row) -> int:
-    if (version.get("params") or {}).get("entry_mode") == "NEXT_OPEN":
+    if version_params(version).get("entry_mode") == "NEXT_OPEN":
         return 2
     return 10 if get_strategy_track(sid) == "TREND_ROTATION" else 1
 
@@ -302,16 +303,18 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
     return True
 
 
-def shadow_verdict(history: list[Row], version: Row) -> Row:
+def shadow_verdict(history: list[Row], version: Row, current: Row | None = None) -> Row:
     """Only compare signals captured against the exact active parent on shared sessions."""
     vid, sid = version["version_id"], version["strategy_id"]
     horizon = _horizon(sid, version)
+    if current is not None and not comparable(version, current):
+        history = []
     paired: list[tuple[str, float, float]] = []
     samples = 0
     for i, session in enumerate(history):
         if session.get("shadows", {}).get(vid) != sid:
             continue
-        if session["versions"][sid]["version_id"] != version["parent_version_id"]:
+        if not comparable(version, session.get("versions", {}).get(sid, {})):
             continue
         future = history[i + 1 : i + 1 + horizon]
         if len(future) < horizon:

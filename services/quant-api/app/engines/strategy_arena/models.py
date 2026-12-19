@@ -88,6 +88,9 @@ class MarketHistoryBundle:
     # Only synthetic day entries. Keep native inputs for strategies using observed data.
     intraday_fallbacks: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
+    # None preserves manually assembled bundles. An empty loaded mapping means no auction themes.
+    auction_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] | None = None
+
     @property
     def evaluation_dates(self) -> list[str]:
         """Keep indicator warmup in dates while limiting scored observations and validation splits."""

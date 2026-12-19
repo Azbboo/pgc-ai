@@ -1,0 +1,83 @@
+"""Price scales for historical decisions, independent of the settlement horizon."""
+import math
+from typing import Any
+
+from app.utils.math_safe import safe_float, safe_pct_change
+
+Bar = dict[str, Any]
+PRICE_FIELDS = ("open", "high", "low", "close", "prev_close")
+
+
+def step_split_ratio(
+    prev_bar: dict[str, Any],
+    cur_bar: dict[str, Any],
+) -> float:
+    """Compute exact single-step split/ex-dividend multiplier mapping `prev_bar` onto `cur_bar`'s scale.
+
+    Uses exchange-published `cur_bar.prev_close / prev_bar.raw_close` first (which is immune to
+    missing `stock_adj_factors`, default `1.0` placeholders, and BSE `920xxx` adj_factor cliffs).
+    Falls back to `adj_factor` ratio only when `prev_close` is unavailable AND `adj_factor` is
+    present on both bars and cross-checks cleanly against `cur_bar.pct_chg`.
+    """
+    prev_c = safe_float(prev_bar.get("raw_close"), safe_float(prev_bar.get("close"), 0.0))
+    cur_c = safe_float(cur_bar.get("raw_close"), safe_float(cur_bar.get("close"), 0.0))
+    cur_pc = safe_float(cur_bar.get("raw_prev_close"), safe_float(cur_bar.get("prev_close"), 0.0))
+    cur_pct = safe_float(cur_bar.get("pct_chg"), 0.0)
+
+    if prev_c > 0.0 and cur_pc > 0.0:
+        ratio = cur_pc / prev_c
+        if 0.05 <= ratio <= 5.0 and math.isfinite(ratio):
+            # Cross-verify `cur_pc` is genuinely today's ex-rights reference price via `pct_chg`
+            if cur_c > 0.0 and cur_pct != 0.0:
+                implied_pct = ((cur_c - cur_pc) / cur_pc) * 100.0
+                if abs(implied_pct - cur_pct) <= 2.5:
+                    return 1.0 if abs(ratio - 1.0) <= 1e-4 else ratio
+            elif abs(ratio - 1.0) <= 0.65:
+                return 1.0 if abs(ratio - 1.0) <= 1e-4 else ratio
+
+    # Fallback: use explicit `stock_adj_factors` only if both days have non-missing positive factors
+    # and the resulting return matches `cur_bar.pct_chg` (rejects BSE 920xxx cliff resets).
+    f_prev = safe_float(prev_bar.get("adj_factor"), 0.0)
+    f_cur = safe_float(cur_bar.get("adj_factor"), 0.0)
+    if f_prev > 0.0 and f_cur > 0.0 and prev_c > 0.0 and cur_c > 0.0:
+        ratio = f_prev / f_cur
+        if 0.05 <= ratio <= 5.0 and math.isfinite(ratio) and abs(ratio - 1.0) > 1e-4:
+            implied_pct = ((cur_c - prev_c * ratio) / (prev_c * ratio)) * 100.0
+            if abs(implied_pct - cur_pct) <= 2.5:
+                return ratio
+
+    return 1.0
+
+
+def original(bar: Bar) -> Bar:
+    if "raw_open" not in bar or bar.get("qfq_ratio", 1.) == 1.:
+        return bar
+    return {**bar, **{k: bar["raw_" + k] for k in PRICE_FIELDS}, "qfq_ratio": 1.}
+
+
+def through_signal(bars: list[Bar]) -> list[Bar]:
+    """Only compound ex-rights steps between adjacent observed bars in this prefix."""
+    if not bars or original(bars[-1]) is bars[-1]:
+        return bars
+    result = []
+    scale = 1.
+    for i in range(len(bars)-1, -1, -1):
+        bar = original(bars[i])
+        if i + 1 < len(bars):
+            scale *= step_split_ratio(bar, bars[i+1])
+        if scale != 1.:
+            bar = {**bar, **{k: safe_float(bar.get(k)) * scale for k in PRICE_FIELDS}, "qfq_ratio": scale}
+        result.append(bar)
+    return result[::-1]
+
+
+def prior_return_10d(history: dict[str, Bar], days: list[str]) -> float | None:
+    """Eleven market sessions ending yesterday. A suspension adds no quote or return."""
+    bars = [history[d] for d in days[-11:] if d in history and safe_float(history[d].get("close")) > 0]
+    if len(bars) < 2:
+        return None
+    start = safe_float(bars[0].get("raw_close", bars[0]["close"]))
+    for earlier, later in zip(bars, bars[1:], strict=False):
+        start *= step_split_ratio(earlier, later)
+    end = safe_float(bars[-1].get("raw_close", bars[-1]["close"]))
+    return round(safe_pct_change(end, start), 2) if start > 0 else None

@@ -144,7 +144,8 @@ def _enrich_base_fields(
         "sector_score": sector_score,
         "peer_rank": peer_rank,
         "circ_mv_yi": round(circ_mv_yi, 1),
-        "is_locked_yizi": is_locked_yizi(sym, auc_pct, s25),
+        "is_locked_yizi": is_locked_yizi(sym, auc_pct, s25, price=safe_float(row.get("m_price")),
+                                          prior=safe_float(row.get("prev_close"))),
     }
 
 
@@ -179,8 +180,6 @@ def score_auction_hunter_candidates(
             bellwethers.append({**item, "strategy_id": "auction_hunter", "hunter_score": 90.0, "hunter_grade": "A"})
             continue
 
-        if item["auc_amt"] > 0 and item["auc_amt"] < 1.5e7:
-            continue
         if has_val and item["circ_mv_yi"] > 0 and item["circ_mv_yi"] < 25.0:
             continue
         if enforce_net and item["auc_net"] <= -5_000_000.0:
@@ -197,8 +196,6 @@ def score_auction_hunter_candidates(
         obp_adj = _momentum(item)
         liq_b = _liquidity_commitment_bonus(item["auc_amt"])
         total = int(clamp(ps + vs + ss + sc + obp_adj + liq_b, 0, 100))
-        if total < 64:
-            continue
 
         grade = "S" if total >= 95 else ("A" if total >= 70 else "B")
         buyable.append(
@@ -217,7 +214,7 @@ def score_auction_hunter_candidates(
     _apply_tail_features(buyable, tick_features_map)
     buyable.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["hunter_score"], -x["sector_score"], -x["auc_amt"]))
     bellwethers.sort(key=lambda x: (-x["ztwme_0925"], -x["sector_score"], -x["auc_pct_chg"]))
-    return buyable[:30], bellwethers[:15]
+    return buyable, bellwethers[:15]
 
 
 def _legacy_score(
@@ -297,7 +294,7 @@ def _auction_candidates(
     for row in rows:
         sym = str(row.get("symbol") or "").upper()
         prev = prev_ctx.get(sym)
-        if not prev:
+        if not prev or (relay and prev.get("ret_10d") is None):
             continue
         name = str(row.get("name") or prev.get("name") or "")
         if "ST" in name.upper() or "退" in name:
@@ -347,8 +344,6 @@ def _auction_candidates(
         )
         scale = (limit_up_threshold(sym) + 0.5) / 10
         norm = safe_float(row.get("auc_pct_chg")) / scale
-        if scale == 3:
-            item["is_locked_yizi"] = item["auc_pct_chg"] >= limit_up_threshold(sym)
         if not p.get("min_norm_auc", norm) <= norm <= p.get("max_norm_auc", norm) or item["is_locked_yizi"]:
             continue
         mv = safe_float((valuation_map.get(sym) or {}).get("circ_mv_yi"))

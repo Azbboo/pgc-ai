@@ -18,12 +18,12 @@ const exitLabels: Record<string, string> = {
 };
 
 function awaitingEntry(item: StrategyHistoryItem) {
-  return item.outcome_status === "UNBUYABLE" || (item.entry_mode === "NEXT_OPEN" && !(item.entry_close > 0));
+  return item.outcome_status === "UNBUYABLE" || (item.entry_mode === "NEXT_OPEN" && !((item.entry_close ?? 0) > 0));
 }
 
 function fmtOptPct(item: StrategyHistoryItem, val: number | null | undefined) {
   if (awaitingEntry(item)) return "—";
-  if (val === null || val === undefined || !Number.isFinite(val)) return "待次日";
+  if (val === null || val === undefined || !Number.isFinite(val)) return "—";
   return fmtPct(val);
 }
 
@@ -47,7 +47,7 @@ const OUTCOME_FILTERS: Array<{
 }> = [
   { id: "ALL", label: "全部" },
   { id: "BIG_MEAT", label: "吃大肉(≥3%)" },
-  { id: "WIN", label: "次日收红" },
+  { id: "WIN", label: "平仓盈利" },
   { id: "NOODLE", label: "吃面复盘" },
 ];
 
@@ -77,7 +77,7 @@ export function StrategyHistoryTable({
   const nextOpen = history.some((it) => it.entry_mode === "NEXT_OPEN");
   const showAuctionCols = Boolean(nextOpen || historySummary?.is_auction || focusedMeta?.is_auction_strategy);
   const showSplitCol = Boolean(
-    isSplitTrail || history.some((x) => x.split_trail_ret_pct !== null && x.split_trail_ret_pct !== undefined)
+    isSplitTrail || showAuctionCols || history.some((x) => x.primary_pct !== undefined || x.is_auction || x.split_trail_ret_pct != null)
   );
 
   const stats = useMemo(() => {
@@ -87,30 +87,29 @@ export function StrategyHistoryTable({
         shown: history.length,
         verified: historySummary.verified,
         winRate: historySummary.win_rate,
-        avgNext: historySummary.avg_close_pct,
         avgPrimary: historySummary.avg_primary_pct,
         noodles: historySummary.noodles,
       };
     }
-    const verified = history.filter(
-      (x) => x.next_close_pct !== null && x.next_close_pct !== undefined && Number.isFinite(x.next_close_pct)
-    );
+    const primary = (x: StrategyHistoryItem) => {
+      if (awaitingEntry(x) || x.outcome_status === "PENDING") return null;
+      if (x.primary_pct !== undefined) return x.primary_pct;
+      if (isSplitTrail || x.is_auction || x.entry_mode === "NEXT_OPEN" || x.entry_mode === "AUCTION_OPEN") {
+        return x.split_trail_ret_pct;
+      }
+      return x.split_trail_ret_pct ?? x.next_close_pct;
+    };
+    const verified = history.filter((x) => Number.isFinite(primary(x)));
     const n = verified.length;
-    const primaryVals = verified.map((x) =>
-      isSplitTrail && x.split_trail_ret_pct !== null && x.split_trail_ret_pct !== undefined
-        ? x.split_trail_ret_pct
-        : (x.next_close_pct ?? 0)
-    );
+    const primaryVals = verified.map((x) => primary(x) ?? 0);
     const wins = primaryVals.filter((v) => v > 0).length;
-    const noodles = verified.filter((x) => x.is_big_noodle).length;
-    const avgNext = n > 0 ? verified.reduce((s, x) => s + (x.next_close_pct ?? 0), 0) / n : 0;
+    const noodles = primaryVals.filter((v) => v <= -4).length;
     const avgPrimary = n > 0 ? primaryVals.reduce((s, v) => s + v, 0) / n : 0;
     return {
       total: history.length,
       shown: history.length,
       verified: n,
       winRate: n > 0 ? (wins / n) * 100 : 0,
-      avgNext,
       avgPrimary,
       noodles,
     };
@@ -153,12 +152,12 @@ export function StrategyHistoryTable({
             {stats.verified > 0 && (
               <>
                 {" · "}
-                {isSplitTrail ? "策略平仓胜率" : showAuctionCols ? "次日兑现胜率" : "次日胜率"}{" "}
+                {showSplitCol ? "策略平仓胜率" : "次日胜率"}{" "}
                 <b className="text-ink1">{stats.winRate.toFixed(0)}%</b>
                 {" · "}
-                {isSplitTrail ? "平仓均益" : showAuctionCols ? "次日兑现均益" : "次日均益"}{" "}
-                <b className={pctTone(isSplitTrail ? stats.avgPrimary : stats.avgNext)}>
-                  {fmtPct(isSplitTrail ? stats.avgPrimary : stats.avgNext)}
+                {showSplitCol ? "平仓均益" : "次日均益"}{" "}
+                <b className={pctTone(stats.avgPrimary)}>
+                  {fmtPct(stats.avgPrimary)}
                 </b>
                 {stats.noodles > 0 && (
                   <>
@@ -224,7 +223,7 @@ export function StrategyHistoryTable({
               <th className="px-2.5 py-2 text-right font-medium">买后次日开盘</th>
               <th className="px-2.5 py-2 text-right font-medium">买后次日冲高</th>
               <th className="px-2.5 py-2 text-right font-medium">
-                {showAuctionCols ? "次日兑现" : "次日收盘"}
+                次日收盘
               </th>
               {showSplitCol && <th className="px-2.5 py-2 text-right font-medium">策略平仓</th>}
               <th className="px-2.5 py-2 text-right font-medium">3日收盘</th>
@@ -285,7 +284,7 @@ export function StrategyHistoryTable({
                       {it.name}
                     </button>
                     <span className="font-mono-num tabular-nums ml-1.5 text-[10px] text-ink2">
-                      {it.outcome_status === "UNBUYABLE" ? "一字涨停未成交" : it.entry_close > 0 ? fmtPrice(it.entry_close) : "待开盘"}
+                      {it.outcome_status === "UNBUYABLE" ? "一字涨停未成交" : it.entry_close && it.entry_close > 0 ? fmtPrice(it.entry_close) : "待开盘"}
                     </span>
                     {it.entry_mode === "NEXT_OPEN" && (
                       <span className="ml-1 text-[10px] text-ink2" title="榜单公布后次日开盘买入，买后次日才可卖出">
@@ -305,7 +304,7 @@ export function StrategyHistoryTable({
                         {it.grade}
                       </span>
                     )}
-                    {it.is_big_noodle && <ShieldAlert className="ml-1 inline h-3 w-3 text-down" />}
+                    {(it.primary_pct ?? it.split_trail_ret_pct ?? 0) <= -4 && <ShieldAlert className="ml-1 inline h-3 w-3 text-down" />}
                   </td>
                   {showAuctionCols && (
                     <td data-label="买日溢价" className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t0_o2c_pct)}`}>
@@ -322,7 +321,7 @@ export function StrategyHistoryTable({
                   >
                     {fmtOptPct(it, it.next_high_pct)}
                   </td>
-                  <td data-label={showAuctionCols ? "次日兑现" : "次日收盘"}
+                  <td data-label="次日收盘"
                     className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-bold ${pctTone(
                       it.next_close_pct
                     )}`}
@@ -334,11 +333,12 @@ export function StrategyHistoryTable({
                       className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-bold ${pctTone(
                         it.split_trail_ret_pct
                       )}`}
-                      title={exitLabels[it.exit_reason ?? ""] ?? "波段分批止盈平仓收益"}
+                      title={exitLabels[it.exit_reason ?? ""] ?? "扣除交易费用后的平仓收益"}
                     >
                       {it.split_trail_ret_pct !== null && it.split_trail_ret_pct !== undefined
                         ? fmtPct(it.split_trail_ret_pct)
-                        : "--"}
+                        : awaitingEntry(it) ? "—" : "待平仓"}
+                      {it.exit_trade_date && <span className="block text-[10px] text-ink2">{it.exit_trade_date}</span>}
                     </td>
                   )}
                   <td data-label="3日收盘" className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t3_close_pct)}`}>

@@ -83,13 +83,17 @@ def build_strict_strokes(merged: Sequence[Bar], fractals: Sequence[Bar]) -> list
     ]
 
 
-def detect_pivots(strokes: Sequence[Bar]) -> list[Bar]:
+def detect_pivots(strokes: Sequence[Bar], *, include_confirmation: bool = False) -> list[Bar]:
+    """An overlap ending on the open stroke can still move until another stroke follows."""
     pivots = []
     for i in range(2, len(strokes)):
         run = strokes[i - 2:i + 1]
         zd, zg = max(s["low"] for s in run), min(s["high"] for s in run)
         if zd < zg:
-            pivots.append(dict(zd=zd, zg=zg, end_stroke=i))
+            pivot = dict(zd=zd, zg=zg, end_stroke=i)
+            if include_confirmation:
+                pivot["is_confirmed"] = i < len(strokes) - 1
+            pivots.append(pivot)
     return pivots
 
 

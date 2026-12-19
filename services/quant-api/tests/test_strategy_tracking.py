@@ -8,7 +8,7 @@ from app.config import DEFAULT_SCHEMA_PATH
 from app.domains.strategy import lifecycle_service, tracking
 from app.domains.strategy.query_service import get_strategy_arena_payload
 from app.domains.strategy.repository import clear_bundle_cache, ensure_default_strategy_versions
-from app.engines.strategy_arena import BUILTIN_UPGRADES
+from app.engines.strategy_arena import BUILTIN_UPGRADES, STRATEGY_BY_ID
 from app.storage.duckdb_client import DuckDBClient
 
 SID = "vol_breakout"
@@ -31,7 +31,7 @@ def observations(n, change=0.97):
     for _ in range(n):
         batch.append({
             "day": str(day), "stage": "start",
-            "versions": {SID: {"version_id": VERSION, "guard": {"level": "pending"}}},
+            "versions": {SID: {"version_id": VERSION, "params": STRATEGY_BY_ID[SID]["default_params"], "guard": {"level": "pending"}}},
             "signals": {SID: ["a", "b", "c", "d"], SHADOW: ["e", "f", "g", "h"]},
             "shadows": {SHADOW: SID},
             "changes": {s: change if s in "abcd" else 1.02 for s in "abcdefgh"},
@@ -95,7 +95,8 @@ def test_worker_ignores_partial_input_and_replay_cannot_see_later_data(db, monke
 
 
 def test_shadow_cannot_graduate_from_hindsight_or_without_comparable_parent(db):
-    version = {"strategy_id": SID, "version_id": SHADOW, "parent_version_id": VERSION}
+    version = {"strategy_id": SID, "version_id": SHADOW, "parent_version_id": VERSION,
+               "params": STRATEGY_BY_ID[SID]["default_params"]}
     data = observations(6)
     assert tracking.shadow_verdict(data, version)["verdict"] == "READY_TO_PROMOTE"
     assert tracking.shadow_verdict(data[:-1], version)["verdict"] == "COLLECTING"

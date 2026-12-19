@@ -41,8 +41,21 @@ it("keeps the opening status separate from returns on unfilled orders", () => {
 it("labels every return on a narrow history row and keeps the actual opening price", () => {
   const html = render({ ...signal, entry_close: 12.35, t0_o2c_pct: 1.5, next_close_pct: 2.35 });
   expect(html).toContain('data-label="买日溢价"');
-  expect(html).toContain('data-label="次日兑现"');
+  expect(html).toContain('data-label="次日收盘"');
   expect(html).toContain("12.35");
   expect(html).toContain("2.35%");
   expect(html).not.toContain("待开盘");
+});
+
+it("separates the locked observation from the actual net sale on resumption", () => {
+  const waiting = render({ ...signal, entry_close: 10.2, next_close_pct: -7.35 });
+  expect(waiting).toContain("待平仓");
+  expect(waiting).not.toContain("平仓胜率");
+  const sold = render({ ...signal, entry_close: 10.2, next_close_pct: -7.35, is_big_noodle: true, outcome_status: "COMPLETE",
+    exit_trade_date: "2026-12-23", split_trail_ret_pct: -2.25, primary_pct: -2.25 });
+  expect(sold).toContain("平仓胜率");
+  expect(sold).toContain("2026-12-23");
+  expect(sold).toContain("-2.25%");
+  expect(sold).toContain("平仓盈利");
+  expect(sold).not.toMatch(/次日兑现|待次日|待平仓|大面|次日收红/);
 });

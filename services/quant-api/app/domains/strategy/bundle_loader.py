@@ -20,49 +20,9 @@ from app.domains.market.sessions import session_day
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.engines.strategy_arena.as_of import Revisions
+from app.engines.strategy_arena.signal_prices import step_split_ratio
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
-
-
-def _derive_step_split_ratio(
-    prev_bar: dict[str, Any],
-    cur_bar: dict[str, Any],
-) -> float:
-    """Compute exact single-step split/ex-dividend multiplier mapping `prev_bar` onto `cur_bar`'s scale.
-
-    Uses exchange-published `cur_bar.prev_close / prev_bar.raw_close` first (which is immune to
-    missing `stock_adj_factors`, default `1.0` placeholders, and BSE `920xxx` adj_factor cliffs).
-    Falls back to `adj_factor` ratio only when `prev_close` is unavailable AND `adj_factor` is
-    present on both bars and cross-checks cleanly against `cur_bar.pct_chg`.
-    """
-    prev_c = safe_float(prev_bar.get("raw_close"), safe_float(prev_bar.get("close"), 0.0))
-    cur_c = safe_float(cur_bar.get("raw_close"), safe_float(cur_bar.get("close"), 0.0))
-    cur_pc = safe_float(cur_bar.get("raw_prev_close"), safe_float(cur_bar.get("prev_close"), 0.0))
-    cur_pct = safe_float(cur_bar.get("pct_chg"), 0.0)
-
-    if prev_c > 0.0 and cur_pc > 0.0:
-        ratio = cur_pc / prev_c
-        if 0.05 <= ratio <= 5.0 and math.isfinite(ratio):
-            # Cross-verify `cur_pc` is genuinely today's ex-rights reference price via `pct_chg`
-            if cur_c > 0.0 and cur_pct != 0.0:
-                implied_pct = ((cur_c - cur_pc) / cur_pc) * 100.0
-                if abs(implied_pct - cur_pct) <= 2.5:
-                    return 1.0 if abs(ratio - 1.0) <= 1e-4 else ratio
-            elif abs(ratio - 1.0) <= 0.65:
-                return 1.0 if abs(ratio - 1.0) <= 1e-4 else ratio
-
-    # Fallback: use explicit `stock_adj_factors` only if both days have non-missing positive factors
-    # and the resulting return matches `cur_bar.pct_chg` (rejects BSE 920xxx cliff resets).
-    f_prev = safe_float(prev_bar.get("adj_factor"), 0.0)
-    f_cur = safe_float(cur_bar.get("adj_factor"), 0.0)
-    if f_prev > 0.0 and f_cur > 0.0 and prev_c > 0.0 and cur_c > 0.0:
-        ratio = f_prev / f_cur
-        if 0.05 <= ratio <= 5.0 and math.isfinite(ratio) and abs(ratio - 1.0) > 1e-4:
-            implied_pct = ((cur_c - prev_c * ratio) / (prev_c * ratio)) * 100.0
-            if abs(implied_pct - cur_pct) <= 2.5:
-                return ratio
-
-    return 1.0
 
 
 def apply_dynamic_qfq_to_bars(
@@ -96,7 +56,7 @@ def apply_dynamic_qfq_to_bars(
         n = len(ordered_tds)
         qfq_mults = [1.0] * n
         for i in range(n - 2, -1, -1):
-            step_r = _derive_step_split_ratio(td_map[ordered_tds[i]], td_map[ordered_tds[i + 1]])
+            step_r = step_split_ratio(td_map[ordered_tds[i]], td_map[ordered_tds[i + 1]])
             m = qfq_mults[i + 1] * step_r
             if not math.isfinite(m) or m <= 0.0:
                 m = qfq_mults[i + 1]
@@ -108,7 +68,7 @@ def apply_dynamic_qfq_to_bars(
         adjusted_syms += 1
         for td, ratio in zip(ordered_tds, qfq_mults, strict=False):
             bar = td_map[td]
-            bar["qfq_ratio"] = round(ratio, 8)
+            bar["qfq_ratio"] = ratio
             if abs(ratio - 1.0) <= 1e-6:
                 continue
             for col, raw_col in (
@@ -120,7 +80,7 @@ def apply_dynamic_qfq_to_bars(
             ):
                 v = safe_float(bar.get(raw_col), 0.0)
                 if v > 0.0:
-                    bar[col] = round(v * ratio, 4)
+                    bar[col] = v * ratio
     return adjusted_syms
 
 

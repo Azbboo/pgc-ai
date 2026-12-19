@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -108,17 +109,30 @@ def strategy_arena(
     )
 
 
+def _as_of(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        if date.fromisoformat(value).isoformat() == value:
+            return value
+    except ValueError:
+        pass
+    raise HTTPException(422, "截止日须为有效的年、月、日，以短横线分隔")
+
+
 @router.get("/performance")
 def strategy_performance(
+    as_of: str | None = None,
     window_days: int = Query(default=45, ge=10, le=65),
     strategy_id: str | None = Query(default=None, max_length=32),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return get_strategy_performance_payload(db, window_days=window_days, strategy_id=strategy_id)
+    return get_strategy_performance_payload(db, window_days=window_days, strategy_id=strategy_id, as_of=_as_of(as_of))
 
 
 @router.get("/history")
 def strategy_history(
+    as_of: str | None = None,
     strategy_id: str | None = Query(default="ALL", max_length=32),
     stage_key: str | None = Query(default="ALL", max_length=16),
     outcome_filter: str = Query(default="ALL", max_length=16),
@@ -131,6 +145,7 @@ def strategy_history(
         strategy_id=strategy_id,
         stage_key=stage_key,
         outcome_filter=outcome_filter,
+        as_of=_as_of(as_of),
         days=days,
         limit=limit,
     )

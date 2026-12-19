@@ -377,7 +377,9 @@ export interface StrategyHistoryItem {
   rank_idx: number;
   score: number;
   grade: string;
-  entry_close: number;
+  entry_close: number | null;
+  exit_trade_date?: string | null;
+  primary_pct?: number | null;
   entry_mode?: "CLOSE" | "AUCTION_OPEN" | "NEXT_OPEN" | string;
   is_auction?: boolean;
   t0_o2c_pct?: number | null;

@@ -260,6 +260,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
           />
         ) : mode === "evolution" ? (
           <StrategyEvolutionPanel
+            asOf={day || undefined}
             poolToggle={poolToggle}
             initialFocusStrategy={evolutionFocusStrategy}
             currentEmotionStage={arena?.emotion?.stage_key ?? null}

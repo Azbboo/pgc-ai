@@ -214,25 +214,43 @@ def _load_market_history_bundle_unlocked(
                     if pair not in seen_sym_th.setdefault((td, sym), set()):
                         seen_sym_th[(td, sym)].add(pair)
                         symbol_themes_by_date.setdefault(td, {}).setdefault(sym, []).append(pair)
+    auction_themes: dict[str, dict[str, list[tuple[str, str]]]] = {}
     kpl_rows = db.fetchall_tuples(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
                theme_code, theme_name
         FROM theme_kpl_members
-        WHERE trade_date BETWEEN ? AND ?
+        WHERE trade_date BETWEEN COALESCE((SELECT MAX(trade_date) FROM theme_kpl_members WHERE trade_date <= ?), ?)
+                             AND ?
         """,
-        [min_td, dates[-1]],
+        [min_td, min_td, dates[-1]],
     )
     for td_raw, sym_raw, tc_raw, tn_raw in kpl_rows:
         td = intern(str(td_raw)[:10])
         sym = intern(str(sym_raw).upper())
         tc = intern(str(tc_raw))
         pair = (tc, intern(str(tn_raw or tc)))
+        if tc and not tc.startswith("IND:"):
+            auction_themes.setdefault(td, {}).setdefault(sym, []).append(pair)
+        if td < min_td:
+            continue
         if pair not in seen_sym_th.setdefault((td, sym), set()):
             seen_sym_th[(td, sym)].add(pair)
             symbol_themes_by_date.setdefault(td, {}).setdefault(sym, []).append(pair)
     del kpl_rows
     del seen_sym_th
+
+    # Before the first recorded theme list, use only the same dated fallback as the matrix.
+    first = min(auction_themes, default="9999-12-31")
+    if first > min_td and db.fetch_scalar("SELECT COUNT(*) FROM theme_members_cache WHERE trade_date < ?", [first]):
+        from app.domains.auction.sector_members_helper import load_theme_members_for_date
+
+        for day in dates:
+            if day >= first:
+                break
+            for row in load_theme_members_for_date(db, day):
+                pair = (row["theme_code"], row["theme_name"])
+                auction_themes.setdefault(day, {}).setdefault(row["symbol"], []).append(pair)
 
     auc_rows = db.fetchall_tuples(
         """
@@ -329,6 +347,7 @@ def _load_market_history_bundle_unlocked(
         valuation_by_date=valuation_by_date,
         theme_flow_by_date=theme_flow_by_date,
         symbol_themes_by_date=symbol_themes_by_date,
+        auction_themes_by_date=auction_themes,
         auction_by_date=auction_by_date,
         auction_tick_features_by_date=auction_tick_features_by_date,
         fd_frames_by_date=fd_frames_by_date,

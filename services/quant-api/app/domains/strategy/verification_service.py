@@ -30,7 +30,7 @@ from app.engines.strategy_arena import (
     load_evolution_feedback_context,
     simulate_dual_track_metrics,
 )
-from app.engines.strategy_arena.evolution import TREND_WINDOW_DAYS, verification_window
+from app.engines.strategy_arena.evolution import RESCAN_DAYS, verification_history_days, verification_window
 from app.services.screener_service import ensure_screener_window
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -193,8 +193,8 @@ def rescan_single_strategy_version(
         if not target:
             return {"ok": False, "reason": "version_not_found", "version_id": version_id}
         bundle = verification_window(
-            load_market_history_bundle(db, max_days=TREND_WINDOW_DAYS + 65, use_cache=False),
-            target["strategy_id"], 60,
+            load_market_history_bundle(db, max_days=verification_history_days(), use_cache=False),
+            target["strategy_id"], RESCAN_DAYS,
         )
         if not bundle.dates:
             return {"ok": False, "reason": "no_market_data", "version_id": version_id}
@@ -243,7 +243,7 @@ def sync_and_verify_strategy_arena(
 
         # Share raw bars with the cache without narrowing the cached bundle's own window.
         bundle = replace(
-            load_market_history_bundle(db, max_days=max(TREND_WINDOW_DAYS + 65, days + 20), use_cache=not force_rescan),
+            load_market_history_bundle(db, max_days=verification_history_days(days), use_cache=not force_rescan),
             evaluation_days=days,
         )
         if not bundle.dates:

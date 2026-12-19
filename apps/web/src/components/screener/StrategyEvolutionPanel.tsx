@@ -41,6 +41,7 @@ import {
 import { StrategyReviewDialog, type ReviewTarget } from "./StrategyReviewDialog";
 
 interface StrategyEvolutionPanelProps {
+  asOf?: string;
   poolToggle?: React.ReactNode;
   initialFocusStrategy?: StrategyId | null;
   currentEmotionStage?: EmotionStageKey | null;
@@ -49,6 +50,7 @@ interface StrategyEvolutionPanelProps {
 }
 
 export function StrategyEvolutionPanel({
+  asOf,
   poolToggle,
   initialFocusStrategy,
   currentEmotionStage,
@@ -75,11 +77,11 @@ export function StrategyEvolutionPanel({
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
 
   const client = useQueryClient();
-  const performance = useQuery({ ...performanceQuery(windowDays), placeholderData: keepPreviousData });
+  const performance = useQuery({ ...performanceQuery(windowDays, asOf), placeholderData: asOf ? undefined : keepPreviousData });
   const evolution = useQuery({ ...evolutionQuery(), placeholderData: keepPreviousData });
   const log = useQuery({
-    ...evolutionHistoryQuery(windowDays, focusedStrategy, stageFilter, outcomeFilter),
-    placeholderData: keepPreviousData,
+    ...evolutionHistoryQuery(windowDays, focusedStrategy, stageFilter, outcomeFilter, asOf),
+    placeholderData: asOf ? undefined : keepPreviousData,
   });
   const perf = performance.data ?? null;
   const evo = evolution.data;

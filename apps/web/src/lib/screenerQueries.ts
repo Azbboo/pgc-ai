@@ -89,11 +89,11 @@ export function timelineQuery(params: TimelineParams, origin = "") {
   });
 }
 
-export function performanceQuery(days = 45) {
+export function performanceQuery(days = 45, asOf?: string) {
   return queryOptions({
     ...policy,
-    queryKey: ["signals/performance", days] as const,
-    queryFn: () => api.strategyPerformance(days),
+    queryKey: ["signals/performance", days, ...(asOf ? [asOf] : [])] as const,
+    queryFn: () => api.strategyPerformance(days, undefined, asOf),
   });
 }
 
@@ -105,12 +105,12 @@ export function evolutionQuery() {
   });
 }
 
-export function evolutionHistoryQuery(days = 45, strategy = "ALL", stage = "ALL", outcome = "ALL") {
+export function evolutionHistoryQuery(days = 45, strategy = "ALL", stage = "ALL", outcome = "ALL", asOf?: string) {
   return queryOptions({
     ...policy,
-    queryKey: ["screener", "history", days, strategy, stage, outcome] as const,
+    queryKey: ["screener", "history", days, strategy, stage, outcome, ...(asOf ? [asOf] : [])] as const,
     queryFn: () => api.strategyHistory({
-      strategy_id: strategy, stage_key: stage, outcome_filter: outcome, days, limit: 120,
+      strategy_id: strategy, stage_key: stage, outcome_filter: outcome, days, limit: 120, as_of: asOf,
     }),
   });
 }

@@ -17,6 +17,7 @@ from app.domains.review.seat_registry import (
     list_seat_aliases,
     normalize_seat_pattern,
     resolve_seat_identity,
+    review_day_cutoff,
 )
 from app.engines.seat_authenticity import verify_seat_authenticity
 from app.engines.strategy_arena.models import MarketHistoryBundle
@@ -93,7 +94,11 @@ def load_seat_profiles(db: DuckDBClient, bundle: MarketHistoryBundle) -> dict[st
             by_day[r["td"]][r["symbol"]].append(r)
     profiles: dict[str, dict[str, Row]] = {}
     for i, day in enumerate(bundle.dates):
-        known = aliases_for_day(aliases, day)
+        # A current tombstone must not suppress an older archived tag. Skip all
+        # later revisions, never reconstruct an earlier identity from the edited row.
+        cutoff = str(review_day_cutoff(day))
+        known = [r for r in aliases_for_day(aliases, day)
+                 if not r.get("updated_at") or str(r["updated_at"]).replace("T", " ") < cutoff]
         for sym, seats in by_day.get(day, {}).items():
             p = _profile(sym, seats, known, bundle.bars_by_sym.get(sym, {}).get(day, {}),
                          bundle.valuation_by_date.get(day, {}).get(sym, {}), bundle.lhb_by_date.get(day, {}).get(sym, {}))

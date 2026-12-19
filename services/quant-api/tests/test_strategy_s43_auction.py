@@ -149,7 +149,7 @@ def test_reclaim_is_identical_in_live_and_replay(db, monkeypatch, offset, expect
 def test_tail_guard_precedes_strategy_limit_in_matrix_and_replay(db, monkeypatch, sid, scorer, limit):
     row = market(sid).auction_by_date[TD][SYM]
     rows = [dict(row, symbol=f"{600001 + i}.SH", auc_vol_ratio=0, auc_amt=1.5e8 - i * 1e6) for i in range(limit + 1)]
-    prev = {r["symbol"]: {"prev_is_broken": sid == AUCTIONS[0], "prev_amount_yi": 10, "prev_boards": 3}
+    prev = {r["symbol"]: {"prev_is_broken": sid == AUCTIONS[0], "prev_amount_yi": 10, "prev_boards": 3, "ret_10d": 12}
             for r in rows}
     monkeypatch.setattr(pipeline, "_fetch_live_auction_inputs", lambda *a, **kw: (rows, {}, [], [], []))
     monkeypatch.setattr(pipeline, "_load_prev_context_map", lambda *a: (PREV, prev))

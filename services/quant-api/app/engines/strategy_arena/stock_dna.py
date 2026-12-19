@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_mean, safe_pct_change
 
+from .signal_prices import original
+
 if TYPE_CHECKING:
     from .models import EvalContext, MarketHistoryBundle
 
@@ -50,6 +52,7 @@ def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -
         bar = history.get(day)
         if not bar:
             continue
+        bar = original(bar)
         o, h, low, c, pc = (safe_float(bar.get(k)) for k in ("open", "high", "low", "close", "prev_close"))
         if min(o, low, c, pc) <= 0 or h < low:
             continue

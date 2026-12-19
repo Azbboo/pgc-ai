@@ -17,10 +17,11 @@ from app.engines.strategy_arena.models import (
     _industry_zt_counts_on_date,
     _make_trade_levels,
 )
-from app.utils.math_safe import safe_float, safe_pct_change
+from app.utils.math_safe import safe_float
 
 from .auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
-from .selection import passes_dna, passes_hunter_sector
+from .selection import finalize_hunter_candidates
+from .signal_prices import prior_return_10d
 from .stock_dna import scan_dna
 
 
@@ -64,12 +65,6 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
             continue
         state = prior_board(bundle, sym, ctx.date_idx)
         history = bundle.bars_by_sym.get(sym, {})
-        closes = [
-            safe_float(history[d].get("close"))
-            for d in bundle.dates[max(0, ctx.date_idx - 11):ctx.date_idx] if d in history
-        ]
-        c_prev = safe_float(b.get("close"))
-        ret_10d = safe_pct_change(c_prev, closes[0]) if closes else 0.0
         prev_ctx[sym] = {
             "name": str(b.get("name") or sym),
             "industry": ind,
@@ -81,16 +76,18 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
             "prev_open_times": int(lr.get("open_times") or 0),
             "prev_two_day_zt_reclaim": is_two_day_zt_reclaim(bundle, sym, ctx.date_idx),
             "prev_sector_zt": prev_sec_zt.get(ind, 0),
-            "ret_10d": round(ret_10d, 2),
+            "ret_10d": prior_return_10d(history, bundle.dates[max(0, ctx.date_idx - 11):ctx.date_idx]),
         }
 
     # Membership is published after the close. Use one complete, dated snapshot.
-    snapshots = bundle.symbol_themes_by_date
+    snapshots = bundle.auction_themes_by_date
+    if snapshots is None:
+        snapshots = bundle.symbol_themes_by_date
     kpl_members: list[dict[str, Any]] = []
     for day in sorted((d for d in snapshots if d <= prev_td), reverse=True):
         kpl_members = [
             {"symbol": sym, "theme_code": tc, "theme_name": tn}
-            for sym, pairs in snapshots[day].items() for tc, tn in pairs
+            for sym, pairs in snapshots[day].items() for tc, tn in pairs if not tc.startswith("IND:")
         ]
         if kpl_members:
             break
@@ -187,29 +184,25 @@ def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
     auc_rows, sector_result, fd_map, prev_ctx, val_map, bar_map, _ = _prepare_auction_inputs(ctx, hunter=True)
     if not auc_rows:
         return []
-    min_score = safe_float(ctx.params.get("min_hunter_score"), 64.0)
-    min_amt_yi = safe_float(ctx.params.get("min_auc_amt_yi"), 0.15)
     buyable, _ = score_auction_hunter_candidates(
         auc_rows,
         sector_result=sector_result,
         fd_map=fd_map,
         prev_ctx=prev_ctx,
         valuation_map=val_map,
-        tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
     )
     picks: list[dict[str, Any]] = []
     has_themes = bool(sector_result.get("sym_themes"))
     check_dna = "max_noodle_20d" in ctx.params or "max_scumbag_rate" in ctx.params
     for item in buyable:
-        if safe_float(item["hunter_score"]) < min_score or safe_float(item["auc_amt_yi"]) < min_amt_yi:
-            continue
         if check_dna:
             item["dna"] = scan_dna(ctx, item["symbol"])
-            if not passes_dna(item["dna"], ctx.params):
-                continue
         item["prev_sector_zt"] = prev_ctx.get(item["symbol"], {}).get("prev_sector_zt")
-        if not passes_hunter_sector(item, ctx.params, has_themes):
-            continue
+    eligible = finalize_hunter_candidates(
+        buyable, ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {}, ctx.params,
+        emotion_stage=ctx.stage_key, has_theme_map=has_themes,
+    )
+    for item in eligible:
         chg = safe_float(item["auc_pct_chg"])
         if item["m_price"] <= 0 and safe_float(bar_map.get(item["symbol"], {}).get("open")) <= 0:
             continue

@@ -21,7 +21,7 @@ function exitLabel(item: Item) {
 }
 
 function primary(item: Item) {
-  const result = item.split_trail_ret_pct ?? item.next_close_pct;
+  const result = item.primary_pct !== undefined ? item.primary_pct : item.split_trail_ret_pct ?? item.next_close_pct;
   return item.outcome_status !== "PENDING" && Number.isFinite(result) ? result : null;
 }
 
@@ -89,12 +89,12 @@ function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale }: {
       <div className={css.tags}>
         <span className={css.badge}>{item.strategy_name}</span>
         {item.emotion_label && <span>{item.emotion_label}</span>}
-        {result != null && item.is_big_noodle && <span className={css.down}>大面警示</span>}
+        {result != null && result <= -4 && <span className={css.down}>大面警示</span>}
       </div>
       {result === null ? <p className={css.pending}>待核验</p> : (
         <>
           <div className={css.primary}>
-            {item.split_trail_ret_pct != null ? "波段兑现" : "次日兑现"}
+            {item.primary_pct != null || item.split_trail_ret_pct != null ? "平仓净收益" : "次日兑现"}
             <ReturnStrip value={result} scale={scale} />
           </div>
           <div className={css.metrics}>

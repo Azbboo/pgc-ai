@@ -4,7 +4,7 @@ Hard Anti-Overfitting Gates:
 - Temporal split: first 70% trading dates = In-Sample (IS), last 30% trading dates = Out-of-Sample (OOS).
 - Candidate MUST improve on BOTH IS and OOS (no negative-improvement proposals, no 0-sample fallbacks).
 - Sample floors: >= 12 verified total picks AND >= 4 verified OOS picks.
-- Emotion guard cap: <= 2 blocked emotion stages per strategy (prevents "never trade" overfitting).
+- Emotion guard cap: <= 2 additional blocked emotion stages per strategy (prevents "never trade" overfitting).
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from app.engines.strategy_arena.feedback_bridge import (
 from app.engines.strategy_arena.models import STRATEGY_BY_ID, MarketHistoryBundle, get_strategy_track
 from app.engines.strategy_arena.mutation_space import (
     MAX_BLOCKED_STAGES,
+    baseline_vetoes,
     generate_bounded_mutations,
 )
 from app.engines.strategy_arena.outcomes import compute_pick_outcome
@@ -35,6 +36,13 @@ IS_SPLIT_RATIO = 0.70
 
 
 TREND_WINDOW_DAYS = 120
+SCAN_HISTORY_DAYS = 70
+STRUCTURE_WARMUP = 65  # 60 platform sessions + breakout + up to 5 retests, excluding the signal.
+RESCAN_DAYS = 60
+
+
+def verification_history_days(days: int = RESCAN_DAYS) -> int:
+    return max(TREND_WINDOW_DAYS, days) + STRUCTURE_WARMUP
 
 
 def verification_window(bundle: MarketHistoryBundle, sid: str, days: int) -> MarketHistoryBundle:
@@ -114,7 +122,7 @@ def _split_is_oos_metrics(
                                   "emotion_stage", "emotion_temp", "price", "entry_close", "entry_mode", "factors") if k in p}
         mode = entry_mode_for(p)
         outcome = compute_pick_outcome(train, p["symbol"], day, safe_float(p.get("price") or p.get("entry_close")),
-                                       strategy_id=strategy_id, entry_mode=mode)
+                                       strategy_id=strategy_id, entry_mode=mode, version_tag=version_tag)
         is_picks.append({**clean, **outcome})
     oos_picks = [p for p in picks if str(p.get("trade_date") or "")[:10] >= split_date]
     is_m = simulate_dual_track_metrics(
@@ -136,12 +144,13 @@ def evaluate_is_oos_gate(
     cand_oos: dict[str, Any],
     cand_params: dict[str, Any],
     strategy_track: str = "SHORT_TERM",
+    strategy_id: str = "",
     min_total_samples: int = MIN_TOTAL_VERIFIED_SAMPLES,
     min_oos_samples: int = MIN_OOS_VERIFIED_SAMPLES,
 ) -> tuple[bool, float, dict[str, float]]:
     """Verify strict IS+OOS dual-positive improvement gate. Returns `(passed, rank_score, deltas)`."""
     blocked = [s for s in (cand_params.get("blocked_stages") or []) if str(s).strip()]
-    if len(set(blocked)) > MAX_BLOCKED_STAGES:
+    if len(set(blocked) - baseline_vetoes(strategy_id)) > MAX_BLOCKED_STAGES:
         return False, -999.0, {}
 
     if any(int(m.get("verified_picks") or 0) == 0 for m in (base_full, base_is, base_oos, cand_is)):
@@ -285,6 +294,7 @@ def build_attribution_and_proposal(
             cand_is=c_is,
             cand_oos=c_oos,
             cand_params=cand_params,
+            strategy_id=strategy_id,
             strategy_track=track,
         )
         if not passed:

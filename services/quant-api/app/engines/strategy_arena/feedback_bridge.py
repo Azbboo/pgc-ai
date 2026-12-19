@@ -16,7 +16,7 @@ import json
 from typing import Any
 
 from app.engines.strategy_arena.models import EMOTION_LABEL_MAP
-from app.engines.strategy_arena.mutation_space import MAX_BLOCKED_STAGES, cap_blocked_stages
+from app.engines.strategy_arena.mutation_space import additional_budget, cap_blocked_stages
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
@@ -244,31 +244,28 @@ def build_feedback_driven_mutations(
             (loss_stages.get(sk, {}).get("count", 0) >= 2 and safe_float(loss_stages.get(sk, {}).get("avg_t1_pct"), 0.0) <= -3.0)
             or mem_stages.get(sk, 0) >= 2
         )
-        and sk not in cur_blocked
     ]
-    if ledger_bad and len(cur_blocked) < MAX_BLOCKED_STAGES:
+    budget = additional_budget(strategy_id, cur_blocked)
+    added = cap_blocked_stages(set(ledger_bad) - cur_blocked, max_stages=budget)
+    if added:
         p_led = copy.deepcopy(base_params)
-        capped = cap_blocked_stages(cur_blocked | set(ledger_bad), max_stages=MAX_BLOCKED_STAGES)
-        added = [x for x in capped if x not in cur_blocked]
-        if added:
-            p_led["blocked_stages"] = capped
-            lbls = "、".join(EMOTION_LABEL_MAP.get(x, x) for x in added)
-            cands.append(
-                (
-                    f"依据实盘错题账本屏蔽高危周期（{lbls}期停止出手）",
-                    p_led,
-                    [
-                        {
-                            "field": "错题账本周期闸门",
-                            "old": "允许出手",
-                            "new": f"新增屏蔽 {lbls}期（基于实盘吃面归因）",
-                        }
-                    ],
-                )
+        p_led["blocked_stages"] = [*(base_params.get("blocked_stages") or []), *added]
+        lbls = "、".join(EMOTION_LABEL_MAP.get(x, x) for x in added)
+        cands.append(
+            (
+                f"依据实盘错题账本屏蔽高危周期（{lbls}期停止出手）",
+                p_led,
+                [
+                    {
+                        "field": "错题账本周期闸门",
+                        "old": "允许出手",
+                        "new": f"新增屏蔽 {lbls}期（基于实盘吃面归因）",
+                    }
+                ],
             )
-
+        )
     elif ledger_bad and strategy_id == "r03_leader_relay":
-        # Do not displace an existing veto when the two-stage budget is exhausted.
+        # The loss may already be covered by a veto. Tighten participation instead.
         old_pv = safe_float(base_params.get("min_pv_pct"))
         new_pv = min(6.0, old_pv + 0.5)
         if new_pv > old_pv:
@@ -295,7 +292,6 @@ def build_feedback_driven_mutations(
         old_sec = int(base_params.get("min_sector_score", 14))
         p["max_norm_auc"] = round(min(old_max, 4.2 if cal_tight else 4.5), 1)
         p["min_sector_score"] = max(old_sec + (2 if sec_edge >= 4.0 else 1), 16)
-        p["blocked_stages"] = cap_blocked_stages(cur_blocked | {"ebb", "ice"})
         cands.append(
             (
                 f"压低弱转强高开上限防早盘接盘 + 抬升主线强度{reason_suffix}",
@@ -312,7 +308,6 @@ def build_feedback_driven_mutations(
         old_sec = int(base_params.get("min_sector_score", 12))
         p["min_hunter_score"] = min(84, old_hs + (8 if neg_bands else 4))
         p["min_sector_score"] = max(old_sec + 2, 15)
-        p["blocked_stages"] = cap_blocked_stages(cur_blocked | {"ebb"})
         cands.append(
             (
                 f"结合竞价概率校准抬高猎手起评线与主线强度{reason_suffix}",
@@ -325,17 +320,17 @@ def build_feedback_driven_mutations(
         )
     elif strategy_id == "r03_leader_relay":
         p = copy.deepcopy(base_params)
-        old_max = safe_float(base_params.get("max_norm_auc"), 6.0)
+        key = "max_open_pct" if "max_open_pct" in p else "max_norm_auc"
+        old_max = safe_float(base_params.get(key), 6.0)
         old_sec = int(base_params.get("min_sector_score", 14))
-        p["max_norm_auc"] = round(min(old_max, 5.5 if cal_tight else 6.0), 1)
+        p[key] = min(old_max, max(p.get("min_open_pct", 0), round(old_max - (0.5 if cal_tight else 0.25), 2)))
         p["min_sector_score"] = max(old_sec + 2, 16)
-        p["blocked_stages"] = cap_blocked_stages(cur_blocked | {"ebb", "climax"})
         cands.append(
             (
                 f"收敛连板接力高开甜区并收严主线活口保护{reason_suffix}",
                 p,
                 [
-                    {"field": "接力高开上限", "old": f"+{old_max:.1f}%", "new": f"+{p['max_norm_auc']:.1f}%"},
+                    {"field": "接力高开上限", "old": f"+{old_max:g}%", "new": f"+{p[key]:g}%"},
                     {"field": "主线题材强度", "old": f"≥{old_sec}", "new": f"≥{p['min_sector_score']}"},
                 ],
             )

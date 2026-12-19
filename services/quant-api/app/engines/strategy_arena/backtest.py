@@ -55,7 +55,11 @@ def simulate_dual_track_metrics(
                                          and not version_tag.startswith("v1."))
     opening = is_auction or next_open
     eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
-    use_multiday = profile.mode == "split_trail"
+    # Even a one-day close strategy can occupy a slot for longer during a suspension
+    # or a locked lower limit. Retain the legacy metric-only path for archives without prices.
+    use_multiday = profile.mode == "split_trail" or (not opening and bool(strategy_id) and any(
+        str(p["trade_date"])[:10] in bundle.bars_by_sym.get(p["symbol"], {}) for p in picks_with_outcomes
+    ))
     primary_metric_label = (
         "策略平仓均益" if use_multiday else ("次日兑现均益" if is_auction else "次日收盘均益")
     )
@@ -103,7 +107,7 @@ def simulate_dual_track_metrics(
                 "exit_net_ret_pct": ex["net_ret_pct"] if ex else None,
             }
             portfolio_entries.append(entry)
-            if observed and ex is not None:
+            if ex is not None:
                 closed_verified.append(entry)
                 multiday_rets.append(ex["net_ret_pct"])
                 hold_days_list.append(int(ex["hold_days"]))
@@ -133,7 +137,7 @@ def simulate_dual_track_metrics(
                      "exit_trade_date": ex["exit_trade_date"] if ex else None,
                      "exit_net_ret_pct": ex["net_ret_pct"] if ex else None}
             portfolio_entries.append(entry)
-            if ex and p.get("next_close_pct") is not None:
+            if ex:
                 closed_verified.append(entry)
 
     # Portfolio time is determined by entries and the evaluation cutoff, even without a settlement.
@@ -148,9 +152,9 @@ def simulate_dual_track_metrics(
 
     total_picks = len(picks_with_outcomes)
     v_cnt = len(closed_verified)
-    opens = [safe_float(p.get("next_open_pct")) for p in closed_verified]
-    highs = [safe_float(p.get("next_high_pct")) for p in closed_verified]
-    closes = [safe_float(p["next_close_pct"]) for p in closed_verified]
+    opens = [safe_float(p["next_open_pct"]) for p in closed_verified if p.get("next_open_pct") is not None]
+    highs = [safe_float(p["next_high_pct"]) for p in closed_verified if p.get("next_high_pct") is not None]
+    closes = [safe_float(p["next_close_pct"]) for p in closed_verified if p.get("next_close_pct") is not None]
     t0_o2cs = [safe_float(p["t0_o2c_pct"]) for p in closed_verified if p.get("t0_o2c_pct") is not None]
     t3s = [safe_float(p["t3_close_pct"]) for p in closed_verified if p.get("t3_close_pct") is not None]
     t5s = [safe_float(p["t5_close_pct"]) for p in closed_verified if p.get("t5_close_pct") is not None]
@@ -164,7 +168,7 @@ def simulate_dual_track_metrics(
     wins = [c for c in eval_rets if c > 0]
     losses = [abs(c) for c in eval_rets if c < 0]
     win_rate = round(safe_div(len(wins), len(eval_rets), 0.0) * 100.0, 1)
-    meat_rate = round(safe_div(sum(1 for h in highs if h >= 2.0), v_cnt, 0.0) * 100.0, 1)
+    meat_rate = round(safe_div(sum(1 for h in highs if h >= 2.0), len(highs), 0.0) * 100.0, 1)
     noodles = sum(1 for p in closed_verified if bool(p.get("is_big_noodle")))
     noodle_rate = round(safe_div(noodles, v_cnt, 0.0) * 100.0, 1)
 
@@ -311,10 +315,10 @@ def simulate_dual_track_metrics(
         "verified_picks": v_cnt,
         "win_rate": win_rate,
         "meat_rate": meat_rate,
-        "avg_open_pct": round(safe_div(sum(opens), v_cnt, 0.0), 2),
-        "avg_high_pct": round(safe_div(sum(highs), v_cnt, 0.0), 2),
+        "avg_open_pct": round(safe_div(sum(opens), len(opens), 0.0), 2),
+        "avg_high_pct": round(safe_div(sum(highs), len(highs), 0.0), 2),
         "avg_close_pct": round(avg_eval_ret, 2),
-        "avg_t1_close_pct": round(safe_div(sum(closes), v_cnt, 0.0), 2),
+        "avg_t1_close_pct": round(safe_div(sum(closes), len(closes), 0.0), 2),
         "avg_t0_o2c_pct": round(safe_div(sum(t0_o2cs), len(t0_o2cs), 0.0), 2) if t0_o2cs else 0.0,
         "is_auction_strategy": is_auction,
         "primary_metric_label": primary_metric_label,
@@ -358,7 +362,7 @@ def backtest_strategy_params(
         picks = evaluate_strategy_on_date(bundle, strategy_id, params, td, limit=per_day_limit)
         for p in picks:
             out = compute_pick_outcome(bundle, p["symbol"], td, safe_float(p["price"]), strategy_id=strategy_id,
-                                       entry_mode=entry_mode_for(p))
+                                       entry_mode=entry_mode_for(p), version_tag=version_tag)
             if entry_mode_for(p) == "NEXT_OPEN":
                 p = {**p, "entry_close": out.get("canonical_entry_price")}
             all_rows.append(

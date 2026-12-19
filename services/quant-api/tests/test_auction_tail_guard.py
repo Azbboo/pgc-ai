@@ -118,7 +118,7 @@ def context(**prev):
         fd_map={},
         valuation_map={},
         prev_ctx={
-            SYM: {"prev_sector_zt": 3, "prev_amount_yi": 10, **prev},
+            SYM: {"prev_sector_zt": 3, "prev_amount_yi": 10, "ret_10d": 12, **prev},
         },
     )
 
@@ -160,7 +160,7 @@ def test_hunter_retains_demoted_candidate_below_entry_threshold_and_does_not_dou
     rows = [
         auction_row(auc_pct_chg=7),
         auction_row(symbol="600002.SH", auc_pct_chg=7, open_bid_pct=-0.5),
-        auction_row(symbol="600003.SH", auc_pct_chg=9.9, auc_to_pre_vol_pct=14),
+        auction_row(symbol="600003.SH", m_price=11, auc_pct_chg=10, auc_to_pre_vol_pct=14),
     ]
     picks, locked = score_auction_hunter_candidates(rows, **context(), tick_features_map={SYM: feat})
     assert [p["symbol"] for p in picks] == ["600002.SH", SYM]
@@ -485,7 +485,7 @@ def test_matrix_reorders_before_top_30_even_for_priority_strategy(db, frozen_clo
     rows = [auction_row(symbol=f"{600001 + i}.SH") for i in range(31)]
     monkeypatch.setattr(pipeline, "_fetch_live_auction_inputs", lambda *a, **kw: (rows, {}, [], [], []))
     monkeypatch.setattr(pipeline, "load_active_auction_params", lambda *a, **kw: {"r03_leader_relay": LEGACY_V1_PARAMS["r03_leader_relay"]})
-    prev = {row["symbol"]: {"prev_boards": 3, "prev_sector_zt": 3, "prev_amount_yi": 10} for row in rows}
+    prev = {row["symbol"]: {"prev_boards": 3, "prev_sector_zt": 3, "prev_amount_yi": 10, "ret_10d": 12} for row in rows}
     prev[SYM]["prev_is_broken"] = True
     prev[rows[-1]["symbol"]]["prev_boards"] = 4  # Unique to the top relay picks, outside the hunter cut.
     monkeypatch.setattr(pipeline, "_load_prev_context_map", lambda db, td: (PREV, prev))

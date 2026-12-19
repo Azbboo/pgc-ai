@@ -194,7 +194,8 @@ def test_bounded_mutation_space_tighten_loosen_and_heal_overblocked() -> None:
         assert len(muts) >= 2, f"{sid} should produce bounded tighten/loosen mutations"
         for _title, params, diffs in muts:
             assert len(diffs) >= 1
-            assert len(set(params.get("blocked_stages") or [])) <= MAX_BLOCKED_STAGES
+            baseline = set(meta["default_params"].get("blocked_stages") or [])
+            assert len(set(params.get("blocked_stages") or []) - baseline) <= MAX_BLOCKED_STAGES
 
     # Healing an already over-blocked strategy (>2 blocked stages)
     overblocked_params = dict(STRATEGY_BY_ID["r08_weak_to_strong"]["default_params"])

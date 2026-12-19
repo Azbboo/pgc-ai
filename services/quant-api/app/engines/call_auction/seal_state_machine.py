@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
+
 from app.utils.math_safe import safe_div, safe_float
 
 
@@ -11,17 +13,27 @@ def is_20cm_symbol(symbol: str) -> bool:
     return code.startswith(("300", "301", "688", "689"))
 
 
-def is_locked_yizi(symbol: str, auc_pct: float, ztwme_0925: float = 0.0) -> bool:
-    """Detect whether a stock is locked at limit-up one-word in 09:25 call auction."""
-    pct = safe_float(auc_pct, 0.0)
-    seal = safe_float(ztwme_0925, 0.0)
-    if is_20cm_symbol(symbol):
-        if pct >= 19.5:
-            return True
-        return pct >= 19.2 and seal >= 1e7
-    if pct >= 9.7:
-        return True
-    return pct >= 9.5 and seal >= 1e7
+def board_limit_pct(symbol: str) -> int:
+    return 20 if is_20cm_symbol(symbol) else 30 if symbol.startswith(("8", "4", "92")) else 10
+
+
+def upper_limit(symbol: str, prior: float) -> float:
+    """Round the exchange reference price to the nearest fen before adjusting prices."""
+    return float((Decimal(str(prior)) * (100 + board_limit_pct(symbol)) / 100)
+                 .quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def is_locked_yizi(symbol: str, auc_pct: float, ztwme_0925: float = 0.0, *,
+                   price: float = 0.0, prior: float = 0.0) -> bool:
+    pct = safe_float(auc_pct)
+    if price > 0:
+        if prior <= 0 and pct > -100:
+            prior = round(price / (1 + pct / 100), 2)
+        if prior > 0:
+            return round(price, 2) >= upper_limit(symbol, prior)
+    # Legacy feeds without a quote can only provide percentage and seal evidence.
+    limit = board_limit_pct(symbol)
+    return pct >= limit or (safe_float(ztwme_0925) >= 1e7 and pct >= limit - .5)
 
 
 def evaluate_seal_state(

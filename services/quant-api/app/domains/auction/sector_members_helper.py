@@ -12,6 +12,7 @@ from app.engines.call_auction import compute_sector_strength_v3
 from app.engines.strategy_arena.as_of import industries_on
 from app.engines.strategy_arena.auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
 from app.engines.strategy_arena.models import MarketHistoryBundle, _industry_zt_counts_on_date
+from app.engines.strategy_arena.signal_prices import prior_return_10d
 from app.engines.strategy_arena.stock_dna import compute_stock_dna
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
@@ -103,7 +104,8 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
         c_now = safe_float(b.get("close"), 0.0)
         if c_now <= 0:
             continue
-        returns = {n: safe_pct_change(c_now, closes[n]) if len(closes) > n else None for n in (5, 10, 20)}
+        returns = {n: safe_pct_change(c_now, closes[n]) if len(closes) > n else None for n in (5, 20)}
+        returns[10] = prior_return_10d(prices, days)
         zt20 = zt20_map.get(sym, {})
         state = prior_board(bundle, sym, len(days))
         prev_boards = state["prev_boards"]

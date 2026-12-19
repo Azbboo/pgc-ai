@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app.domains.strategy import tracking
 from app.domains.strategy.repository import _parse_json
+from app.domains.strategy.version_params import version_params
 from app.engines.strategy_arena.evolution import MIN_OOS_VERIFIED_SAMPLES, MIN_TOTAL_VERIFIED_SAMPLES
 from app.engines.strategy_arena.guides import format_active_params_thresholds
 from app.storage.duckdb_client import DuckDBClient
@@ -129,7 +130,7 @@ def _version(action: Action, row: Row, current: Row, history: list[Row], facts: 
     if row["status"] == "ACTIVE":
         return "此版本正在使用，无需回滚"
     if row["status"] == "SHADOW":
-        evidence = tracking.shadow_verdict(history, row)
+        evidence = tracking.shadow_verdict(history, row, current)
         facts.update(
             {
                 "同版本跟测": evidence["verdict_label"],
@@ -175,8 +176,8 @@ def preview(db: DuckDBClient, ref: str, action: Action, *, locked: Row | None = 
     }
     if monitoring["through"]:
         facts["留档截止"] = monitoring["through"]
-    before = _object(current.get("params_json"))
-    after = _object(row.get("proposed_params_json" if is_proposal else "params_json"))
+    before = version_params(current)
+    after = _object(row.get("proposed_params_json")) if is_proposal else version_params(row)
     reason = (
         _proposal(action, row, current, facts)
         if is_proposal

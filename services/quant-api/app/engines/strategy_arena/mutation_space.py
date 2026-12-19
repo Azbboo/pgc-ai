@@ -2,7 +2,7 @@
 
 Invariants:
 - Every strategy mutates around its CURRENT active parameters via bounded +/-1 steps (both tighten & loosen).
-- No strategy may block more than `MAX_BLOCKED_STAGES` (2) emotion stages — prevents "never trade" overfitting.
+- Only additional vetoes count against the evolution budget. Independent relaxations need an explicit diff.
 - All diff descriptions use 100% pure A-share trader Chinese with zero dev/vendor jargon.
 """
 
@@ -12,7 +12,7 @@ import copy
 from dataclasses import dataclass
 from typing import Any
 
-from app.engines.strategy_arena.models import EMOTION_LABEL_MAP, get_strategy_track
+from app.engines.strategy_arena.models import EMOTION_LABEL_MAP, STRATEGY_BY_ID, get_strategy_track
 from app.utils.math_safe import safe_float
 
 MAX_BLOCKED_STAGES = 2
@@ -160,6 +160,16 @@ PARAM_KNOBS_BY_STRATEGY: dict[str, tuple[KnobSpec, ...]] = {
 }
 
 
+def baseline_vetoes(strategy_id: str) -> set[str]:
+    return set(STRATEGY_BY_ID.get(strategy_id, {}).get("default_params", {}).get("blocked_stages") or [])
+
+
+def additional_budget(strategy_id: str, current: set[str]) -> int:
+    # Always leave at least one tradable stage.
+    return max(0, min(MAX_BLOCKED_STAGES - len(current - baseline_vetoes(strategy_id)),
+                      len(_STAGE_SEVERITY_ORDER) - len(current) - 1))
+
+
 def cap_blocked_stages(
     stages: list[str] | set[str],
     *,
@@ -251,7 +261,7 @@ def generate_bounded_mutations(
     track = get_strategy_track(strategy_id)
     if track == "TREND_ROTATION":
         pass
-    elif len(cur_blocked_set) > MAX_BLOCKED_STAGES:
+    elif len(cur_blocked_set - baseline_vetoes(strategy_id)) > MAX_BLOCKED_STAGES:
         healed = cap_blocked_stages(cur_blocked_set, stage_matrix=stage_matrix, max_stages=MAX_BLOCKED_STAGES)
         p_heal = copy.deepcopy(base_params)
         p_heal["blocked_stages"] = healed
@@ -271,9 +281,9 @@ def generate_bounded_mutations(
             and str(s.get("stage_key")) not in cur_blocked_set
         ]
         losing_stages.sort(key=lambda s: (safe_float(s.get("avg_close_pct")), -safe_float(s.get("noodle_rate"))))
-        if losing_stages and len(cur_blocked_set) < MAX_BLOCKED_STAGES:
+        if losing_stages and additional_budget(strategy_id, cur_blocked_set):
             add_one = str(losing_stages[0]["stage_key"])
-            new_blocked = cap_blocked_stages(cur_blocked_set | {add_one}, stage_matrix=stage_matrix)
+            new_blocked = [*cur_blocked, add_one]
             if set(new_blocked) != cur_blocked_set:
                 p_blk = copy.deepcopy(base_params)
                 p_blk["blocked_stages"] = new_blocked
@@ -300,13 +310,7 @@ def generate_bounded_mutations(
     tightened_pair: list[tuple[KnobSpec, dict[str, Any], dict[str, str]]] = []
     for knob in knobs:
         stepped = _step_knob_candidates(knob, base_params)
-        for title, params_c, diffs in stepped:
-            # Ensure every candidate respects the <= 2 blocked_stages cap
-            if len(set(params_c.get("blocked_stages") or [])) > MAX_BLOCKED_STAGES:
-                params_c["blocked_stages"] = cap_blocked_stages(
-                    params_c.get("blocked_stages") or [], stage_matrix=stage_matrix
-                )
-            cands.append((title, params_c, diffs))
+        cands.extend(stepped)
         if stepped and len(tightened_pair) < 2:
             # First generated move in _step_knob_candidates is tightening when available
             tightened_pair.append((knob, stepped[0][1], stepped[0][2][0]))
@@ -318,8 +322,6 @@ def generate_bounded_mutations(
         combo = copy.deepcopy(base_params)
         combo[k1.key] = p1[k1.key]
         combo[k2.key] = p2[k2.key]
-        if len(set(combo.get("blocked_stages") or [])) > MAX_BLOCKED_STAGES:
-            combo["blocked_stages"] = cap_blocked_stages(combo.get("blocked_stages") or [], stage_matrix=stage_matrix)
         cands.append(
             (
                 f"联动微调 {k1.label} + {k2.label}",
