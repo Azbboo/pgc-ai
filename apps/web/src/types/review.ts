@@ -1,3 +1,5 @@
+import type { CapitalCampsSection, FocusWatchlistSection } from "./reviewBriefing";
+export type * from "./reviewBriefing";
 import type { DiffusionMapData } from "./reviewDetails";
 export type * from "./reviewDetails";
 
@@ -432,6 +434,8 @@ export interface BrokenBoardWatchItem {
 }
 
 export interface HotmoneyReviewPayload {
+  capital_camps?: CapitalCampsSection;
+  focus_watchlist?: FocusWatchlistSection;
   industry_sample?: {
     name: string;
     total: number;

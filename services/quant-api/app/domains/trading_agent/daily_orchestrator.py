@@ -15,11 +15,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting, set_setting
 from app.domains.copilot.metering import record_background_llm_usage
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market.sessions import prior_session
+from app.domains.review.panoramic.briefing import capital_lines, compact_camps
+from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
+from app.domains.review.panoramic.service import get_hotmoney_panoramic_review
 from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.domains.trading_agent import slot_effects
 from app.domains.trading_agent.brief_records import _persist_daily_brief, _persist_scheduled_run
@@ -417,6 +420,22 @@ async def run_scheduled_slot(
             brief_lines.append(
                 f"- **[{p['grade']}级] {p['name']}（{p['symbol']}）**：{p['conviction_summary']}"
             )
+        extra = {}
+        if slot_kind == "POSTMARKET_1730":
+            try:
+                if offline_only and get_settings().has_meoz_api_key():
+                    review = _build_offline_panoramic(db, td_iso)
+                else:
+                    review = get_hotmoney_panoramic_review(db, trade_date=td_iso)
+                camps = compact_camps(review.get("capital_camps") or {})
+                if (review.get("trade_date") == td_iso and camps.get("data_date") in (None, td_iso)
+                        and camps.get("has_lhb_data") and camps.get("camps")):
+                    lines = ["- " + line for line in capital_lines(camps)]
+                    brief_lines.extend(["", "### 【五大资金阵营与机构游资动向】", *lines])
+                    extra["capital_camps_summary"] = camps
+            except Exception:
+                # A missing archive must not prevent publishing the rest of the daily brief.
+                pass
         brief_md = "\n".join(brief_lines)
 
         brief_id = _persist_daily_brief(
@@ -434,6 +453,7 @@ async def run_scheduled_slot(
                 "s_count": sum(1 for p in picks if p["grade"] == "S"),
                 "avoid_count": sum(1 for p in picks if p["grade"] == "AVOID"),
                 "dual_engine_sectors": sector_spotlight,
+                **extra,
                 "gate": gate,
             },
         )

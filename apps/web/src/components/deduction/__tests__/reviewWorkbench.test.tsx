@@ -231,18 +231,18 @@ describe("复盘工作台", () => {
     }
     const { html } = render(<Restore />);
     expect(html.match(/role="tab"/g)).toHaveLength(3);
-    expect(html).toMatch(/aria-selected="true".*复盘总览.*3板.*信号复盘.*游资龙虎榜/);
+    expect(html).toMatch(/aria-selected="true".*复盘简报.*3板.*信号复盘.*游资龙虎榜/);
     expect(html).not.toContain("账本与剪藏");
   });
 
-  it("剪藏独立显示，可直接返回复盘总览", () => {
+  it("剪藏独立显示，可直接返回复盘简报", () => {
     search.set("tab", "clips");
     const { html, button } = render(<DeductionWorkspace />);
     expect(html).not.toContain('role="tablist"');
     expect(html).toMatch(/观点剪藏.* · 外部复盘拆解与作者追踪/);
     expect(html).toContain('href="/trade"');
     expect(html).toContain("登录使用我的剪报");
-    button("返回复盘总览").onClick();
+    button("返回复盘简报").onClick();
     expect(setFilters).toHaveBeenCalledWith({ tab: "overview", sub: null });
   });
 
@@ -262,8 +262,8 @@ describe("复盘工作台", () => {
     const { html, button } = overview();
     expect(html).toMatch(/启动期.*42°.*从趋势图选择复盘日期.*当日主线 · 前 4 个方向/);
     expect(html.match(/title="驱动依据"/g)).toHaveLength(4);
-    expect(html).toMatch(/当日回撤与跌停.*承接转弱.*连板高度风向标.*封单稳定/);
-    expect(html).toMatch(/当日成交.*次日计划 · 观察与执行清单.*查看当日集合竞价.*xl:col-span-7.*游资盘面研判与明日剧本.*xl:col-span-5.*个人明日执行计划/);
+    expect(html).toMatch(/连板高度风向标.*封单稳定.*当日回撤与跌停.*承接转弱/s);
+    expect(html).toMatch(/次日计划 · 观察与执行清单.*查看当日集合竞价.*xl:col-span-7.*游资盘面研判与明日剧本.*xl:col-span-5.*个人明日执行计划.*当日成交/s);
     expect(html.match(/>推演<\/button>/g)).toHaveLength(5);
     button(first.name).onClick();
     expect(actions.onSelectStock).toHaveBeenCalledWith(first.symbol, expect.objectContaining({

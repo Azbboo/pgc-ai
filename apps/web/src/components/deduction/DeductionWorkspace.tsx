@@ -136,7 +136,7 @@ export function DeductionWorkspace() {
       }
       pushToast({
         title: `已加入「明日计划」与待买预案：${name}`,
-        description: "可在复盘总览的「次日计划」中编辑保存",
+        description: "可在复盘简报的「次日计划」中编辑保存",
         tone: "success",
       });
     } catch {
@@ -155,7 +155,7 @@ export function DeductionWorkspace() {
   const topTabs: UnderlineTabItem<ReviewPrimaryTab>[] = [
     {
       key: "overview",
-      label: "复盘总览",
+      label: "复盘简报",
       icon: <ClipboardList className="h-3.5 w-3.5" />,
       badge: maxBoard > 0 ? `${maxBoard}板` : null,
       tone: "up",
@@ -179,7 +179,7 @@ export function DeductionWorkspace() {
       <div className="pgc-workspace-frame flex min-h-0 w-full flex-col lg:h-full">
         <header className="pgc-workbar flex h-9 shrink-0 items-center gap-2 px-2 text-xs">
           <button className="desk-button !text-optic" onClick={() => setPrimaryTab("overview")}>
-            <ArrowLeft size={14} />返回复盘总览
+            <ArrowLeft size={14} />返回复盘简报
           </button>
           <h2 className="truncate border-l border-hairline pl-3 font-semibold">
             {tab === "clips" ? (

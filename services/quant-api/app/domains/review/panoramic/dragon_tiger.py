@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.domains.review.panoramic.helpers import _classify_seat, _norm_seat_name
+from app.domains.review.panoramic.lhb_loader import eligible, local_tags, ranked_side, selected, unique_seats
 from app.engines.seat_authenticity import verify_seat_authenticity
 from app.services.market_data_service import normalize_symbol
 from app.utils.math_safe import safe_div, safe_float
@@ -16,21 +17,25 @@ def _build_dragon_tiger_section(
     lhb_seats: list[dict[str, Any]],
     hm_entries: list[tuple[str, str, str]],
     dir_map: dict[str, dict[str, Any]],
+    alias_rows: list[dict[str, Any]] | None = None,
+    *, untrimmed: bool = False,
 ) -> dict[str, Any]:
     """Join longhubang_stock + longhubang_seat + 121 hot-money traders with deduplicated net attribution."""
     # Filter out convertible bonds (11*, 12*) and ST stocks
     clean_stocks: dict[str, dict[str, Any]] = {}
-    for st in lhb_stocks:
-        code6 = str(st.get("symbol") or "").split(".")[0]
-        name = str(st.get("name") or "")
-        if not code6 or code6.startswith(("11", "12")) or "ST" in name.upper() or "退" in name:
+    rejected = set()
+    for st in selected(lhb_stocks, target_td):
+        sym = normalize_symbol(st.get("symbol"))
+        code6 = sym.split(".")[0]
+        name = str(st.get("name") or dir_map.get(sym, {}).get("name") or code6)
+        if not eligible(sym, name):
+            rejected.add(sym)
             continue
-        sym = normalize_symbol(code6)
         clean_stocks[code6] = {
             "symbol": sym,
             "code": code6,
             "name": name,
-            "industry": str((dir_map.get(sym) or {}).get("industry") or "A股"),
+            "industry": str((dir_map.get(sym) or {}).get("industry") or st.get("industry") or "A股"),
             "close": round(safe_float(st.get("close"), 0.0), 2),
             "pct_chg": round(safe_float(st.get("pct_chg"), 0.0), 2),
             "turnover_rate": round(safe_float(st.get("turnover_rate"), 0.0), 1),
@@ -47,20 +52,22 @@ def _build_dragon_tiger_section(
     seats_by_code: dict[str, dict[str, list[dict[str, Any]]]] = {}
     trader_desc_map: dict[str, str] = {}
 
-    for r in lhb_seats:
-        code6 = str(r.get("symbol") or "").split(".")[0]
-        name = str(r.get("name") or "")
-        if not code6 or code6.startswith(("11", "12")) or "ST" in name.upper() or "退" in name:
+    rows = selected(lhb_seats, target_td)
+    entries = hm_entries + local_tags(rows)
+    for r in rows:
+        sym = normalize_symbol(r.get("symbol"))
+        code6 = sym.split(".")[0]
+        name = str(r.get("name") or dir_map.get(sym, {}).get("name") or code6)
+        if sym in rejected or not eligible(sym, name):
             continue
         seat_name = str(r.get("seat_name") or "").strip()
-        role_type, trader_label, trader_desc = _classify_seat(seat_name, hm_entries)
+        role_type, trader_label, trader_desc = _classify_seat(seat_name, entries, alias_rows or None)
         buy_wan = round(safe_float(r.get("buy"), 0.0) / 1e4, 1)
         sell_wan = round(safe_float(r.get("sell"), 0.0) / 1e4, 1)
         net_wan = round(safe_float(r.get("net_buy"), buy_wan * 1e4 - sell_wan * 1e4) / 1e4, 1)
         side_int = int(r.get("side") or 0)  # 0 = buy list, 1 = sell list
 
         if code6 not in clean_stocks:
-            sym = normalize_symbol(code6)
             clean_stocks[code6] = {
                 "symbol": sym,
                 "code": code6,
@@ -84,6 +91,8 @@ def _build_dragon_tiger_section(
         bucket = seats_by_code.setdefault(code6, {"buy": [], "sell": []})
         seat_obj = {
             "seat_name": seat_name,
+            "seat_idx": r.get("seat_idx", r.get("rank")),
+            "reason": r.get("reason") or r.get("reason_id"),
             "norm_seat_name": _norm_seat_name(seat_name),
             "trader_name": trader_label,
             "role_type": role_type,
@@ -106,31 +115,21 @@ def _build_dragon_tiger_section(
 
     for code6, st in clean_stocks.items():
         sb = seats_by_code.get(code6) or {"buy": [], "sell": []}
-        # Deduplicate seats by seat_name per side (some stocks have 2 LHB reasons on the same day)
-        buy_dedup: dict[str, dict[str, Any]] = {}
-        for item in sb["buy"]:
-            sn = item["seat_name"]
-            if sn not in buy_dedup or item["buy_wan"] > buy_dedup[sn]["buy_wan"]:
-                buy_dedup[sn] = item
-        sell_dedup: dict[str, dict[str, Any]] = {}
-        for item in sb["sell"]:
-            sn = item["seat_name"]
-            if sn not in sell_dedup or item["sell_wan"] > sell_dedup[sn]["sell_wan"]:
-                sell_dedup[sn] = item
-
-        raw_buy_seats = sorted(buy_dedup.values(), key=lambda x: -x["buy_wan"])[:5]
-        raw_sell_seats = sorted(sell_dedup.values(), key=lambda x: -x["sell_wan"])[:5]
+        raw_buy_seats = ranked_side(sb["buy"], "buy_wan")
+        raw_sell_seats = ranked_side(sb["sell"], "sell_wan")
+        if not untrimmed:
+            raw_buy_seats, raw_sell_seats = raw_buy_seats[:5], raw_sell_seats[:5]
         has_seats = bool(raw_buy_seats or raw_sell_seats)
 
-        lasa_buys_raw = [s for s in raw_buy_seats if s["role_type"] == "LASA"]
+        lasa_buys_raw = [s for s in raw_buy_seats[:5] if s["role_type"] == "LASA"]
         lasa_buy_wan = round(sum(s["buy_wan"] for s in lasa_buys_raw), 1)
         lasa_cnt_local = len(lasa_buys_raw)
-        total_top5_buy = sum(s["buy_wan"] for s in raw_buy_seats)
+        total_top5_buy = sum(s["buy_wan"] for s in raw_buy_seats[:5])
         buy1_ratio = safe_div(raw_buy_seats[0]["buy_wan"], total_top5_buy, 0.0) if raw_buy_seats else 0.0
 
         # Check if Buy #1 is a solo famous hot-money seat without other hot-money/inst backing
         other_major_buyers = sum(
-            1 for s in raw_buy_seats[1:] if s["role_type"] in ("HOT", "INST") and s["net_wan"] > 1000
+            1 for s in raw_buy_seats[1:5] if s["role_type"] in ("HOT", "INST") and s["net_wan"] > 1000
         )
 
         buy_seats: list[dict[str, Any]] = []
@@ -172,7 +171,8 @@ def _build_dragon_tiger_section(
             sell_seats.append({**{k: s[k] for k in ("seat_name", "trader_name", "role_type", "buy_wan", "sell_wan", "net_wan")}, **auth})
 
         # Aggregate named hot-money traders (deduplicated per stock, preserving verified authenticity)
-        for s in buy_seats + sell_seats:
+        distinct = unique_seats(st["symbol"], buy_seats, sell_seats)
+        for s in distinct:
             if s["role_type"] == "HOT" and s["trader_name"]:
                 key = (s["trader_name"], code6)
                 prev = trader_stock_seen.get(key)
@@ -200,12 +200,9 @@ def _build_dragon_tiger_section(
         unique_high_hot_names = list(dict.fromkeys(s["trader_name"] for s in high_hot_buys))
         unique_suspect_names = list(dict.fromkeys(s["trader_name"] for s in suspect_hot_buys))
 
-        high_inst_buy = sum(s["buy_wan"] for s in buy_seats if s["role_type"] == "INST" and s["auth_grade"] == "HIGH")
-        high_inst_sell = sum(s["sell_wan"] for s in sell_seats if s["role_type"] == "INST" and s["auth_grade"] == "HIGH")
-        inst_buy_all = sum(s["buy_wan"] for s in buy_seats if s["role_type"] == "INST")
-        inst_sell_all = sum(s["sell_wan"] for s in sell_seats if s["role_type"] == "INST")
-        inst_net = round(inst_buy_all - inst_sell_all, 1)
-        high_inst_net = round(high_inst_buy - high_inst_sell, 1)
+        institutions = [s for s in distinct if s["role_type"] == "INST"]
+        inst_net = round(sum(s["net_wan"] for s in institutions), 1)
+        high_inst_net = round(sum(s["net_wan"] for s in institutions if s["auth_grade"] == "HIGH"), 1)
 
         hot_tags: list[str] = []
         for s in high_hot_buys[:3]:
@@ -380,7 +377,8 @@ def _build_dragon_tiger_section(
             -max(x["lhb_amount_yi"], abs(x["lhb_net_yi"])),
         )
     )
-    listed_stocks = listed_stocks[:26]
+    if not untrimmed:
+        listed_stocks = listed_stocks[:26]
 
     return {
         "data_date": target_td,

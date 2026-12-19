@@ -6,9 +6,9 @@ from typing import Any
 
 from app.domains.market.broken_board_rebound import build_postmarket_broken_watch
 from app.domains.review.panoramic.assembler import _assemble_final_payload
+from app.domains.review.panoramic.briefing import briefing_sections
 from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
 from app.domains.review.panoramic.evidence import classify_days, high_feedback, local_days, previous_pool
-from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.group_review import industry_sample, theme_window
 from app.domains.review.panoramic.ladder_and_noodles import (
     _compose_theme_battle_summary,
@@ -159,23 +159,8 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
     high_rows = high_feedback(feedback, {str(r["symbol"]).upper() for r in sealed})
     broken_boards, limit_downs_and_nukes, deep_retrace_traps = _scan_noodles(lp_rows, snap_rows, high_rows)
 
-    dragon_tiger = {
-        "data_date": target_td,
-        "has_seat_detail": False,
-        "summary_stats": {
-            "total_stocks": 0,
-            "hotmoney_buy_stocks": 0,
-            "inst_buy_stocks": 0,
-            "lasa_warn_stocks": 0,
-            "suspect_warn_stocks": 0,
-            "active_traders_count": 0,
-            "high_conf_traders_count": 0,
-        },
-        "active_traders": [],
-        "listed_stocks": [],
-    }
-    flow_map = _build_flow_map(target_td, dragon_tiger, mainlines, {})
-    snap_by_sym = {str(r["symbol"]).upper(): r for r in snap_rows}
+    dir_map = {r["sym"]: r for r in db.fetchall_dicts("SELECT upper(symbol) AS sym, name, industry FROM stock_directory")}
+    snap_by_sym = by_symbol
     zt_by_sym = {
         str(r["symbol"]).upper(): r
         for r in lp_rows
@@ -209,8 +194,12 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
         yesterday_high_feedback=high_rows,
         ladder_gaps=ladder_gaps,
         gap_alert=gap_alert,
-        dragon_tiger=dragon_tiger,
-        flow_map=flow_map,
+        **briefing_sections(
+            db, target_td, mainlines=mainlines, mem_map=memberships, dir_map=dir_map,
+            snap_by_sym=snap_by_sym, sealed=zt_by_sym, stage_key=header["stage_key"],
+            space_dragons=space_dragons, broken_board_watch=broken_board_watch, broken_boards=broken_boards,
+            limit_downs_and_nukes=limit_downs_and_nukes, deep_retrace_traps=deep_retrace_traps,
+        ),
         diffusion_map=diffusion_map,
         broken_board_watch=broken_board_watch,
         broken_boards=broken_boards,

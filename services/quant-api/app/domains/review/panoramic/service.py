@@ -13,8 +13,8 @@ from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.domains.market.broken_board_rebound import build_postmarket_broken_watch
 from app.domains.review.panoramic.assembler import _assemble_final_payload
+from app.domains.review.panoramic.briefing import briefing_sections
 from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
-from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.evidence import (
     classify_days,
     connected_day,
@@ -22,7 +22,6 @@ from app.domains.review.panoramic.evidence import (
     local_days,
     reconcile_connected_days,
 )
-from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.helpers import (
     _fetch_theme_window_10d,
     _iso_from_compact,
@@ -36,6 +35,7 @@ from app.domains.review.panoramic.ladder_and_noodles import (
     _format_space_dragons,
     _scan_noodles,
 )
+from app.domains.review.panoramic.lhb_loader import selected
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
 from app.domains.sector.membership import member_lists
 from app.engines.seat_authenticity import classify_theme_multiday
@@ -189,7 +189,7 @@ def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[st
 
     rt = get_redis_runtime(cfg)
     version = getattr(getattr(db, "olap", db), "snapshot_version", "uncached")
-    cache_key = f"pgc:review:panoramic:v4:{version}:{target_td}"
+    cache_key = f"pgc:review:panoramic:v5:{version}:{target_td}"
     cached_hit = rt.get_json(cache_key)
     if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
         return cached_hit
@@ -209,11 +209,11 @@ def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[st
         f_hm_dict = pool.submit(_load_hotmoney_seat_dict, cfg)
 
         observations, lp_rows = _session_evidence(db, cfg, target_td, pool)
-        lpy_raw = f_lpy.result()
-        lp_ub_raw = f_lp_ub.result()
-        themes_raw = f_themes.result()
-        fengk_raw = f_fengk.result()
-        reasons_raw = f_reasons.result()
+        lpy_raw = selected(f_lpy.result(), target_td)
+        lp_ub_raw = selected(f_lp_ub.result(), target_td)
+        themes_raw = selected(f_themes.result(), target_td)
+        fengk_raw = selected(f_fengk.result(), target_td)
+        reasons_raw = selected(f_reasons.result(), target_td)
         lhb_stocks_raw = f_lhb_stk.result()
         lhb_seats_raw = f_lhb_seat.result()
         hm_entries = f_hm_dict.result()
@@ -383,15 +383,6 @@ def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[st
             }
         )
 
-    # 5. Dragon-Tiger List with 4-dimension seat authenticity verification + 3-column flow map
-    dragon_tiger = _build_dragon_tiger_section(
-        target_td=target_td,
-        lhb_stocks=lhb_stocks_raw,
-        lhb_seats=lhb_seats_raw,
-        hm_entries=hm_entries,
-        dir_map=dir_map,
-    )
-    flow_map = _build_flow_map(target_td, dragon_tiger, mainlines, mem_map)
     stock_5d_map = load_stock_5d_metrics(db, quote_td)
     diffusion_map = build_diffusion_map(
         target_td=target_td,
@@ -417,17 +408,23 @@ def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[st
         sealed_syms=sealed_syms,
     )
 
+    header = classify_days(observations, target_td, lpy_clean, local=False)
     payload = _assemble_final_payload(
         target_td=target_td,
         quote_td=quote_td,
-        **classify_days(observations, target_td, lpy_clean, local=False),
+        **header,
         mainlines=mainlines,
         space_dragons=space_dragons,
         yesterday_high_feedback=yesterday_high_feedback,
         ladder_gaps=ladder_gaps,
         gap_alert=gap_alert,
-        dragon_tiger=dragon_tiger,
-        flow_map=flow_map,
+        **briefing_sections(
+            db, target_td, mainlines=mainlines, mem_map=mem_map, dir_map=dir_map,
+            snap_by_sym=snap_by_sym, sealed=zt_by_sym, stage_key=header["stage_key"],
+            space_dragons=space_dragons, broken_board_watch=broken_board_watch, broken_boards=broken_boards,
+            limit_downs_and_nukes=limit_downs_and_nukes, deep_retrace_traps=deep_retrace_traps,
+            lhb_stocks=lhb_stocks_raw, lhb_seats=lhb_seats_raw, hm_entries=hm_entries,
+        ),
         diffusion_map=diffusion_map,
         broken_board_watch=broken_board_watch,
         broken_boards=broken_boards,

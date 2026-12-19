@@ -10,6 +10,7 @@ from app.domains.auction.outcomes import get_auction_outcomes_summary
 from app.domains.market.pulse_fields import observed
 from app.domains.market.sessions import now_cn
 from app.domains.research.memory_facade import public_cases
+from app.domains.review.panoramic.briefing import compact_camps
 from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.domains.sector.super_sectors import resolve_super_sector_for_industry
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
@@ -316,7 +317,8 @@ def build_unified_daily_review_prompt(
         panoramic = {}
     gate = _safe_gate_snapshot(db, td_iso or None)
     pulse = (panoramic.get("emotion_header") or {}).get("pulse_metrics") or {}
-    themes = (panoramic.get("top_themes") or [])[:5]
+    main = panoramic.get("mainline_and_height") or {}
+    themes = (main.get("mainlines") or panoramic.get("top_themes") or [])[:5]
     cutoff = date.fromisoformat(td_iso) if td_iso else None
     records = get_auction_outcomes_summary(db, days=10, until=cutoff)["items"] if cutoff else []
     auc_settled = [{field: row[field] for field in (
@@ -349,14 +351,20 @@ def build_unified_daily_review_prompt(
         },
         "top_themes": [
             {
-                "name": t.get("name") or t.get("theme_name"),
+                "theme_name": t.get("theme_name") or t.get("name"),
+                "tier_tag": t.get("tier_tag"),
                 "pct_chg": t.get("pct_chg"),
-                "zt_cnt": t.get("zt_cnt"),
-                "leader": t.get("leader_name") or "",
+                "main_net_yi": t.get("main_net_yi"),
+                "zt_count": t.get("zt_count", t.get("zt_cnt")),
+                "leader": (t.get("roles") or [{}])[0].get("name") or t.get("leader_name") or "",
             }
             for t in themes
             if isinstance(t, dict)
         ],
+        "capital_camps": compact_camps(panoramic.get("capital_camps") or {}),
+        "focus_watchlist": panoramic.get("focus_watchlist") or {},
+        "space_dragons": (main.get("height_battle") or {}).get("space_dragons") or [],
+        "noodle_warnings": panoramic.get("noodle_warnings") or {},
         "recent_auction_outcomes": auc_settled,
         "memories": memories,
     }

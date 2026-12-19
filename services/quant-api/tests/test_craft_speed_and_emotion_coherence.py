@@ -207,10 +207,10 @@ def test_archived_header_matches_rolling_while_retaining_connected_evidence(db, 
     db.execute("""INSERT INTO limit_pool_history (trade_date,symbol,name,limit_times)
         VALUES (?, '600001.SH', '华新精科', 5)""", [DAY])
     runtime = get_redis_runtime()
-    runtime.set_json(f"pgc:review:panoramic:v3:{db.snapshot_version}:{DAY}", {"trade_date": DAY})
+    runtime.set_json(f"pgc:review:panoramic:v4:{db.snapshot_version}:{DAY}", {"trade_date": DAY})
     review_data = client.get("/review/hotmoney-panoramic", params={"trade_date": DAY}).json()
     pulse, = client.get("/overview/rolling20d?days=120").json()
-    assert runtime.get_json(f"pgc:review:panoramic:v4:{db.snapshot_version}:{DAY}")
+    assert runtime.get_json(f"pgc:review:panoramic:v5:{db.snapshot_version}:{DAY}")
     header = review_data["emotion_header"]
     pm = header["pulse_metrics"]
     assert header["temperature"] == pulse["temp"] == 18

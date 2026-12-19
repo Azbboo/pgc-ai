@@ -1,0 +1,61 @@
+"use client";
+
+import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRankingTactical } from "@/components/workstation/useRankingTactical";
+import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
+import { validTicker } from "@/lib/routes";
+import { useTerminalStore } from "@/stores/useTerminalStore";
+import type { BriefingStock, HotmoneyReviewPayload } from "@/types/review";
+import css from "./Briefing.module.css";
+
+export function useBriefingActions(data: HotmoneyReviewPayload, historical: boolean, onSelect: (symbol: string) => void) {
+  const cache = useQueryClient();
+  const selected = useTodayPlanSymbols();
+  const tactical = useRankingTactical(data.trade_date, historical, "review", "复盘推演");
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const avoid = new Set(data.focus_watchlist?.avoid_zone.map((r) => r.symbol));
+  const add = (stock: BriefingStock) => {
+    if (!avoid.has(stock.symbol)) return updateStockList("plan", stock.symbol, stock.name, cache, false, "复盘简报");
+  };
+  return { selected, tactical, onSelect, hidden, avoid, add };
+}
+
+export type BriefingActions = ReturnType<typeof useBriefingActions>;
+type Props = { stock: BriefingStock; actions: BriefingActions };
+
+export function metric(n: number | null, unit = " 亿", signed = true) {
+  return n == null || !Number.isFinite(n) ? "—" : (signed && n > 0 ? "+" : "") + n.toFixed(2) + unit;
+}
+
+export function direction(value: number | null) {
+  return !value || !Number.isFinite(value) ? "text-ink2" : value > 0 ? "text-up" : "text-down";
+}
+
+export function StockName({ stock, actions }: Props) {
+  return (
+    <button type="button" className={css.name} data-preview-symbol={stock.symbol} data-stock-name={stock.name}
+      onClick={() => actions.onSelect(stock.symbol)}>{stock.name}</button>
+  );
+}
+
+export function BriefingStockActions({ stock, actions, tactical = false, avoid = false }: Props & {
+  tactical?: boolean; avoid?: boolean;
+}) {
+  const { symbol } = stock;
+  const { onTactical, pendingSymbol } = actions.tactical;
+  const allowed = !avoid && !actions.hidden && !actions.avoid.has(symbol) && validTicker(symbol, "CN_A");
+  return (
+    <div className={css.actions}>
+      <button type="button" onClick={() => actions.onSelect(symbol)}>看详情</button>
+      {allowed && tactical && onTactical && (
+        <button type="button" disabled={pendingSymbol === symbol} onClick={() => onTactical(symbol)}>
+          {pendingSymbol === symbol ? "核对中…" : "推演"}
+        </button>
+      )}
+      {allowed && (actions.selected.has(symbol)
+        ? <Link href={"/plan?symbol=" + encodeURIComponent(symbol)}>已在预案</Link>
+        : <button type="button" className={css.add} onClick={() => actions.add(stock)}>+ 今日预案</button>)}
+    </div>
+  );
+}

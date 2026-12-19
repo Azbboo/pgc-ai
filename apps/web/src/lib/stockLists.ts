@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { ApiError } from "./httpClient";
 import { create } from "zustand";
 import { mainlandSymbol } from "@/stores/stockPreview";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -9,20 +11,32 @@ export type StockList = "watch" | "plan";
 type Pending = { owner: string; symbol: string };
 export const usePendingList = create<Partial<Record<StockList, Pending>>>(() => ({}));
 
-export function useInTodayPlan(symbol: string) {
+export function useTodayPlanSymbols(active = true) {
   const owner = useAuthStore((s) => s.authUser?.user_id ?? "");
   const token = useAuthStore((s) => s.accessToken ?? "");
   const enabled = useTerminalStore((s) => s.marketMode === "CN_A" && !s.hideSymbols && !s.hideResearch && !s.privacyMode);
-  const fallback = useTerminalStore((s) => s.sopPicks.includes(symbol) || s.slots.some((p) => p.symbol === symbol) ||
-    s.researchPool.some((p) => p.symbol === symbol && !["EXITED", "ELIMINATED"].includes(p.lifecycle_stage ?? "")));
+  const picks = useTerminalStore((s) => s.sopPicks);
+  const slots = useTerminalStore((s) => s.slots);
+  const pool = useTerminalStore((s) => s.researchPool);
   const query = useQuery({
-    ...todayPlanQuery(owner, token), enabled: !!symbol && !!token && !!owner && owner !== "user-demo-trader" && enabled,
+    ...todayPlanQuery(owner, token), enabled: active && !!token && !!owner && owner !== "user-demo-trader" && enabled,
   });
-  return query.data?.items.some((p) => p.symbol === symbol) ?? fallback;
+  return useMemo(() => {
+    if (!enabled) return new Set<string>();
+    const symbols = query.data?.items.map((item) => item.symbol) ?? [
+      ...picks, ...slots.map((s) => s.symbol),
+      ...pool.filter((p) => !["EXITED", "ELIMINATED"].includes(p.lifecycle_stage ?? "")).map((p) => p.symbol),
+    ];
+    return new Set(symbols.filter(Boolean).map((s) => s.toUpperCase()));
+  }, [enabled, query.data, picks, slots, pool]);
+}
+
+export function useInTodayPlan(symbol: string) {
+  return useTodayPlanSymbols(!!symbol).has(symbol.toUpperCase());
 }
 
 /** Each response contains the whole list. Don't let a slow response replace a newer list. */
-export async function updateStockList(kind: StockList, raw: string, name?: string, cache?: QueryClient, remove = false) {
+export async function updateStockList(kind: StockList, raw: string, name?: string, cache?: QueryClient, remove = false, originTag = "手动秒加") {
   const symbol = mainlandSymbol(raw);
   const s = useTerminalStore.getState();
   if (!symbol || s.marketMode !== "CN_A" || s.hideSymbols || s.hideResearch || s.privacyMode) return;
@@ -65,12 +79,14 @@ export async function updateStockList(kind: StockList, raw: string, name?: strin
       // Keep the operation the user saw, even if the query refreshes between pointer down and save.
       const result = await changeTodayPlan(cache, owner, remove
         ? { kind: "remove", symbol }
-        : { kind: "add", body: { symbols: [symbol], origin_tag: "手动秒加" } });
+        : { kind: "add", body: { symbols: [symbol], origin_tag: originTag } });
       say(result.message);
     }
-  } catch {
+  } catch (error) {
     if (current() && !useTerminalStore.getState().privacyMode) {
-      s.pushToast({ title: label + " 未能确认保存，请刷新核对", tone: "warn" });
+      const title = error instanceof ApiError && error.status < 500
+        ? error.message : label + " 未能确认保存，请刷新核对";
+      s.pushToast({ title, tone: "warn" });
     }
   } finally {
     if (usePendingList.getState()[kind] === pending) usePendingList.setState({ [kind]: undefined });

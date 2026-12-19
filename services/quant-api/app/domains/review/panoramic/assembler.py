@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.domains.market.emotion_cycle import EMOTION_CAP_MAP
+from app.domains.review.panoramic.briefing import capital_lines, focus_lines
 from app.domains.review.panoramic.helpers import (
     STAGE_META,
 )
@@ -26,6 +27,8 @@ def _assemble_final_payload(
     yesterday_high_feedback: list[dict[str, Any]],
     ladder_gaps: list[dict[str, Any]],
     gap_alert: str,
+    capital_camps: dict[str, Any],
+    focus_watchlist: dict[str, Any],
     dragon_tiger: dict[str, Any],
     flow_map: dict[str, Any],
     diffusion_map: dict[str, Any] | None = None,
@@ -163,6 +166,8 @@ def _assemble_final_payload(
             }
         )
 
+    avoid_symbols = {r["symbol"] for r in focus_watchlist["avoid_zone"]}
+    anchors = [a for a in anchors if a["symbol"] not in avoid_symbols]
     anchor_lines = "\n".join(
         f"  - [{a['role']}] {a['name']}({a['code']})：{a['watch_point']}" for a in anchors
     ) or "  - 当日暂无可定位的锚点。"
@@ -178,15 +183,21 @@ def _assemble_final_payload(
 
     full_review_text = "\n".join(
         [
-            f"【{target_td} 收盘复盘与次日观察】",
-            f"一、盘面记录　{stage_label} · {inflection_tag}",
-            f"  {market_read}",
-            f"二、活跃题材　{top_theme_str}" + (f"\n  龙虎榜动向：{hm_highlight}" if hm_highlight else ""),
-            "三、次日 09:25 观察名单",
+            f"【{target_td} 每日盘后实战简报】",
+            f"一、市场情绪与量能　{stage_label} · {inflection_tag}",
+            market_read,
+            f"二、主线方向与连板高度　{top_theme_str}",
+            "、".join(f"{r['name']} {r['boards']}板" for r in space_dragons) or "暂无连板记录",
+            *([f"龙虎榜动向　{hm_highlight}"] if hm_highlight else []),
+            "三、五大资金阵营与资金排雷",
+            *capital_lines(capital_camps),
+            "四、次日 3+1 分层关注池与执行剧本",
+            *focus_lines(focus_watchlist),
+            "次日 09:25 观察名单",
             anchor_lines,
-            f"四、持仓核对　{first_hand}",
-            f"五、下一步观察　{second_hand}",
-            f"六、风险核对　{avoid_list_note}",
+            second_hand,
+            "五、当日回撤跌停与成交纪律",
+            loss_summary, avoid_list_note, first_hand,
         ]
     )
 
@@ -217,6 +228,8 @@ def _assemble_final_payload(
                 "relay_verdict": relay_verdict,
             },
         },
+        "capital_camps": capital_camps,
+        "focus_watchlist": focus_watchlist,
         "dragon_tiger": dragon_tiger,
         "flow_map": flow_map,
         "diffusion_map": diffusion_map
