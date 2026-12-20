@@ -33,7 +33,7 @@ from app.infra.redis_keys import (
     llm_hour_quota_key,
 )
 from app.infra.research_quota import adjust
-from app.services.llm_config_service import _resolve_llm_effective
+from app.services.llm_config_service import is_llm_configured
 from app.storage.duckdb_client import DuckDBClient
 
 __all__ = [
@@ -225,8 +225,7 @@ def reserve_ai_credits(
     ctx = extract_client_context(request, settings=cfg) if request is not None else {"ip_address": "internal"}
     role_name = (resolved_role or agent_role or "copilot").strip().lower() or "copilot"
 
-    _, _, api_key = _resolve_llm_effective(cfg, db=db)
-    llm_configured = bool(api_key)
+    llm_configured = is_llm_configured(cfg, db=db)
 
     if user is not None and user.role == "admin":
         degraded, reason = should_degrade_llm_for_budget(

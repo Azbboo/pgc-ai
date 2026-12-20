@@ -12,6 +12,7 @@ import { draftKey } from "@/components/research/notebookModel";
 import { CopilotSpark, PulseOrb } from "@/components/shared/CopilotPulse";
 import { useResearchDrafts } from "@/stores/researchDrafts";
 import { copyTextSafe, fmtPrice } from "@/lib/formatters";
+import { AdvisorFallbackNotice } from "@/components/advisor/AdvisorFallbackNotice";
 import { canReference } from "@/lib/researchSource";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AgentChatMessage } from "@/types/terminal";
@@ -144,6 +145,7 @@ export function Reply({
         busy={inProgress}
       />
       <AdvisorDebateCards state={msg} />
+      <AdvisorFallbackNotice state={msg} />
       {msg.degraded && <AdvisorDegradedBanner info={msg.degraded} retry={() => retry?.()} disabled={busy} />}
       {!msg.degraded && msg.content && (
         <div className={inProgress ? styles.streaming : undefined}>
@@ -176,6 +178,7 @@ export function Reply({
           {canReference(msg) && <AdvisorActionCards state={msg} turnId={msg.id} here />}
           <footer className="mt-2 flex flex-wrap items-center gap-x-2 text-[11px] text-ink2">
             <span>{source}</span>
+            {msg.modelLabel && <span className="max-w-full truncate">{readable(msg.modelLabel)}</span>}
             {ready && msg.symbol && canReference(msg) && <ArchiveReply msg={{ ...msg, symbol: msg.symbol }} />}
             <button
               type="button"

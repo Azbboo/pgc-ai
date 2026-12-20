@@ -194,6 +194,7 @@ export const tradingAgentApi = {
       message: string;
       session_id?: string | null;
       symbol?: string | null;
+      model_profile_id?: string | null;
       deep_consult?: boolean;
       lens?: AdvisorLens;
     },

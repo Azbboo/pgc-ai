@@ -13,7 +13,7 @@ const TRIGGER_SLOTS: Array<{ id: AgentSlotKind; label: string }> = [
   { id: "POSTMARKET_1730", label: "17:30 盘后精选与同步" },
 ];
 
-export function OpsAgentConfigCard() {
+export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyModels?: boolean } = {}) {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const [cfg, setCfg] = useState<AdminAgentOpsConfig | null>(null);
   const [fastModel, setFastModel] = useState("");
@@ -48,8 +48,7 @@ export function OpsAgentConfigCard() {
     setSaving(true);
     try {
       const body: Record<string, unknown> = {
-        fast_model: fastModel.trim(),
-        reasoning_model: reasoningModel.trim(),
+        ...(!hideLegacyModels && { fast_model: fastModel.trim(), reasoning_model: reasoningModel.trim() }),
         search_enabled: searchEnabled,
         max_daily_auto_picks: maxAutoPicks,
         intraday_poll_minutes: pollMinutes,
@@ -61,10 +60,10 @@ export function OpsAgentConfigCard() {
       setBochaKey("");
       setTavilyKey("");
       pushToast({ title: "情报与交易参谋设置已保存", tone: "success" });
-    } catch (err) {
+    } catch {
       pushToast({
         title: "保存配置失败",
-        description: err instanceof Error ? err.message : undefined,
+        description: "请核对检索与调度设置后重试。",
         tone: "danger",
       });
     } finally {
@@ -111,27 +110,31 @@ export function OpsAgentConfigCard() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-ink2">快模型（盘前/盘中抽取）</label>
-          <input
-            type="text"
-            value={fastModel}
-            onChange={(e) => setFastModel(e.target.value)}
-            placeholder="留空复用默认模型"
-            className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-ink2">强模型（盘后证伪与会诊）</label>
-          <input
-            type="text"
-            value={reasoningModel}
-            onChange={(e) => setReasoningModel(e.target.value)}
-            placeholder="留空复用默认模型"
-            className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
-          />
-        </div>
+      <div className={`grid grid-cols-1 gap-3 md:grid-cols-2 ${hideLegacyModels ? "" : "lg:grid-cols-4"}`}>
+        {!hideLegacyModels && (
+          <>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-ink2">快模型（盘前/盘中抽取）</label>
+              <input
+                type="text"
+                value={fastModel}
+                onChange={(e) => setFastModel(e.target.value)}
+                placeholder="留空复用默认模型"
+                className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-ink2">强模型（盘后证伪与会诊）</label>
+              <input
+                type="text"
+                value={reasoningModel}
+                onChange={(e) => setReasoningModel(e.target.value)}
+                placeholder="留空复用默认模型"
+                className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+              />
+            </div>
+          </>
+        )}
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-ink2">
             中文检索密钥 {cfg?.search.bocha_configured ? "（已配置）" : "（未配置）"}

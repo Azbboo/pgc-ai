@@ -90,6 +90,7 @@ async def interpret(route: Route, scope: Scope, result: Row, data: Row) -> tuple
         "编号资料": items,
     }
     answer, sent, received = await call_openai_chat_metered(
+        protocol=route.protocol,
         base_url=route.base,
         model=route.model,
         api_key=route.secret,

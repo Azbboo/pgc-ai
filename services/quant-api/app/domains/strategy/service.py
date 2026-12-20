@@ -70,7 +70,8 @@ async def polish_top_pending_proposal_with_llm(
             f"{json.dumps(structured_facts, ensure_ascii=False)}"
         )
         reset_last_llm_usage()
-        reviewed = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, prompt, db=db)
+        usage = {}
+        reviewed = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, prompt, db=db, usage_out=usage)
         latency_ms = int((time.perf_counter() - t0) * 1000)
         if not reviewed:
             record_background_llm_usage(
@@ -96,7 +97,7 @@ async def polish_top_pending_proposal_with_llm(
             agent_role="strategy_evolution",
             symbol=str(prop.get("strategy_id") or ""),
             engine_mode="大模型",
-            model_name=_resolve_llm_effective(db=db)[1],
+            model_name=usage.get("model") or _resolve_llm_effective(db=db)[1],
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
             status_str="OK",

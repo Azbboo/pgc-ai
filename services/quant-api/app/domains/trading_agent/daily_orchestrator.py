@@ -222,7 +222,7 @@ async def run_scheduled_slot(
             report = {}
             reset_last_llm_usage()
             engine, tier, headline, body = await _optional_llm_refine_picks(
-                db, [], [], market_gate, tier="fast", settings=settings, context=context, report=report
+                db, [], [], market_gate, tier="brief", settings=settings, context=context, report=report
             )
             if tier != "ENGINE_B":
                 pt, ct = pop_last_llm_usage()
@@ -315,7 +315,7 @@ async def run_scheduled_slot(
                 "source_stats": source_stats,
             }
 
-        model_tier = "reasoning" if slot_kind == "POSTMARKET_1730" else "fast"
+        model_tier = "brief"
         evidence_day = gate_day if before_open else td_iso
         sector_spotlight = _build_dual_engine_sector_spotlight(db, evidence_day) if evidence_day else {}
         camps = {}

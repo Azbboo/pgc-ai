@@ -4,6 +4,7 @@ import { copilotSourceLabel } from "@/lib/researchSource";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ApiError, requestOwner, requireRequestOwner, request as rest } from "@/lib/httpClient";
+import { useChatModels } from "@/components/advisor/useChatModels";
 import { AdvisorControlStrip } from "@/components/advisor/AdvisorControlStrip";
 import {
   readable,
@@ -114,6 +115,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const generation = useAuthStore((s) => s.generation);
   const [lens, setLens] = useState<AdvisorLens>("balanced");
+  const models = useChatModels();
+  const { modelId } = models;
   const [deepConsult, setDeep] = useState(false);
   const previous = useTerminalStore((s) =>
     s.agentMessages.findLast((m) => m.symbol === symbol && m.role === "assistant" && m.sessionId)
@@ -180,6 +183,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           session_id: sessionId,
           lens: options.lens,
           deep_consult: options.deepConsult,
+          ...(modelId !== "auto" && { model_profile_id: modelId }),
         };
         try {
           await streamDiagnosis(body, token!, signal, (text, engine, state) =>
@@ -248,6 +252,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       generation,
       lens,
       deepConsult,
+      modelId,
       previous?.sessionId,
     ]
   );
@@ -353,6 +358,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         )}
         {tab === "copilot" && (
           <AdvisorControlStrip
+            {...models}
             authenticated={!!owner && owner !== "user-demo-trader"}
             lens={lens}
             onLens={setLens}

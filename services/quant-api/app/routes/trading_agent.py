@@ -162,6 +162,7 @@ async def trading_agent_chat_stream(
             symbol=body.symbol,
             market=body.market,
             deep_consult=body.deep_consult,
+            model_profile_id=body.model_profile_id,
             lens=body.lens,
             settings=settings,
         ),

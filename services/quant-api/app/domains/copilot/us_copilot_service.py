@@ -28,6 +28,7 @@ from app.engines.us_options.flow_detector import parse_occ_symbol
 from app.infra.redis_client import RedisRuntime
 from app.services.agent_service import _resolve_llm_effective, _save_agent_pair
 from app.services.llm_config_service import resolve_llm_route_chain
+from app.services.llm_route import route_metadata
 from app.storage.duckdb_client import DuckDBClient
 from app.storage.us_duckdb_client import UsDuckDBClient
 from app.utils.math_safe import safe_float
@@ -83,11 +84,14 @@ async def _call_llm_json(
     settings: Settings | None = None,
     *,
     db: DuckDBClient | None = None,
+    usage_out: dict | None = None,
 ) -> str | None:
     """Call OpenAI-compatible Chat Completions endpoint cleanly; returns raw string or None."""
     chain = resolve_llm_route_chain("reasoning", settings=settings, db=db)
     base_url, model, api_key = chain[0]
     text, _p, _c = await call_openai_chat_metered(
+        **route_metadata(chain[0]),
+        usage_out=usage_out,
         base_url=base_url,
         model=model,
         api_key=api_key,
@@ -171,7 +175,8 @@ async def run_us_copilot_analyze(
             f"请输出结构清晰、简洁实战的中文期权结构分析（明确立场/执行区间/失效条件/GEX与隐波风险）："
         )
         reset_last_llm_usage()
-        llm_reply = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, user_prompt, cfg, db=db)
+        usage = {}
+        llm_reply = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, user_prompt, cfg, db=db, usage_out=usage)
         if llm_reply and not _contains_forbidden_terms(llm_reply):
             analysis = llm_reply
             engine_mode = "大模型"
@@ -200,7 +205,7 @@ async def run_us_copilot_analyze(
             detail={"engine": engine_mode},
         )
         llm_used = engine_mode == "大模型"
-        model_name = _resolve_llm_effective(cfg, db=db)[1] if llm_used else ""
+        model_name = (usage.get("model") or _resolve_llm_effective(cfg, db=db)[1]) if llm_used else ""
         finalize_ai_usage(
             db,
             agent_role="us_options_copilot",
@@ -294,7 +299,8 @@ async def run_us_copilot_strategy_draft(
             f"{format_us_draft_prompt_context(ctx, chain, budget)}"
         )
         reset_last_llm_usage()
-        raw_llm = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, draft_prompt, cfg, db=db)
+        usage = {}
+        raw_llm = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, draft_prompt, cfg, db=db, usage_out=usage)
         p_tok, c_tok = 0, 0
         if raw_llm:
             try:
@@ -337,7 +343,7 @@ async def run_us_copilot_strategy_draft(
             detail={"engine": engine_mode, "legs": len(draft.legs)},
         )
         llm_used = engine_mode == "大模型"
-        model_name = _resolve_llm_effective(cfg, db=db)[1] if llm_used else ""
+        model_name = (usage.get("model") or _resolve_llm_effective(cfg, db=db)[1]) if llm_used else ""
         finalize_ai_usage(
             db,
             agent_role="us_options_draft",

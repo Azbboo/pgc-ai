@@ -241,11 +241,12 @@ async def score_candidates_dual_async(
         return []
     t0 = time.perf_counter()
     cfg = settings or get_settings()
-    pro_url = pro_model = risk_url = risk_model = ""
-    pro_key = risk_key = None
+    pro = risk = ("", "", None)
     if is_live_today:
-        pro_url, pro_model, pro_key = resolve_llm_for_tier("pro", settings=cfg, db=db)
-        risk_url, risk_model, risk_key = resolve_llm_for_tier("risk", settings=cfg, db=db)
+        pro = resolve_llm_for_tier("pro", settings=cfg, db=db)
+        risk = resolve_llm_for_tier("risk", settings=cfg, db=db)
+    _, pro_model, pro_key = pro
+    _, risk_model, risk_key = risk
     budget_degraded = False
     if is_live_today and llm_caller is None:
         budget_degraded, _ = should_degrade_llm_for_budget(
@@ -291,12 +292,12 @@ async def score_candidates_dual_async(
 
             async def _run_pro():
                 return await transport.request(
-                    (pro_url, pro_model, pro_key), _PRO_SYSTEM_PROMPT, user_prompt, 0.15, routing, "pro"
+                    pro, _PRO_SYSTEM_PROMPT, user_prompt, 0.15, routing, "pro"
                 )
 
             async def _run_risk():
                 return await transport.request(
-                    (risk_url, risk_model, risk_key), _RISK_SYSTEM_PROMPT, user_prompt, 0.20, routing, "risk"
+                    risk, _RISK_SYSTEM_PROMPT, user_prompt, 0.20, routing, "risk"
                 )
 
             pro_res_list, risk_res_list = await asyncio.gather(
@@ -401,7 +402,7 @@ async def score_candidates_dual_async(
     finally:
         await transport.aclose()
     if is_live_today:
-        transport.diagnostics(results, (pro_url, pro_model, pro_key), (risk_url, risk_model, risk_key))
+        transport.diagnostics(results, pro, risk)
     usage_acc = transport.usage
     if usage_acc:
         record_background_llm_usage(

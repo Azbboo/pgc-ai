@@ -45,6 +45,12 @@ export type AdvisorDegradedInfo = {
   facts_snapshot: Record<string, unknown>;
 };
 export interface AdvisorThoughtState {
+  modelProfileId?: string;
+  modelLabel?: string;
+  fallbackUsed?: boolean;
+  fallbackFromLabel?: string;
+  fallbackReasonCn?: string;
+  fallbackNotice?: string;
   question?: string;
   sessionId?: string;
   lens?: AdvisorLens;
@@ -136,6 +142,12 @@ export function advisorPatch(
     case "done":
     case "meta": {
       const patch: AdvisorThoughtState = {};
+      if (typeof data.profile_id === "string") patch.modelProfileId = data.profile_id;
+      if (typeof data.model_label === "string") patch.modelLabel = readable(data.model_label);
+      if (typeof data.fallback_used === "boolean") patch.fallbackUsed = data.fallback_used;
+      if (typeof data.fallback_from_label === "string") patch.fallbackFromLabel = readable(data.fallback_from_label);
+      if (typeof data.fallback_reason_cn === "string") patch.fallbackReasonCn = readable(data.fallback_reason_cn);
+      if (typeof data.fallback_notice === "string") patch.fallbackNotice = readable(data.fallback_notice);
       if (typeof data.allow_new_buy === "boolean") patch.allowNewBuy = data.allow_new_buy;
       if (typeof data.session_id === "string") patch.sessionId = data.session_id;
       if (Array.isArray(data.private_context_loaded)) patch.privateBadges = data.private_context_loaded;

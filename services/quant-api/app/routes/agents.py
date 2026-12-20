@@ -9,8 +9,9 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.auth.security import AuthUser, get_optional_user, require_admin
+from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
+from app.domains.admin.schemas_llm_hub import ChatModelCatalogResponse
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.audit.redaction import REDACTED_VALUE
 from app.domains.copilot.service import enforce_copilot_quota, list_user_agent_history
@@ -23,12 +24,20 @@ from app.services.agent_service import (
     set_runtime_llm_config,
     stream_stock_analyst,
 )
+from app.services.llm_config_service import list_public_chat_models
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
 
+@router.get("/models", response_model=ChatModelCatalogResponse)
+def chat_models(_user: AuthUser = Depends(get_current_user), db: DuckDBClient = Depends(get_db),
+                settings: Settings = Depends(get_settings)):
+    return list_public_chat_models(settings, db=db)
+
+
 class DiagnoseRequest(BaseModel):
+    model_profile_id: str | None = Field(default=None, max_length=64)
     lens: AdvisorLens = "balanced"
     deep_consult: bool = False
     session_id: str | None = Field(default=None, max_length=36)

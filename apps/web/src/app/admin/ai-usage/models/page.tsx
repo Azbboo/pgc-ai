@@ -1,11 +1,11 @@
-import { OpsPanel } from "@/components/admin/OpsPanel";
+import { AdminLlmHubCard } from "@/components/admin/AdminLlmHubCard";
 import { OpsAgentConfigCard } from "@/components/admin/OpsAgentConfigCard";
 
 export default function Page() {
   return (
     <div className="space-y-4">
-      <OpsPanel section="model" />
-      <OpsAgentConfigCard />
+      <AdminLlmHubCard />
+      <OpsAgentConfigCard hideLegacyModels />
     </div>
   );
 }

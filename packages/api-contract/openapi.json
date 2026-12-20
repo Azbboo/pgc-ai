@@ -1615,6 +1615,247 @@
         "title": "AdminLlmConfigUpdate",
         "type": "object"
       },
+      "AdminLlmHubResponse": {
+        "properties": {
+          "engine_mode": {
+            "title": "Engine Mode",
+            "type": "string"
+          },
+          "fallback_order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fallback Order",
+            "type": "array"
+          },
+          "llm_configured": {
+            "title": "Llm Configured",
+            "type": "boolean"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/AdminLlmPreset"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileOutput"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "scene_bindings": {
+            "$ref": "#/components/schemas/SceneBindings"
+          }
+        },
+        "required": [
+          "llm_configured",
+          "engine_mode",
+          "profiles",
+          "scene_bindings",
+          "fallback_order",
+          "presets"
+        ],
+        "title": "AdminLlmHubResponse",
+        "type": "object"
+      },
+      "AdminLlmHubUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "fallback_order": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9_-]{2,48}$",
+              "type": "string"
+            },
+            "title": "Fallback Order",
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileInput"
+            },
+            "maxItems": 20,
+            "title": "Profiles",
+            "type": "array"
+          },
+          "scene_bindings": {
+            "$ref": "#/components/schemas/SceneBindings"
+          }
+        },
+        "required": [
+          "profiles"
+        ],
+        "title": "AdminLlmHubUpdate",
+        "type": "object"
+      },
+      "AdminLlmPreset": {
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "protocol": {
+            "enum": [
+              "openai",
+              "anthropic",
+              "gemini"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "protocol",
+          "base_url",
+          "model"
+        ],
+        "title": "AdminLlmPreset",
+        "type": "object"
+      },
+      "AdminLlmTestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-zA-Z0-9_-]{2,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai",
+                  "anthropic",
+                  "gemini"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol"
+          }
+        },
+        "title": "AdminLlmTestRequest",
+        "type": "object"
+      },
+      "AdminLlmTestResponse": {
+        "properties": {
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "message_cn": {
+            "title": "Message Cn",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "protocol": {
+            "enum": [
+              "openai",
+              "anthropic",
+              "gemini"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "reply_preview": {
+            "title": "Reply Preview",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          }
+        },
+        "required": [
+          "ok",
+          "latency_ms",
+          "protocol",
+          "model",
+          "status_code",
+          "error_code",
+          "message_cn",
+          "reply_preview"
+        ],
+        "title": "AdminLlmTestResponse",
+        "type": "object"
+      },
       "AdminMembershipGrantResponse": {
         "properties": {
           "action": {
@@ -2788,6 +3029,18 @@
             "minLength": 1,
             "title": "Message",
             "type": "string"
+          },
+          "model_profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Profile Id"
           },
           "session_id": {
             "anyOf": [
@@ -6227,6 +6480,64 @@
         "title": "ChangeRequest",
         "type": "object"
       },
+      "ChatModelCatalogResponse": {
+        "properties": {
+          "default_mode": {
+            "const": "auto",
+            "title": "Default Mode",
+            "type": "string"
+          },
+          "llm_configured": {
+            "title": "Llm Configured",
+            "type": "boolean"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ChatModelOption"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "default_mode",
+          "llm_configured",
+          "models"
+        ],
+        "title": "ChatModelCatalogResponse",
+        "type": "object"
+      },
+      "ChatModelOption": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scenes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scenes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "scenes",
+          "is_default"
+        ],
+        "title": "ChatModelOption",
+        "type": "object"
+      },
       "CheckDiscipline": {
         "properties": {
           "revision": {
@@ -8235,6 +8546,18 @@
             ],
             "title": "Lens",
             "type": "string"
+          },
+          "model_profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Profile Id"
           },
           "question": {
             "default": "请诊断该股当前量价、均线、筹码与低吸买卖点风险",
@@ -18174,6 +18497,153 @@
         "title": "ProfileChange",
         "type": "object"
       },
+      "ProfileInput": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-zA-Z0-9_-]{2,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "model": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Note",
+            "type": "string"
+          },
+          "protocol": {
+            "enum": [
+              "openai",
+              "anthropic",
+              "gemini"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "sort_order": {
+            "default": 0,
+            "title": "Sort Order",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "display_name",
+          "protocol",
+          "base_url",
+          "model"
+        ],
+        "title": "ProfileInput",
+        "type": "object"
+      },
+      "ProfileOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_api_key": {
+            "title": "Has Api Key",
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{2,48}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Note",
+            "type": "string"
+          },
+          "protocol": {
+            "enum": [
+              "openai",
+              "anthropic",
+              "gemini"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "sort_order": {
+            "default": 0,
+            "title": "Sort Order",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "display_name",
+          "protocol",
+          "base_url",
+          "model",
+          "id",
+          "has_api_key"
+        ],
+        "title": "ProfileOutput",
+        "type": "object"
+      },
       "ProjectedHolding": {
         "properties": {
           "cash_income": {
@@ -22649,6 +23119,28 @@
           }
         },
         "title": "ScenarioBasis",
+        "type": "object"
+      },
+      "SceneBindings": {
+        "additionalProperties": false,
+        "properties": {
+          "brief": {
+            "default": "",
+            "title": "Brief",
+            "type": "string"
+          },
+          "fast": {
+            "default": "",
+            "title": "Fast",
+            "type": "string"
+          },
+          "reasoning": {
+            "default": "",
+            "title": "Reasoning",
+            "type": "string"
+          }
+        },
+        "title": "SceneBindings",
         "type": "object"
       },
       "ScheduledPlan": {
@@ -33204,6 +33696,122 @@
         ]
       }
     },
+    "/api/v1/admin/llm/hub": {
+      "get": {
+        "operationId": "get_hub_api_v1_admin_llm_hub_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLlmHubResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Hub",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "put_hub_api_v1_admin_llm_hub_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLlmHubUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLlmHubResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Hub",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/llm/test": {
+      "post": {
+        "operationId": "test_connection_api_v1_admin_llm_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLlmTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLlmTestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Connection",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/logs": {
       "get": {
         "operationId": "admin_get_logs_api_v1_admin_logs_get",
@@ -35938,6 +36546,32 @@
           }
         ],
         "summary": "Agent History",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/models": {
+      "get": {
+        "operationId": "chat_models_api_v1_agents_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatModelCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chat Models",
         "tags": [
           "agents"
         ]

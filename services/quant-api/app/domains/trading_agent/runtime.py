@@ -30,7 +30,7 @@ from app.domains.trading_agent.funnel_engine import get_current_market_gate
 from app.domains.trading_agent.personas_loader import with_stock_limits
 from app.domains.trading_agent.tool_readers_private import load_private_stock_context
 from app.domains.trading_agent.tool_registry import execute_tool_call, infer_symbol_from_text
-from app.services.llm_config_service import resolve_llm_route_chain
+from app.services.llm_config_service import resolve_llm_route_chain, resolve_llm_route_plan
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -215,7 +215,14 @@ async def _prepare(db, ctx, delivery):
         delivery.reason = "quota_budget"
         return
     tier = ctx["tier"]
-    chain = [route for route in resolve_llm_route_chain(tier, settings=settings, db=db) if route[2]]
+    if ctx["model_profile_id"] and ctx["model_profile_id"] != "auto":
+        plan = resolve_llm_route_plan(tier=tier, settings=settings, db=db, model_profile_id=ctx["model_profile_id"])
+        delivery.requested_label = plan.requested_label
+        delivery.requested_unavailable_reason = plan.requested_unavailable_reason
+        routes = plan.routes
+    else:
+        routes = resolve_llm_route_chain(tier, settings=settings, db=db)
+    chain = [route for route in routes if route[2]]
     if not chain:
         delivery.reason = "no_api_key"
         return
@@ -260,6 +267,7 @@ async def stream_trading_advisor_chat(
     settings: Settings | None = None,
     role: str = "trading_advisor",
     streaming: bool = True,
+    model_profile_id: str | None = None,
 ) -> AsyncIterator[str]:
     t0 = time.perf_counter()
     user_id = "" if not user_id or user_id == "user-demo-trader" else user_id
@@ -275,6 +283,7 @@ async def stream_trading_advisor_chat(
         settings=settings,
         role=role,
         streaming=streaming,
+        model_profile_id=model_profile_id,
         lens=lens,
         deep=deep_consult,
         gate={},
@@ -298,7 +307,11 @@ async def stream_trading_advisor_chat(
     sid, style_mode = ctx["session_id"] or "", ctx.get("style", "short_mainline")
     td_iso = ctx.get("day") or ""
     llm_used = bool(delivery.reply and not delivery.reason)
-    engine_mode = "大模型交易参谋" if llm_used else "服务降级"
+    engine_mode = ("大模型" if role == "analyst" else "大模型交易参谋") if llm_used else "服务降级"
+    metadata = delivery.metadata() if llm_used else Delivery().metadata()
+    if llm_used:
+        yield _sse_pack("meta", {**metadata, "private_context_loaded": ctx.get("badge", []),
+                                "session_id": sid, "engine_mode": engine_mode})
     model_tier_used = ctx["tier"].upper() if llm_used else "ENGINE_B"
     replaced = not llm_used and delivery.emitted
     degraded = None
@@ -375,6 +388,7 @@ async def stream_trading_advisor_chat(
                 json.dumps(delivery.views, ensure_ascii=False),
                 json.dumps(
                     {
+                        **metadata,
                         "thought": delivery.thought,
                         "sources": delivery.sources,
                         "lens": lens,
@@ -431,5 +445,6 @@ async def stream_trading_advisor_chat(
             truncated=delivery.truncated,
             degraded=bool(degraded),
             degraded_info=degraded,
+            **metadata,
         ),
     )

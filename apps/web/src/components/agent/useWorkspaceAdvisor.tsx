@@ -57,6 +57,7 @@ export function useWorkspaceAdvisor(view: "agent" | "intel", urlSymbol: string) 
         authenticated={!!authUser && authUser.user_id !== "user-demo-trader"}
         focusedSymbol={focusedSymbol}
         focusedName={focusedName || fallbackName}
+        {...advisor.models}
         lens={advisor.lens}
         onLens={advisor.setLens}
         deepConsult={advisor.deepConsult}

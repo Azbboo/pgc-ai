@@ -12,6 +12,7 @@ from app.domains.admin.settings_store import guest_workspace_enabled
 from app.routes import (
     account,
     admin,
+    admin_llm,
     admin_ops,
     admin_quality,
     admin_research,
@@ -56,6 +57,7 @@ API_V1_ROUTERS = (
     announcements.router,
     barrage.router,
     admin.router,
+    admin_llm.router,
     admin_ops.router,
     admin_quality.router,
     admin_research.router,
@@ -99,7 +101,11 @@ def require_workspace_access(
 
 def register_domain_routers(app: FastAPI, *, api_prefix: str = "/api/v1") -> None:
     """Attach all domain HTTP routers and WebSocket endpoints onto the FastAPI app."""
-    sensitive_endpoints = {admin_ops.admin_update_ops_alerts, telemetry.telemetry_client_error}
+    sensitive_endpoints = {
+        admin_ops.admin_update_ops_alerts, telemetry.telemetry_client_error,
+        admin_llm.put_hub, admin_llm.test_connection, agents.update_agent_config,
+        admin_ops.admin_put_settings, trading_agent.admin_put_agent_ops_config,
+    }
 
     @app.exception_handler(RequestValidationError)
     async def safe_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

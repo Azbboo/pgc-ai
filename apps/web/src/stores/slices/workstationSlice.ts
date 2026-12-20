@@ -36,6 +36,8 @@ import type { QuickViewQueueContext } from "./navigationSlice";
 import { EMPTY_SLOTS, upsertRecent } from "./helpers";
 
 export interface WorkstationSlice {
+  preferredChatModel: string;
+  setPreferredChatModel: (id: string) => void;
   sheetId: number;
   places: ReadingPosition;
   listControls: ListControls;
@@ -130,6 +132,8 @@ export interface WorkstationSlice {
 }
 
 export const createWorkstationSlice: StateCreator<TerminalStore, [], [], WorkstationSlice> = (set, get) => ({
+  preferredChatModel: "auto",
+  setPreferredChatModel: (id) => set({ preferredChatModel: id }),
   sheetId: 0,
   places: new ReadingPosition(),
   listControls: initialList,

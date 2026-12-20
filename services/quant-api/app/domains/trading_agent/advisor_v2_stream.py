@@ -13,7 +13,9 @@ import certifi
 import httpx
 
 from app.domains.copilot.llm_gateway import LENGTH_NOTE, llm_timeout
-from app.domains.copilot.metering import extract_usage_from_response
+from app.domains.copilot.llm_protocol_stream import final_events, safe_step_events, stream_native_step
+from app.domains.copilot.llm_protocols import build_request, classify_provider_failure, parse_reply
+from app.services.llm_route import as_llm_route, delivery_info
 
 from . import advisor_actions
 from .advisor_stream import _stream_llm_step
@@ -32,6 +34,16 @@ class Delivery:
     reply: str = ""
     reason: str = "provider_error"
     model: str = ""
+    requested_label: str = ""
+    requested_unavailable_reason: str = ""
+    model_used: str = ""
+    profile_id: str = ""
+    model_label: str = ""
+    fallback_used: bool = False
+    fallback_from_label: str = ""
+    fallback_reason_cn: str = ""
+    fallback_notice: str = ""
+    route_index: int = 0
     truncated: bool = False
     emitted: bool = False
     thought: str = ""
@@ -40,6 +52,20 @@ class Delivery:
     block: dict = field(default_factory=dict)
     views: list = field(default_factory=list)
     sources: list = field(default_factory=list)
+
+    def metadata(self):
+        return {
+            key: getattr(self, key)
+            for key in (
+                "model_used",
+                "profile_id",
+                "model_label",
+                "fallback_used",
+                "fallback_from_label",
+                "fallback_reason_cn",
+                "fallback_notice",
+            )
+        }
 
 
 async def heartbeats(events, start, budget):
@@ -86,80 +112,70 @@ async def heartbeats(events, start, budget):
         await asyncio.gather(producer, return_exceptions=True)
 
 
-async def post_step(client, *, url, headers, payload):
-    """The non-streaming endpoint uses the same tool loop and validation."""
+async def post_step(client, *, url, headers, payload, protocol="openai"):
     response = await client.post(url, headers=headers, json=payload)
     if response.status_code != 200:
         yield {"kind": "http_error", "status_code": response.status_code}
         return
-    data = response.json()
-    choice = data["choices"][0]
-    msg = choice["message"]
-    content = msg.get("content") or ""
-    calls = msg.get("tool_calls") or []
-    finish = choice.get("finish_reason")
-    truncated = finish == "length"
-    if truncated and len(content.strip()) < 40:
-        yield {"kind": "truncated_empty"}
-        return
-    if finish not in ("stop", "tool_calls", "length", None) or not isinstance(content, str):
+    try:
+        data = response.json()
+        reply = parse_reply(protocol, data)
+        for event in final_events(reply, data, len(str(payload)), streaming=False):
+            yield event
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         yield {"kind": "incomplete"}
-        return
-    p, c, _ = extract_usage_from_response(
-        data, prompt_chars=len(str(payload["messages"])), completion_chars=len(content)
-    )
-    if text := msg.get("reasoning_content") or msg.get("reasoning"):
-        yield {"kind": "reasoning_delta", "text": text}
-    if content:
-        yield {"kind": "delta", "text": content + (LENGTH_NOTE if truncated else "")}
-    yield dict(
-        kind="step_complete",
-        content=content,
-        tool_calls=[] if truncated else calls,
-        truncated=truncated,
-        prompt_tokens=p,
-        completion_tokens=c,
-    )
 
 
 async def routes(client, chain, messages, tools, streaming, delivery):
-    send = _stream_llm_step if streaming else post_step
-    for url, model, key in chain:
-        payload = {"model": model, "messages": messages, "temperature": 0.3}
-        if tools:
-            payload.update(tools=tools, tool_choice="auto")
+    reason = delivery.fallback_reason_cn or delivery.requested_unavailable_reason
+    original = as_llm_route(chain[0])
+    for index in range(delivery.route_index, len(chain)):
+        route = as_llm_route(chain[index])
         accepted = False
         delivery.reason = "provider_error"
         try:
-            while True:
-                retry_without_tools = False
-                async for event in send(
-                    client,
-                    url=url.rstrip("/") + "/chat/completions",
-                    headers={"Authorization": f"Bearer {key}"},
-                    payload=payload,
-                ):
+            for schema in [tools, None] if tools else [None]:
+                url, headers, payload = build_request(
+                    route, messages, temperature=0.3, tools=schema, stream=streaming
+                )
+                kwargs = dict(url=url, headers=headers, payload=payload)
+                send = post_step
+                if route.protocol != "openai":
+                    kwargs["protocol"] = route.protocol
+                    if streaming:
+                        send = stream_native_step
+                elif streaming:
+                    send = _stream_llm_step
+                retry = False
+                async for event in safe_step_events(send(client, **kwargs), route[2]):
                     if event["kind"] == "http_error":
-                        if event["status_code"] in (400, 422) and "tools" in payload:
-                            retry_without_tools = True
-                            del payload["tools"], payload["tool_choice"]
-                            break
+                        if accepted:
+                            return
+                        status = event["status_code"]
+                        retry = bool(schema and status in (400, 422))
+                        if not retry:
+                            _, reason = classify_provider_failure(status)
                         break
-                    accepted = True
-                    delivery.model = model
+                    if not accepted:
+                        accepted = True
+                        delivery.route_index = index
+                        info = delivery_info(route, original, delivery.requested_label, reason)
+                        delivery.model = delivery.model_used = info["model"]
+                        for field_name in delivery.metadata().keys() & info.keys():
+                            setattr(delivery, field_name, info[field_name])
                     yield event
                 else:
                     return
-                if not retry_without_tools:
+                if not retry:
                     break
-        except (TimeoutError, httpx.TimeoutException):
-            delivery.reason = "timeout"
         except (ValueError, TypeError, AttributeError, KeyError, IndexError):
             return
-        except Exception:
-            delivery.reason = "provider_error"
-        if accepted:
-            return
+        except Exception as exc:
+            code, reason = classify_provider_failure(exc=exc)
+            if code == "timeout":
+                delivery.reason = "timeout"
+            if accepted:
+                return
 
 
 _PRIVATE_WORDS = re.compile(

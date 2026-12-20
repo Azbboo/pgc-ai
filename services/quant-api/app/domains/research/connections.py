@@ -27,10 +27,11 @@ class Route:
     secret: str
     kind: Provider = "platform"
     permission: int = 0
+    protocol: str = "openai"
 
     def signature(self) -> str:
         if self.kind == "platform":
-            return fingerprint([self.base, self.model])
+            return fingerprint([self.base, self.model] + ([self.protocol] if self.protocol != "openai" else []))
         return fingerprint([self.base, self.model, self.kind, self.permission])
 
 

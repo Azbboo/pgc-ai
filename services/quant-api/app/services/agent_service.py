@@ -35,6 +35,7 @@ from app.services.llm_config_service import (
     resolve_llm_route_chain,
     set_runtime_llm_config,
 )
+from app.services.llm_route import route_metadata
 from app.services.market_data_service import get_universal_kline, normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 
@@ -126,13 +127,14 @@ async def _call_openai_compat_llm(
     db: DuckDBClient | None = None,
     history_messages: list[dict[str, str]] | None = None,
     usage_out: dict | None = None,
+    tier: str = "default",
 ) -> str | None:
     """Call OpenAI-compatible Chat Completions endpoint cleanly; returns None on unavailability."""
     if not is_current_request_llm_allowed():
         if usage_out is not None:
             usage_out.update(reason_code="quota_budget")
         return None
-    chain = resolve_llm_route_chain("default", settings=settings, db=db)
+    chain = resolve_llm_route_chain(tier, settings=settings, db=db)
     if not chain:
         if usage_out is not None:
             usage_out.update(reason_code="no_api_key")
@@ -144,6 +146,7 @@ async def _call_openai_compat_llm(
         {"role": "user", "content": user_prompt},
     ]
     text, _p_tok, _c_tok = await call_openai_chat_metered(
+        **route_metadata(chain[0]),
         base_url=base_url,
         model=model,
         api_key=api_key,
@@ -221,6 +224,8 @@ async def _diagnosis(db, user_id, symbol, question, settings, streaming, **optio
             yield {"done": data}
             yield {
                 "meta": {
+                    **{k: data[k] for k in ("model_used", "profile_id", "model_label", "fallback_used",
+                        "fallback_from_label", "fallback_reason_cn", "fallback_notice") if k in data},
                     "engine_mode": data["engine_mode"],
                     "session_id": data["session_id"],
                     "private_context_loaded": data["private_context_loaded"],
@@ -266,7 +271,8 @@ async def _brief(db, owner, role, symbol, question, system, prompt, settings, hi
     usage = {}
     reset_last_llm_usage()
     text = await _call_openai_compat_llm(
-        system, prompt, settings, db=db, history_messages=history, usage_out=usage
+        system, prompt, settings, db=db, history_messages=history, usage_out=usage,
+        **({"tier": "brief"} if role == "reviewer" else {}),
     )
     p, c = (
         pop_last_llm_usage(prompt_chars=len(system) + len(prompt), completion_chars=len(text))

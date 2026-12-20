@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import inspect
-import logging
 import ssl
 from collections.abc import AsyncIterator, Callable
 from contextvars import ContextVar
@@ -12,10 +11,14 @@ from typing import Any
 import certifi
 import httpx
 
+from app.domains.audit.redaction import REDACTED_VALUE
+from app.domains.copilot.llm_protocol_stream import safe_step_events, stream_native_step
+from app.domains.copilot.llm_protocols import build_request, classify_provider_failure, parse_reply
 from app.domains.copilot.metering import (
     extract_usage_from_response,
     is_current_request_llm_allowed,
 )
+from app.services.llm_route import LlmRoute, as_llm_route, delivery_info, route_identity
 
 LLM_CONNECT_TIMEOUT = 10.0
 LLM_READ_TIMEOUT = 60.0
@@ -40,8 +43,6 @@ def failure(out: dict | None, code: str = "provider_error") -> None:
     if out is not None:
         out.update(degraded=True, reason_code=code, used_llm=False)
 
-
-logger = logging.getLogger("pgc_ai.llm_gateway")
 
 _LAST_LLM_USAGE: ContextVar[tuple[int, int] | None] = ContextVar("pgc_last_llm_usage", default=None)
 
@@ -75,20 +76,21 @@ def _estimate_messages_chars(messages: list[dict[str, Any]]) -> int:
 
 
 def _build_route_attempts(
-    base_url: str,
-    model: str,
-    api_key: str | None,
-    fallback_routes: list[tuple[str, str, str | None]] | None = None,
-) -> list[tuple[str, str, str]]:
-    attempts: list[tuple[str, str, str]] = []
-    for bu, mdl, key in [(base_url, model, api_key), *(fallback_routes or [])]:
-        clean_bu = str(bu or "").strip().rstrip("/")
-        clean_mdl = str(mdl or "").strip()
-        if clean_bu and clean_mdl and key:
-            item = (clean_bu, clean_mdl, key)
-            if item not in attempts:
-                attempts.append(item)
-    return attempts
+    base_url, model, api_key, fallback_routes=None, protocol="openai", profile_id="", display_name=""
+) -> list[LlmRoute]:
+    attempts = {}
+    first = LlmRoute(base_url or "", model or "", api_key, protocol, profile_id, display_name)
+    for route in [first, *(fallback_routes or [])]:
+        if all(route):
+            attempts.setdefault(route_identity(route), as_llm_route(route))
+    return list(attempts.values())
+
+
+def _failure_info(out, status=None, exc=None):
+    code, message = classify_provider_failure(status, exc)
+    failure(out, "timeout" if code == "timeout" else "provider_error")
+    out.update(error_code=code, message_cn=message, status_code=status)
+    return message
 
 
 async def call_openai_chat_metered(
@@ -102,9 +104,18 @@ async def call_openai_chat_metered(
     usage_out: dict[str, Any] | None = None,
     bypass_request_guard: bool = False,
     fallback_routes: list[tuple[str, str, str | None]] | None = None,
+    protocol: str = "openai",
+    profile_id: str = "",
+    display_name: str = "",
+    requested_label: str = "",
+    requested_unavailable_reason: str = "",
+    max_tokens: int | None = None,
+    min_truncated_chars: int = 40,
 ) -> tuple[str | None, int, int]:
     """Call OpenAI-compatible Chat Completions with optional automatic multi-provider failover."""
-    attempts = _build_route_attempts(base_url, model, api_key, fallback_routes)
+    attempts = _build_route_attempts(
+        base_url, model, api_key, fallback_routes, protocol, profile_id, display_name
+    )
     reset_last_llm_usage()
     if not attempts:
         failure(usage_out, "no_api_key")
@@ -114,67 +125,49 @@ async def call_openai_chat_metered(
         return None, 0, 0
 
     prompt_chars = _estimate_messages_chars(messages)
-    _LAST_LLM_USAGE.set(None)
-
-    for idx, (cur_url, cur_model, cur_key) in enumerate(attempts):
-        failure(usage_out)
-        url = f"{cur_url}/chat/completions"
-        headers = {"Authorization": f"Bearer {cur_key}", "Content-Type": "application/json"}
-        payload = {
-            "model": cur_model,
-            "temperature": temperature,
-            "messages": messages,
-        }
+    out = usage_out if usage_out is not None else {}
+    reason = requested_unavailable_reason
+    for route in attempts:
+        status = None
         try:
+            url, headers, payload = build_request(
+                route, messages, temperature=temperature, max_tokens=max_tokens
+            )
             async with httpx.AsyncClient(
                 timeout=llm_timeout(timeout), verify=ssl.create_default_context(cafile=certifi.where())
             ) as client:
                 resp = await client.post(url, headers=headers, json=payload)
-                if resp.status_code != 200:
-                    if idx + 1 < len(attempts):
-                        logger.warning(
-                            "Model route %d unavailable (status %d), retrying.",
-                            idx + 1,
-                            resp.status_code,
-                        )
-                    continue
-                data = resp.json()
-                choices = data.get("choices") or []
-                if not choices:
-                    continue
-                truncated = choices[0].get("finish_reason") == "length"
-                if choices[0].get("finish_reason") not in (None, "stop", "length"):
-                    continue
-                text = choices[0].get("message", {}).get("content")
-                if truncated and (not isinstance(text, str) or len(text.strip()) < 40):
-                    failure(usage_out, "truncated_empty")
-                    continue
-                if not isinstance(text, str) or not (text := text.strip()):
-                    continue
-                p_tok, c_tok, _ = extract_usage_from_response(
-                    data, prompt_chars=prompt_chars, completion_chars=len(text)
-                )
-                _LAST_LLM_USAGE.set((p_tok, c_tok))
-                if usage_out is not None:
-                    usage_out.update(
-                        truncated=truncated,
-                        used_llm=True,
-                        degraded=False,
-                        model=cur_model,
-                        prompt_tokens=p_tok,
-                        completion_tokens=c_tok,
-                        reason_code="",
-                    )
-                return text + (LENGTH_NOTE if truncated else ""), p_tok, c_tok
-        except (httpx.TimeoutException, TimeoutError):
-            failure(usage_out, "timeout")
-        except Exception:
-            if idx + 1 < len(attempts):
-                logger.warning(
-                    "Model route %d failed, retrying.",
-                    idx + 1,
-                )
-            continue
+            status = resp.status_code
+            if status != 200:
+                reason = _failure_info(out, status)
+                continue
+            data = resp.json()
+            reply = parse_reply(route.protocol, data)
+            text = reply.content.replace(route[2], REDACTED_VALUE).strip()
+            if not text or reply.tool_calls or (reply.truncated and len(text) < min_truncated_chars):
+                reason = _failure_info(out, status)
+                if reply.truncated:
+                    failure(out, "truncated_empty")
+                continue
+            p_tok, c_tok, _ = extract_usage_from_response(
+                data, prompt_chars=prompt_chars, completion_chars=len(text)
+            )
+            _LAST_LLM_USAGE.set((p_tok, c_tok))
+            out.update(
+                truncated=reply.truncated,
+                used_llm=True,
+                degraded=False,
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                reason_code="",
+                error_code="",
+                message_cn="",
+                status_code=200,
+                **delivery_info(route, attempts[0], requested_label, reason),
+            )
+            return text + (LENGTH_NOTE if reply.truncated else ""), p_tok, c_tok
+        except Exception as exc:
+            reason = _failure_info(out, status, exc)
     return None, 0, 0
 
 
@@ -189,31 +182,45 @@ async def stream_openai_chat_metered(
     usage_out: dict[str, Any] | None = None,
     fallback_routes: list[tuple[str, str, str | None]] | None = None,
     on_reasoning: Callable[[str], Any] | None = None,
+    protocol: str = "openai",
+    profile_id: str = "",
+    display_name: str = "",
+    requested_label: str = "",
+    requested_unavailable_reason: str = "",
+    max_tokens: int | None = None,
 ) -> AsyncIterator[str]:
     """Only fail over before accepting an upstream stream."""
     from app.domains.trading_agent.advisor_stream import _stream_llm_step
 
     out = usage_out if usage_out is not None else {}
     out.update(prompt_tokens=0, completion_tokens=0, used_llm=False, incomplete=False, truncated=False)
-    attempts = _build_route_attempts(base_url, model, api_key, fallback_routes)
+    attempts = _build_route_attempts(
+        base_url, model, api_key, fallback_routes, protocol, profile_id, display_name
+    )
     if not attempts or not is_current_request_llm_allowed():
         failure(out, "no_api_key" if not attempts else "quota_budget")
         return
-    for url, name, key in attempts:
+    reason = requested_unavailable_reason
+    for route in attempts:
         accepted = False
         failure(out)
         try:
             async with httpx.AsyncClient(
                 timeout=llm_timeout(timeout), verify=ssl.create_default_context(cafile=certifi.where())
             ) as client:
-                async for event in _stream_llm_step(
-                    client,
-                    url=url + "/chat/completions",
-                    headers={"Authorization": f"Bearer {key}"},
-                    payload={"model": name, "temperature": temperature, "messages": messages},
-                ):
+                url, headers, payload = build_request(
+                    route, messages, temperature=temperature, stream=True, max_tokens=max_tokens
+                )
+                args = dict(url=url, headers=headers, payload=payload)
+                events = (
+                    _stream_llm_step(client, **args)
+                    if route.protocol == "openai"
+                    else stream_native_step(client, protocol=route.protocol, **args)
+                )
+                async for event in safe_step_events(events, route[2]):
                     kind = event["kind"]
                     if kind == "http_error":
+                        reason = _failure_info(out, event["status_code"])
                         break
                     accepted = True
                     if kind == "reasoning_delta" and on_reasoning:
@@ -230,18 +237,18 @@ async def stream_openai_chat_metered(
                             completion_tokens=event["completion_tokens"],
                             truncated=event["truncated"],
                             used_llm=True,
-                            model=name,
+                            **delivery_info(route, attempts[0], requested_label, reason),
+                            status_code=200,
+                            error_code="",
+                            message_cn="",
                             degraded=False,
                             reason_code="",
                         )
                         return
-        except (httpx.TimeoutException, TimeoutError):
-            failure(out, "timeout")
-        except (ValueError, TypeError, AttributeError, KeyError, IndexError):
-            accepted = True
-            failure(out)
-        except Exception:
-            failure(out)
+        except Exception as exc:
+            reason = _failure_info(out, exc=exc)
+            if isinstance(exc, (ValueError, TypeError, AttributeError, KeyError, IndexError)):
+                accepted = True
         if accepted:
             out["incomplete"] = True
             return

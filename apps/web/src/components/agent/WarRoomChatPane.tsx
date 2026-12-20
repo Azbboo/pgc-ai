@@ -5,6 +5,8 @@ import { AdvisorActionCards } from "@/components/advisor/AdvisorActionCards";
 import { AdvisorDebateCards } from "@/components/advisor/AdvisorDebateCards";
 import { AdvisorDegradedBanner } from "@/components/advisor/AdvisorDegradedBanner";
 import { readable } from "@/components/advisor/advisorTypes";
+import { AdvisorFallbackNotice } from "@/components/advisor/AdvisorFallbackNotice";
+import type { ChatModelOption } from "@/lib/chatModelsApi";
 import { AdvisorControlStrip } from "@/components/advisor/AdvisorControlStrip";
 import type { AdvisorLens, AdvisorThoughtState } from "@/components/advisor/advisorTypes";
 import { answerKind, canReference } from "@/lib/researchSource";
@@ -19,6 +21,9 @@ import type { AgentPickItem, AgentProposalItem, ResolveSuggestion } from "@/type
 import { FormattedWarRoomText, shortCode, type WarRoomChatTurn } from "./warRoomFormat";
 
 interface WarRoomChatPaneProps {
+  modelId?: string;
+  modelOptions?: ChatModelOption[];
+  onModelChange?: (id: string) => void;
   authenticated: boolean;
   focusedSymbol: string;
   focusedName: string;
@@ -45,6 +50,9 @@ interface WarRoomChatPaneProps {
 }
 
 export function WarRoomChatPane({
+  modelId,
+  onModelChange,
+  modelOptions,
   authenticated,
   focusedSymbol,
   focusedName,
@@ -146,6 +154,9 @@ export function WarRoomChatPane({
       </div>
 
       <AdvisorControlStrip
+        modelId={modelId}
+        onModelChange={onModelChange}
+        modelOptions={modelOptions}
         lens={lens}
         onLens={onLens}
         deepConsult={deepConsult}
@@ -208,6 +219,7 @@ export function WarRoomChatPane({
                   busy={turn.isStreaming}
                 />
                 <AdvisorDebateCards state={turn} />
+                <AdvisorFallbackNotice state={turn} />
                 {turn.degraded ? (
                   <AdvisorDegradedBanner
                     info={turn.degraded}
@@ -246,6 +258,7 @@ export function WarRoomChatPane({
                           ? "量化规则视图"
                           : "来源待核对"}
                     </span>
+                    {turn.modelLabel && <span className="min-w-0 flex-1 truncate px-2">{readable(turn.modelLabel)}</span>}
                     <button
                       type="button"
                       onClick={() => onCopyText(readable(turn.text))}

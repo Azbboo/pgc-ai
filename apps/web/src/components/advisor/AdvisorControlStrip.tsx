@@ -1,6 +1,8 @@
 "use client";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import { lenses, type AdvisorLens, type AdvisorPrivateBadge } from "./advisorTypes";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
+import type { ChatModelOption } from "@/lib/chatModelsApi";
+import { readable, lenses, type AdvisorLens, type AdvisorPrivateBadge } from "./advisorTypes";
 
 const names = {
   actual: "持仓",
@@ -18,6 +20,9 @@ export function AdvisorControlStrip({
   deepConsult,
   onDeep,
   authenticated,
+  modelId = "auto",
+  onModelChange,
+  modelOptions = [],
   badges = [],
   disabled,
 }: {
@@ -26,6 +31,9 @@ export function AdvisorControlStrip({
   deepConsult: boolean;
   onDeep: (value: boolean) => void;
   authenticated: boolean;
+  modelId?: string;
+  onModelChange?: (id: string) => void;
+  modelOptions?: ChatModelOption[];
   badges?: AdvisorPrivateBadge[];
   disabled?: boolean;
 }) {
@@ -72,12 +80,29 @@ export function AdvisorControlStrip({
           </span>
           深度多空会诊
         </button>
-        {authenticated && !hidden && labels && (
-          <span title={"仅本人可见 · " + labels} className="ml-auto min-w-0 truncate">
-            已接入{labels}
-          </span>
+        {authenticated && onModelChange && (
+          <div className="ml-auto min-w-0 max-w-[60%] flex-1">
+            <PrecisionSelect<string>
+              aria-label="选择研究模型"
+              variant="compact"
+              size="xs"
+              className="w-full"
+              disabled={disabled}
+              value={modelOptions.some((option) => option.id === modelId) ? modelId : "auto"}
+              onChange={onModelChange}
+              options={[
+                { value: "auto", label: "自动路由", hint: "按场景" },
+                ...modelOptions.map((m) => ({ value: m.id, label: readable(m.label), hint: m.scenes.join(" · ") })),
+              ]}
+            />
+          </div>
         )}
       </div>
+      {authenticated && !hidden && labels && (
+        <span title={"仅本人可见 · " + labels} className="block min-w-0 truncate text-[11px] text-ink2">
+          已接入{labels}
+        </span>
+      )}
     </div>
   );
 }

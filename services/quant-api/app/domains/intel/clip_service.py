@@ -58,7 +58,7 @@ async def parse_and_save_clip(
     llm_kwargs: dict[str, Any] = {}
     if "db" in sig_params:
         llm_kwargs["db"] = db
-    u_out: dict[str, int] = {}
+    u_out: dict[str, Any] = {}
     if "usage_out" in sig_params:
         llm_kwargs["usage_out"] = u_out
     llm_parsed, vision_note = None, ""
@@ -73,7 +73,7 @@ async def parse_and_save_clip(
     parse_engine = (
         "视觉大模型" if (llm_used and clean_img) else ("大模型拆解" if llm_used else "本地量化词典引擎")
     )
-    model_name = _resolve_llm_effective(settings, db=db)[1] if llm_used else ""
+    model_name = (u_out.get("model") or _resolve_llm_effective(settings, db=db)[1]) if llm_used else ""
     finalize_ai_usage(
         db,
         agent_role="clip_parser",

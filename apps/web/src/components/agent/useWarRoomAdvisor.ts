@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useChatModels } from "@/components/advisor/useChatModels";
 import { useThread, patchThread, addQuestion } from "@/stores/advisorThreads";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ApiError } from "@/lib/httpClient";
@@ -30,6 +31,8 @@ export function useWarRoomAdvisor({
   onNewProposal,
   onErrorToast,
 }: UseWarRoomAdvisorOptions) {
+  const models = useChatModels();
+  const { modelId } = models;
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [deepConsult, setDeepConsult] = useState(false);
   const [lens, setLens] = useState<AdvisorLens>("balanced");
@@ -112,6 +115,7 @@ export function useWarRoomAdvisor({
             session_id: retry?.sessionId ?? sessionId,
             symbol: targetSym || undefined,
             deep_consult: options.deepConsult,
+            ...(modelId !== "auto" && { model_profile_id: modelId }),
             lens: options.lens,
           },
           accessToken,
@@ -260,6 +264,7 @@ export function useWarRoomAdvisor({
       sessionId,
       deepConsult,
       lens,
+      modelId,
       generation,
       accessToken,
       onSyncFocusSymbol,
@@ -295,6 +300,7 @@ export function useWarRoomAdvisor({
   }, [setTurns, setSessionId, onDiscoverPicks]);
 
   return {
+    models,
     advisorOpen,
     setAdvisorOpen,
     deepConsult,

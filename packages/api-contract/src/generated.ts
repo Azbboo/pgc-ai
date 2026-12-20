@@ -246,6 +246,42 @@ export interface components {
       pro_model?: string | null;
       risk_model?: string | null;
     };
+    AdminLlmHubResponse: {
+      engine_mode: string;
+      fallback_order: string[];
+      llm_configured: boolean;
+      presets: components["schemas"]["AdminLlmPreset"][];
+      profiles: components["schemas"]["ProfileOutput"][];
+      scene_bindings: components["schemas"]["SceneBindings"];
+    };
+    AdminLlmHubUpdate: {
+      fallback_order?: string[];
+      profiles: components["schemas"]["ProfileInput"][];
+      scene_bindings?: components["schemas"]["SceneBindings"];
+    };
+    AdminLlmPreset: {
+      base_url: string;
+      label: string;
+      model: string;
+      protocol: "openai" | "anthropic" | "gemini";
+    };
+    AdminLlmTestRequest: {
+      api_key?: string | null;
+      base_url?: string | null;
+      model?: string | null;
+      profile_id?: string | null;
+      protocol?: "openai" | "anthropic" | "gemini" | null;
+    };
+    AdminLlmTestResponse: {
+      error_code: string;
+      latency_ms: number;
+      message_cn: string;
+      model: string;
+      ok: boolean;
+      protocol: "openai" | "anthropic" | "gemini";
+      reply_preview: string;
+      status_code: number | null;
+    };
     AdminMembershipGrantResponse: {
       action: string;
       membership: Record<string, unknown>;
@@ -430,6 +466,7 @@ export interface components {
       lens?: "balanced" | "leader_relay" | "trend_chan" | "strict_risk";
       market?: "CN_A";
       message: string;
+      model_profile_id?: string | null;
       session_id?: string | null;
       symbol?: string | null;
     };
@@ -960,6 +997,17 @@ export interface components {
       event: components["schemas"]["Fill"] | components["schemas"]["app__domains__review__personal_trades__Review"] | components["schemas"]["app__domains__review__personal_trades__Void"] | components["schemas"]["Daily-Input"];
       revision: number;
     };
+    ChatModelCatalogResponse: {
+      default_mode: "auto";
+      llm_configured: boolean;
+      models: components["schemas"]["ChatModelOption"][];
+    };
+    ChatModelOption: {
+      id: string;
+      is_default: boolean;
+      label: string;
+      scenes: string[];
+    };
     CheckDiscipline: {
       revision: number;
     };
@@ -1267,6 +1315,7 @@ export interface components {
     DiagnoseRequest: {
       deep_consult?: boolean;
       lens?: "balanced" | "leader_relay" | "trend_chan" | "strict_risk";
+      model_profile_id?: string | null;
       question?: string;
       session_id?: string | null;
       symbol: string;
@@ -2744,6 +2793,28 @@ export interface components {
       profile_id: string;
       revision: number;
     };
+    ProfileInput: {
+      api_key?: string | null;
+      base_url: string;
+      display_name: string;
+      enabled?: boolean;
+      id?: string | null;
+      model: string;
+      note?: string;
+      protocol: "openai" | "anthropic" | "gemini";
+      sort_order?: number;
+    };
+    ProfileOutput: {
+      base_url: string;
+      display_name: string;
+      enabled?: boolean;
+      has_api_key: boolean;
+      id: string;
+      model: string;
+      note?: string;
+      protocol: "openai" | "anthropic" | "gemini";
+      sort_order?: number;
+    };
     ProjectedHolding: {
       cash_income: number;
       cost: number;
@@ -3448,6 +3519,11 @@ export interface components {
       pool_id?: string | null;
       profile_revision?: number | null;
       version?: string | null;
+    };
+    SceneBindings: {
+      brief?: string;
+      fast?: string;
+      reasoning?: string;
     };
     ScheduledPlan: {
       expires_at?: string | null;
@@ -4958,6 +5034,22 @@ export interface paths {
       response: components["schemas"]["AdminCodeItem"];
     };
   };
+  "/api/v1/admin/llm/hub": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminLlmHubResponse"];
+    };
+    put: {
+      requestBody: components["schemas"]["AdminLlmHubUpdate"];
+      response: components["schemas"]["AdminLlmHubResponse"];
+    };
+  };
+  "/api/v1/admin/llm/test": {
+    post: {
+      requestBody: components["schemas"]["AdminLlmTestRequest"];
+      response: components["schemas"]["AdminLlmTestResponse"];
+    };
+  };
   "/api/v1/admin/logs": {
     get: {
       requestBody: never;
@@ -5242,6 +5334,12 @@ export interface paths {
     get: {
       requestBody: never;
       response: Record<string, unknown>[];
+    };
+  };
+  "/api/v1/agents/models": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["ChatModelCatalogResponse"];
     };
   };
   "/api/v1/agents/sentinel-brief": {
@@ -6896,6 +6994,11 @@ export type ApiAdminCodeItem = components["schemas"]["AdminCodeItem"];
 export type ApiAdminCodesListResponse = components["schemas"]["AdminCodesListResponse"];
 export type ApiAdminLedgerListResponse = components["schemas"]["AdminLedgerListResponse"];
 export type ApiAdminLlmConfigUpdate = components["schemas"]["AdminLlmConfigUpdate"];
+export type ApiAdminLlmHubResponse = components["schemas"]["AdminLlmHubResponse"];
+export type ApiAdminLlmHubUpdate = components["schemas"]["AdminLlmHubUpdate"];
+export type ApiAdminLlmPreset = components["schemas"]["AdminLlmPreset"];
+export type ApiAdminLlmTestRequest = components["schemas"]["AdminLlmTestRequest"];
+export type ApiAdminLlmTestResponse = components["schemas"]["AdminLlmTestResponse"];
 export type ApiAdminMembershipGrantResponse = components["schemas"]["AdminMembershipGrantResponse"];
 export type ApiAdminOpsOverviewResponse = components["schemas"]["AdminOpsOverviewResponse"];
 export type ApiAdminOverviewResponse = components["schemas"]["AdminOverviewResponse"];
@@ -6981,6 +7084,8 @@ export type ApiCashPosting = components["schemas"]["CashPosting"];
 export type ApiCatalyst = components["schemas"]["Catalyst"];
 export type ApiChangePlan = components["schemas"]["ChangePlan"];
 export type ApiChangeRequest = components["schemas"]["ChangeRequest"];
+export type ApiChatModelCatalogResponse = components["schemas"]["ChatModelCatalogResponse"];
+export type ApiChatModelOption = components["schemas"]["ChatModelOption"];
 export type ApiCheckDiscipline = components["schemas"]["CheckDiscipline"];
 export type ApiCheckHistory = components["schemas"]["CheckHistory"];
 export type ApiCheckResult = components["schemas"]["CheckResult"];
@@ -7189,6 +7294,8 @@ export type ApiPriorClose = components["schemas"]["PriorClose"];
 export type ApiPrivateNote = components["schemas"]["PrivateNote"];
 export type ApiProbe = components["schemas"]["Probe"];
 export type ApiProfileChange = components["schemas"]["ProfileChange"];
+export type ApiProfileInput = components["schemas"]["ProfileInput"];
+export type ApiProfileOutput = components["schemas"]["ProfileOutput"];
 export type ApiProjectedHolding = components["schemas"]["ProjectedHolding"];
 export type ApiProposal = components["schemas"]["Proposal"];
 export type ApiProposalActionRequest = components["schemas"]["ProposalActionRequest"];
@@ -7270,6 +7377,7 @@ export type ApiSavedDiscovery = components["schemas"]["SavedDiscovery"];
 export type ApiSavedMemory = components["schemas"]["SavedMemory"];
 export type ApiSavedStudy = components["schemas"]["SavedStudy"];
 export type ApiScenarioBasis = components["schemas"]["ScenarioBasis"];
+export type ApiSceneBindings = components["schemas"]["SceneBindings"];
 export type ApiScheduledPlan = components["schemas"]["ScheduledPlan"];
 export type ApiScope = components["schemas"]["Scope"];
 export type ApiSearch = components["schemas"]["Search"];

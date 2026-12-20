@@ -10,6 +10,7 @@ from app.domains.copilot.llm_gateway import LENGTH_NOTE, call_openai_chat_metere
 from app.domains.copilot.metering import is_current_request_llm_allowed, should_degrade_llm_for_budget
 from app.domains.market.minute_quotes import minute_snapshot
 from app.services.llm_config_service import resolve_llm_route_chain
+from app.services.llm_route import route_metadata
 from app.services.market_data_service import normalize_symbol
 
 from .tool_readers_structure import (
@@ -200,6 +201,7 @@ async def _optional_llm_refine_picks(
     usage = {}
     url, model, key = chain[0]
     text, _, _ = await call_openai_chat_metered(
+        **route_metadata(chain[0]),
         base_url=url,
         model=model,
         api_key=key,

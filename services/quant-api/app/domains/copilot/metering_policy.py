@@ -168,17 +168,17 @@ def extract_usage_from_response(
     prompt_chars: int = 0,
     completion_chars: int = 0,
 ) -> tuple[int, int, int]:
-    """Extract (prompt_tokens, completion_tokens, total_tokens) from OpenAI payload with char fallback."""
+    """Extract (prompt_tokens, completion_tokens, total_tokens) from provider usage with char fallback."""
     p_tok = 0
     c_tok = 0
     t_tok = 0
-    usage = (data or {}).get("usage") if isinstance(data, dict) else None
+    usage = (data.get("usage") or data.get("usageMetadata")) if isinstance(data, dict) else None
     if isinstance(usage, dict):
         try:
-            p_tok = max(0, int(usage.get("prompt_tokens") or 0))
-            c_tok = max(0, int(usage.get("completion_tokens") or 0))
-            t_tok = max(0, int(usage.get("total_tokens") or 0))
-        except (TypeError, ValueError):
+            p_tok = max(0, int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("promptTokenCount") or 0))
+            c_tok = max(0, int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("candidatesTokenCount") or 0))
+            t_tok = max(0, int(usage.get("total_tokens") or usage.get("totalTokenCount") or 0))
+        except (TypeError, ValueError, OverflowError):
             p_tok = c_tok = t_tok = 0
 
     if p_tok == 0 and prompt_chars > 0:

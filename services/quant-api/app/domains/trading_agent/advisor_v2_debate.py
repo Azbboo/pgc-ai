@@ -3,6 +3,7 @@
 import asyncio
 
 from app.domains.copilot.llm_gateway import call_openai_chat_metered, llm_timeout
+from app.services.llm_route import route_metadata
 
 from .advisor_v2_actions import CardBuffer
 from .advisor_v2_prompts import CARDS
@@ -23,6 +24,7 @@ async def debate(chain, messages):
         usage = {}
         url, model, key = chain[0]
         text, p, c = await call_openai_chat_metered(
+            **route_metadata(chain[0]),
             base_url=url,
             model=model,
             api_key=key,

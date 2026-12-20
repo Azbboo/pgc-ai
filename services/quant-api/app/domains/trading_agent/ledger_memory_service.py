@@ -29,6 +29,7 @@ from app.domains.trading_agent.decision_settlement import (
 )
 from app.domains.trading_agent.funnel_synthesis import parse_report
 from app.services.llm_config_service import resolve_llm_route_chain
+from app.services.llm_route import route_metadata
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
@@ -341,8 +342,7 @@ async def enrich_postmarket_memories_with_llm(
 
     t0 = time.perf_counter()
     enriched = 0
-    total_p = 0
-    total_c = 0
+    totals: dict[str, list[int]] = {}
     base_url, model, api_key = chain[0]
     for r in rows:
         sym = str(r.get("symbol") or "").upper()
@@ -379,7 +379,10 @@ async def enrich_postmarket_memories_with_llm(
             f"{json.dumps(facts, ensure_ascii=False)}"
         )
         try:
+            usage = {}
             txt, p_t, c_t = await call_openai_chat_metered(
+                usage_out=usage,
+                **route_metadata(chain[0]),
                 base_url=base_url,
                 model=model,
                 api_key=api_key,
@@ -392,8 +395,9 @@ async def enrich_postmarket_memories_with_llm(
             lesson = parse_report(txt).get("lesson_text")
             if isinstance(lesson, str) and lesson.strip():
                 txt = lesson.strip()
-                total_p += p_t
-                total_c += c_t
+                counts = totals.setdefault(usage.get("model") or model, [0, 0])
+                counts[0] += p_t
+                counts[1] += c_t
                 db.execute(
                     """UPDATE agent_episodic_memories SET lesson_text=? WHERE memory_id=?
                        AND scope='PLATFORM' AND user_id='' AND market='CN_A' AND is_active=TRUE""",
@@ -403,19 +407,19 @@ async def enrich_postmarket_memories_with_llm(
         except Exception:
             continue
 
-    if enriched > 0:
+    for actual_model, (total_p, total_c) in totals.items():
         record_background_llm_usage(
             db,
             agent_role="memory_attribution",
-            engine_mode=f"大模型({model})",
-            model_name=model,
+            engine_mode=f"大模型({actual_model})",
+            model_name=actual_model,
             prompt_tokens=total_p,
             completion_tokens=total_c,
             status_str="OK",
             latency_ms=int((time.perf_counter() - t0) * 1000),
             settings=settings,
         )
-    return {"enriched": enriched, "engine": f"大模型({model})" if enriched else "量化规则视图"}
+    return {"enriched": enriched, "engine": f"大模型({'、'.join(totals)})" if enriched else "量化规则视图"}
 
 
 def save_memory(db, owner, draft):

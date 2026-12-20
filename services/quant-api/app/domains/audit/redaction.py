@@ -36,6 +36,8 @@ SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
     "secret",
     "api_key",
     "api-key",
+    "x-api-key",
+    "x-goog-api-key",
     "apikey",
     "refresh_token",
     "access_token",
@@ -74,6 +76,7 @@ _URL_USERINFO_RE = re.compile(
 _JWT_INLINE_RE = re.compile(
     r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])"
 )
+_GEMINI_INLINE_RE = re.compile(r"AIza[0-9A-Za-z_-]{25,}")
 _SK_INLINE_RE = re.compile(r"\bsk-[A-Za-z0-9._\-]{8,}")
 
 
@@ -108,7 +111,7 @@ def _mask_bearer(match: re.Match[str]) -> str:
 def _scrub_string(val: str, *, max_str_len: int) -> str:
     if len(val) > max(max_str_len * 32, 131_072):
         return f"<truncated:{len(val)}>"
-    scrubbed = val
+    scrubbed = _GEMINI_INLINE_RE.sub(REDACTED_VALUE, val)
     if ":" in scrubbed or "=" in scrubbed:
         low = scrubbed.lower()
         if "bearer" in low or "basic" in low or "token" in low:

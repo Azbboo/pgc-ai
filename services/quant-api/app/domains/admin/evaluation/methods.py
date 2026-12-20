@@ -57,7 +57,8 @@ def _local(key: str) -> AssessmentMethod:
 
 
 def _platform(db: DuckDBClient, tier: str, frame: str) -> tuple[AssessmentMethod, Route | None]:
-    base, model, secret = resolve_llm_for_tier(tier, db=db)
+    resolved = resolve_llm_for_tier(tier, db=db)
+    base, model, secret = resolved
     valid = bool(
         base
         and secret
@@ -65,7 +66,7 @@ def _platform(db: DuckDBClient, tier: str, frame: str) -> tuple[AssessmentMethod
         and re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", model)
         and not (len(secret) >= 8 and secret in model)
     )
-    route = Route(base.rstrip("/"), model, secret) if valid and secret else None
+    route = Route(base.rstrip("/"), model, secret, protocol=getattr(resolved, "protocol", "openai")) if valid and secret else None
     frame_text = PROMPTS[frame]
     price = metering_policy.get_ai_metering_policy(db).get("model_pricing_cny_per_1m")
     return AssessmentMethod(
@@ -119,6 +120,7 @@ def question(case: Exercise) -> str:
 async def _invoke(route: Route, method: AssessmentMethod, case: Exercise):
     async with asyncio.timeout(45):
         return await call_openai_chat_metered(
+            protocol=route.protocol,
             base_url=route.base,
             model=route.model,
             api_key=route.secret,

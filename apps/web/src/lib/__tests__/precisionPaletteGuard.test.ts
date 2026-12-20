@@ -3,6 +3,7 @@ import { resolve, sep } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdvisorFallbackNotice } from "@/components/advisor/AdvisorFallbackNotice";
 import { heatTileColors, sankeyLabelColors } from "@/components/echelon/echelonPalette";
 import { HeatTileLabel } from "@/components/echelon/SectorTreemapChart";
 import { buildThemeQuadrantPalette } from "@/components/theme/themeQuadrantLayout";
@@ -79,6 +80,19 @@ function renderQuadrant(pal: ReturnType<typeof buildScreenerQuadrantPalette>, is
 describe("实盘图表焦点与文字", () => {
   beforeEach(() => { vi.stubGlobal("React", React); });
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each(OPTIC_THEMES)("%s 备援提示在金色浅底上保持高对比度正文", (theme) => {
+    const html = renderToStaticMarkup(React.createElement(AdvisorFallbackNotice, {
+      state: { fallbackUsed: true, fallbackNotice: "已切换至备援模型" },
+    }));
+    expect(html).toContain("text-ink1");
+    expect(html).not.toContain("text-gold");
+    expect(html).toContain("border-l-2");
+    expect(html).toContain("bg-gold/10");
+    const tokens = { ...themeTokens("midnight"), ...themeTokens(theme) };
+    const background = mix(tokens["gold-rgb"], tokens["bg-panel"], 0.1);
+    expect(contrast(tokens["ink-1"], background)).toBeGreaterThanOrEqual(13.6);
+  });
 
   it("去投影规则排除焦点按钮，调价键盘轮廓在六套画布上均清晰", () => {
     const resets = Array.from(skins.matchAll(/([^{}]+)\{([^{}]+)\}/g))

@@ -13,7 +13,9 @@ from typing import Any
 import certifi
 import httpx
 
+from app.domains.copilot.llm_protocols import build_request, parse_reply
 from app.domains.copilot.metering import extract_usage_from_response
+from app.services.llm_route import as_llm_route
 from app.utils.auction_observations import value_of
 
 Route = tuple[str, str, str | None]
@@ -39,12 +41,12 @@ def _extract_json_dict(raw_text: str) -> dict[str, Any] | None:
     return None
 
 
-def route_id(route: Route) -> tuple[str, str, bytes]:
+def route_id(route: Route) -> tuple[str, str, str, bytes]:
     url, model, key = route
     parsed = httpx.URL(url)
     if (parsed.scheme, parsed.port) in {("https", 443), ("http", 80)}:
         parsed = parsed.copy_with(port=None)
-    return str(parsed).rstrip("/"), model, hashlib.sha256((key or "").encode()).digest()
+    return as_llm_route(route).protocol, str(parsed).rstrip("/"), model, hashlib.sha256((key or "").encode()).digest()
 
 
 def valid_sample(response, channel):
@@ -72,7 +74,7 @@ class AuctionLlmCircuitBreaker:
         self.caller = caller
         self.client: httpx.AsyncClient | None = None
         self.slots = asyncio.Semaphore(4)
-        self.routes: dict[tuple[str, str, bytes], _Circuit] = {}
+        self.routes: dict[tuple[str, str, str, bytes], _Circuit] = {}
         self.usage: list[tuple[int, int]] = []
 
     @property
@@ -97,19 +99,16 @@ class AuctionLlmCircuitBreaker:
                 timeout=18.0,
                 limits=httpx.Limits(max_connections=8, max_keepalive_connections=6),
             )
-        resp = await self.client.post(
-            f"{url.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            json={
-                "model": model,
-                "messages": [{"role": "system", "content": sp}, {"role": "user", "content": up}],
-                "temperature": temp,
-                "max_tokens": 260,
-            },
+        endpoint, headers, payload = build_request(
+            route, [{"role":"system", "content":sp},{"role":"user", "content":up}],
+            temperature=temp, max_tokens=260,
         )
+        resp = await self.client.post(endpoint, headers=headers, json=payload)
         resp.raise_for_status()
         data = resp.json()
-        content = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+        content = parse_reply(as_llm_route(route).protocol, data).content
+        if key and key in content:
+            return None
         p, c, _ = extract_usage_from_response(
             data, prompt_chars=len(sp) + len(up), completion_chars=len(content)
         )

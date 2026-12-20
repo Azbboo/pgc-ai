@@ -41,7 +41,7 @@ from app.services.intel_service import (
     sync_intraday_intel,
     sync_postmarket_intel,
 )
-from app.services.llm_config_service import _resolve_llm_effective
+from app.services.llm_config_service import is_llm_configured
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/intel", tags=["intel"])
@@ -173,7 +173,7 @@ async def intel_parse_clip(
             role=user.role,
             item_label="复盘剪报",
         )
-        if body.use_model and (_resolve_llm_effective(settings, db=db)[2] or body.image_base64):
+        if body.use_model and (is_llm_configured(settings, db=db) or body.image_base64):
             enforce_copilot_quota(request, user, settings, db=db, agent_role="clip_parser")
         try:
             return await parse_and_save_clip(

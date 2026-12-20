@@ -17,12 +17,11 @@ import json
 import re
 from typing import Any
 
-import certifi
-import httpx
-
 from app.config import Settings
-from app.domains.copilot.metering import extract_usage_from_response, is_current_request_llm_allowed
-from app.services.agent_service import _resolve_llm_effective
+from app.domains.copilot.llm_gateway import call_openai_chat_metered
+from app.domains.copilot.metering import is_current_request_llm_allowed
+from app.services.llm_config_service import resolve_llm_route_chain
+from app.services.llm_route import route_metadata
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -123,10 +122,11 @@ async def _call_multimodal_llm(
     settings: Settings | None = None,
     *,
     db: DuckDBClient | None = None,
-    usage_out: dict[str, int] | None = None,
+    usage_out: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     """Call OpenAI-compatible LLM (text or vision). Returns (parsed_dict, status_note)."""
-    base_url, model, api_key = _resolve_llm_effective(settings, db=db)
+    chain = resolve_llm_route_chain(settings=settings, db=db)
+    base_url, model, api_key = chain[0]
     if not api_key:
         if image_base64:
             return (
@@ -138,9 +138,6 @@ async def _call_multimodal_llm(
         if image_base64:
             return None, "当前全站算力触发预算降级，暂不支持识图；请稍后重试或粘贴文字内容。"
         return None, ""
-
-    url = f"{base_url}/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
     if image_base64:
         data_url = (
@@ -156,46 +153,21 @@ async def _call_multimodal_llm(
             {"type": "image_url", "image_url": {"url": data_url}},
         ]
         messages = [{"role": "user", "content": user_content}]
-        prompt_chars = len(_VISION_PROMPT) + len(raw_text[:1500]) + 1200
     else:
         messages = [
             {"role": "system", "content": _TEXT_LLM_PROMPT},
             {"role": "user", "content": raw_text[:4000]},
         ]
-        prompt_chars = len(_TEXT_LLM_PROMPT) + len(raw_text[:4000])
 
-    payload = {
-        "model": model,
-        "temperature": 0.2,
-        "messages": messages,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=35.0, verify=certifi.where()) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code != 200:
-                if image_base64:
-                    return (
-                        None,
-                        "当前所选大模型暂不支持图片识别或接口繁忙，已自动回退为文本规则拆解（建议换用支持视觉的模型）。",
-                    )
-                return None, ""
-            data = resp.json()
-            choices = data.get("choices") or []
-            if choices:
-                content = str(choices[0].get("message", {}).get("content") or "")
-                parsed = _extract_json_block(content)
-                if parsed:
-                    p_tok, c_tok, _ = extract_usage_from_response(
-                        data, prompt_chars=prompt_chars, completion_chars=len(content)
-                    )
-                    if usage_out is not None:
-                        usage_out["prompt_tokens"] = p_tok
-                        usage_out["completion_tokens"] = c_tok
-                    return parsed, ""
-    except Exception:
-        if image_base64:
-            return None, "识图连接超时，请检查大模型接口配置或粘贴纯文本复盘。"
-        return None, ""
+    out = usage_out if usage_out is not None else {}
+    content, _, _ = await call_openai_chat_metered(
+        base_url=base_url, model=model, api_key=api_key, **route_metadata(chain[0]),
+        messages=messages, temperature=0.2, timeout=35.0, usage_out=out, fallback_routes=chain[1:],
+    )
+    if content:
+        return _extract_json_block(content), ""
+    if image_base64:
+        return None, "当前模型未能识别图片，请换用支持看图的模型或粘贴文字。"
     return None, ""
 
 

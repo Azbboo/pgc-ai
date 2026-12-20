@@ -9,7 +9,8 @@ import * as Dialog from "@/components/shared/ControlledDialog";
 import { Check, ChevronRight, Clock, Keyboard, PanelLeft, Settings, X } from "lucide-react";
 import { PrivacyControls } from "@/components/layout/PrivacyControls";
 import type { ReactNode } from "react";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import Link from "next/link";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 function Choice({
   active,
@@ -77,6 +78,8 @@ function ChartSwitch({ label, description, checked, toggle }: {
 }
 
 export function SettingsModal() {
+  const authUser = useAuthStore((s) => s.authUser);
+  const hideIdentity = useTerminalStore((s) => s.hideIdentity);
   const open = useTerminalStore((s) => s.settingsModalOpen);
   const setOpen = useTerminalStore((s) => s.setSettingsModalOpen);
   const scheme = useTerminalStore((s) => s.colorScheme);
@@ -197,6 +200,16 @@ export function SettingsModal() {
               checked={autoHud}
               toggle={toggleHud}
             />
+            {authUser?.role === "admin" && !hideIdentity && (
+              <Link href="/admin/ai-usage/models" onClick={() => setOpen(false)}
+                className="flex w-full items-center gap-2 text-[13px] font-semibold hover:text-optic">
+                <Settings size={17} />
+                <span>研究模型管理
+                  <small className="block text-xs font-normal text-ink2">前往后台管理多模型与路由</small>
+                </span>
+                <ChevronRight size={16} className="ml-auto text-ink2" />
+              </Link>
+            )}
             <button
               type="button"
               className="flex w-full items-center gap-2 text-[13px] font-semibold hover:text-optic"

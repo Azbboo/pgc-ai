@@ -25,12 +25,13 @@ def route(db: DuckDBClient, owner: str, scope: Scope) -> Route | None:
     if scope.provider == "personal":
         return personal_route(db, owner)
     else:
-        base, model, key = resolve_llm_for_tier(
+        resolved = resolve_llm_for_tier(
             {"quick": "fast", "standard": "default", "deep": "reasoning"}[scope.level], db=db
         )
+    base, model, key = resolved
     if not (key and base and model):
         return None
-    return Route(base.rstrip("/"), model, key)
+    return Route(base.rstrip("/"), model, key, protocol=getattr(resolved, "protocol", "openai"))
 
 
 def tariff(db: DuckDBClient, owner: str, scope: Scope, *, check_usage: bool = True) -> Row:

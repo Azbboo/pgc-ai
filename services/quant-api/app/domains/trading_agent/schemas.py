@@ -37,6 +37,7 @@ AdvisorLens = Literal["balanced", "leader_relay", "trend_chan", "strict_risk"]
 
 
 class AdvisorChatRequest(BaseModel):
+    model_profile_id: str | None = Field(default=None, max_length=64)
     lens: AdvisorLens = "balanced"
     message: str = Field(..., min_length=1, max_length=800)
     session_id: str | None = Field(default=None, max_length=36)
