@@ -7,6 +7,8 @@ import { useChanOverlayQuery } from "@/hooks/useMarketQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { useChanOverlayStore } from "@/stores/chanOverlayStore";
 import { getThemeColors, type ThemePalette } from "@/lib/themeColors";
+import { resolveChanFocus } from "@/lib/chanAnchors";
+import { useChanSync } from "./useChanSync";
 import { chanBarLocator, paintChanOverlay, prepareCanvas, type ChanHit } from "./chanCanvas";
 
 type Line = ISeriesApi<"Line">;
@@ -54,16 +56,31 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
   const [hits, setHits] = useState<ChanHit[]>([]);
   const previous = useRef(bars);
   const hover = useRef(active);
+  const latest = props.rawLatestDate ?? bars.at(-1)?.iso;
   const match = data && data.symbol === symbolKey && data.period === period && data.adjust_mode === adjust &&
     data.range === range && data.bar_count === props.rawBarCount &&
-    data.latest_trade_date === (props.rawLatestDate ?? bars.at(-1)?.iso) &&
+    data.latest_trade_date === latest &&
     (adjusted == null || adjusted === data.adj_applied);
+  const retry = useChanSync(!!data && !match, isError, refetch, symbolKey, period, range, adjust,
+    props.rawBarCount, latest, adjusted);
+  const requested = target?.symbol === symbolKey && target.period === period && target.adjust === adjust ? target : null;
+  const noFocus = match && requested && !resolveChanFocus(data, requested);
+  const mounted = useRef({ generation: 0 });
   useEffect(() => {
-    if (previous.current !== bars) {
-      previous.current = bars;
-      void refetch();
-    }
-  }, [bars, refetch]);
+    const lifecycle = mounted.current;
+    const id = ++lifecycle.generation;
+    return () => {
+      // Strict mode remounts the effect synchronously. Do not discard its new focus.
+      if (requested) queueMicrotask(() => {
+        if (lifecycle.generation === id && useChanOverlayStore.getState().focusTarget === requested)
+          useChanOverlayStore.setState({ focusTarget: null });
+      });
+    };
+  }, [requested]);
+  useEffect(() => {
+    if (previous.current !== bars && match) void refetch();
+    previous.current = bars;
+  }, [bars, match, refetch]);
 
   useEffect(() => {
     hover.current = active;
@@ -92,7 +109,11 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
     const locate = chanBarLocator(bars, data.strokes);
     const x = (date: string, source?: number) => scale.logicalToCoordinate(locate(date, source) as Logical) ?? -1;
     const y = (price: number) => series.priceToCoordinate(price) ?? -1;
-    const focus = target?.symbol === symbolKey && target.period === period && target.adjust === adjust ? target : undefined;
+    if (requested && requested.endDate < first && range !== "all") {
+      useTerminalStore.getState().setKlineRange("all");
+      return;
+    }
+    const focus = resolveChanFocus(data, requested);
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const start = performance.now();
     let frame = 0;
@@ -101,10 +122,6 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
     const b = focus ? locate(focus.endDate) : 0;
     const half = Math.max(18, (b-a)/2 + 8);
     const center = (a+b)/2;
-    if (focus && focus.endDate < first && range !== "all") {
-      useTerminalStore.getState().setKlineRange("all");
-      return;
-    }
     const readout = subIndicator === "macd" ? el.parentElement?.querySelector("[data-chan-readout]") : null;
     const draw = () => {
       const width = el.clientWidth, height = el.clientHeight;
@@ -150,8 +167,10 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
       cancelAnimationFrame(frame);
       repaint.current = null;
     };
-  }, [chart, candle, bars, data, match, layers, target, symbolKey, period, adjust, range, opticTheme, scheme,
+  }, [chart, candle, bars, data, match, layers, requested, range, opticTheme, scheme,
     structureKey, subIndicator, repaint, legendInset]);
-  return { canvas, hits: match ? hits : [], match, note: isError ? "缠论结构暂时无法加载" :
-    data && !match ? "正在核对最新行情" : match && !data?.strokes.length ? data?.summary_cn : data?.watch_note_cn };
+  const note = data && !match ? retry ? "行情口径暂未对齐" : "正在核对最新行情" :
+    isError ? "缠论结构暂时无法加载" : noFocus ? "该位置与当前行情不符，已取消定位" :
+    match && !data?.strokes.length ? data?.summary_cn : data?.watch_note_cn;
+  return { canvas, hits: match ? hits : [], match, note, retry, important: !!(retry || noFocus) };
 }

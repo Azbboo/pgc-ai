@@ -100,6 +100,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   const tab = useTerminalStore((s) => s.rightTab);
   const setTab = useTerminalStore((s) => s.setRightTab);
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
+  const hidden = useTerminalStore(s => s.privacyMode || s.hideSymbols || s.hideResearch);
   const locked = useTerminalStore((s) => s.lockedCopilotSymbol);
   const symbol = tab === "copilot" && locked ? locked : activeSymbol;
   const name = useTerminalStore(
@@ -117,7 +118,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   const generation = useAuthStore((s) => s.generation);
   const [lens, setLens] = useState<AdvisorLens>("balanced");
   const syncChan = useCallback((context?: AdvisorThoughtState["chanMeta"]) => {
-    if (context && context.symbol !== symbol) return;
+    const desk = useTerminalStore.getState();
+    if (desk.privacyMode || desk.hideSymbols || desk.hideResearch || (context && context.symbol !== symbol)) return;
     const store = useChanOverlayStore.getState();
     store.enableChanAuto();
     store.setAiChanContext(context ?? { symbol, period: "day", adjustMode: "qfq" });
@@ -339,8 +341,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
     >
       <CopilotTabs active={tab} id={id} />
       <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + tab} className="flex min-h-0 flex-1 flex-col">
-        {tab === "copilot" && <MainlineAssistant symbol={symbol} busy={!!pending} />}
-        {tab === "copilot" && externalQuestion && target && (
+        {!hidden && tab === "copilot" && <MainlineAssistant symbol={symbol} busy={!!pending} />}
+        {!hidden && tab === "copilot" && externalQuestion && target && (
           <div className="mx-2 mb-1 grid shrink-0 gap-1 rounded-xl bg-subtle p-2.5 text-xs leading-5">
             <b>
               {conflict
@@ -370,7 +372,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
             </div>
           </div>
         )}
-        {tab === "copilot" && (
+        {!hidden && tab === "copilot" && (
           <AdvisorControlStrip
             {...models}
             authenticated={!!owner && owner !== "user-demo-trader"}

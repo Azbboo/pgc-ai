@@ -15,6 +15,8 @@ import httpx
 from app.domains.copilot.llm_gateway import LENGTH_NOTE, llm_timeout
 from app.domains.copilot.llm_protocol_stream import final_events, safe_step_events, stream_native_step
 from app.domains.copilot.llm_protocols import build_request, classify_provider_failure, parse_reply
+from app.domains.market.chan_service import compact_chan
+from app.engines.strategy_arena.chan_overlay import analyze_chan_overlay
 from app.services.llm_route import as_llm_route, delivery_info
 
 from . import advisor_actions
@@ -22,7 +24,7 @@ from .advisor_stream import _stream_llm_step
 from .advisor_v2_actions import CardBuffer
 from .advisor_v2_debate import debate
 from .tool_readers_news import search_live_catalysts
-from .tool_readers_structure import compact_tool_payload
+from .tool_readers_structure import bind_chart_evidence, compact_tool_payload, stock_structure
 from .tool_registry import TOOL_DISPLAY_LABELS, execute_tool_call, get_openai_tool_schemas
 
 HEARTBEAT_INTERVAL_S = 3.0
@@ -233,6 +235,26 @@ def _public_query(query, ctx):
     return all(n in ctx["question"] or n in ctx["symbol"] for n in re.findall(r"\d+", flat))
 
 
+async def prepare_chart(db, symbol, day, dossier, deadline, read):
+    """One optional read under the stream heartbeat, reserving time for the answer."""
+    snapshot = (dossier.get("structure") or {}).get("chan")
+    try:
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0:
+            raise TimeoutError
+        async with asyncio.timeout(min(5.0, remaining / 2)):
+            if not snapshot and day:
+                snapshot = (await asyncio.to_thread(stock_structure, db, symbol, day)).get("chan")
+            overlay = await asyncio.to_thread(read, db, symbol, "day", "1y", "qfq")
+            if overlay and overlay.bar_count:
+                return compact_chan(overlay.model_dump(), overlay.period, overlay.adjust_mode, overlay.adj_applied)
+    except Exception:
+        pass  # No retry at the tail. Cancellation propagates to the producer.
+    if snapshot and "anchors" in snapshot:
+        return snapshot
+    return compact_chan(analyze_chan_overlay([]), "day", "qfq", False)
+
+
 async def read_tool(db, name, args, ctx, delivery):
     if name not in advisor_actions.READERS:
         return {"error": "只允许查阅公开资料"}
@@ -263,8 +285,12 @@ async def read_tool(db, name, args, ctx, delivery):
             run_id=ctx["run_id"],
             market_gate=ctx["gate"],
         )
-        if name == "get_stock_chan_structure" and result.get("symbol") == ctx.get("symbol"):
-            ctx["chan_tool"] = result
+        if result.get("symbol") and result["symbol"] == ctx.get("symbol"):
+            if name == "get_stock_chan_structure" and "anchors" in result:
+                ctx["chan_tool"] = result
+            chart = ctx.get("chan_tool") or ctx.get("chan_default")
+            if name == "get_stock_full_dossier" and chart:
+                result = bind_chart_evidence(result, chart)
         return result
     except Exception:
         return {"error": "本次未取得资料"}

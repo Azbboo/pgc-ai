@@ -72,6 +72,20 @@ export interface AdvisorThoughtState {
   degraded?: AdvisorDegradedInfo;
 }
 
+const chanTerms: Record<string, string> = {
+  ZG: "中枢上沿", ZD: "中枢下沿", GG: "中枢高点", DD: "中枢低点",
+  PIVOT: "中枢", STROKE: "笔", FRACTAL: "分型", QFQ: "前复权", MACD_AREA: "柱面积",
+  BUY1: "一买", BUY2: "二买", BUY3: "三买", SELL1: "一卖", SELL2: "二卖", SELL3: "三卖",
+  LATEST_PIVOT: "最近中枢", LATEST_SIGNAL: "最近买卖点", LATEST_DIVERGENCE: "最近背驰",
+  OVERLAY_SUMMARY_CN: "缠论结构", WATCH_NOTE_CN: "观察提示", INVALIDATION_PRICE: "失效位",
+  AREA_SHRINK_PCT: "柱面积萎缩比例", PIVOT_ID: "对应中枢", SIGNAL_ID: "对应买卖点",
+  START_STROKE: "起始笔", END_STROKE: "结束笔", MACD_AREA_1: "前笔柱面积", MACD_AREA_2: "本笔柱面积",
+  START_DATE: "起始日", END_DATE: "结束日", ANCHOR_DATE: "锚定日", CONFIRMED_DATE: "确认日",
+  IS_CONFIRMED: "是否确认", IS_EXTENDING: "是否延伸", ADJUST_MODE: "复权方式", ADJ_APPLIED: "是否复权",
+  REASON_CN: "判定理由", INVALIDATION_CN: "失效条件", DIVERGENCE_PAIR_ID: "对应背驰",
+};
+const chanWord = new RegExp("\\b(" + Object.keys(chanTerms).join("|") + ")(?![a-z_])", "gi");
+
 export function readable(value: unknown): string {
   if (typeof value !== "string") return "";
   return value
@@ -109,11 +123,7 @@ export function readable(value: unknown): string {
       }
     )
     .replace(/(?<![\u4e00-\u9fff])工程(?![\u4e00-\u9fff])/g, "方案")
-    .replace(/\b(ZG|ZD|GG|DD|Pivot|Stroke|Fractal|buy[123]|sell[123]|QFQ|MACD_AREA)\b/gi, word => ({
-      ZG: "中枢上沿", ZD: "中枢下沿", GG: "中枢高点", DD: "中枢低点",
-      PIVOT: "中枢", STROKE: "笔", FRACTAL: "分型", QFQ: "前复权", MACD_AREA: "柱面积",
-      BUY1: "一买", BUY2: "二买", BUY3: "三买", SELL1: "一卖", SELL2: "二卖", SELL3: "三卖",
-    }[word.toUpperCase()] ?? "缠论结构"))
+    .replace(chanWord, word => chanTerms[word.toUpperCase()])
     .replace(/VWAP/gi, "分时均价")
     .replace(/VBP/gi, "筹码分布")
     .replace(/VCP/gi, "紧致平台")
@@ -171,7 +181,7 @@ export function advisorPatch(
           (meta.period === "day" || meta.period === "week" || meta.period === "month") &&
           (meta.adjust_mode === "qfq" || meta.adjust_mode === "none")) {
         patch.chanMeta = { symbol: meta.symbol, period: meta.period, adjustMode: meta.adjust_mode,
-          adjApplied: meta.adj_applied === true, summaryCn: readable(meta.summary_cn) };
+          adjApplied: typeof meta.adj_applied === "boolean" ? meta.adj_applied : undefined, summaryCn: readable(meta.summary_cn) };
         if (Array.isArray(data.chart_anchors)) patch.chartAnchors = data.chart_anchors.filter(a =>
           a && ["pivot", "signal", "stroke"].includes(a.kind) && typeof a.label_cn === "string" &&
           typeof a.start_date === "string" && typeof a.end_date === "string" &&

@@ -98,6 +98,7 @@ export function Reply({
   livePrice?: number | null;
   name: string;
 }) {
+  const privacy = useTerminalStore(s => s.privacyMode);
   const hidden = useTerminalStore((s) => s.hideSymbols || s.hideResearch || s.privacyMode);
   const [copied, setCopied] = useState(false);
   const ready =
@@ -121,7 +122,8 @@ export function Reply({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
-  if (hidden && (msg.chanMeta || msg.lens === "trend_chan")) {
+  if (privacy || (hidden && (msg.symbol || msg.chanMeta || msg.chartAnchors?.length ||
+      msg.actionCards?.some(card => card.symbol)))) {
     return <p className="text-xs text-ink2">隐私保护已开启，个股研判已隐藏</p>;
   }
   const handleCopy = async () => {

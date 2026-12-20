@@ -1,3 +1,4 @@
+import { resolveChanFocus } from "@/lib/chanAnchors";
 import type { ChanOverlayResponse, ChanSignalItem } from "@/lib/chanApi";
 import type { ThemePalette } from "@/lib/themeColors";
 import type { ChanFocusTarget, ChanLayers } from "@/stores/chanOverlayStore";
@@ -21,14 +22,14 @@ export type ChanPlot = {
   pulse?: number;
 };
 
-// Both charts need the original logical distance for segments crossing the left edge.
+// The chart has one logical slot per valid candle, not per raw observation.
 export function chanBarLocator(bars: { iso: string }[], strokes: ChanOverlayResponse["strokes"]) {
   const dates = new Map(bars.map((b, i) => [b.iso, i]));
   let offset: number | undefined;
   for (const stroke of strokes) {
     const end = dates.get(stroke.end_date);
     if (end != null) {
-      offset = stroke.end_idx - end;
+      offset = (stroke.valid_end_index ?? stroke.end_idx) - end;
       break;
     }
   }
@@ -36,7 +37,8 @@ export function chanBarLocator(bars: { iso: string }[], strokes: ChanOverlayResp
     const index = dates.get(date);
     if (index != null) return index;
     if (bars.length && date >= bars[0].iso) return bars.length;
-    return sourceIndex != null && offset != null ? sourceIndex - offset : -1;
+    const valid = strokes.find(s => s.start_date === date)?.valid_start_index ?? sourceIndex;
+    return valid != null && offset != null ? valid - offset : -1;
   };
 }
 
@@ -55,7 +57,8 @@ export function prepareCanvas(canvas: HTMLCanvasElement, width: number, height: 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(v, b));
 
 export function paintChanOverlay(ctx: CanvasRenderingContext2D, plot: ChanPlot): ChanHit[] {
-  const { data, layers, pal, plotW, maxY, chartHeight, x, y, mini, focus, active } = plot;
+  const { data, layers, pal, plotW, maxY, chartHeight, x, y, mini, active } = plot;
+  const focus = resolveChanFocus(data, plot.focus);
   const hits: ChanHit[] = [];
   if (!(plotW > 1 && chartHeight >= maxY && maxY > 1)) return hits;
   const boxes: number[][] = [];
@@ -113,8 +116,8 @@ export function paintChanOverlay(ctx: CanvasRenderingContext2D, plot: ChanPlot):
   clip(0, maxY);
   const labels: Array<() => void> = [];
   if (layers.pivots) for (const p of data.pivots) {
-    const left = Math.max(-1, x(p.start_date, p.start_index));
-    const right = x(p.end_date, p.end_index);
+    const left = Math.max(-1, x(p.start_date, p.valid_start_index ?? p.start_index));
+    const right = x(p.end_date, p.valid_end_index ?? p.end_index);
     const top = y(p.zg), bottom = y(p.zd);
     if (!valid(left, right, top, bottom) || right <= 0 || left >= plotW || bottom < 0 || top > maxY) continue;
     const w = right - left, h = bottom - top;
@@ -136,8 +139,8 @@ export function paintChanOverlay(ctx: CanvasRenderingContext2D, plot: ChanPlot):
     });
   }
   if (layers.strokes) for (const s of data.strokes) {
-    const a = x(s.start_date, s.start_idx), b = y(s.start_price);
-    const c = x(s.end_date, s.end_idx), d = y(s.end_price);
+    const a = x(s.start_date, s.valid_start_index ?? s.start_idx), b = y(s.start_price);
+    const c = x(s.end_date, s.valid_end_index ?? s.end_idx), d = y(s.end_price);
     if (!valid(a,b,c,d) || c < 0 || a > plotW) continue;
     const color = (s.direction === "up" ? pal.upRgba : pal.downRgba)(.9);
     line(a, b, c, d, color, mini ? 1.15 : 1.75, s.is_confirmed ? [] : [5, 4]);

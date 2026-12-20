@@ -91,7 +91,23 @@ function Bulletin({ item, source }: { item: SentinelPushItem; source: string }) 
   );
 }
 
-export function CopilotConversation({
+export function CopilotConversation(props: ConversationProps) {
+  const privacy = useTerminalStore(s => s.privacyMode);
+  const hidden = useTerminalStore(s => s.hideSymbols || s.hideResearch);
+  const messages = useTerminalStore(s => s.agentMessages);
+  if (!privacy && !hidden) return <StockConversation {...props} />;
+  if (!props.active) return null;
+  const reviews = messages.filter(m => !m.symbol && m.id.startsWith("rev-") && m.role === "assistant");
+  return <div className="min-h-0 space-y-3 overflow-y-auto p-3 text-xs text-ink2">
+    <p role="status">{privacy ? "隐私保护已开启，参谋对话已隐藏" : "隐私保护已开启，个股研判已隐藏"}</p>
+    {!privacy && reviews.map(msg => <Reply key={msg.id} msg={msg} name="" source={props.sourceLabel(msg.engineMode)}
+      inProgress={false} latest={msg === reviews.at(-1)} />)}
+    {props.pending ? <button type="button" className="desk-button" onClick={props.onStop}>停止回答</button>
+      : !privacy && <button type="button" className="desk-button" onClick={props.onReview}>盘后复盘</button>}
+  </div>;
+}
+
+function StockConversation({
   name,
   symbol,
   active,

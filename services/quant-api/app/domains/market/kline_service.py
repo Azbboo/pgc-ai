@@ -38,6 +38,7 @@ _KNOWN_INDEX_NAMES: dict[str, str] = {
     "899050.BJ": "北证50",
 }
 
+CHAN_FIXED_START = date(2015, 1, 1)
 _STALE_TTL_SECONDS = 604800.0
 _INTRADAY_TTL_SECONDS = 60.0
 _CLOSED_TTL_SECONDS = 43200.0
@@ -59,7 +60,7 @@ def _ashare_session_meta() -> tuple[bool, bool, str]:
 def _fetch_real_meoz_kline_uncached(
     symbol: str,
     period: str,
-    lookback_days: int,
+    lookback_days: int | date,
     settings: Settings,
     db: DuckDBClient | None = None,
 ) -> list[dict[str, Any]]:
@@ -81,12 +82,15 @@ def _fetch_real_meoz_kline_uncached(
         )
         query_symbol = code6
 
-    anchor_td = get_latest_real_trade_date(settings, db=db)
-    try:
-        end_dt = date.fromisoformat(anchor_td)
-    except ValueError:
-        end_dt = _cst_now().date()
-    start_str = (end_dt - timedelta(days=lookback_days)).strftime("%Y%m%d")
+    if isinstance(lookback_days, date):
+        start = lookback_days
+    else:
+        try:
+            end_dt = date.fromisoformat(get_latest_real_trade_date(settings, db=db))
+        except ValueError:
+            end_dt = _cst_now().date()
+        start = end_dt - timedelta(days=lookback_days)
+    start_str = start.strftime("%Y%m%d")
 
     adapter = get_meoz_adapter(settings)
     try:
@@ -103,7 +107,7 @@ def _fetch_real_meoz_kline_uncached(
         adapter.close()
 
 
-def _hot_cache_key(sym: str, base_period: str, lookback_days: int) -> str:
+def _hot_cache_key(sym: str, base_period: str, lookback_days: int | date) -> str:
     return f"pgc:kline:hot:{sym}:{base_period}:{lookback_days}"
 
 
@@ -125,11 +129,12 @@ def _is_entry_closed_final(bars: list[dict[str, Any]], today_cn: str, can_be_clo
 def _fetch_real_meoz_kline(
     symbol: str,
     period: str,
-    lookback_days: int,
+    lookback_days: int | date,
     settings: Settings,
     *,
     db: DuckDBClient | None = None,
     force_refresh: bool = False,
+    cache_writes: bool = True,
 ) -> dict[str, Any] | None:
     """Resolve real MeoZ bars using Redis hot TTL (60s intraday / 12h closed) + Single-Flight."""
     if not settings.has_meoz_api_key():
@@ -145,9 +150,10 @@ def _fetch_real_meoz_kline(
     stale_key = _stale_cache_key(symbol, period)
 
     bypass_hot = False
-    if force_refresh:
+    if cache_writes and force_refresh:
         if rt.acquire_single_flight(f"pgc:kline:refresh_db:{symbol}:{period}", ttl_seconds=5.0):
             bypass_hot = True
+
     def _loader() -> dict[str, Any]:
         bars = _fetch_real_meoz_kline_uncached(symbol, period, lookback_days, settings, db=db)
         if not bars:
@@ -160,8 +166,20 @@ def _fetch_real_meoz_kline(
             "is_closed_final": closed_final,
             "is_current": closed_final or (is_intraday and bars[-1]["iso"] == today_cn),
         }
-        rt.set_json(stale_key, payload, ttl_seconds=_STALE_TTL_SECONDS)
+        if cache_writes:
+            cached = rt.get_json(stale_key)
+            previous = (cached.get("bars") or []) if isinstance(cached, dict) else []
+            # Keep the full fallback history without polluting the range-specific hot key.
+            history = {b["iso"]: b for b in previous if isinstance(b, dict) and b.get("iso")}
+            history.update({b["iso"]: b for b in bars})
+            merged = [history[d] for d in sorted(history)]
+            rt.set_json(stale_key, {**payload, "bars": merged}, ttl_seconds=_STALE_TTL_SECONDS)
         return payload
+
+    if not cache_writes:
+        # Single-flight takes a distributed lock and writes the hot key, even on a GET.
+        cached = None if force_refresh else rt.get_json(hot_key)
+        return cached if isinstance(cached, dict) and cached.get("bars") else _loader() or None
 
     sf_key = f"{hot_key}:f:{int(time.time() // 5)}" if bypass_hot else hot_key
     res = rt.single_flight(
@@ -196,6 +214,7 @@ def load_kline_raw_bars(
     settings: Settings | None = None,
     *,
     cache_writes: bool = False,
+    stable_history: bool = False,
     force_refresh: bool = False,
     adjust: str = "qfq",
     as_of: str | None = None,
@@ -213,7 +232,8 @@ def load_kline_raw_bars(
 
     # Pull sufficient earlier candles to compute full moving averages even on short ranges.
     extra = {"day": 112, "week": 460, "month": 1900}[base_period]
-    lookback_days = RANGE_LOOKBACK_DAYS[r_key] + (extra if r_key != "all" else 0)
+    # A rolling seed changes inclusion, fractals and every later confirmed stroke.
+    lookback_days = CHAN_FIXED_START if stable_history or r_key == "all" else RANGE_LOOKBACK_DAYS[r_key] + extra
 
     meta = db.fetchone_dict(
         "SELECT symbol, code, name, industry, market FROM stock_directory WHERE UPPER(symbol) = ?",
@@ -254,6 +274,7 @@ def load_kline_raw_bars(
             cfg,
             db=db,
             force_refresh=force_refresh,
+            cache_writes=cache_writes,
         )
         if live_pack and live_pack.get("bars"):
             raw_bars = list(live_pack["bars"])
@@ -308,9 +329,20 @@ def load_kline_raw_bars(
 
     if raw_bars and period_norm != "intraday" and adjust_norm == "qfq" and sym not in _KNOWN_INDEX_NAMES and cfg.has_meoz_api_key():
         try:
-            factors = fetch_adj_factors(sym, str(raw_bars[0]["iso"])[:10], settings=cfg)
+            # Sparse factors may have no observation between the short chart's first bar
+            # and the next corporate action. Look up the same prior factor for both reads.
+            factor_start = min(CHAN_FIXED_START.isoformat(), str(raw_bars[0]["iso"])[:10])
+            factors = fetch_adj_factors(sym, factor_start, settings=cfg, cache_writes=cache_writes)
             if factors:
-                raw_bars, adj_applied = apply_qfq_adjustment(raw_bars, factors)
+                original = raw_bars
+                raw_bars, adj_applied = apply_qfq_adjustment(original, factors)
+                # Only changes on the displayed prices determine the chart's adjustment badge.
+                if adj_applied and r_key != "all":
+                    start = len(raw_bars) - len(visible_range(raw_bars, r_key))
+                    adj_applied = any(
+                        original[i][field] != raw_bars[i][field]
+                        for i in range(start, len(raw_bars)) for field in ("open", "high", "low", "close")
+                    )
         except Exception:
             adj_applied = False
 

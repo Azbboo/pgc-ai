@@ -180,3 +180,27 @@ it.each([390, 322, 264, 760])("宽度 %i 下多组柱面积徽标分行避让且
     for (const [x,y] of positions.slice(0,i)) expect(Math.abs(left-x)>=90 || Math.abs(top-y)>=17).toBe(true);
   }
 });
+
+it.each([false, true])("连续有效序号抵消窗口中间与左侧的零价行，左侧含坏行 %s", extra => {
+  const bars = sanitizeAshareBars([10,11,12,13].map(i => ({ iso:"2026-12-"+i,
+    o:10, h:12, l:9, c:i === 11 ? 0 : 10 })) as UniversalKlineBar[]);
+  const stroke = {start_date:"2026-12-07",end_date:"2026-12-13",start_idx:7,end_idx:13,
+    valid_start_index:7,valid_end_index:extra ? 11 : 12,start_price:10,end_price:20,direction:"up",is_confirmed:true};
+  const pivot = {...stroke, start_date:"2026-12-06", start_index:6, end_index:13, valid_start_index:6, zd:11,zg:17};
+  const data = { strokes:[stroke], pivots:[pivot] } as unknown as ChanOverlayResponse;
+  const locate = chanBarLocator(bars,data.strokes);
+  const start = extra ? -2 : -3;
+  expect(locate(stroke.start_date,stroke.start_idx)).toBe(start);
+  expect(locate(stroke.end_date,stroke.end_idx)).toBe(2);
+  expect(locate(pivot.start_date,pivot.valid_start_index)).toBe(start-1);
+  const x = vi.fn((day:string, idx?:number) => (locate(day,idx)+.5)*10);
+  const moveTo = vi.fn(), lineTo = vi.fn(), fillRect = vi.fn();
+  const ctx = new Proxy({moveTo,lineTo,fillRect},{get:(o,k)=>Reflect.get(o,k)??vi.fn()}) as unknown as CanvasRenderingContext2D;
+  paintChanOverlay(ctx,{data, x, mini:true, y:Number, plotW:30, maxY:176, chartHeight:176,
+    pal:getThemeColors("console","red-up"), layers:{...store().layers,signals:false}});
+  const [x1,y1] = moveTo.mock.calls.at(-1)!;
+  const [x2,y2] = lineTo.mock.calls.at(-1)!;
+  expect(y1-x1*(y2-y1)/(x2-x1)).toBeCloseTo(extra ? 13.75 : 15);
+  expect(x).toHaveBeenCalledWith(pivot.end_date,pivot.valid_end_index);
+  expect(fillRect).toHaveBeenCalledWith(-1,17,26,-6);
+});

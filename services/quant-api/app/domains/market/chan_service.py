@@ -17,11 +17,16 @@ def get_chan_overlay(
     adjust: str = "qfq",
     as_of: str | None = None,
 ) -> ChanOverlayResponse:
-    pack = load_kline_raw_bars(db, symbol, period, range_key, adjust=adjust, as_of=as_of)
+    pack = load_kline_raw_bars(
+        db, symbol, period, range_key, adjust=adjust, as_of=as_of, stable_history=True, cache_writes=False
+    )
     bars, visible = pack.pop("raw_bars"), pack.pop("visible_bars")
     # Use the chart's exact displayed extrema, retaining unrounded closes for histogram areas.
     candles = _enrich_ohlc_with_indicators(bars)
-    aligned = [dict(b, high=c["h"], low=c["l"]) for b, c in zip(bars, candles, strict=True)]
+    aligned = [
+        dict(b, open=c["o"], high=c["h"], low=c["l"], close=b["close"] if c["c"] > 0 else 0)
+        for b, c in zip(bars, candles, strict=True)
+    ]
     start = visible[0]["iso"] if visible else None
     result = analyze_chan_overlay(aligned, visible_start_date=start)
     return ChanOverlayResponse(**pack, bar_count=len(visible), **result)

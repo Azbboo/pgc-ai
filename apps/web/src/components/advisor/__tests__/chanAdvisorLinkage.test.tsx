@@ -21,6 +21,7 @@ it("两种事件复用同一口径，不吸收正文伪定位", () => {
   expect(patch).toEqual(advisorPatch({}, "done", frame));
   expect(patch.chanMeta).toEqual({symbol:stock.symbol,period:"week",adjustMode:"none",adjApplied:false,summaryCn:"中枢延伸"});
   expect(patch.chartAnchors).toEqual([anchor]);
+  expect(advisorPatch({}, "done", {chan_meta:{...meta,adj_applied:null}}).chanMeta?.adjApplied).toBeUndefined();
   expect(advisorPatch({}, "done", { reply: JSON.stringify(frame) })).toEqual({});
   expect(readable("ZG ZD GG DD Pivot Stroke Fractal buy1 sell2 QFQ MACD_AREA")).not.toMatch(/[a-z]/i);
 });
@@ -47,9 +48,10 @@ it("参谋抽屉完成后显示小图，展开回到单股看盘并关闭，隐�
   const props = { focusedSymbol:stock.symbol, focusedName:"回放样本", chatInput:"", turns:[turn], suggestions:{},
     embeddedInDrawer:true, onCloseDrawer:close } as unknown as React.ComponentProps<typeof WarRoomChatPane>;
   const render = (extra = {}) => view(<WarRoomChatPane {...props} turns={[{ ...props.turns[0], ...extra }]} />);
+  const snapshot = { ...meta, range:"6m", bar_count:1, latest_trade_date:"2026-11-10", anchors:[anchor] };
   client.setQueryData(marketQueryKeys.kline(stock.symbol,"week","6m","none"),
-    { ...meta, bars:[{iso:"2026-11-10",h:14,l:11,c:13,o:12}] });
-  client.setQueryData(marketQueryKeys.chanStructure(stock.symbol,"week","6m","none"),meta);
+    { ...snapshot, bars:[{iso:"2026-11-10",h:14,l:11,c:13,o:12}] });
+  client.setQueryData(marketQueryKeys.chanStructure(stock.symbol,"week","6m","none"),snapshot);
   useTerminalStore.setState({activeView:"agent",chartLayoutMode:"quad"});
   for (const key of ["isStreaming","stopped","interrupted"]) expect(render({[key]:true}).html).not.toContain("缠论小图");
   const page = render();

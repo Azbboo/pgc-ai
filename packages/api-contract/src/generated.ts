@@ -1057,6 +1057,8 @@ export interface components {
       start_index: number;
       start_stroke: number;
       stroke_count: number;
+      valid_end_index: number;
+      valid_start_index: number;
       zd: number;
       zg: number;
     };
@@ -1093,6 +1095,8 @@ export interface components {
       start_date: string;
       start_idx: number;
       start_price: number;
+      valid_end_index: number;
+      valid_start_index: number;
     };
     ChangePlan: {
       event: components["schemas"]["SaveTerms"] | components["schemas"]["ArchiveTerms"] | components["schemas"]["RestoreTerms"] | components["schemas"]["CheckTerms"] | components["schemas"]["ConnectTerms"];

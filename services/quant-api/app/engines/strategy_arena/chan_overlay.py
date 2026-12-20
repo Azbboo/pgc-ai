@@ -15,24 +15,17 @@ LABELS = {"buy1": "一买", "buy2": "二买", "buy3": "三买", "sell1": "顶背
 
 
 def _valid(bars: Sequence[Row]) -> list[Row]:
-    result = []
+    by_date = {}
     for i, b in enumerate(bars):
         try:
             h, low, c = (float(b[key]) for key in ("high", "low", "close"))
+            o = float(b.get("open", c))
         except (ValueError, KeyError, TypeError, OverflowError):
             continue
-        if all(map(isfinite, (h, low, c))) and h >= low > 0 and c > 0:
-            result.append(
-                dict(
-                    high=h,
-                    low=low,
-                    close=c,
-                    open=b.get("open"),
-                    source=i,
-                    date=str(b.get("iso") or b.get("trade_date") or "")[:10],
-                )
-            )
-    return result
+        day = str(b.get("iso") or b.get("trade_date") or "")[:10]
+        if len(day) == 10 and all(map(isfinite, (h, low, c, o))) and h >= low > 0 and c > 0 and o > 0:
+            by_date[day] = dict(high=h, low=low, close=c, open=o, source=i, date=day)
+    return [by_date[d] for d in sorted(by_date)]
 
 
 def _strokes(bars: list[Row], merged: list[Row], turns: list[Row]) -> list[Row]:
@@ -49,6 +42,8 @@ def _strokes(bars: list[Row], merged: list[Row], turns: list[Row]) -> list[Row]:
         area = sum((max(0.0, direction * v) for v in hist[a : b + 1]), 0.0)
         result.append(
             dict(
+                valid_start_index=a,
+                valid_end_index=b,
                 start_idx=bars[a]["source"],
                 end_idx=bars[b]["source"],
                 start_date=bars[a]["date"],
@@ -107,6 +102,7 @@ def _pivots(strokes: list[Row]) -> list[Row]:
             if s["low"] <= active["zg"] and s["high"] >= active["zd"]:
                 active.update(
                     end_stroke=i,
+                    valid_end_index=s["valid_end_index"],
                     end_index=s["end_idx"],
                     end_date=s["end_date"],
                     dd=min(active["dd"], s["low"]),
@@ -128,6 +124,8 @@ def _pivots(strokes: list[Row]) -> list[Row]:
                 pivot_id=f"p-{a['start_date'] or a['start_idx']}",
                 start_stroke=i - 2,
                 end_stroke=i,
+                valid_start_index=a["valid_start_index"],
+                valid_end_index=s["valid_end_index"],
                 start_index=a["start_idx"],
                 end_index=s["end_idx"],
                 start_date=a["start_date"],

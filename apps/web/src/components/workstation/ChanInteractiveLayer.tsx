@@ -47,11 +47,13 @@ export function ChanSignalButtons({ hits, activate, active }: { hits: ChanHit[];
 
 export function ChanInteractiveLayer(props: ChanLayerProps) {
   const [active, setActive] = useState<string>();
-  const { canvas, hits, match, note } = useChanChartOverlay(props, active);
+  const { canvas, hits, match, note, retry, important } = useChanChartOverlay(props, active);
   return <>
     <canvas aria-label="缠论结构" ref={canvas} className={styles.canvas} hidden={!match} />
     <ChanSignalButtons hits={hits} active={active} activate={setActive} />
-    {note && <span className={styles.note} title={note}>{note}</span>}
+    {note && <span className={styles.note} title={note} data-important={important} role="status">{note}
+      {retry && <button type="button" onClick={retry}>重试</button>}
+    </span>}
   </>;
 }
 

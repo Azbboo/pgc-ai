@@ -6785,6 +6785,14 @@
             "title": "Stroke Count",
             "type": "integer"
           },
+          "valid_end_index": {
+            "title": "Valid End Index",
+            "type": "integer"
+          },
+          "valid_start_index": {
+            "title": "Valid Start Index",
+            "type": "integer"
+          },
           "zd": {
             "title": "Zd",
             "type": "number"
@@ -6798,6 +6806,8 @@
           "start_date",
           "end_date",
           "clipped_left",
+          "valid_start_index",
+          "valid_end_index",
           "pivot_id",
           "start_index",
           "end_index",
@@ -7003,12 +7013,22 @@
           "start_price": {
             "title": "Start Price",
             "type": "number"
+          },
+          "valid_end_index": {
+            "title": "Valid End Index",
+            "type": "integer"
+          },
+          "valid_start_index": {
+            "title": "Valid Start Index",
+            "type": "integer"
           }
         },
         "required": [
           "start_date",
           "end_date",
           "clipped_left",
+          "valid_start_index",
+          "valid_end_index",
           "direction",
           "start_idx",
           "end_idx",

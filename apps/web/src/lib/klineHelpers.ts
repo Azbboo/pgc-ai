@@ -55,7 +55,7 @@ export function sanitizeAshareBars(bars: UniversalKlineBar[]): UniversalKlineBar
       !Number.isFinite(b.l) ||
       !Number.isFinite(b.c) ||
       b.o <= 0 ||
-      b.h <= 0 ||
+      b.h < b.l ||
       b.l <= 0 ||
       b.c <= 0
     ) {

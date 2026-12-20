@@ -92,3 +92,157 @@ def test_index_and_cutoff(client, db):
     assert d["strokes"] and all(s["end_date"] <= day for s in d["strokes"])
     fallback = stock_structure(db, "000001.SH", day)
     assert fallback["trade_date"] == day and fallback["chan"]["anchors"] == d["anchors"]
+
+
+def test_stable_history_across_session_roll_and_ranges(client, monkeypatch):
+    import random
+    from datetime import datetime
+
+    from app.domains.market import sessions
+
+    days = sessions.recent_sessions("2026-12-11", 425)
+    rng, price, rows, starts = random.Random(0), 30, [], []
+    for td in days:
+        prev = price
+        price = round(prev * rng.uniform(.965, 1.035), 2)
+        rows.append(dict(
+            tradedate=td.replace("-", ""), symbol="600410", open=prev, pre_close=prev, close=price,
+            high=round(max(prev, price) + rng.random() * .24, 2),
+            low=round(min(prev, price) - rng.random() * .24, 2), vol=500, amount=50000000,
+        ))
+
+    class Adapter:
+        def query(self, *args, params, **kwargs):
+            starts.append(params["startdate"])
+            return [r for r in rows if starts[-1] <= r["tradedate"] <= day.replace("-", "")]
+
+        def close(self):
+            pass
+
+    ks = kline_service
+    monkeypatch.setattr(ks, "get_settings", lambda: SimpleNamespace(has_meoz_api_key=lambda: True))
+    monkeypatch.setattr(ks, "_cst_now", lambda: datetime.fromisoformat(day + "T16:00:00+08:00"))
+    monkeypatch.setattr(ks, "get_meoz_adapter", lambda _: Adapter())
+    monkeypatch.setattr(ks, "get_latest_real_trade_date", lambda *a, **kw: day)
+    monkeypatch.setattr(ks, "get_redis_runtime", lambda _: SimpleNamespace(get_json=lambda _: None))
+    path = ROOT + "600410.SH/chan"
+
+    def read(window):
+        data = client.get(path, params={"adjust": "none", "range": window}).json()
+        assert data["latest_trade_date"] == day
+        return data
+
+    def permanent(data, since):
+        result = {}
+        for key in ("strokes", "pivots", "signals", "divergence_pairs"):
+            result[key] = [
+                {k: v for k, v in item.items() if k != "clipped_left"}
+                for item in data[key]
+                if item.get("is_confirmed", True) and not item.get("is_extending")
+                and (item.get("anchor_date") or item["end_date"]) >= since
+            ]
+        return result
+
+    day = "2026-12-07"
+    before = read("6m")
+    day = "2026-12-08"
+    after = read("6m")
+    cutoff = days[days.index(day) - after["bar_count"] + 1]
+    common = permanent(before, cutoff)
+    assert all(common.values())
+    for key, items in common.items():
+        assert all(item in permanent(after, cutoff)[key] for item in items)
+    for window in ("1y", "3y", "all"):
+        assert permanent(after, cutoff) == permanent(read(window), cutoff)
+    assert set(starts) == {"20150101"}
+    third = next(s for s in common["signals"] if s["signal_id"] == "buy3-2026-11-12")
+    assert (third["confirmed_date"], third["price"], third["invalidation_price"]) == (
+        "2026-12-01", 23.12, 21.80
+    )
+
+
+def test_read_only_overlay_and_writable_short_history_preserve_fallback(client, db, monkeypatch):
+    from unittest.mock import Mock
+
+    from app.connectors import meoz_flagship
+    from app.domains.market import sessions
+
+    days = sessions.recent_sessions("2026-12-11", 320)
+    rows = [dict(iso=d, open=10, close=10, low=9.9, high=10.1, vol=100, amount_yi=1,
+                 prev_close=10, pct_chg=0) for d in days]
+    key = "pgc:kline:stale:600410.SH:day"
+    cache = {key: dict(bars=rows)}
+    rt = Mock()
+    rt.get_json.side_effect = cache.get
+    rt.set_json.side_effect = lambda k, v, **kw: cache.update({k: v})
+    rt.single_flight.side_effect = lambda k, fn, **kw: fn()
+    cfg = SimpleNamespace(has_meoz_api_key=lambda: True)
+    adapter = Mock()
+    adapter.query.return_value = [dict(tradedate=days[0], adj_factor=1), dict(tradedate=days[-1], adj_factor=2)]
+    monkeypatch.setattr(kline_service, "get_settings", lambda: cfg)
+    monkeypatch.setattr(kline_service, "get_redis_runtime", lambda _: rt)
+    monkeypatch.setattr(meoz_flagship, "get_redis_runtime", lambda _: rt)
+    monkeypatch.setattr(meoz_flagship, "get_meoz_adapter", lambda _: adapter)
+    monkeypatch.setattr(kline_service, "_fetch_real_meoz_kline_uncached",
+                        Mock(side_effect=[[], rows[-205:], [], rows[-205:], []]))
+
+    def read(window):
+        return client.get(ROOT + "600410.SH/chan", params={"range": window}).json()
+
+    assert read("all")["bar_count"] == 320
+    short = read("6m")
+    assert 0 < short["bar_count"] < 205 and short["adj_applied"]
+    assert read("all")["bar_count"] == 320
+    assert db.fetch_scalar("SELECT COUNT(*) FROM kline_cache") == 0
+    adapter.query.side_effect = meoz_flagship.MeoZForbiddenError("forbidden")
+    assert not meoz_flagship.fetch_adj_factors("600410.SH", days[0], cfg, cache_writes=False)
+    assert {call[0] for call in rt.method_calls} == {"get_json"}
+    # Normal cache writers must also preserve historical rows.
+    kline_service._fetch_real_meoz_kline("600410.SH", "day", 307, cfg, cache_writes=True)
+    assert cache[key]["bars"] == rows and read("all")["bar_count"] == 320
+
+
+def test_contiguous_indices_skip_dirty_candles_before_and_inside_window(client, monkeypatch):
+    rows = waves()
+    rows[2]["close"] = rows[15]["close"] = 0
+    monkeypatch.setattr(kline_service, "_load_duckdb_fallback_bars", lambda *a, **kw: rows)
+    data = client.get(ROOT + "600410.SH/chan", params={"range": "all"}).json()
+    assert data["strokes"] and data["pivots"]
+    for kind, suffix in (("strokes", "idx"), ("pivots", "index")):
+        for item in data[kind]:
+            for side in ("start", "end"):
+                raw = item[f"{side}_{suffix}"]
+                assert raw not in (2, 15)
+                assert item[f"valid_{side}_index"] == raw - (raw > 2) - (raw > 15)
+
+
+@pytest.mark.parametrize("window", ["6m", "1y", "3y", "all"])
+def test_short_chart_and_full_seed_use_identical_visible_adjustment(client, monkeypatch, window):
+    from app.domains.market import sessions
+
+    days = sessions.recent_sessions("2026-12-11", 425)
+    rows = [dict(b, iso=day, vol=100, amount_yi=1, prev_close=b["close"], pct_chg=0)
+            for day, b in zip(days, waves() * 8, strict=False)]
+    assert len(rows) == len(days)
+
+    def read(*args, **kw):
+        size = {"6m": 205, "1y": 330}.get(window, 425)
+        return dict(bars=rows if not kw["cache_writes"] else rows[-size:], is_current=True)
+
+    ks = kline_service
+    monkeypatch.setattr(ks, "get_settings", lambda: SimpleNamespace(has_meoz_api_key=lambda: True))
+    monkeypatch.setattr(ks, "_fetch_real_meoz_kline", read)
+    monkeypatch.setattr(ks, "fetch_adj_factors", lambda sym, start, **kw: {
+        d: factor for d, factor in ((days[0], 1), (days[-50], 1.6)) if d >= start
+    })
+    path = ROOT + "600410.SH"
+    chart, overlay = [client.get(path + suffix, params={"range": window}).json() for suffix in ("", "/chan")]
+    assert overlay["latest_trade_date"] == chart["latest_trade_date"] == days[-1]
+    assert overlay["adj_applied"] and chart["adj_applied"]
+    assert chart["bars"][-51]["c"] == round(rows[-51]["close"] / 1.6, 2)
+    prices = {b["iso"]: (b["l"], b["h"]) for b in chart["bars"]}
+    assert len(prices) == overlay["bar_count"] and overlay["strokes"]
+    for stroke in overlay["strokes"]:
+        assert stroke["end_price"] in prices[stroke["end_date"]]
+        if not stroke["clipped_left"]:
+            assert stroke["start_price"] in prices[stroke["start_date"]]

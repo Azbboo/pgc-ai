@@ -21,41 +21,83 @@ from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 Row = dict[str, Any]
 
 
-def compact_tool_payload(value: Any, max_chars: int = 4200) -> str:
-    """Shrink arrays and long text before dropping fields. Always return valid JSON."""
+# When a full dossier exceeds the model budget, keep an observation from each
+# evidence source, including adverse evidence. Coordinates travel in their own SSE.
+_DETAIL_KEYS = {
+    "anchors", "watch_note_cn", "summary", "reason_cn", "tail_summary", "summary_cn",
+    "seat_idx", "matched_by", "recent_5d", "hot_money_tag",
+}
+_ESSENTIAL = {
+    "stock_dna": {"depth", "dna_score", "dna_tag", "zt_cnt_20d", "broken_rate_20d", "seal_rate_40d"},
+    "auction_snapshot": {"trade_date", "auc_pct_chg", "auc_net", "auc_vol_ratio", "kp_nuke_flag",
+                         "seal_state", "tail_label", "late_smash_zt", "tail_60s_chg", "hard_block"},
+    "lhb_buy_seats": {"seat_name", "seat_category", "net_yi"},
+    "lhb_sell_seats": {"seat_name", "seat_category", "net_yi"},
+    "catalysts": {"trade_date", "title"},
+    "theme_flow": {"theme_name", "mf_net_yi", "pct_chg"},
+    "signal": {"signal_type", "support_price", "shrink_ratio_pct"},
+    "latest_forecast": {"ann_date", "type", "p_change_min", "p_change_max"},
+}
 
-    def shrink(obj, size):
+
+def compact_tool_payload(value: Any, max_chars: int = 4200) -> str:
+    """Shrink across sources in layers. Never split numeric price bands."""
+    def dump(obj):
+        return json.dumps(obj, ensure_ascii=False, default=str, separators=(",", ":"))
+
+    def shrink(obj, limits, key=""):
+        size, width, level = limits
         if isinstance(obj, dict):
-            return {k: shrink(v, size) for k, v in obj.items() if v is not None}
+            keep = _ESSENTIAL.get(key) if level >= 2 else None
+            return {k: shrink(v, limits, k) for k, v in obj.items() if v is not None
+                    and (keep is None or k in keep)
+                    and not (level and k == "anchors" and key == "chan")
+                    and not (level >= 2 and k in _DETAIL_KEYS and key)
+                    and not (level >= 3 and k in {"snapshot_deviation_pct", "range_60d", "range_20d"})}
         if isinstance(obj, (tuple, list)):
-            return [shrink(v, size) for v in obj[:size]]
+            pair = len(obj) == 2 and all(isinstance(v, (int, float)) for v in obj)
+            items = obj if pair else obj[-size:] if key == "recent_5d" else obj[:size]
+            return [shrink(v, limits, key) for v in items]
         if isinstance(obj, str):
-            return obj[: size * 60]
+            return obj[:160] if key == "overlay_summary_cn" else obj[:width]
         if isinstance(obj, float) and not math.isfinite(obj):
             return None
         return obj
 
-    def dump(obj):
-        return json.dumps(obj, ensure_ascii=False, default=str, separators=(",", ":"))
-
-    # Chart coordinates are delivered separately. Preserve the dossier's independent
-    # price, capital, seats and behavioural evidence when prompt space is tight.
-    if isinstance(value, dict) and isinstance(value.get("structure"), dict):
-        structure = value["structure"]
-        if isinstance(structure.get("chan"), dict) and len(dump(value)) > max_chars:
-            chan = {k: v for k, v in structure["chan"].items() if k != "anchors"}
-            value = {**value, "structure": {**structure, "chan": chan}}
-    for size in (12, 6, 4, 2, 1):
-        small = shrink(value, size)
+    for limits in (
+        (12, 720, 0), (6, 180, 1), (2, 72, 1), (1, 40, 1), (1, 36, 2), (1, 18, 2), (1, 12, 3)
+    ):
+        small = shrink(value, limits)
         text = dump(small)
         if len(text) <= max_chars:
             return text
-    kept = {}
+    # Unknown providers can supply unbounded maps. Remove the largest secondary
+    # detail first, independent of top-level insertion order.
     if isinstance(small, dict):
-        for key, item in small.items():
-            if len(dump({**kept, key: item})) <= max_chars:
-                kept[key] = item
-    return dump(kept)
+        protected = {"chan", "pivot", "latest_pivot", "latest_signal", "latest_divergence", "stock_dna",
+                     "hard_block", "is_st", "is_suspended", "risk_alerts", "camp_net_yi", "main_flow_5d"}
+        while len(text) > max_chars:
+            choices = [(len(dump(v)) + len(k), source, k) for source, row in small.items()
+                       if isinstance(row, dict) and len(row) > 1
+                       for k, v in row.items() if k not in protected]
+            if not choices:
+                break
+            _, source, key = max(choices)
+            del small[source][key]
+            text = dump(small)
+    return text if len(text) <= max_chars else "{}"
+
+
+def bind_chart_evidence(dossier: Row, chart: Row) -> Row:
+    """Separate the screening strategy's legacy interval from the displayed chart."""
+    structure = dict(dossier.get("structure") or {})
+    snapshot = structure.get("chan") or {}
+    legacy = {"pivot", "direction", "signal", "summary"}
+    strategy = {k: v for k, v in snapshot.items() if k in legacy}
+    if strategy:
+        structure["strategy_chan"] = strategy
+    structure["chan"] = {k: v for k, v in chart.items() if k not in legacy}
+    return {**dossier, "structure": structure}
 
 
 def tail_snapshot(db, sym: str, day: str = "") -> Row:
@@ -142,7 +184,10 @@ def stock_structure(db, sym: str, day: str, price: float | None = None) -> Row:
     if day not in history:
         if any(row["trade_date"] == day for row in rows):
             return {}  # A known suspension is not a missing snapshot.
-        overlay = get_chan_overlay(db, sym, as_of=day)
+        try:
+            overlay = get_chan_overlay(db, sym, as_of=day)
+        except Exception:
+            return {}
         if not overlay.bar_count:
             return {}
         chan = compact_chan(overlay.model_dump(), overlay.period, overlay.adjust_mode, overlay.adj_applied)

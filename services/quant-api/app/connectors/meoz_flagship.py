@@ -59,6 +59,7 @@ def _safe_flagship_query(
     fields: str | None = None,
     settings: Settings | None = None,
     task_id: str | None = None,
+    cache_writes: bool = True,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Query a MeoZ flagship endpoint with 403 capability memory. Returns `(rows, ok)`."""
     cfg = settings or get_settings()
@@ -77,8 +78,9 @@ def _safe_flagship_query(
         )
         return (rows if isinstance(rows, list) else []), True
     except MeoZForbiddenError:
-        rt.set_json(_cap_block_key(apiname), {"blocked": True}, ttl_seconds=_CAP_BLOCK_TTL)
-        logger.info("MeoZ endpoint %s returned 403; cached downgrade for 6h.", apiname)
+        if cache_writes:
+            rt.set_json(_cap_block_key(apiname), {"blocked": True}, ttl_seconds=_CAP_BLOCK_TTL)
+            logger.info("MeoZ endpoint %s returned 403; cached downgrade for 6h.", apiname)
         return [], False
     except MeoZError as exc:
         logger.debug("MeoZ flagship query %s failed: %s", apiname, exc)
@@ -91,6 +93,8 @@ def fetch_adj_factors(
     symbol: str,
     start_date_iso: str,
     settings: Settings | None = None,
+    *,
+    cache_writes: bool = True,
 ) -> dict[str, float]:
     """Fetch MeoZ `adj_factor` daily adjustment factors (`YYYY-MM-DD -> factor`), Redis cached 12h."""
     cfg = settings or get_settings()
@@ -110,6 +114,7 @@ def fetch_adj_factors(
         params={"symbols": code6, "startdate": compact_start},
         settings=cfg,
         task_id=f"adj-{code6}",
+        cache_writes=cache_writes,
     )
     if not ok or not rows:
         return {}
@@ -119,7 +124,7 @@ def fetch_adj_factors(
         f_val = safe_float(r.get("adj_factor") or r.get("factor"), 0.0)
         if iso and f_val > 0 and math.isfinite(f_val):
             factors[iso] = f_val
-    if factors:
+    if factors and cache_writes:
         rt.set_json(cache_key, factors, ttl_seconds=12 * 3600.0)
     return factors
 

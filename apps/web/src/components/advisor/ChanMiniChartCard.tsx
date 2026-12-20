@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChanOverlayQuery, useKlineQuery } from "@/hooks/useMarketQueries";
+import { chartLinks } from "@/lib/chanAnchors";
 import { sanitizeAshareBars } from "@/lib/klineHelpers";
 import type { ChanMeta, ChanChartAnchorItem } from "@/lib/chanApi";
 import { getThemeColors } from "@/lib/themeColors";
@@ -29,10 +30,13 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
   const bars = useMemo(() => sanitizeAshareBars(chart?.bars ?? []), [chart]);
   const aligned = chart?.symbol === symbol && chart.period === period && chart.adjust_mode === adjustMode &&
     data?.symbol === symbol && data.period === period && data.adjust_mode === adjustMode &&
-    chart.adj_applied === data.adj_applied && chart.latest_trade_date === data.latest_trade_date && bars.length > 0;
-  const bar = hover == null ? null : bars[hover];
+    chart.range === "6m" && data.range === "6m" && data.bar_count === chart.bars.length &&
+    chart.adj_applied === data.adj_applied && chart.latest_trade_date === data.latest_trade_date &&
+    !!chart.latest_trade_date && chart.latest_trade_date === chart.bars.at(-1)?.iso && bars.length > 0;
+  const bar = !aligned || hover == null ? null : bars[hover];
   const signal = bar && data?.signals.find(s => s.anchor_date === bar.iso);
-  const links = anchors?.length ? anchors : aligned ? data?.anchors : [];
+  const { links, changed } = aligned ? chartLinks(data, meta, anchors) : { links: [], changed: false };
+  const current = { symbol, period, adjustMode, adjApplied: aligned ? data.adj_applied : undefined };
   const unit = period === "week" ? "周线" : period === "month" ? "月线" : "日线";
 
   useEffect(() => {
@@ -77,13 +81,13 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
     const desk = useTerminalStore.getState();
     const state = useChanOverlayStore.getState();
     const anchor = links?.find(a => a.kind === "pivot") ?? links?.[0];
-    if (anchor) state.focusChanAnchor({ ...meta, ...anchor }, { navigate: true });
+    if (anchor) state.focusChanAnchor({ ...current, ...anchor }, { navigate: true });
     else {
       desk.openFullWatch(symbol, { layoutMode: "single" });
       desk.setKlinePeriod(period);
       desk.setKlineAdjustMode(adjustMode);
       state.toggleChanManual(true);
-      state.setAiChanContext(meta);
+      state.setAiChanContext(current);
     }
     onCloseDrawer?.();
   }
@@ -108,7 +112,8 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
       {bar ? `${bar.iso}　收盘 ${bar.c.toFixed(2)}${signal ? "　" + signal.label_cn + " · " + signal.invalidation_cn : ""}`
         : aligned ? data?.summary_cn : null}
     </div>
-    <ChanAnchorBar meta={meta} anchors={links} onOpen={onCloseDrawer ?? (() => {})} />
+    {changed && <p className="text-[11px] text-ink2">行情口径或区间已变化，定位以当前图表为准</p>}
+    <ChanAnchorBar meta={current} anchors={links} onOpen={onCloseDrawer ?? (() => {})} />
     <button type="button" className="desk-button w-full justify-center bg-subtle text-ink1" onClick={expand}>
       在看盘图展开缠论 ↗
     </button>

@@ -13,6 +13,7 @@ export type ChanFocusTarget = {
   symbol: string;
   period: ChanMeta["period"];
   adjust: ChanMeta["adjustMode"];
+  adjApplied?: boolean;
   kind: ChanChartAnchorItem["kind"];
   startDate: string;
   endDate: string;
@@ -53,7 +54,7 @@ export const useChanOverlayStore = create<State>()(
         set({ autoDismissedSession: !next, focusTarget: null });
       },
       focusChanAnchor: (anchor, opts) => {
-        const { symbol, period, adjustMode } = anchor;
+        const { symbol, period, adjustMode, adjApplied } = anchor;
         const desk = useTerminalStore.getState();
         if (opts?.navigate || symbol !== desk.activeSymbol || desk.chartLayoutMode !== "single" ||
             desk.watchPanel !== "chart" || desk.mobileWatchPane !== "chart") {
@@ -66,9 +67,9 @@ export const useChanOverlayStore = create<State>()(
         set(s => ({
           layers: { ...s.layers, [key]: true },
           autoDismissedSession: false,
-          aiChanContext: { symbol, period, adjustMode },
+          aiChanContext: { symbol, period, adjustMode, adjApplied },
           focusTarget: {
-            id: ++nextId, symbol, period, adjust: adjustMode, kind: anchor.kind,
+            id: ++nextId, symbol, period, adjust: adjustMode, adjApplied, kind: anchor.kind,
             startDate: anchor.start_date, endDate: anchor.end_date, priceLow: anchor.price_low,
             priceHigh: anchor.price_high, labelCn: anchor.label_cn, signalId: anchor.signal_id,
           },
@@ -91,4 +92,14 @@ useTerminalStore.subscribe(s => {
       s.klinePeriod !== target.period || s.klineAdjustMode !== target.adjust)) {
     useChanOverlayStore.setState({ focusTarget: null });
   }
+});
+
+// Expire even if the chart is still loading, misaligned, or never mounted.
+let expiry: ReturnType<typeof setTimeout> | undefined;
+useChanOverlayStore.subscribe(({ focusTarget }, prev) => {
+  if (focusTarget === prev.focusTarget) return;
+  clearTimeout(expiry);
+  expiry = focusTarget ? setTimeout(() => {
+    if (useChanOverlayStore.getState().focusTarget === focusTarget) useChanOverlayStore.setState({ focusTarget: null });
+  }, 4000) : undefined;
 });

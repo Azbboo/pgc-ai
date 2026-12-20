@@ -52,15 +52,20 @@ interface WarRoomChatPaneProps {
   onCopyText: (text: string) => void;
 }
 
-function containsStock(turn?: WarRoomChatTurn) {
+const ticker = /(?:^|[^0-9])\d{6}(?!\d)/;
+const research = /个股|这只|该股|这票|诊股|股价|持仓|背驰|中枢|分型|[一二三][买卖]|止损|买入|卖出|支撑位|压力位|走势|目标价|能买|怎么看|怎么样|分析一下|涨停了吗|有机会吗/;
+const market = /大盘|指数|沪深|上证|创业板指|市场|板块|行业|策略|交易纪律|复盘|主线|盘面|情绪|大势|题材|涨跌分布|风格|轮动|仓位管理/;
+const general = /^(?:继续|展开|补充|详细说|再说|明天|今天|昨天|最近|请问|怎么看|怎么做|有何风险|再讲讲|谢谢|好的)[？?]?$/;
+const suspectedName = /股份|集团|证券|银行|科技|药业|股(?:这周|今天|明天)|^(?:看看|看下|分析|研究|请查|请分析)?(?:\*?ST)?[\u4e00-\u9fa5]{2,6}[？?]?$/i;
+
+function containsStock(turn: WarRoomChatTurn | undefined, sensitive: (text?: string) => boolean) {
   if (!turn) return false;
-  const ticker = /(?:^|[^0-9])[03689]\d{5}(?!\d)/;
   const tools = turn.toolSteps ?? turn.tools;
   return !!(
     turn.symbol || turn.chanMeta || turn.chartAnchors?.length || turn.picks?.length ||
     turn.actionCards?.some(card => card.symbol) || turn.proposals?.some(item => item.symbol) ||
-    tools?.some(step => step.tool === "get_stock_full_dossier" || ticker.test(step.label)) ||
-    [turn.text, turn.question, turn.statusLabel, turn.thought].some(text => text && ticker.test(text))
+    tools?.some(step => step.tool.startsWith("get_stock_") || sensitive(step.label)) ||
+    [turn.text, turn.question, turn.statusLabel, turn.thought].some(sensitive)
   );
 }
 
@@ -95,6 +100,9 @@ export function WarRoomChatPane({
 }: WarRoomChatPaneProps) {
   const privacyMode = useTerminalStore(s => s.privacyMode);
   const hidden = useTerminalStore(s => s.hideSymbols || s.hideResearch);
+  const recentSymbols = useTerminalStore(s => s.recentSymbols);
+  const watchlistItems = useTerminalStore(s => s.watchlistItems);
+  const researchPool = useTerminalStore(s => s.researchPool);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const follow = useRef(true);
   const [clear, setClear] = useState(false);
@@ -119,6 +127,13 @@ export function WarRoomChatPane({
     </div>
   );
 
+  // Only use names already held locally. Never query a directory to mask a draft.
+  const names = hidden ? [focusedName, ...[...recentSymbols, ...watchlistItems, ...researchPool].map(s => s.name)] : [];
+  const sensitive = (text?: string) => !!text && (ticker.test(text) ||
+    names.some(name => name && text.includes(name)) || (!market.test(text) && research.test(text)));
+  const stockQuestion = (text?: string) => sensitive(text) ||
+    (!!text && !market.test(text) && !general.test(text.trim()) && suspectedName.test(text.trim()));
+  const maskDraft = hidden && stockQuestion(chatInput);
   const focusLabel = focusedSymbol
     ? focusedName
       ? `${focusedName}(${shortCode(focusedSymbol)})`
@@ -127,7 +142,7 @@ export function WarRoomChatPane({
 
   const addIdea = (prompt: string) => {
     if (!authenticated) return onRequireLogin();
-    onChangeChatInput(addQuestion(chatInput, prompt));
+    onChangeChatInput(addQuestion(maskDraft ? "" : chatInput, prompt));
     scrollRef.current?.closest("section")?.querySelector("textarea")?.focus();
   };
 
@@ -189,7 +204,7 @@ export function WarRoomChatPane({
         onDeep={onToggleDeepConsult}
         authenticated={authenticated}
         disabled={streaming}
-        badges={turns.findLast((t) => t.privateBadges)?.privateBadges}
+        badges={hidden ? undefined : turns.findLast((t) => t.privateBadges)?.privateBadges}
       />
       {clear && (
         <div role="status" className="flex flex-wrap items-center gap-2 bg-gold/10 px-4 py-2 text-xs">
@@ -223,7 +238,9 @@ export function WarRoomChatPane({
           <AdvisorIdeas name={focusLabel} insert={addIdea} />
         ) : (
           turns.map((turn, i) => {
-            if (hidden && (containsStock(turn) || (turn.role === "user" && containsStock(turns[i + 1])))) {
+            if (hidden && (containsStock(turn, sensitive) || stockQuestion(turn.question) ||
+                (turn.role === "user" && (stockQuestion(turn.text) || containsStock(turns[i + 1], sensitive))) ||
+                (turn.role === "advisor" && turns[i - 1]?.role === "user" && stockQuestion(turns[i - 1].text)))) {
               return <p key={turn.id} className="text-xs text-ink2">隐私保护已开启，个股研判已隐藏</p>;
             }
             if (turn.role === "user") {
@@ -321,13 +338,14 @@ export function WarRoomChatPane({
           insert={onChangeChatInput}
         />
       )}
+      {maskDraft && <p role="status" className="px-3 text-xs text-ink2">个股草稿已隐藏，可重新输入复盘问题</p>}
       <AdvisorComposer
         authenticated={authenticated}
         name={focusLabel}
         streaming={streaming}
-        text={chatInput}
+        text={maskDraft ? "" : chatInput}
         change={onChangeChatInput}
-        send={() => onSendMessage()}
+        send={() => { if (!maskDraft) onSendMessage(); }}
         stop={onStopStreaming}
         login={onRequireLogin}
       />

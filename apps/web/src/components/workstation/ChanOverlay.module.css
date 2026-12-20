@@ -99,4 +99,5 @@
   box-shadow: 0 2px 12px var(--bg-subtle);
 }
 .hint button { font-weight: 600; text-decoration: underline; }
-@container chart (width < 540px) { .note { display: none; } }
+.note button { pointer-events: auto; margin-left: 8px; padding: 4px; font-weight: 600; text-decoration: underline; }
+@container chart (width < 540px) { .note[data-important=false] { display: none; } }

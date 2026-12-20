@@ -12,6 +12,8 @@ class _Span(BaseModel):
 
 
 class ChanStrokeItem(_Span):
+    valid_start_index: int
+    valid_end_index: int
     direction: Literal["up", "down"]
     start_idx: int
     end_idx: int
@@ -27,6 +29,8 @@ class ChanStrokeItem(_Span):
 
 
 class ChanPivotItem(_Span):
+    valid_start_index: int
+    valid_end_index: int
     pivot_id: str
     start_index: int
     end_index: int
