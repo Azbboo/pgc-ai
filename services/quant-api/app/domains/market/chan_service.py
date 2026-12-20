@@ -1,12 +1,29 @@
 """Read-only multi-period Chan analysis on the same observations as the candle chart."""
 
 from typing import Any
+from zlib import adler32
 
 from app.domains.market.chan_schemas import ChanOverlayResponse
 from app.domains.market.chart_history import _enrich_ohlc_with_indicators
 from app.domains.market.kline_service import load_kline_raw_bars
-from app.engines.strategy_arena.chan_overlay import analyze_chan_overlay
+from app.engines.strategy_arena.chan_overlay import _valid, analyze_chan_overlay
 from app.storage.duckdb_client import DuckDBClient
+
+
+def _visible_snapshot(candles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Adler-32 over sorted chart prices in cents, mirrored by chanAnchors.ts."""
+    rows = _valid([dict(iso=b["iso"], open=b["o"], high=b["h"], low=b["l"], close=b["c"]) for b in candles])
+    if not rows:
+        return {}
+    sequence = "".join(
+        f"{b['date']}:{round(b['high'] * 100)}:{round(b['low'] * 100)}:{round(b['close'] * 100)};"
+        for b in rows
+    )
+    last = rows[-1]
+    return dict(
+        latest_bar_high=last["high"], latest_bar_low=last["low"], latest_bar_close=last["close"],
+        visible_price_digest=f"{adler32(sequence.encode()):08x}",
+    )
 
 
 def get_chan_overlay(
@@ -29,7 +46,8 @@ def get_chan_overlay(
     ]
     start = visible[0]["iso"] if visible else None
     result = analyze_chan_overlay(aligned, visible_start_date=start)
-    return ChanOverlayResponse(**pack, bar_count=len(visible), **result)
+    snapshot = _visible_snapshot(candles[-len(visible):]) if visible else {}
+    return ChanOverlayResponse(**pack, bar_count=len(visible), **snapshot, **result)
 
 
 def compact_chan(data: dict[str, Any], period: str, adjust: str, applied: bool) -> dict[str, Any]:

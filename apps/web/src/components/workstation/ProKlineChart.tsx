@@ -2,7 +2,7 @@
 
 import { ChanInteractiveLayer } from "./ChanInteractiveLayer";
 import { planLines } from "./planLines";
-import { amountPoint, pricePoint, createKlineSeries, sameBarHistory } from "./klineSeries";
+import { amountPoint, pricePoint, createKlineSeries, sameBarHistory, withLiveCandle } from "./klineSeries";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
 import dynamic from "next/dynamic";
@@ -363,26 +363,11 @@ export function ProKlineChart({
       );
   }, [cleanBars, opticTheme, colorScheme, places, position]);
 
-  // Only update a candle from a matching, dated quote.
+  const plotted = useMemo(() => withLiveCandle(cleanBars, symbolKey, liveTick), [cleanBars, symbolKey, liveTick]);
   useEffect(() => {
-    const candle = candleRef.current;
-    const latest = appliedBarsRef.current[appliedBarsRef.current.length - 1];
-    if (!candle || !latest || !liveTick || !Number.isFinite(liveTick.price) || liveTick.price <= 0) {
-      return;
-    }
-    if (!liveTick.synced_at || !liveTick.trade_date || latest.iso.slice(0, 10) !== liveTick.trade_date) return;
-    if (symbolKey && liveTick.symbol && liveTick.symbol.toUpperCase() !== symbolKey) {
-      return;
-    }
-    const px = liveTick.price;
-    candle.update({
-      time: latest.iso as Time,
-      open: latest.o,
-      high: Math.max(latest.h, px),
-      low: Math.min(latest.l, px),
-      close: px,
-    });
-  }, [liveTick, symbolKey, cleanBars, structureKey]);
+    const last = plotted.at(-1);
+    if (last) candleRef.current?.update({ time: last.iso as Time, open: last.o, high: last.h, low: last.l, close: last.c });
+  }, [plotted, structureKey]);
 
   useEffect(() => {
     const candle = candleRef.current;
@@ -462,7 +447,7 @@ export function ProKlineChart({
       {selection && <RangeOverlay host={hostRef} chart={chartRef} bars={cleanBars} selection={selection} paint={paintRange} />}
       {showChan && period !== "intraday" && cleanBars.length > 0 && (
         <ChanInteractiveLayer key={structureKey} chart={chartRef} candle={candleRef}
-          averages={maRefs} bands={bollRefs} repaint={chanPaint} bars={cleanBars} symbolKey={symbolKey}
+          averages={maRefs} bands={bollRefs} repaint={chanPaint} bars={plotted} symbolKey={symbolKey}
           rawBarCount={bars.length} rawLatestDate={bars.at(-1)?.iso?.slice(0, 10)}
           {...{ structureKey, period, klineRange, subIndicator, opticTheme, adjusted, legendInset }} />
       )}

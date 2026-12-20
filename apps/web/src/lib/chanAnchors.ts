@@ -1,4 +1,5 @@
 import type { ChanChartAnchorItem, ChanMeta, ChanOverlayResponse } from "./chanApi";
+import type { UniversalKlineBar } from "@/types/terminal";
 import type { ChanFocusTarget } from "@/stores/chanOverlayStore";
 
 type Key = Pick<ChanChartAnchorItem, "kind" | "start_date" | "end_date" | "signal_id">;
@@ -48,4 +49,44 @@ export function resolveChanFocus(data: ChanOverlayResponse, target?: ChanFocusTa
   if (!item || !(item.price_low > 0 && item.price_high >= item.price_low)) return;
   return { ...target, adjApplied: data.adj_applied, priceLow: item.price_low, priceHigh: item.price_high,
     startDate: item.start_date, endDate: item.end_date, labelCn: item.label_cn, signalId: item.signal_id };
+}
+
+type Candle = Pick<UniversalKlineBar, "iso" | "h" | "l" | "c">;
+
+// The backend uses zlib.adler32 over the same sorted dates and integer cents.
+export function visiblePriceDigest(bars: Candle[]) {
+  let a = 1, b = 0;
+  for (const { iso, h, l, c } of bars) {
+    const line = `${iso}:${Math.round(h * 100)}:${Math.round(l * 100)}:${Math.round(c * 100)};`;
+    for (let i = 0; i < line.length; i++) {
+      a = (a + line.charCodeAt(i)) % 65521;
+      b = (b + a) % 65521;
+    }
+  }
+  return (b * 65536 + a).toString(16).padStart(8, "0");
+}
+
+export function matchesChanPrices(data: ChanOverlayResponse, bars: Candle[]) {
+  const last = bars.at(-1);
+  if (!last) return !data.latest_bar_close && !data.strokes.length && !data.signals.length;
+  const near = (a: number, b: number) => Math.abs(a - b) <= .005 + Number.EPSILON * Math.max(a, b);
+  const { latest_bar_high: high, latest_bar_low: low, latest_bar_close: close, visible_price_digest: digest } = data;
+  // Older responses omit all four snapshot fields. Still verify every drawable coordinate.
+  if (high !== undefined || low !== undefined || close !== undefined || digest !== undefined) {
+    if (high == null || low == null || close == null || !near(high, last.h) ||
+        !near(low, last.l) || !near(close, last.c) || (digest != null && digest !== visiblePriceDigest(bars))) return false;
+  }
+  const byDate = new Map(bars.map(b => [b.iso, b]));
+  function endpoint(date: string, price: number) {
+    const bar = byDate.get(date);
+    return !bar || near(price, bar.h) || near(price, bar.l);
+  }
+  for (const s of data.strokes ?? []) {
+    if (!endpoint(s.start_date, s.start_price) || !endpoint(s.end_date, s.end_price)) return false;
+  }
+  for (const s of data.signals ?? []) {
+    const bar = byDate.get(s.anchor_date);
+    if (bar && !(s.price >= bar.l - .005 && s.price <= bar.h + .005)) return false;
+  }
+  return true;
 }

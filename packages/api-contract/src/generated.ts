@@ -1030,6 +1030,9 @@ export interface components {
       divergence_pairs: components["schemas"]["ChanDivergencePairItem"][];
       fractals: components["schemas"]["ChanFractalItem"][];
       industry: string;
+      latest_bar_close?: number | null;
+      latest_bar_high?: number | null;
+      latest_bar_low?: number | null;
       latest_trade_date: string | null;
       name: string;
       period: "day" | "week" | "month";
@@ -1040,6 +1043,7 @@ export interface components {
       strokes: components["schemas"]["ChanStrokeItem"][];
       summary_cn: string;
       symbol: string;
+      visible_price_digest?: string | null;
       watch_note_cn: string;
     };
     ChanPivotItem: {

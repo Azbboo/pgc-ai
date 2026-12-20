@@ -53,10 +53,20 @@ interface WarRoomChatPaneProps {
 }
 
 const ticker = /(?:^|[^0-9])\d{6}(?!\d)/;
-const research = /个股|这只|该股|这票|诊股|股价|持仓|背驰|中枢|分型|[一二三][买卖]|止损|买入|卖出|支撑位|压力位|走势|目标价|能买|怎么看|怎么样|分析一下|涨停了吗|有机会吗/;
-const market = /大盘|指数|沪深|上证|创业板指|市场|板块|行业|策略|交易纪律|复盘|主线|盘面|情绪|大势|题材|涨跌分布|风格|轮动|仓位管理/;
-const general = /^(?:继续|展开|补充|详细说|再说|明天|今天|昨天|最近|请问|怎么看|怎么做|有何风险|再讲讲|谢谢|好的)[？?]?$/;
-const suspectedName = /股份|集团|证券|银行|科技|药业|股(?:这周|今天|明天)|^(?:看看|看下|分析|研究|请查|请分析)?(?:\*?ST)?[\u4e00-\u9fa5]{2,6}[？?]?$/i;
+const stockTerms = /个股|这只|该股|这票|诊股|股价|持仓股|目标价/;
+const researchTerms = /持仓|背驰|中枢|分型|[一二三][买卖]|止损|买入|卖出|支撑位|压力位|走势|能买|怎么看|怎么样|分析一下|涨停了吗|有机会吗/;
+// Remove only recognized review vocabulary. A market term cannot exempt a second, unknown subject.
+const reviewWords = [
+  /请问|帮我|复盘|分析|看看|看下|查一下|研究|总结|回顾|解读|继续看|继续|展开|补充|详细说|再说|再讲讲|谢谢|好的/g,
+  /全市场|大盘|盘面|指数|沪深|上证|深证|创业板指?|科创(?:板|50)|情绪|主线|板块|行业|市场|策略|交易纪律|大势|题材|风格|轮动|仓位管理/g,
+  /涨跌分布|涨跌停|连板|竞价|量能|成交额?|放量|缩量|资金|热点|走势|背驰|中枢|分型|[一二三][买卖]|买点|卖点|机会|风险|结构|情况/g,
+  /今日|今天|明天|昨天|本周|本月|最近|一下|有没有|如何|怎么样|怎么看|怎么做|有何|是否|哪些|能否|当前|短线|中线/g,
+];
+
+function unknownSubject(text: string) {
+  const rest = reviewWords.reduce((value, words) => value.replace(words, " "), text);
+  return /[\u4e00-\u9fff]{2,}/.test(rest);
+}
 
 function containsStock(turn: WarRoomChatTurn | undefined, sensitive: (text?: string) => boolean) {
   if (!turn) return false;
@@ -129,10 +139,9 @@ export function WarRoomChatPane({
 
   // Only use names already held locally. Never query a directory to mask a draft.
   const names = hidden ? [focusedName, ...[...recentSymbols, ...watchlistItems, ...researchPool].map(s => s.name)] : [];
-  const sensitive = (text?: string) => !!text && (ticker.test(text) ||
-    names.some(name => name && text.includes(name)) || (!market.test(text) && research.test(text)));
-  const stockQuestion = (text?: string) => sensitive(text) ||
-    (!!text && !market.test(text) && !general.test(text.trim()) && suspectedName.test(text.trim()));
+  const sensitive = (text?: string) => !!text && (ticker.test(text) || stockTerms.test(text) ||
+    names.some(name => name && text.includes(name)) || (researchTerms.test(text) && unknownSubject(text)));
+  const stockQuestion = (text?: string) => !!text && (sensitive(text) || unknownSubject(text));
   const maskDraft = hidden && stockQuestion(chatInput);
   const focusLabel = focusedSymbol
     ? focusedName

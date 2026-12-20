@@ -118,3 +118,33 @@ it("小图的窗口、原始根数、尾日、复权和标的不符时不渲染�
     expect(page.html).not.toMatch(/<canvas|定位中枢|20–24/);
   }
 });
+
+it.each(["hideSymbols", "hideResearch"] as const)("%s 不因复盘二字放行个股，草稿至中断均保留大盘复盘", flag => {
+  desk.setState({[flag]:true, recentSymbols:[], researchPool:[], watchlistItems:[]});
+  for (const lens of ["balanced", "trend_chan"] as const) {
+    const questions = [
+      "宁德时代今天有背驰吗", "复盘宁德时代今天有背驰吗", "请帮我复盘茅台", "复盘大盘和宁德时代",
+      "大盘有背驰吗", "复盘大盘今天有背驰吗", "复盘今日市场主线", "复盘今天大盘情绪和主线",
+      "今日市场复盘", "策略周复盘",
+    ];
+    for (const question of questions) {
+      const mask = /宁德时代|茅台/.test(question);
+      const draft = view(<WarRoomChatPane {...war} lens={lens} chatInput={question}/>).html;
+      expect(draft.includes(question)).toBe(!mask);
+      expect(draft.includes("个股草稿已隐藏")).toBe(mask);
+      for (const state of [
+        {isStreaming:true, text:"", statusLabel:"正在核对行情日期和资料来源…"},
+        {isStreaming:true}, {isStreaming:false}, {interrupted:true}, {stopped:true},
+      ]) {
+        const html = view(<WarRoomChatPane {...war} lens={lens} turns={[
+          {id:"u",role:"user",text:question},
+          {id:"a",role:"advisor",text:"回放结论",question,lens,tools:[],...state},
+        ]}/>).html;
+        expect(html.includes(question)).toBe(!mask);
+        if (mask) expect(html).not.toMatch(/茅台|宁德时代|回放结论|正在核对行情|缠论小图|定位中枢/);
+        else if (state.text !== "") expect(html).toContain("回放结论");
+      }
+    }
+  }
+  expect(client.getQueryCache().findAll({queryKey:["market"]})).toHaveLength(0);
+});

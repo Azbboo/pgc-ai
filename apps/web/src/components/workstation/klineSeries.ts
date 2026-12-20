@@ -2,7 +2,17 @@ import { ColorType, CrosshairMode, createChart, LineStyle, type Time } from "lig
 import { followChartType } from "@/lib/chartType";
 import { observedAmount } from "@/lib/klineHelpers";
 import type { getThemeColors } from "@/lib/themeColors";
-import type { SubIndicator, UniversalKlineBar } from "@/types/terminal";
+import type { LiveTick, SubIndicator, UniversalKlineBar } from "@/types/terminal";
+
+/** The candle series and all visible-price checks must see the same dated live tail. */
+export function withLiveCandle(bars: UniversalKlineBar[], symbol: string, tick?: LiveTick) {
+  const last = bars.at(-1);
+  if (!last || !tick?.synced_at || tick.trade_date !== last.iso ||
+      (symbol && tick.symbol && tick.symbol.toUpperCase() !== symbol) ||
+      !Number.isFinite(tick.price) || tick.price <= 0 || tick.price === last.c) return bars;
+  const c = tick.price;
+  return [...bars.slice(0, -1), { ...last, h: Math.max(last.h, c), l: Math.min(last.l, c), c }];
+}
 
 export function pricePoint(time: Time, value: number) {
   return Number.isFinite(value) && value > 0 ? { time, value } : { time };

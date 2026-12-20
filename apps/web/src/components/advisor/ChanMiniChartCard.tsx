@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChanOverlayQuery, useKlineQuery } from "@/hooks/useMarketQueries";
-import { chartLinks } from "@/lib/chanAnchors";
+import { chartLinks, matchesChanPrices } from "@/lib/chanAnchors";
 import { sanitizeAshareBars } from "@/lib/klineHelpers";
 import type { ChanMeta, ChanChartAnchorItem } from "@/lib/chanApi";
 import { getThemeColors } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { defaultChanLayers, useChanOverlayStore } from "@/stores/chanOverlayStore";
 import { chanBarLocator, paintChanOverlay, prepareCanvas, type ChanHit } from "../workstation/chanCanvas";
+import { useChanSync } from "../workstation/useChanSync";
 import { ChanAnchorBar } from "./ChanAnchorBar";
 
 export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
@@ -28,11 +29,18 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
   const data = overlay.data, chart = candles.data;
   const [hover, setHover] = useState<number | null>(null);
   const bars = useMemo(() => sanitizeAshareBars(chart?.bars ?? []), [chart]);
-  const aligned = chart?.symbol === symbol && chart.period === period && chart.adjust_mode === adjustMode &&
+  const sameSeries = chart?.symbol === symbol && chart.period === period && chart.adjust_mode === adjustMode &&
     data?.symbol === symbol && data.period === period && data.adjust_mode === adjustMode &&
     chart.range === "6m" && data.range === "6m" && data.bar_count === chart.bars.length &&
     chart.adj_applied === data.adj_applied && chart.latest_trade_date === data.latest_trade_date &&
     !!chart.latest_trade_date && chart.latest_trade_date === chart.bars.at(-1)?.iso && bars.length > 0;
+  const pricesMatch = useMemo(() => !!data && matchesChanPrices(data, bars), [data, bars]);
+  const aligned = sameSeries && pricesMatch;
+  const mismatch = sameSeries && !pricesMatch;
+  const retry = useChanSync({
+    mismatch, priceMismatch: mismatch, mini: true, refetch: overlay.refetch, symbol, period, range: "6m",
+    adjust: adjustMode, count: chart?.bars.length ?? 0, latest: chart?.latest_trade_date, adjusted: chart?.adj_applied,
+  });
   const bar = !aligned || hover == null ? null : bars[hover];
   const signal = bar && data?.signals.find(s => s.anchor_date === bar.iso);
   const { links, changed } = aligned ? chartLinks(data, meta, anchors) : { links: [], changed: false };
@@ -106,7 +114,8 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
           else if (rect.width > 0) setHover(Math.min(bars.length-1, Math.max(0, Math.floor(x / rect.width * bars.length))));
         }} onPointerLeave={() => setHover(null)} />
     ) : <div className="grid h-44 place-items-center text-xs text-ink2">
-      {candles.isPending || overlay.isPending ? "正在核对行情" : "暂无同周期行情"}
+      {retry ? <div>行情口径暂未对齐 <button type="button" className="desk-button" onClick={retry}>重试</button></div>
+        : mismatch ? "正在核对最新行情" : candles.isPending || overlay.isPending ? "正在核对行情" : "暂无同周期行情"}
     </div>}
     <div className="font-mono-num min-h-5 text-[11px] leading-5 text-ink1">
       {bar ? `${bar.iso}　收盘 ${bar.c.toFixed(2)}${signal ? "　" + signal.label_cn + " · " + signal.invalidation_cn : ""}`
@@ -114,8 +123,8 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
     </div>
     {changed && <p className="text-[11px] text-ink2">行情口径或区间已变化，定位以当前图表为准</p>}
     <ChanAnchorBar meta={current} anchors={links} onOpen={onCloseDrawer ?? (() => {})} />
-    <button type="button" className="desk-button w-full justify-center bg-subtle text-ink1" onClick={expand}>
+    {!mismatch && <button type="button" className="desk-button w-full justify-center bg-subtle text-ink1" onClick={expand}>
       在看盘图展开缠论 ↗
-    </button>
+    </button>}
   </section>;
 }

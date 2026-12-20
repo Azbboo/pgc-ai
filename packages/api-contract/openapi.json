@@ -6617,6 +6617,39 @@
             "title": "Industry",
             "type": "string"
           },
+          "latest_bar_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Bar Close"
+          },
+          "latest_bar_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Bar High"
+          },
+          "latest_bar_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Bar Low"
+          },
           "latest_trade_date": {
             "anyOf": [
               {
@@ -6690,6 +6723,17 @@
           "symbol": {
             "title": "Symbol",
             "type": "string"
+          },
+          "visible_price_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible Price Digest"
           },
           "watch_note_cn": {
             "title": "Watch Note Cn",

@@ -119,17 +119,26 @@ it("点击徽标触发联动并显示信号、确认日与失效位", () => {
 it.each([1, 2])("第 %i 根零价线被过滤时仍按原始窗口、根数与尾日核对", bad => {
   const bars = ["2026-12-01","2026-12-02","2026-12-03"].map((iso, i) =>
     ({iso, h:11, l:9, o:10, c:i === bad ? 0 : 10})) as UniversalKlineBar[];
-  expect(sanitizeAshareBars(bars)).toHaveLength(2);
+  const clean = sanitizeAshareBars(bars);
+  expect(clean).toHaveLength(2);
   useTerminalStore.setState({showChan:true, klineRange:"1y", klineAdjustMode:"none"});
   const key = marketQueryKeys.chanStructure(stock.symbol,"day","6m","none");
   const overlay = {symbol: stock.symbol, period:"day", range:"6m", adjust_mode:"none", adj_applied:false,
+    latest_bar_high:11, latest_bar_low:9, latest_bar_close:10,
     bar_count:bars.length, latest_trade_date:bars.at(-1)?.iso, strokes:[{}], watch_note_cn:"右侧仍在延伸中"};
-  const render = () => view(<ProKlineChart compact symbol={stock.symbol} period="day" klineRange="6m"
+  const render = (price?: number) => view(<ProKlineChart compact symbol={stock.symbol}
+    liveTick={price ? {symbol:stock.symbol, trade_date:clean.at(-1)!.iso, synced_at:"14:03",
+      price, pct_chg:null, vwap:null} : undefined} period="day" klineRange="6m"
     adjusted={false} bars={bars} prevClose={10} chipBins={[]} showMA showBoll={false} showChip={false}
     subIndicator="macd" pickMode={null} trigPrice={0} stopPrice={0} opticTheme="console" onPickPrice={vi.fn()} />).html;
   client.setQueryData(key, overlay);
   const html = render();
   expect(html).toContain("右侧仍在延伸中");
+  // Same raw bars, but the chart now displays a newer trade at the high or low.
+  for (const tick of [11.4, 8.9, 10.7]) {
+    expect(render(tick)).toContain("正在核对最新行情");
+    expect(render(tick)).toMatch(/aria-label="缠论结构"[^>]*hidden/);
+  }
   expect(html).not.toMatch(/正在核对最新行情|aria-label="缠论结构"[^>]*hidden/);
   for (const mismatch of [{bar_count:2},{latest_trade_date:"2026-12-02"},{adj_applied:true},{range:"1y"}]) {
     client.setQueryData(key,{...overlay,...mismatch});

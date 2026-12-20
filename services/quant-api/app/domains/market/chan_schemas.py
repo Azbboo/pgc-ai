@@ -105,6 +105,10 @@ class ChanOverlayResponse(BaseModel):
     data_origin: Literal["live", "cached", "offline", "unavailable"]
     stale_reason: str | None
     bar_count: int
+    latest_bar_high: FiniteFloat | None = None
+    latest_bar_low: FiniteFloat | None = None
+    latest_bar_close: FiniteFloat | None = None
+    visible_price_digest: str | None = None
     strokes: list[ChanStrokeItem]
     pivots: list[ChanPivotItem]
     signals: list[ChanSignalItem]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -149,11 +148,6 @@ def _fetch_real_meoz_kline(
     hot_key = f"{_hot_cache_key(symbol, period, lookback_days)}:{today_cn}:{phase}"
     stale_key = _stale_cache_key(symbol, period)
 
-    bypass_hot = False
-    if cache_writes and force_refresh:
-        if rt.acquire_single_flight(f"pgc:kline:refresh_db:{symbol}:{period}", ttl_seconds=5.0):
-            bypass_hot = True
-
     def _loader() -> dict[str, Any]:
         bars = _fetch_real_meoz_kline_uncached(symbol, period, lookback_days, settings, db=db)
         if not bars:
@@ -167,30 +161,38 @@ def _fetch_real_meoz_kline(
             "is_current": closed_final or (is_intraday and bars[-1]["iso"] == today_cn),
         }
         if cache_writes:
-            cached = rt.get_json(stale_key)
-            previous = (cached.get("bars") or []) if isinstance(cached, dict) else []
-            # Keep the full fallback history without polluting the range-specific hot key.
-            history = {b["iso"]: b for b in previous if isinstance(b, dict) and b.get("iso")}
-            history.update({b["iso"]: b for b in bars})
-            merged = [history[d] for d in sorted(history)]
-            rt.set_json(stale_key, {**payload, "bars": merged}, ttl_seconds=_STALE_TTL_SECONDS)
+            # Hot keys are range-specific. Compare the shared history again under the
+            # memory lock / Redis WATCH and remerge on conflict. Never write unconditionally.
+            for _ in range(3):
+                cached = rt.get_json(stale_key)
+                previous = (cached.get("bars") or []) if isinstance(cached, dict) else []
+                history = {b["iso"]: b for b in previous if isinstance(b, dict) and b.get("iso")}
+                history.update({b["iso"]: b for b in bars})
+                merged = dict(payload, bars=[history[d] for d in sorted(history)])
+                if rt.set_json_if(stale_key, merged, _STALE_TTL_SECONDS, lambda v, old=cached: v == old):
+                    break
+            if force_refresh:
+                rt.set_json(hot_key, payload, ttl_seconds=ttl)
         return payload
 
     if not cache_writes:
         # Single-flight takes a distributed lock and writes the hot key, even on a GET.
         cached = None if force_refresh else rt.get_json(hot_key)
-        return cached if isinstance(cached, dict) and cached.get("bars") else _loader() or None
+        fallback = cached if isinstance(cached, dict) and cached.get("bars") else None
+        # A prior all-history chart can have cached an older print for this very session.
+        if fallback and phase not in {"open", "settling"}:
+            return fallback
+        return _loader() or fallback
 
-    sf_key = f"{hot_key}:f:{int(time.time() // 5)}" if bypass_hot else hot_key
+    # Coalesce simultaneous forced requests per window, never return the stale hot
+    # value to a second reader while the first refresh is still in flight.
     res = rt.single_flight(
-        sf_key,
+        f"{hot_key}:refresh" if force_refresh else hot_key,
         _loader,
-        ttl_seconds=ttl,
+        ttl_seconds=1 if force_refresh else ttl,
         cache_predicate=lambda v: bool(isinstance(v, dict) and v.get("bars")),
     )
     if isinstance(res, dict) and res.get("bars"):
-        if bypass_hot:
-            rt.set_json(hot_key, res, ttl_seconds=ttl)
         return res
     return None
 

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { IChartApi, ISeriesApi, Logical } from "lightweight-charts";
 import type { KlinePeriod, KlineRange, OpticTheme, SubIndicator, UniversalKlineBar } from "@/types/terminal";
 import { useChanOverlayQuery } from "@/hooks/useMarketQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { useChanOverlayStore } from "@/stores/chanOverlayStore";
 import { getThemeColors, type ThemePalette } from "@/lib/themeColors";
-import { resolveChanFocus } from "@/lib/chanAnchors";
+import { matchesChanPrices, resolveChanFocus } from "@/lib/chanAnchors";
 import { useChanSync } from "./useChanSync";
 import { chanBarLocator, paintChanOverlay, prepareCanvas, type ChanHit } from "./chanCanvas";
 
@@ -54,15 +54,19 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
   const target = useChanOverlayStore(s => s.focusTarget);
   const { data, isError, refetch } = useChanOverlayQuery(symbolKey, period, range, adjust, true);
   const [hits, setHits] = useState<ChanHit[]>([]);
-  const previous = useRef(bars);
   const hover = useRef(active);
   const latest = props.rawLatestDate ?? bars.at(-1)?.iso;
-  const match = data && data.symbol === symbolKey && data.period === period && data.adjust_mode === adjust &&
+  const sameSeries = data && data.symbol === symbolKey && data.period === period && data.adjust_mode === adjust &&
     data.range === range && data.bar_count === props.rawBarCount &&
     data.latest_trade_date === latest &&
     (adjusted == null || adjusted === data.adj_applied);
-  const retry = useChanSync(!!data && !match, isError, refetch, symbolKey, period, range, adjust,
-    props.rawBarCount, latest, adjusted);
+  const pricesMatch = useMemo(() => !!data && matchesChanPrices(data, bars), [data, bars]);
+  const match = sameSeries && pricesMatch;
+  const previous = useRef({ bars, match });
+  const retry = useChanSync({
+    mismatch: !!data && !match, priceMismatch: sameSeries && !pricesMatch, error: isError, refetch,
+    symbol: symbolKey, period, range, adjust, count: props.rawBarCount, latest, adjusted,
+  });
   const requested = target?.symbol === symbolKey && target.period === period && target.adjust === adjust ? target : null;
   const noFocus = match && requested && !resolveChanFocus(data, requested);
   const mounted = useRef({ generation: 0 });
@@ -78,8 +82,13 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
     };
   }, [requested]);
   useEffect(() => {
-    if (previous.current !== bars && match) void refetch();
-    previous.current = bars;
+    if (previous.current.match && !match) {
+      // A hidden canvas retains its pixels. Clear them before the next aligned frame.
+      if (canvas.current) canvas.current.width = 0;
+      setHits([]);
+    }
+    if (previous.current.bars !== bars && previous.current.match && match) void refetch();
+    previous.current = { bars, match };
   }, [bars, match, refetch]);
 
   useEffect(() => {
