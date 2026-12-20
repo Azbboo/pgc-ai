@@ -57,7 +57,7 @@ const noopStorage: StateStorage = {
   removeItem: () => {},
 };
 
-function resolveSafeLocalStorage(): StateStorage {
+export function resolveSafeLocalStorage(): StateStorage {
   if (typeof window === "undefined") return noopStorage;
   try {
     const ls = window.localStorage;
@@ -110,6 +110,7 @@ export const useTerminalStore = create<TerminalStore>()(
         klineRange: s.klineRange,
         klineAdjustMode: s.klineAdjustMode,
         subIndicator: s.subIndicator,
+        showChan: s.showChan,
         showMA: s.showMA,
         showChip: s.showChip,
         showBoll: s.showBoll,

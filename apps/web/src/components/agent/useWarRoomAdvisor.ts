@@ -92,6 +92,7 @@ export function useWarRoomAdvisor({
         userTurn,
         {
           id: advId,
+          symbol: targetSym,
           ...options,
           role: "advisor",
           text: "",
@@ -153,6 +154,7 @@ export function useWarRoomAdvisor({
             } else if (
               [
                 "meta",
+                "chart_anchors",
                 "heartbeat",
                 "thought",
                 "tool_step",

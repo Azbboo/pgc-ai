@@ -1,5 +1,6 @@
 "use client";
 
+import { ChanAnchorBar } from "@/components/advisor/ChanAnchorBar";
 import { AdvisorThinkingBlock } from "@/components/advisor/AdvisorThinkingBlock";
 import { AdvisorActionCards } from "@/components/advisor/AdvisorActionCards";
 import { AdvisorDebateCards } from "@/components/advisor/AdvisorDebateCards";
@@ -120,6 +121,9 @@ export function Reply({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  if (hidden && (msg.chanMeta || msg.lens === "trend_chan")) {
+    return <p className="text-xs text-ink2">隐私保护已开启，个股研判已隐藏</p>;
+  }
   const handleCopy = async () => {
     if (await copyTextSafe(readable(msg.content))) setCopied(true);
     else pushToast({ title: "复制失败，请手动选中文本", tone: "warn" });
@@ -154,6 +158,8 @@ export function Reply({
       )}
       {!inProgress && !msg.degraded && (
         <>
+          {ready && msg.chanMeta && msg.chanMeta.symbol === msg.symbol &&
+            <ChanAnchorBar anchors={msg.chartAnchors} meta={msg.chanMeta} />}
           {extracted && msg.symbol && (
             <section className="my-2 space-y-2 rounded-md border border-optic/30 bg-optic/5 p-2 shadow-sm">
               <dl className="flex flex-wrap justify-between gap-1 text-[11px] text-ink2">

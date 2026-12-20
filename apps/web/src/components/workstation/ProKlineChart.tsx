@@ -1,7 +1,8 @@
 "use client";
 
+import { ChanInteractiveLayer } from "./ChanInteractiveLayer";
 import { planLines } from "./planLines";
-import { amountPoint, pricePoint, createKlineSeries } from "./klineSeries";
+import { amountPoint, pricePoint, createKlineSeries, sameBarHistory } from "./klineSeries";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
 import dynamic from "next/dynamic";
@@ -10,13 +11,14 @@ import { watchScene } from "@/stores/watchScenes";
 import { registerViewport } from "@/stores/studyViewport";
 import { RangeOverlay, type Selection } from "./RangeStudy";
 import { paintChartOverlay } from "./chartOverlay";
-import { initialBarWindow, observedAmount, sanitizeAshareBars } from "@/lib/klineHelpers";
+import { initialBarWindow, sanitizeAshareBars } from "@/lib/klineHelpers";
 import { getThemeColors } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   IntradayBarPoint,
   KlineMarkerItem,
   KlinePeriod,
+  KlineRange,
   LiveTick,
   OpticTheme,
   SubIndicator,
@@ -29,6 +31,7 @@ const EMPTY_MARKERS: KlineMarkerItem[] = [];
 interface Props {
   symbol?: string;
   period: KlinePeriod;
+  klineRange?: KlineRange;
   bars: UniversalKlineBar[];
   intradayBars?: IntradayBarPoint[];
   prevClose: number;
@@ -55,6 +58,7 @@ interface Props {
   snapshotPrice?: number;
   adjustmentHint?: React.ReactNode;
   mainChart?: boolean;
+  adjusted?: boolean;
   legendInset?: number;
   selection?: Selection;
   onPickPrice: (mode: "trig" | "stop", price: number) => void;
@@ -86,12 +90,14 @@ export function ProKlineChart({
   snapshotPrice,
   adjustmentHint,
   selection,
-  mainChart,
+  mainChart, adjusted, klineRange,
   legendInset,
   compact,
   onPickPrice,
 }: Props) {
   const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const showChan = useTerminalStore(s => (mainChart || compact) && s.showChan);
+  const chanPaint = useRef<(() => void) | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -150,6 +156,7 @@ export function ProKlineChart({
     if (width && Number.isFinite(width) && width > 0) hostRef.current?.style.setProperty("--plot-width", width + "px");
     refreshLayer.current?.();
     paintRange.current?.();
+    chanPaint.current?.();
     paintChartOverlay(
       overlayRef.current,
       candleRef.current,
@@ -241,7 +248,7 @@ export function ProKlineChart({
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleOverlay);
     const onScale = (e: PointerEvent) => {
-      if (e.buttons && refreshLayer.current && !(e.target instanceof HTMLButtonElement)) scheduleOverlay();
+      if (e.buttons && (refreshLayer.current || chanPaint.current) && !(e.target instanceof HTMLButtonElement)) scheduleOverlay();
     };
     host.addEventListener("pointermove", onScale);
     host.addEventListener("pointerup", scheduleOverlay);
@@ -303,27 +310,7 @@ export function ProKlineChart({
       cleanBars.length >= prev.length &&
       cleanBars.length - prev.length <= 2 &&
       prev[prev.length - 1]?.iso === cleanBars[prev.length - 1]?.iso &&
-      prev
-        .slice(0, -1)
-        .every(
-          (bar, i) =>
-            bar.iso === cleanBars[i].iso &&
-            bar.c === cleanBars[i].c &&
-            bar.o === cleanBars[i].o &&
-            bar.l === cleanBars[i].l &&
-            bar.h === cleanBars[i].h &&
-            observedAmount(bar) === observedAmount(cleanBars[i]) &&
-            bar.vMult === cleanBars[i].vMult &&
-            bar.ma5 === cleanBars[i].ma5 &&
-            bar.ma10 === cleanBars[i].ma10 &&
-            bar.ma20 === cleanBars[i].ma20 &&
-            bar.ma60 === cleanBars[i].ma60 &&
-            bar.bollU === cleanBars[i].bollU &&
-            bar.bollL === cleanBars[i].bollL &&
-            bar.macd === cleanBars[i].macd &&
-            bar.dif === cleanBars[i].dif &&
-            bar.dea === cleanBars[i].dea
-        );
+      sameBarHistory(prev, cleanBars);
 
     if (isIncremental) {
       const startIdx = Math.max(0, prev.length - 1);
@@ -473,6 +460,12 @@ export function ProKlineChart({
       {readout}
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 z-10 h-full w-full" />
       {selection && <RangeOverlay host={hostRef} chart={chartRef} bars={cleanBars} selection={selection} paint={paintRange} />}
+      {showChan && period !== "intraday" && cleanBars.length > 0 && (
+        <ChanInteractiveLayer key={structureKey} chart={chartRef} candle={candleRef}
+          averages={maRefs} bands={bollRefs} repaint={chanPaint} bars={cleanBars} symbolKey={symbolKey}
+          rawBarCount={bars.length} rawLatestDate={bars.at(-1)?.iso?.slice(0, 10)}
+          {...{ structureKey, period, klineRange, subIndicator, opticTheme, adjusted, legendInset }} />
+      )}
       {adjustmentHint}
       {journalLayer && (
         <TradingLayer

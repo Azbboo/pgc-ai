@@ -416,3 +416,64 @@ def test_model_cannot_assign_confirmation_identity():
     prompt = dict(title="习惯", lesson_text="我不追高", client_request_id="untrusted")
     result = drafts.memory_prompt({"memory_prompt": prompt}, "我不追高")
     assert result and "client_request_id" not in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["analyst", "trading_advisor"])
+async def test_server_chan_anchors_and_latest_period(desk, monkeypatch, role):
+    from types import SimpleNamespace
+
+    import app.domains.market.kline_service as service
+
+    monkeypatch.setattr(service, "get_settings", lambda: SimpleNamespace(has_meoz_api_key=lambda: False))
+    db = desk[0]
+    suspension_sample(db)
+    from app.domains.market.sessions import recent_sessions
+    from tests.test_chan_overlay_causal import waves
+
+    dates = recent_sessions(DAY, 240)
+    db.executemany(
+        "INSERT INTO kline_cache VALUES (?, 'day', ?, ?, ?, ?, ?, 10, 1, 100, 1)",
+        [(LEADER, day, b["open"], b["high"], b["low"], b["close"])
+         for day, b in zip(dates, waves(), strict=False)],
+    )
+    stock = shape.stock_structure(db, LEADER, DAY)
+    assert stock["chan"]["pivot"] == [10.0, 11.74] and stock["chan"]["anchors"]
+    assert len(shape.compact_tool_payload(stock)) <= 4200
+
+    async def callback(body):
+        if body["messages"][-1]["role"] == "tool" or "周线和月线" not in body["messages"][-1]["content"]:
+            return response({"content": BODY})
+        calls = [dict(index=i, id=str(i), function=dict(name="get_stock_chan_structure", arguments=json.dumps(
+            dict(symbol=LEADER, period=p, adjust="none")
+        ))) for i, p in enumerate(("week", "month"))]
+        return response({"tool_calls": calls}, finish="tool_calls")
+
+    setup(monkeypatch, callback)
+    events, done = await ask(db, question="周线和月线中枢", symbol=LEADER, lens="trend_chan", role=role)
+    event = dict(events)["chart_anchors"]
+    assert event["chan_meta"] == done["chan_meta"]
+    assert event["chart_anchors"] == done["chart_anchors"]
+    assert done["chan_meta"]["period"] == "month" and done["chan_meta"]["adjust_mode"] == "none"
+
+    from unittest.mock import Mock
+
+    from app.domains.market.chan_service import get_chan_overlay
+
+    chart = get_chan_overlay(db, LEADER, "day", "1y", "qfq")
+    expected = chart.model_dump()["anchors"]
+    assert chart.bar_count > 120 and expected and expected != stock["chan"]["anchors"]
+    read = Mock(wraps=get_chan_overlay)
+    monkeypatch.setattr(runtime, "get_chan_overlay", read)
+    for lens, question in (("balanced", "有背驰吗"), ("trend_chan", "走势如何")):
+        events, done = await ask(db, symbol=LEADER, lens=lens, question=question, role=role)
+        read.assert_called_with(db, LEADER, "day", "1y", "qfq")
+        assert done["chan_meta"]["symbol"] == LEADER
+        assert done["chart_anchors"] == dict(events)["chart_anchors"]["chart_anchors"] == expected
+        assert done["chan_meta"]["summary_cn"] == chart.summary_cn
+    read.return_value = SimpleNamespace(bar_count=0)
+    _, done = await ask(db, symbol=LEADER, lens="trend_chan", role=role)
+    assert done["chart_anchors"] == stock["chan"]["anchors"]
+    read.side_effect = TimeoutError
+    _, done = await ask(db, symbol=LEADER, lens="trend_chan", role=role)
+    assert done["chart_anchors"] == stock["chan"]["anchors"]

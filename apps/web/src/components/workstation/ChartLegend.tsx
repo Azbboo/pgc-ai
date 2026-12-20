@@ -110,7 +110,7 @@ export function IndicatorLegend({ bar, volume }: { bar?: UniversalKlineBar; volu
         <span className="font-mono-num flex items-center gap-3">
           <span>动能柱 {fmtPrice(bar.macd)}</span>
           <span className="text-optic">快线 {fmtPrice(bar.dif)}</span>
-          <span className="text-gold">慢线 {fmtPrice(bar.dea)}</span>
+          <span data-chan-readout className="text-gold">慢线 {fmtPrice(bar.dea)}</span>
         </span>
       )}
     </div>

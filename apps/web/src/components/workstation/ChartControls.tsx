@@ -1,6 +1,8 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
+import { useChanOverlayStore } from "@/stores/chanOverlayStore";
+import chan from "./ChanOverlay.module.css";
 import { Indicators, ToolPopover } from "./ChartToolPopover";
 import {
   Calculator,
@@ -63,6 +65,7 @@ export function ChartToolbar({
   const toggleFocus = useTerminalStore((s) => s.toggleFocusMode);
   const adjust = useTerminalStore((s) => s.klineAdjustMode);
   const setAdjust = useTerminalStore((s) => s.setKlineAdjustMode);
+  const showChan = useTerminalStore(s => s.showChan);
   const ma = useTerminalStore((s) => s.showMA);
   const toggleMA = useTerminalStore((s) => s.toggleMA);
   const qfq = adjust === "qfq";
@@ -114,6 +117,8 @@ export function ChartToolbar({
             </button>
           </div>
           <Indicators adjusted={adjusted} />
+          {showChan && <button type="button" className={chan.pill} title="关闭缠论结构"
+            onClick={() => useChanOverlayStore.getState().toggleChanManual(false)}>缠论</button>}
           <div className="flex-1" />
           <button type="button" className={styles.maToggle} aria-pressed={ma} onClick={toggleMA}>
             <span aria-hidden />

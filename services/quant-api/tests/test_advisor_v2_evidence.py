@@ -269,3 +269,49 @@ def test_memory_confirmation_is_owner_and_request_scoped(desk):
     assert save("bravo", "same")["memory_id"] != first["memory_id"]
     assert db.fetch_scalar("SELECT COUNT(*) FROM agent_episodic_memories WHERE user_id=?", [OWNER]) == 2
     assert save(OWNER, None)["memory_id"] != save(OWNER, None)["memory_id"]
+
+
+def test_chan_market_reader_contract(monkeypatch, desk):
+    import re
+
+    import app.domains.market.kline_service as service
+    from app.domains.trading_agent.tool_registry import execute_tool_call, get_openai_tool_schemas
+    from tests.advisor_v2_support import suspension_sample
+
+    monkeypatch.setattr(service, "get_settings", lambda: SimpleNamespace(has_meoz_api_key=lambda: False))
+    db = desk[0]
+    suspension_sample(db)
+    name = "get_stock_chan_structure"
+    assert name in advisor_actions.READERS and any(t["function"]["name"] == name for t in get_openai_tool_schemas())
+    default, proposal = execute_tool_call(
+        db, tool_name=name, arguments=dict(symbol=LEADER), user_id="", run_id="t", market_gate=GATE
+    )
+    assert proposal is None and default["period"] == "day" and default["adjust_mode"] == "qfq"
+    for period in ("day", "week", "month", "bad"):
+        out, proposal = execute_tool_call(db, tool_name=name, arguments=dict(symbol=LEADER, period=period),
+                                          user_id="", run_id="t", market_gate=GATE)
+        assert proposal is None
+        if period == "bad":
+            assert out.get("error")
+            continue
+        assert out["period"] == period and out["adjust_mode"] == "qfq" and len(out["anchors"]) <= 4
+        visible = out["overlay_summary_cn"] + "".join(a["label_cn"] for a in out["anchors"])
+        assert not re.search(r"ZG|ZD|Pivot|Stroke|buy[123]|sell[123]|QFQ|API|JSON", visible, re.I)
+
+
+def test_dated_chan_fallback_reports_actual_adjustment(desk, monkeypatch):
+    import app.domains.market.kline_service as service
+    from tests.test_chan_overlay_causal import waves
+
+    db = desk[0]
+    monkeypatch.setattr(service, "get_settings", lambda: SimpleNamespace(has_meoz_api_key=lambda: True))
+    monkeypatch.setattr(service, "fetch_adj_factors", Mock(side_effect=AssertionError("no later factors")))
+    db.executemany(
+        "INSERT INTO kline_cache VALUES ('603366.SH','day',?,?,?,?,?,10,1,NULL,1)",
+        [(b["iso"], b["open"], b["high"], b["low"], b["close"]) for b in waves()],
+    )
+    day = "2025-02-24"
+    result = shape.stock_structure(db, "603366.SH", day)
+    assert result["trade_date"] == day and result["chan"]["anchors"]
+    assert result["chan"]["adjust_mode"] == "none" and not result["chan"]["adj_applied"]
+    service.fetch_adj_factors.assert_not_called()

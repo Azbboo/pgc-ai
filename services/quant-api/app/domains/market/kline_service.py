@@ -188,19 +188,21 @@ def visible_range(bars: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
     return [b for b in bars if str(b["iso"])[:10] >= cutoff.isoformat()]
 
 
-def get_universal_kline(
+def load_kline_raw_bars(
     db: DuckDBClient,
     symbol: str,
     period: str = "day",
     range_key: str = "1y",
     settings: Settings | None = None,
     *,
+    cache_writes: bool = False,
     force_refresh: bool = False,
     adjust: str = "qfq",
     as_of: str | None = None,
 ) -> dict[str, Any]:
-    """Return 100% REAL multi-year K-line + MA5/10/20/60 + MACD + Chip Distribution without fake sine bars."""
-    ensure_starter_directory(db)
+    """Keep the warm-up history and displayed window on one price basis."""
+    if cache_writes:
+        ensure_starter_directory(db)
     sym = normalize_symbol(symbol)
     cfg = settings or get_settings()
     period_norm = period if period in ("intraday", "day", "week", "month") else "day"
@@ -260,7 +262,7 @@ def get_universal_kline(
             data_origin = "live" if live_pack.get("is_current") else "cached"
             if data_origin == "cached":
                 stale_reason = "previous_session"
-            if not getattr(db, "read_only", False):
+            if cache_writes and not getattr(db, "read_only", False):
                 db.executemany(
                     """
                     INSERT OR REPLACE INTO kline_cache
@@ -304,23 +306,42 @@ def get_universal_kline(
             data_origin = "unavailable"
             stale_reason = "offline_empty"
 
+    if raw_bars and period_norm != "intraday" and adjust_norm == "qfq" and sym not in _KNOWN_INDEX_NAMES and cfg.has_meoz_api_key():
+        try:
+            factors = fetch_adj_factors(sym, str(raw_bars[0]["iso"])[:10], settings=cfg)
+            if factors:
+                raw_bars, adj_applied = apply_qfq_adjustment(raw_bars, factors)
+        except Exception:
+            adj_applied = False
+
+    return dict(
+        symbol=sym, code=sym.split(".")[0], name=stock_name, industry=industry, period=period_norm,
+        range=r_key, adjust_mode=adjust_norm, adj_applied=adj_applied,
+        data_origin=data_origin if raw_bars else "unavailable", fetched_at=fetched_at,
+        is_closed_final=is_closed_final, stale_reason=stale_reason,
+        latest_trade_date=str(raw_bars[-1]["iso"])[:10] if raw_bars else None,
+        raw_bars=raw_bars, visible_bars=visible_range(raw_bars, r_key),
+    )
+
+
+def get_universal_kline(
+    db: DuckDBClient,
+    symbol: str,
+    period: str = "day",
+    range_key: str = "1y",
+    settings: Settings | None = None,
+    *,
+    force_refresh: bool = False,
+    adjust: str = "qfq",
+    as_of: str | None = None,
+) -> dict[str, Any]:
+    cfg = settings or get_settings()
+    meta = load_kline_raw_bars(db, symbol, period, range_key, cfg, cache_writes=True,
+                               force_refresh=force_refresh, adjust=adjust, as_of=as_of)
+    raw_bars, visible = meta.pop("raw_bars"), meta.pop("visible_bars")
     if not raw_bars:
         return {
-            "symbol": sym,
-            "code": sym.split(".")[0],
-            "name": stock_name,
-            "industry": industry,
-            "period": period_norm,
-            "range": r_key,
-            "adjust_mode": adjust_norm,
-            "adj_applied": False,
-            "bar_count": 0,
-            "data_origin": "unavailable",
-            "intraday_available": False,
-            "fetched_at": fetched_at,
-            "is_closed_final": False,
-            "latest_trade_date": None,
-            "stale_reason": stale_reason,
+            **meta, "bar_count": 0, "intraday_available": False,
             "quote": {
                 "price": 0.0,
                 "prevClose": 0.0,
@@ -345,15 +366,8 @@ def get_universal_kline(
             "curated": None,
         }
 
-    if period_norm != "intraday" and adjust_norm == "qfq" and sym not in _KNOWN_INDEX_NAMES and cfg.has_meoz_api_key():
-        try:
-            factors = fetch_adj_factors(sym, str(raw_bars[0]["iso"])[:10], settings=cfg)
-            if factors:
-                raw_bars, adj_applied = apply_qfq_adjustment(raw_bars, factors)
-        except Exception:
-            adj_applied = False
-
-    bars = visible_range(_enrich_ohlc_with_indicators(raw_bars), r_key)
+    sym, period_norm = meta["symbol"], meta["period"]
+    bars = _enrich_ohlc_with_indicators(raw_bars)[-len(visible):]
     latest_bar = bars[-1]
     prev_close = latest_bar["prev"]
     latest_td = str(latest_bar["iso"])[:10]
@@ -379,21 +393,7 @@ def get_universal_kline(
     ] if max_w > 0 else []
 
     return {
-        "symbol": sym,
-        "code": sym.split(".")[0],
-        "name": stock_name,
-        "industry": industry,
-        "period": period_norm,
-        "range": r_key,
-        "adjust_mode": adjust_norm,
-        "adj_applied": adj_applied,
-        "bar_count": len(bars),
-        "data_origin": data_origin,
-        "intraday_available": bool(points),
-        "fetched_at": fetched_at,
-        "is_closed_final": is_closed_final,
-        "latest_trade_date": latest_td,
-        "stale_reason": stale_reason,
+        **meta, "bar_count": len(bars), "intraday_available": bool(points),
         "quote": {
             "price": latest_bar["c"],
             "prevClose": round(prev_close, 2),

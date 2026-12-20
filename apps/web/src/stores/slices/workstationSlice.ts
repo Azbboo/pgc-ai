@@ -58,6 +58,8 @@ export interface WorkstationSlice {
   klineRange: KlineRange;
   klineAdjustMode: KlineAdjustMode;
   subIndicator: SubIndicator;
+  showChan: boolean;
+  setShowChan: (v: boolean) => void;
   showMA: boolean;
   showChip: boolean;
   showBoll: boolean;
@@ -155,6 +157,8 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   klineRange: "1y",
   klineAdjustMode: "qfq",
   subIndicator: "vol",
+  showChan: false,
+  setShowChan: showChan => set({ showChan }),
   showMA: true,
   showChip: false,
   showBoll: false,

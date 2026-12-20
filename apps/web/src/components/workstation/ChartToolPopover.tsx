@@ -3,6 +3,8 @@
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import { ChartNoAxesCombined, Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useChanOverlayStore } from "@/stores/chanOverlayStore";
+import chan from "./ChanOverlay.module.css";
 import styles from "./ChartDesk.module.css";
 
 export function ToolPopover({
@@ -64,7 +66,7 @@ export function ToolPopover({
       </button>
       {open && (
         <div
-          className={`glass-surface pgc-pop-in absolute z-30 w-40 rounded-xl border border-line-strong p-1.5 text-xs ${above ? "bottom-full right-0 mb-2" : "left-1/2 top-full mt-2 -translate-x-1/2"}`}
+          className={`glass-surface pgc-pop-in absolute z-30 max-h-[min(54dvh,390px)] w-44 overflow-y-auto rounded-xl border border-line-strong p-1.5 text-xs ${above ? "bottom-full right-0 mb-2" : "left-1/2 top-full mt-2 -translate-x-1/2"}`}
         >
           {children(close)}
         </div>
@@ -74,6 +76,10 @@ export function ToolPopover({
 }
 
 export function Indicators({ adjusted }: { adjusted?: boolean }) {
+  const visible = useTerminalStore(s => s.showChan);
+  const layers = useChanOverlayStore(s => s.layers);
+  const toggle = useChanOverlayStore(s => s.toggleLayer);
+  const manual = useChanOverlayStore(s => s.toggleChanManual);
   const ma = useTerminalStore((s) => s.showMA);
   const boll = useTerminalStore((s) => s.showBoll);
   const chip = useTerminalStore((s) => s.showChip);
@@ -91,8 +97,8 @@ export function Indicators({ adjusted }: { adjusted?: boolean }) {
   ] as const;
   return (
     <ToolPopover icon={ChartNoAxesCombined} label="指标" note={adjust === "qfq" ? (adjusted === false ? "未复权" : "前复权") : undefined}>
-      {() =>
-        options.map(([label, checked, toggle]) =>
+      {() => (<>
+        {options.map(([label, checked, toggle]) =>
           !single && label === "筹码分布" ? null : (
             <button
               key={label}
@@ -109,8 +115,19 @@ export function Indicators({ adjusted }: { adjusted?: boolean }) {
               )}
             </button>
           )
-        )
-      }
+        )}
+        <button type="button" aria-pressed={visible} className={chan.toggle} onClick={() => manual(!visible)}>
+          缠论结构{visible && <Check size={15} className="text-optic" />}
+        </button>
+        {visible && <div className={chan.layers}>
+          {([["strokes", "笔（含右缘延伸）"], ["pivots", "中枢区间"], ["signals", "买卖点与背驰"],
+            ["fractals", "顶底分型"]] as const).map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={layers[key]} onClick={() => toggle(key)}>
+              {label}<i aria-hidden />
+            </button>
+          ))}
+        </div>}
+      </>)}
     </ToolPopover>
   );
 }

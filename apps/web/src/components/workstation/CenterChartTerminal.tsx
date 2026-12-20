@@ -26,6 +26,7 @@ import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { KlineMarkerCard } from "./KlineMarkerCard";
 import { MinuteChart } from "./MinuteChart";
+import { ChanPeriodAdjustHint } from "./ChanInteractiveLayer";
 import { ProKlineChart } from "./ProKlineChart";
 
 const MultiChartMonitor = dynamic(() => import("./MultiChartMonitor").then((m) => m.MultiChartMonitor), {
@@ -223,6 +224,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       />
       {single ? (
         <div className="pgc-main-plot relative flex min-h-[240px] flex-1 flex-col bg-[var(--chart-bg)]">
+          <ChanPeriodAdjustHint />
           {busy && !kdata ? (
             <div className="h-full p-3">
               <ChartSkeleton heightClass="h-full" label="正在加载行情" />
@@ -255,6 +257,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   legendInset={legendInset}
                   symbol={kdata.symbol}
                   period={effectivePeriod}
+                  klineRange={klineRange}
                   bars={kdata.bars}
                   intradayBars={kdata.intraday_bars}
                   prevClose={kdata.quote.prevClose}
@@ -268,6 +271,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   targetPrice={customTargetPrice}
                   showRiskSandbox={showRiskSandbox && showPrices}
                   mainChart
+                  adjusted={kdata.adj_applied}
                   selection={
                     selected
                       ? {

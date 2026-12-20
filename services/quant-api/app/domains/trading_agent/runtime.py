@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -17,6 +18,7 @@ from app.domains.copilot.metering import (
     is_current_request_llm_allowed,
 )
 from app.domains.intel.baseline_seed import _latest_db_trade_date
+from app.domains.market.chan_service import compact_chan, get_chan_overlay
 from app.domains.trading_agent import advisor_actions
 from app.domains.trading_agent.advisor_context import _get_or_create_session, _load_session_history_messages
 from app.domains.trading_agent.advisor_screen import _has_stock_picking_intent, screen_for_chat
@@ -29,11 +31,27 @@ from app.domains.trading_agent.copilot_bridge import load_recent_agent_history
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
 from app.domains.trading_agent.personas_loader import with_stock_limits
 from app.domains.trading_agent.tool_readers_private import load_private_stock_context
+from app.domains.trading_agent.tool_readers_structure import stock_structure
 from app.domains.trading_agent.tool_registry import execute_tool_call, infer_symbol_from_text
+from app.engines.strategy_arena.chan_overlay import analyze_chan_overlay
 from app.services.llm_config_service import resolve_llm_route_chain, resolve_llm_route_plan
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
+
+
+def _default_chan(db: DuckDBClient, symbol: str, dossier: dict[str, Any]) -> dict[str, Any]:
+    # The screener dossier only has a short window. Prefer exactly the chart's history.
+    try:
+        overlay = get_chan_overlay(db, symbol, "day", "1y", "qfq")
+    except Exception:
+        # A failed optional chart read must not interrupt an already delivered reply.
+        overlay = None
+    if overlay and overlay.bar_count:
+        return compact_chan(overlay.model_dump(), overlay.period, overlay.adjust_mode, overlay.adj_applied)
+    return (dossier.get("structure") or {}).get("chan") or compact_chan(
+        analyze_chan_overlay([]), "day", "qfq", False
+    )
 
 
 def _sse_pack(event: str, data: Any) -> str:
@@ -86,6 +104,11 @@ async def _prepare(db, ctx, delivery):
             market_gate=market_gate,
         )
         stock_dossier = res_d
+        ctx["chan_requested"] = ctx["lens"] == "trend_chan" or bool(
+            re.search("缠论|中枢|背驰|分型|[一二三][买卖]", message)
+        )
+        if ctx["chan_requested"] and not (res_d.get("structure") or {}).get("chan") and td_iso:
+            res_d["structure"] = await asyncio.to_thread(stock_structure, db, norm_sym, td_iso)
         observed_day = res_d.get("as_of")
         current = bool(observed_day and observed_day == td_iso and res_d.get("quote_available"))
         name = res_d.get("name") or norm_sym.split(".")[0]
@@ -337,6 +360,18 @@ async def stream_trading_advisor_chat(
         if deep_consult or ctx["intent"] != "short_followup":
             verdict_card = verdict(delivery.block, market_gate)
 
+    chart = {}
+    chan = ctx.get("chan_tool")
+    if norm_sym and not chan and ctx.get("chan_requested"):
+        chan = await asyncio.to_thread(_default_chan, db, norm_sym, stock_dossier)
+    if norm_sym and chan and "anchors" in chan:
+        chart = dict(
+            chart_anchors=chan["anchors"][:4],
+            chan_meta=dict(symbol=norm_sym, period=chan["period"], adjust_mode=chan["adjust_mode"],
+                           adj_applied=chan["adj_applied"], summary_cn=chan["overlay_summary_cn"]),
+        )
+        yield _sse_pack("chart_anchors", chart)
+
     proposals_created = []
     final_reply = delivery.reply or degraded["reason_cn"]
     if role == "trading_advisor" and sid:
@@ -446,6 +481,7 @@ async def stream_trading_advisor_chat(
             truncated=delivery.truncated,
             degraded=bool(degraded),
             degraded_info=degraded,
+            **chart,
             **metadata,
         ),
     )

@@ -15,6 +15,7 @@ ARB_RULE_CN_LABELS: dict[str, str] = {
 TOOL_DISPLAY_LABELS: dict[str, str] = {
     "search_live_catalysts": "实时检索公告与财经快讯",
     "get_market_regime_and_gate": "核验大盘情绪周期与仓位水位",
+    "get_stock_chan_structure": "核对缠论结构与确认日期",
     "get_stock_full_dossier": "核对量价、缠论与平台结构、筹码和席位",
     "get_auction_snapshot": "调取09:25集合竞价强度、封单变化与题材热度",
     "get_sector_echelon_and_anomalies": "扫描板块涨停梯队与盘面异动",
@@ -64,6 +65,23 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
                 "name": "get_market_regime_and_gate",
                 "description": "获取当前A股情绪周期阶段、指数体制、仲裁规则(ARB_01~05)与硬仓位上限",
                 "parameters": {"type": "object", "properties": {}, "required": []},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_stock_chan_structure",
+                "description": "查询指定股票日线、周线或月线的中枢上下沿、笔、已确认买卖点和背驰。默认按日线前复权查询。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {"type": "string"},
+                        "period": {"type": "string", "enum": ["day", "week", "month"]},
+                        "adjust": {"type": "string", "enum": ["qfq", "none"]},
+                    },
+                    "required": ["symbol"],
+                    "additionalProperties": False,
+                },
             },
         },
         {

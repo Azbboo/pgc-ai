@@ -22,6 +22,7 @@ from app.domains.trading_agent.tool_readers import (
     exec_strategy_arena_signals,
     exec_user_clips_and_memories,
     exec_user_portfolio_and_plan,
+    get_stock_chan_structure,
 )
 from app.domains.trading_agent.tool_schemas import (
     ARB_RULE_CN_LABELS,
@@ -171,6 +172,16 @@ def execute_tool_call(
     """Execute one registered tool safely and return (compact_result, optional_created_proposal)."""
     if tool_name == "get_market_regime_and_gate":
         return market_gate, None
+
+    if tool_name == "get_stock_chan_structure":
+        raw = str(arguments.get("symbol") or "").strip().upper()
+        if not re.fullmatch(r"\d{6}(?:\.(?:SH|SZ|BJ))?", raw) or set(arguments) - {"symbol", "period", "adjust"}:
+            return {"error": "请核对股票代码与查询条件"}, None
+        try:
+            return get_stock_chan_structure(db, normalize_symbol(raw), arguments.get("period", "day"),
+                                            arguments.get("adjust", "qfq")), None
+        except Exception:
+            return {"error": "缠论结构暂时无法读取"}, None
 
     if tool_name == "get_stock_full_dossier":
         sym = normalize_symbol(str(arguments.get("symbol") or ""))

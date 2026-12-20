@@ -2,6 +2,7 @@
 
 import { copilotSourceLabel } from "@/lib/researchSource";
 
+import { useChanOverlayStore } from "@/stores/chanOverlayStore";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ApiError, requestOwner, requireRequestOwner, request as rest } from "@/lib/httpClient";
 import { useChatModels } from "@/components/advisor/useChatModels";
@@ -115,6 +116,15 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const generation = useAuthStore((s) => s.generation);
   const [lens, setLens] = useState<AdvisorLens>("balanced");
+  const syncChan = useCallback((context?: AdvisorThoughtState["chanMeta"]) => {
+    if (context && context.symbol !== symbol) return;
+    const store = useChanOverlayStore.getState();
+    store.enableChanAuto();
+    store.setAiChanContext(context ?? { symbol, period: "day", adjustMode: "qfq" });
+  }, [symbol]);
+  useEffect(() => {
+    if (lens === "trend_chan") syncChan();
+  }, [lens, syncChan]);
   const models = useChatModels();
   const { modelId } = models;
   const [deepConsult, setDeep] = useState(false);
@@ -163,6 +173,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       setTab("copilot");
       append({ id: `u-${Date.now()}`, agent: "我", role: "user", symbol, content: q, ts });
       const options = { lens: retry?.lens ?? lens, deepConsult: retry?.deepConsult ?? deepConsult, question: q };
+      if (options.lens === "trend_chan") syncChan();
       const sessionId = retry?.sessionId ?? previous?.sessionId;
       append({
         ...options,
@@ -186,9 +197,10 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           ...(modelId !== "auto" && { model_profile_id: modelId }),
         };
         try {
-          await streamDiagnosis(body, token!, signal, (text, engine, state) =>
-            update(replyId, text, engine, state)
-          );
+          await streamDiagnosis(body, token!, signal, (text, engine, state) => {
+            if (state?.chanMeta) syncChan(state.chanMeta);
+            update(replyId, text, engine, state);
+          });
         } catch (error) {
           if (!(error instanceof ApiError)) throw error;
           requireRequestOwner(account);
@@ -251,6 +263,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       update,
       generation,
       lens,
+      syncChan,
       deepConsult,
       modelId,
       previous?.sessionId,

@@ -6405,6 +6405,626 @@
         "title": "Catalyst",
         "type": "object"
       },
+      "ChanChartAnchorItem": {
+        "properties": {
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pivot",
+              "signal",
+              "stroke"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label_cn": {
+            "title": "Label Cn",
+            "type": "string"
+          },
+          "price_high": {
+            "title": "Price High",
+            "type": "number"
+          },
+          "price_low": {
+            "title": "Price Low",
+            "type": "number"
+          },
+          "signal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal Id"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label_cn",
+          "start_date",
+          "end_date",
+          "price_low",
+          "price_high",
+          "signal_id"
+        ],
+        "title": "ChanChartAnchorItem",
+        "type": "object"
+      },
+      "ChanDivergencePairItem": {
+        "properties": {
+          "area_shrink_pct": {
+            "title": "Area Shrink Pct",
+            "type": "number"
+          },
+          "clipped_left": {
+            "title": "Clipped Left",
+            "type": "boolean"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "first_area": {
+            "title": "First Area",
+            "type": "number"
+          },
+          "first_end_date": {
+            "title": "First End Date",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "bullish",
+              "bearish"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "pair_id": {
+            "title": "Pair Id",
+            "type": "string"
+          },
+          "second_area": {
+            "title": "Second Area",
+            "type": "number"
+          },
+          "second_start_date": {
+            "title": "Second Start Date",
+            "type": "string"
+          },
+          "signal_id": {
+            "title": "Signal Id",
+            "type": "string"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "clipped_left",
+          "pair_id",
+          "signal_id",
+          "kind",
+          "first_end_date",
+          "second_start_date",
+          "first_area",
+          "second_area",
+          "area_shrink_pct"
+        ],
+        "title": "ChanDivergencePairItem",
+        "type": "object"
+      },
+      "ChanFractalItem": {
+        "properties": {
+          "anchor_date": {
+            "title": "Anchor Date",
+            "type": "string"
+          },
+          "anchor_index": {
+            "title": "Anchor Index",
+            "type": "integer"
+          },
+          "is_confirmed": {
+            "title": "Is Confirmed",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "top",
+              "bottom"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "anchor_date",
+          "anchor_index",
+          "price",
+          "is_confirmed"
+        ],
+        "title": "ChanFractalItem",
+        "type": "object"
+      },
+      "ChanOverlayResponse": {
+        "properties": {
+          "adj_applied": {
+            "title": "Adj Applied",
+            "type": "boolean"
+          },
+          "adjust_mode": {
+            "enum": [
+              "qfq",
+              "none"
+            ],
+            "title": "Adjust Mode",
+            "type": "string"
+          },
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/ChanChartAnchorItem"
+            },
+            "title": "Anchors",
+            "type": "array"
+          },
+          "bar_count": {
+            "title": "Bar Count",
+            "type": "integer"
+          },
+          "data_origin": {
+            "enum": [
+              "live",
+              "cached",
+              "offline",
+              "unavailable"
+            ],
+            "title": "Data Origin",
+            "type": "string"
+          },
+          "divergence_pairs": {
+            "items": {
+              "$ref": "#/components/schemas/ChanDivergencePairItem"
+            },
+            "title": "Divergence Pairs",
+            "type": "array"
+          },
+          "fractals": {
+            "items": {
+              "$ref": "#/components/schemas/ChanFractalItem"
+            },
+            "title": "Fractals",
+            "type": "array"
+          },
+          "industry": {
+            "title": "Industry",
+            "type": "string"
+          },
+          "latest_trade_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Trade Date"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "pivots": {
+            "items": {
+              "$ref": "#/components/schemas/ChanPivotItem"
+            },
+            "title": "Pivots",
+            "type": "array"
+          },
+          "range": {
+            "enum": [
+              "6m",
+              "1y",
+              "3y",
+              "all"
+            ],
+            "title": "Range",
+            "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/ChanSignalItem"
+            },
+            "title": "Signals",
+            "type": "array"
+          },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/ChanStrokeItem"
+            },
+            "title": "Strokes",
+            "type": "array"
+          },
+          "summary_cn": {
+            "title": "Summary Cn",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "watch_note_cn": {
+            "title": "Watch Note Cn",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "industry",
+          "period",
+          "range",
+          "adjust_mode",
+          "adj_applied",
+          "latest_trade_date",
+          "data_origin",
+          "stale_reason",
+          "bar_count",
+          "strokes",
+          "pivots",
+          "signals",
+          "fractals",
+          "divergence_pairs",
+          "anchors",
+          "summary_cn",
+          "watch_note_cn"
+        ],
+        "title": "ChanOverlayResponse",
+        "type": "object"
+      },
+      "ChanPivotItem": {
+        "properties": {
+          "clipped_left": {
+            "title": "Clipped Left",
+            "type": "boolean"
+          },
+          "closed_by_stroke": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed By Stroke"
+          },
+          "dd": {
+            "title": "Dd",
+            "type": "number"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "end_index": {
+            "title": "End Index",
+            "type": "integer"
+          },
+          "end_stroke": {
+            "title": "End Stroke",
+            "type": "integer"
+          },
+          "gg": {
+            "title": "Gg",
+            "type": "number"
+          },
+          "is_confirmed": {
+            "title": "Is Confirmed",
+            "type": "boolean"
+          },
+          "is_extending": {
+            "title": "Is Extending",
+            "type": "boolean"
+          },
+          "pivot_id": {
+            "title": "Pivot Id",
+            "type": "string"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "start_index": {
+            "title": "Start Index",
+            "type": "integer"
+          },
+          "start_stroke": {
+            "title": "Start Stroke",
+            "type": "integer"
+          },
+          "stroke_count": {
+            "title": "Stroke Count",
+            "type": "integer"
+          },
+          "zd": {
+            "title": "Zd",
+            "type": "number"
+          },
+          "zg": {
+            "title": "Zg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "clipped_left",
+          "pivot_id",
+          "start_index",
+          "end_index",
+          "start_stroke",
+          "end_stroke",
+          "zd",
+          "zg",
+          "dd",
+          "gg",
+          "stroke_count",
+          "is_confirmed",
+          "is_extending",
+          "closed_by_stroke"
+        ],
+        "title": "ChanPivotItem",
+        "type": "object"
+      },
+      "ChanSignalItem": {
+        "properties": {
+          "anchor_date": {
+            "title": "Anchor Date",
+            "type": "string"
+          },
+          "anchor_index": {
+            "title": "Anchor Index",
+            "type": "integer"
+          },
+          "area_shrink_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area Shrink Pct"
+          },
+          "confirmed_date": {
+            "title": "Confirmed Date",
+            "type": "string"
+          },
+          "confirmed_index": {
+            "title": "Confirmed Index",
+            "type": "integer"
+          },
+          "divergence_pair_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Divergence Pair Id"
+          },
+          "invalidation_cn": {
+            "title": "Invalidation Cn",
+            "type": "string"
+          },
+          "invalidation_price": {
+            "title": "Invalidation Price",
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "buy1",
+              "buy2",
+              "buy3",
+              "sell1",
+              "sell2",
+              "sell3"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label_cn": {
+            "title": "Label Cn",
+            "type": "string"
+          },
+          "pivot_id": {
+            "title": "Pivot Id",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          },
+          "reason_cn": {
+            "title": "Reason Cn",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "signal_id": {
+            "title": "Signal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal_id",
+          "kind",
+          "side",
+          "label_cn",
+          "anchor_date",
+          "anchor_index",
+          "confirmed_date",
+          "confirmed_index",
+          "price",
+          "invalidation_price",
+          "reason_cn",
+          "invalidation_cn",
+          "pivot_id",
+          "divergence_pair_id",
+          "area_shrink_pct"
+        ],
+        "title": "ChanSignalItem",
+        "type": "object"
+      },
+      "ChanStrokeItem": {
+        "properties": {
+          "clipped_left": {
+            "title": "Clipped Left",
+            "type": "boolean"
+          },
+          "confirmed_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Date"
+          },
+          "confirmed_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Index"
+          },
+          "direction": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "end_idx": {
+            "title": "End Idx",
+            "type": "integer"
+          },
+          "end_price": {
+            "title": "End Price",
+            "type": "number"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "is_confirmed": {
+            "title": "Is Confirmed",
+            "type": "boolean"
+          },
+          "is_developing": {
+            "title": "Is Developing",
+            "type": "boolean"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "macd_area": {
+            "title": "Macd Area",
+            "type": "number"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "start_idx": {
+            "title": "Start Idx",
+            "type": "integer"
+          },
+          "start_price": {
+            "title": "Start Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "clipped_left",
+          "direction",
+          "start_idx",
+          "end_idx",
+          "start_price",
+          "end_price",
+          "high",
+          "low",
+          "is_developing",
+          "is_confirmed",
+          "confirmed_index",
+          "confirmed_date",
+          "macd_area"
+        ],
+        "title": "ChanStrokeItem",
+        "type": "object"
+      },
       "ChangePlan": {
         "additionalProperties": false,
         "properties": {
@@ -40411,6 +41031,115 @@
           }
         ],
         "summary": "Market Kline",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/kline/{symbol}/chan": {
+      "get": {
+        "operationId": "market_chan_api_v1_market_kline__symbol__chan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "day",
+                "week",
+                "month"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "1y",
+              "enum": [
+                "6m",
+                "1y",
+                "3y",
+                "all"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "adjust",
+            "required": false,
+            "schema": {
+              "default": "qfq",
+              "enum": [
+                "qfq",
+                "none"
+              ],
+              "title": "Adjust",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChanOverlayResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Market Chan",
         "tags": [
           "market"
         ]

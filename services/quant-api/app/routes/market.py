@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from typing import Annotated, Any
+from datetime import date
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
@@ -18,6 +19,8 @@ from app.connectors.meoz_flagship import (
 from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
+from app.domains.market.chan_schemas import ChanOverlayResponse
+from app.domains.market.chan_service import get_chan_overlay
 from app.domains.market.directory_service import (
     get_latest_real_trade_date,
     get_stock_directory_count,
@@ -125,6 +128,23 @@ def market_kline(
         force_refresh=refresh,
         adjust=adjust,
     )
+
+
+@router.get("/kline/{symbol}/chan", response_model=ChanOverlayResponse)
+def market_chan(
+    symbol: str,
+    period: Literal["day", "week", "month"] = "day",
+    range: Literal["6m", "1y", "3y", "all"] = "1y",
+    adjust: Literal["qfq", "none"] = "qfq",
+    as_of: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    db: DuckDBClient = Depends(get_db),
+) -> ChanOverlayResponse:
+    if as_of:
+        try:
+            date.fromisoformat(as_of)
+        except ValueError as exc:
+            raise HTTPException(422, "截止日期无效") from exc
+    return get_chan_overlay(db, symbol, period, range, adjust, as_of)
 
 
 @router.get("/fundamentals/{symbol}")

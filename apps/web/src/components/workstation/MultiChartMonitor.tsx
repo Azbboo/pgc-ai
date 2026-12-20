@@ -168,6 +168,7 @@ function MultiChartTile({
           <ProKlineChart
             symbol={kdata.symbol}
             period={effectivePeriod}
+            klineRange={range}
             bars={kdata.bars}
             intradayBars={kdata.intraday_bars}
             prevClose={kdata.quote.prevClose}
@@ -182,6 +183,7 @@ function MultiChartTile({
             opticTheme={opticTheme}
             liveTick={tick}
             compact
+            adjusted={kdata.adj_applied}
             onPickPrice={() => {}}
           />
         ) : null}

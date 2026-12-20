@@ -263,6 +263,8 @@ async def read_tool(db, name, args, ctx, delivery):
             run_id=ctx["run_id"],
             market_gate=ctx["gate"],
         )
+        if name == "get_stock_chan_structure" and result.get("symbol") == ctx.get("symbol"):
+            ctx["chan_tool"] = result
         return result
     except Exception:
         return {"error": "本次未取得资料"}

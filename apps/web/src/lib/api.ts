@@ -2,6 +2,7 @@ import { dayIsValid } from "@/components/theme/discoveryRoute";
 import { saveMemberList } from "./memberChanges";
 import type { ApiPublicAuthConfigResponse, components as ApiContractComponents } from "@pgc-ai/api-contract";
 import { accountApi } from "./accountApi";
+import { chanApi } from "./chanApi";
 import { API_BASE, ApiError, WS_BASE, request } from "./httpClient";
 import { echelonApi } from "./echelonApi";
 import { researchPoolApi } from "./researchPoolApi";
@@ -69,6 +70,7 @@ export const api = {
       token,
     }),
 
+  ...chanApi,
   ...echelonApi,
   ...reviewApi,
 

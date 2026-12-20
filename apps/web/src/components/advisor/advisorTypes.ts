@@ -1,3 +1,5 @@
+import type { ChanChartAnchorItem, ChanMeta } from "@/lib/chanApi";
+
 export const lenses = {
   balanced: ["实战综合", "综合催化、量价、资金与赔率"],
   leader_relay: ["龙头接力", "看连板梯队、竞价尾段与游资承接"],
@@ -45,6 +47,8 @@ export type AdvisorDegradedInfo = {
   facts_snapshot: Record<string, unknown>;
 };
 export interface AdvisorThoughtState {
+  chartAnchors?: ChanChartAnchorItem[];
+  chanMeta?: ChanMeta;
   modelProfileId?: string;
   modelLabel?: string;
   fallbackUsed?: boolean;
@@ -105,6 +109,11 @@ export function readable(value: unknown): string {
       }
     )
     .replace(/(?<![\u4e00-\u9fff])工程(?![\u4e00-\u9fff])/g, "方案")
+    .replace(/\b(ZG|ZD|GG|DD|Pivot|Stroke|Fractal|buy[123]|sell[123]|QFQ|MACD_AREA)\b/gi, word => ({
+      ZG: "中枢上沿", ZD: "中枢下沿", GG: "中枢高点", DD: "中枢低点",
+      PIVOT: "中枢", STROKE: "笔", FRACTAL: "分型", QFQ: "前复权", MACD_AREA: "柱面积",
+      BUY1: "一买", BUY2: "二买", BUY3: "三买", SELL1: "一卖", SELL2: "二卖", SELL3: "三卖",
+    }[word.toUpperCase()] ?? "缠论结构"))
     .replace(/VWAP/gi, "分时均价")
     .replace(/VBP/gi, "筹码分布")
     .replace(/VCP/gi, "紧致平台")
@@ -153,9 +162,22 @@ export function advisorPatch(
         debateViews: [],
         thought: "",
       };
+    case "chart_anchors":
     case "done":
     case "meta": {
       const patch: AdvisorThoughtState = {};
+      const meta = data.chan_meta as Record<string, unknown> | null;
+      if (meta && typeof meta.symbol === "string" && /^\d{6}\.(SH|SZ|BJ)$/.test(meta.symbol) &&
+          (meta.period === "day" || meta.period === "week" || meta.period === "month") &&
+          (meta.adjust_mode === "qfq" || meta.adjust_mode === "none")) {
+        patch.chanMeta = { symbol: meta.symbol, period: meta.period, adjustMode: meta.adjust_mode,
+          adjApplied: meta.adj_applied === true, summaryCn: readable(meta.summary_cn) };
+        if (Array.isArray(data.chart_anchors)) patch.chartAnchors = data.chart_anchors.filter(a =>
+          a && ["pivot", "signal", "stroke"].includes(a.kind) && typeof a.label_cn === "string" &&
+          typeof a.start_date === "string" && typeof a.end_date === "string" &&
+          Number.isFinite(a.price_low) && Number.isFinite(a.price_high) && a.price_high >= a.price_low && a.price_low > 0
+        ).slice(0, 4);
+      }
       if (typeof data.profile_id === "string") patch.modelProfileId = data.profile_id;
       if (typeof data.model_label === "string") patch.modelLabel = displayModelLabel(data.model_label);
       if (typeof data.fallback_used === "boolean") patch.fallbackUsed = data.fallback_used;

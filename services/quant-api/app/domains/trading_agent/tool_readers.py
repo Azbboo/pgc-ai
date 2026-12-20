@@ -6,6 +6,7 @@ from typing import Any
 
 from app.connectors.meoz_flagship import fetch_stock_risk_and_fundamentals
 from app.domains.market import sessions
+from app.domains.market.chan_service import compact_chan, get_chan_overlay
 from app.domains.research.memory_facade import public_cases
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.domains.trading_agent.stock_evidence import intel_evidence, price_evidence
@@ -15,6 +16,14 @@ from app.services.intel_service import get_stock_intel_dossier
 from app.services.market_data_service import get_universal_kline, normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
+
+
+def get_stock_chan_structure(db: DuckDBClient, symbol: str, period: str = "day", adjust: str = "qfq") -> dict[str, Any]:
+    if period not in ("day", "week", "month") or adjust not in ("qfq", "none"):
+        return {"error": "周期或复权口径无效"}
+    data = get_chan_overlay(db, symbol, period, adjust=adjust)
+    return dict(symbol=data.symbol, trade_date=data.latest_trade_date,
+                **compact_chan(data.model_dump(), period, data.adjust_mode, data.adj_applied))
 
 
 def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[str, Any]:

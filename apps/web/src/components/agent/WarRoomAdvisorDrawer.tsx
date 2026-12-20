@@ -44,7 +44,7 @@ export function WarRoomAdvisorDrawer({
             </Dialog.Close>
           </div>
 
-          <WarRoomChatPane {...chatProps} embeddedInDrawer />
+          <WarRoomChatPane {...chatProps} onCloseDrawer={() => onOpenChange(false)} embeddedInDrawer />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

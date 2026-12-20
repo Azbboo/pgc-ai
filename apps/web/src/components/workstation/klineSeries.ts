@@ -140,3 +140,27 @@ export function createKlineSeries(
     return { ...main, volume: null, hist, dif, dea };
   }
 }
+
+export function sameBarHistory(prev: UniversalKlineBar[], cleanBars: UniversalKlineBar[]) {
+  return prev
+    .slice(0, -1)
+    .every(
+      (bar, i) =>
+        bar.iso === cleanBars[i].iso &&
+        bar.c === cleanBars[i].c &&
+        bar.o === cleanBars[i].o &&
+        bar.l === cleanBars[i].l &&
+        bar.h === cleanBars[i].h &&
+        observedAmount(bar) === observedAmount(cleanBars[i]) &&
+        bar.vMult === cleanBars[i].vMult &&
+        bar.ma5 === cleanBars[i].ma5 &&
+        bar.ma10 === cleanBars[i].ma10 &&
+        bar.ma20 === cleanBars[i].ma20 &&
+        bar.ma60 === cleanBars[i].ma60 &&
+        bar.bollU === cleanBars[i].bollU &&
+        bar.bollL === cleanBars[i].bollL &&
+        bar.macd === cleanBars[i].macd &&
+        bar.dif === cleanBars[i].dif &&
+        bar.dea === cleanBars[i].dea
+    );
+}

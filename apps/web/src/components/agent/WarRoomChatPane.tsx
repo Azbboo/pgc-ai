@@ -1,5 +1,7 @@
 "use client";
 
+import { ChanMiniChartCard } from "@/components/advisor/ChanMiniChartCard";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import { AdvisorThinkingBlock } from "@/components/advisor/AdvisorThinkingBlock";
 import { AdvisorActionCards } from "@/components/advisor/AdvisorActionCards";
 import { AdvisorDebateCards } from "@/components/advisor/AdvisorDebateCards";
@@ -35,6 +37,7 @@ interface WarRoomChatPaneProps {
   chatInput: string;
   suggestions: Record<string, AgentProposalItem>;
   embeddedInDrawer?: boolean;
+  onCloseDrawer?: () => void;
   onChangeFocusedSymbol: (symbol: string) => void;
   onClearFocusedSymbol: () => void;
   onToggleDeepConsult: (next: boolean) => void;
@@ -47,6 +50,18 @@ interface WarRoomChatPaneProps {
   onPickAction: (pick: AgentPickItem, action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST") => void;
   onResolveProposal: ResolveSuggestion;
   onCopyText: (text: string) => void;
+}
+
+function containsStock(turn?: WarRoomChatTurn) {
+  if (!turn) return false;
+  const ticker = /(?:^|[^0-9])[03689]\d{5}(?!\d)/;
+  const tools = turn.toolSteps ?? turn.tools;
+  return !!(
+    turn.symbol || turn.chanMeta || turn.chartAnchors?.length || turn.picks?.length ||
+    turn.actionCards?.some(card => card.symbol) || turn.proposals?.some(item => item.symbol) ||
+    tools?.some(step => step.tool === "get_stock_full_dossier" || ticker.test(step.label)) ||
+    [turn.text, turn.question, turn.statusLabel, turn.thought].some(text => text && ticker.test(text))
+  );
 }
 
 export function WarRoomChatPane({
@@ -64,6 +79,7 @@ export function WarRoomChatPane({
   chatInput,
   suggestions,
   embeddedInDrawer = false,
+  onCloseDrawer,
   onChangeFocusedSymbol,
   onClearFocusedSymbol,
   onToggleDeepConsult,
@@ -77,6 +93,8 @@ export function WarRoomChatPane({
   onResolveProposal,
   onCopyText,
 }: WarRoomChatPaneProps) {
+  const privacyMode = useTerminalStore(s => s.privacyMode);
+  const hidden = useTerminalStore(s => s.hideSymbols || s.hideResearch);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const follow = useRef(true);
   const [clear, setClear] = useState(false);
@@ -92,6 +110,14 @@ export function WarRoomChatPane({
     if (latest?.isStreaming && !latest.text && !latest.tools?.length) follow.current = true;
     if (follow.current) el.scrollTop = el.scrollHeight;
   }, [turns, streaming, focusedSymbol]);
+
+  if (privacyMode) return <div role="status" className="p-4 text-sm text-ink2">隐私保护已开启，参谋对话已隐藏</div>;
+  if (hidden && focusedSymbol) return (
+    <div className="space-y-3 p-4 text-sm text-ink2">
+      <p role="status">隐私保护已开启，个股研判已隐藏</p>
+      <button type="button" className="desk-button" onClick={onClearFocusedSymbol}>切换全市场复盘</button>
+    </div>
+  );
 
   const focusLabel = focusedSymbol
     ? focusedName
@@ -134,7 +160,7 @@ export function WarRoomChatPane({
               </button>
             </span>
           ) : (
-            <AdvisorSymbol choose={onChangeFocusedSymbol} />
+            hidden ? <span>全市场复盘</span> : <AdvisorSymbol choose={onChangeFocusedSymbol} />
           )}
         </div>
 
@@ -196,7 +222,10 @@ export function WarRoomChatPane({
         {turns.length === 0 ? (
           <AdvisorIdeas name={focusLabel} insert={addIdea} />
         ) : (
-          turns.map((turn) => {
+          turns.map((turn, i) => {
+            if (hidden && (containsStock(turn) || (turn.role === "user" && containsStock(turns[i + 1])))) {
+              return <p key={turn.id} className="text-xs text-ink2">隐私保护已开启，个股研判已隐藏</p>;
+            }
             if (turn.role === "user") {
               return (
                 <div key={turn.id} className="flex justify-end">
@@ -229,6 +258,13 @@ export function WarRoomChatPane({
                 ) : (
                   turn.text && <FormattedWarRoomText text={readable(turn.text)} streaming={!!turn.isStreaming} />
                 )}
+                {!hidden && !turn.isStreaming && !turn.stopped && !turn.interrupted && !turn.degraded && turn.text &&
+                  turn.symbol && /^\d{6}\.(SH|SZ|BJ)$/.test(turn.symbol) &&
+                  (!turn.chanMeta || turn.chanMeta.symbol === turn.symbol) &&
+                  (turn.lens === "trend_chan" || !!turn.chartAnchors?.length) && (
+                    <ChanMiniChartCard symbol={turn.symbol} context={turn.chanMeta}
+                      anchors={turn.chartAnchors} onCloseDrawer={onCloseDrawer} />
+                  )}
                 {usable && <AdvisorActionCards state={turn} turnId={turn.id} />}
                 {turn.stopped && <p className="text-xs text-gold">回答已停止，未完成部分仅供查看。</p>}
                 {turn.interrupted && <p className="text-xs text-gold">对话中断，此段不会带入研究。</p>}

@@ -196,6 +196,7 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/market/index-history",
   "/api/v1/market/kline-markers/{symbol}",
   "/api/v1/market/kline/{symbol}",
+  "/api/v1/market/kline/{symbol}/chan",
   "/api/v1/market/limit-radar",
   "/api/v1/market/replay",
   "/api/v1/market/search",

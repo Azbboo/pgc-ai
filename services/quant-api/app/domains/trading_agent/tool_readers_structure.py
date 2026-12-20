@@ -8,10 +8,12 @@ from typing import Any
 
 from duckdb import CatalogException
 
+from app.domains.market.chan_service import compact_chan, get_chan_overlay
 from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.capital_camps import CAMPS
 from app.engines.call_auction import tail_guard
 from app.engines.strategy_arena import chan_structure, evaluators_structure, stock_dna
+from app.engines.strategy_arena.chan_overlay import analyze_chan_overlay
 from app.engines.strategy_arena.models import MarketHistoryBundle
 from app.engines.strategy_arena.signal_prices import PRICE_FIELDS, step_split_ratio
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
@@ -36,6 +38,13 @@ def compact_tool_payload(value: Any, max_chars: int = 4200) -> str:
     def dump(obj):
         return json.dumps(obj, ensure_ascii=False, default=str, separators=(",", ":"))
 
+    # Chart coordinates are delivered separately. Preserve the dossier's independent
+    # price, capital, seats and behavioural evidence when prompt space is tight.
+    if isinstance(value, dict) and isinstance(value.get("structure"), dict):
+        structure = value["structure"]
+        if isinstance(structure.get("chan"), dict) and len(dump(value)) > max_chars:
+            chan = {k: v for k, v in structure["chan"].items() if k != "anchors"}
+            value = {**value, "structure": {**structure, "chan": chan}}
     for size in (12, 6, 4, 2, 1):
         small = shrink(value, size)
         text = dump(small)
@@ -130,8 +139,18 @@ def stock_structure(db, sym: str, day: str, price: float | None = None) -> Row:
         if not all(observed(row[k], positive=True) for k in ("open", "high", "low", "close", "vol")):
             continue
         history[row["trade_date"]] = row
-    if not history or day not in history:
-        return {}
+    if day not in history:
+        if any(row["trade_date"] == day for row in rows):
+            return {}  # A known suspension is not a missing snapshot.
+        overlay = get_chan_overlay(db, sym, as_of=day)
+        if not overlay.bar_count:
+            return {}
+        chan = compact_chan(overlay.model_dump(), overlay.period, overlay.adjust_mode, overlay.adj_applied)
+        pivot = chan["latest_pivot"]
+        chan.update(pivot=[pivot["zd"], pivot["zg"]] if pivot else None,
+                    direction=overlay.strokes[-1].direction if overlay.strokes else None,
+                    signal=None, summary=overlay.summary_cn)
+        return {"trade_date": overlay.latest_trade_date, "chan": chan}
     days = sorted(history)
     limits = db.fetchall_dicts(
         """SELECT trade_date,limit_type,is_break FROM limit_pool_history
@@ -151,10 +170,12 @@ def stock_structure(db, sym: str, day: str, price: float | None = None) -> Row:
     )
     bars = []
     scale = 1.0
+    applied = False
     for d in reversed(days):
         bar = history[d]
         if bars:
             scale *= step_split_ratio(bar, history[bars[-1]["trade_date"]])
+            applied = applied or scale != 1.0
         bars.append(
             {
                 **bar,
@@ -169,6 +190,7 @@ def stock_structure(db, sym: str, day: str, price: float | None = None) -> Row:
     pivots = chan_structure.detect_pivots(strokes, include_confirmation=True)
     signal = chan_structure.evaluate_chan_buy_signal(bars)
     chan = {
+        **compact_chan(analyze_chan_overlay(bars), "day", "qfq", applied),
         "pivot": [round(pivots[-1][key], 2) for key in ("zd", "zg")] if pivots else None,
         "direction": strokes[-1]["direction"] if strokes else None,
         "signal": signal,

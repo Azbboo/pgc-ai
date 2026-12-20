@@ -992,6 +992,108 @@ export interface components {
       series: components["schemas"]["DailyReaction"][];
       source_url: string;
     };
+    ChanChartAnchorItem: {
+      end_date: string;
+      kind: "pivot" | "signal" | "stroke";
+      label_cn: string;
+      price_high: number;
+      price_low: number;
+      signal_id: string | null;
+      start_date: string;
+    };
+    ChanDivergencePairItem: {
+      area_shrink_pct: number;
+      clipped_left: boolean;
+      end_date: string;
+      first_area: number;
+      first_end_date: string;
+      kind: "bullish" | "bearish";
+      pair_id: string;
+      second_area: number;
+      second_start_date: string;
+      signal_id: string;
+      start_date: string;
+    };
+    ChanFractalItem: {
+      anchor_date: string;
+      anchor_index: number;
+      is_confirmed: boolean;
+      kind: "top" | "bottom";
+      price: number;
+    };
+    ChanOverlayResponse: {
+      adj_applied: boolean;
+      adjust_mode: "qfq" | "none";
+      anchors: components["schemas"]["ChanChartAnchorItem"][];
+      bar_count: number;
+      data_origin: "live" | "cached" | "offline" | "unavailable";
+      divergence_pairs: components["schemas"]["ChanDivergencePairItem"][];
+      fractals: components["schemas"]["ChanFractalItem"][];
+      industry: string;
+      latest_trade_date: string | null;
+      name: string;
+      period: "day" | "week" | "month";
+      pivots: components["schemas"]["ChanPivotItem"][];
+      range: "6m" | "1y" | "3y" | "all";
+      signals: components["schemas"]["ChanSignalItem"][];
+      stale_reason: string | null;
+      strokes: components["schemas"]["ChanStrokeItem"][];
+      summary_cn: string;
+      symbol: string;
+      watch_note_cn: string;
+    };
+    ChanPivotItem: {
+      clipped_left: boolean;
+      closed_by_stroke: number | null;
+      dd: number;
+      end_date: string;
+      end_index: number;
+      end_stroke: number;
+      gg: number;
+      is_confirmed: boolean;
+      is_extending: boolean;
+      pivot_id: string;
+      start_date: string;
+      start_index: number;
+      start_stroke: number;
+      stroke_count: number;
+      zd: number;
+      zg: number;
+    };
+    ChanSignalItem: {
+      anchor_date: string;
+      anchor_index: number;
+      area_shrink_pct: number | null;
+      confirmed_date: string;
+      confirmed_index: number;
+      divergence_pair_id: string | null;
+      invalidation_cn: string;
+      invalidation_price: number;
+      kind: "buy1" | "buy2" | "buy3" | "sell1" | "sell2" | "sell3";
+      label_cn: string;
+      pivot_id: string;
+      price: number;
+      reason_cn: string;
+      side: "buy" | "sell";
+      signal_id: string;
+    };
+    ChanStrokeItem: {
+      clipped_left: boolean;
+      confirmed_date: string | null;
+      confirmed_index: number | null;
+      direction: "up" | "down";
+      end_date: string;
+      end_idx: number;
+      end_price: number;
+      high: number;
+      is_confirmed: boolean;
+      is_developing: boolean;
+      low: number;
+      macd_area: number;
+      start_date: string;
+      start_idx: number;
+      start_price: number;
+    };
     ChangePlan: {
       event: components["schemas"]["SaveTerms"] | components["schemas"]["ArchiveTerms"] | components["schemas"]["RestoreTerms"] | components["schemas"]["CheckTerms"] | components["schemas"]["ConnectTerms"];
     };
@@ -5748,6 +5850,12 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/market/kline/{symbol}/chan": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["ChanOverlayResponse"];
+    };
+  };
   "/api/v1/market/limit-radar": {
     get: {
       requestBody: never;
@@ -7086,6 +7194,13 @@ export type ApiCancelPosting = components["schemas"]["CancelPosting"];
 export type ApiCaseEntry = components["schemas"]["CaseEntry"];
 export type ApiCashPosting = components["schemas"]["CashPosting"];
 export type ApiCatalyst = components["schemas"]["Catalyst"];
+export type ApiChanChartAnchorItem = components["schemas"]["ChanChartAnchorItem"];
+export type ApiChanDivergencePairItem = components["schemas"]["ChanDivergencePairItem"];
+export type ApiChanFractalItem = components["schemas"]["ChanFractalItem"];
+export type ApiChanOverlayResponse = components["schemas"]["ChanOverlayResponse"];
+export type ApiChanPivotItem = components["schemas"]["ChanPivotItem"];
+export type ApiChanSignalItem = components["schemas"]["ChanSignalItem"];
+export type ApiChanStrokeItem = components["schemas"]["ChanStrokeItem"];
 export type ApiChangePlan = components["schemas"]["ChangePlan"];
 export type ApiChangeRequest = components["schemas"]["ChangeRequest"];
 export type ApiChatModelCatalogResponse = components["schemas"]["ChatModelCatalogResponse"];

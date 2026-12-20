@@ -25,6 +25,7 @@ export interface StructuredVerdictCard {
 }
 
 export interface WarRoomChatTurn extends AdvisorThoughtState {
+  symbol?: string;
   id: string;
   role: "user" | "advisor";
   text: string;
