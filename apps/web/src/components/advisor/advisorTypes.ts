@@ -111,6 +111,20 @@ export function readable(value: unknown): string {
     .replace(/SOP/gi, "操作纪律");
 }
 
+// Existing installations may still have the original preset labels.
+const legacyLabels = new Map([
+  ["DeepSeek", "极速问答"], ["通义千问", "通用研判"], ["智谱", "深度推演"], ["Kimi", "长文复盘"],
+  ["Anthropic 官方", "深度会诊"], ["Google Gemini", "多模态分析"], ["本地服务", "本地模型"],
+]);
+
+export function displayModelLabel(label: string): string {
+  return legacyLabels.get(label) ?? readable(label);
+}
+
+export function sanitizeModelNotice(text: string): string {
+  return readable(text).replace(/「([^「」]+)」/g, (_, label: string) => `「${displayModelLabel(label)}」`);
+}
+
 export function advisorPatch(
   prev: AdvisorThoughtState,
   event: string,
@@ -143,11 +157,11 @@ export function advisorPatch(
     case "meta": {
       const patch: AdvisorThoughtState = {};
       if (typeof data.profile_id === "string") patch.modelProfileId = data.profile_id;
-      if (typeof data.model_label === "string") patch.modelLabel = readable(data.model_label);
+      if (typeof data.model_label === "string") patch.modelLabel = displayModelLabel(data.model_label);
       if (typeof data.fallback_used === "boolean") patch.fallbackUsed = data.fallback_used;
-      if (typeof data.fallback_from_label === "string") patch.fallbackFromLabel = readable(data.fallback_from_label);
+      if (typeof data.fallback_from_label === "string") patch.fallbackFromLabel = displayModelLabel(data.fallback_from_label);
       if (typeof data.fallback_reason_cn === "string") patch.fallbackReasonCn = readable(data.fallback_reason_cn);
-      if (typeof data.fallback_notice === "string") patch.fallbackNotice = readable(data.fallback_notice);
+      if (typeof data.fallback_notice === "string") patch.fallbackNotice = sanitizeModelNotice(data.fallback_notice);
       if (typeof data.allow_new_buy === "boolean") patch.allowNewBuy = data.allow_new_buy;
       if (typeof data.session_id === "string") patch.sessionId = data.session_id;
       if (Array.isArray(data.private_context_loaded)) patch.privateBadges = data.private_context_loaded;

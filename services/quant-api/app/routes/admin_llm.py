@@ -38,7 +38,7 @@ def put_hub(
     return service.update_hub(db, settings, admin, body, ip)
 
 
-@router.post("/test", response_model=AdminLlmTestResponse)
+@router.post("/test", response_model=AdminLlmTestResponse, responses={409: {"description": "配置版本冲突"}})
 async def test_connection(
     body: AdminLlmTestRequest,
     _admin: AuthUser = Depends(require_admin),

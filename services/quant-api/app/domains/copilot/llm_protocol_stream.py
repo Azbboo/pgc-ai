@@ -107,7 +107,7 @@ class NativeStep:
         if chunk.get("error") or chunk.get("type") == "error":
             raise ValueError("接收中断")
         if self.protocol == "gemini":
-            delta = parse_reply("gemini", chunk, len(self.reply.tool_calls))
+            delta = parse_reply("gemini", chunk)
             self.reply.tool_calls.extend(delta.tool_calls)
             self.reply.truncated |= delta.truncated
             self.usage.update(chunk.get("usageMetadata") or {})

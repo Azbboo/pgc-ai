@@ -7,7 +7,9 @@ import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { canReference } from "@/lib/researchSource";
 import { AdvisorControlStrip } from "../AdvisorControlStrip";
 import { AdvisorFallbackNotice } from "../AdvisorFallbackNotice";
-import { advisorPatch } from "../advisorTypes";
+import { Reply } from "@/components/workstation/CopilotReply";
+import { WarRoomChatPane } from "@/components/agent/WarRoomChatPane";
+import { advisorPatch, displayModelLabel, sanitizeModelNotice, type AdvisorThoughtState } from "../advisorTypes";
 import { normalizeChatModel, useChatModels } from "../useChatModels";
 
 const models = [{ id: "pro", label: "深度旗舰", scenes: ["深度会诊"], is_default: false }];
@@ -67,13 +69,60 @@ it("重开页面换账号，即使同名档案可用，首帧也不沿用上一�
   expect(view(<FirstFrame />).html).toBe("<span>pro</span>");
 });
 
-it("新旧预设在交易者选择器中均显示业务别称", () => {
-  for (const label of ["DeepSeek", "极速问答"]) {
-    const { html } = view(<AdvisorControlStrip authenticated lens="balanced" onLens={vi.fn()}
-      deepConsult={false} onDeep={vi.fn()} modelId="pro" modelOptions={[{ ...models[0], label }]} onModelChange={vi.fn()} />);
-    expect(html).toContain("极速问答");
-    expect(html).not.toContain("DeepSeek");
+it.each([
+  ["DeepSeek", "极速问答"], ["通义千问", "通用研判"], ["智谱", "深度推演"], ["Kimi", "长文复盘"],
+  ["Anthropic 官方", "深度会诊"], ["Google Gemini", "多模态分析"], ["本地服务", "本地模型"],
+])("旧预设 %s 在选择器和切换提示中使用相同别称", (label, alias) => {
+  const { html } = view(<AdvisorControlStrip authenticated lens="balanced" onLens={vi.fn()}
+    deepConsult={false} onDeep={vi.fn()} modelId="pro" modelOptions={[{ ...models[0], label }]} onModelChange={vi.fn()} />);
+  expect(html).toContain(alias);
+  expect(html).not.toContain(label);
+  expect(displayModelLabel(label)).toBe(alias);
+  expect(displayModelLabel(alias)).toBe(alias);
+  expect(sanitizeModelNotice(`原选「${label}」`)).toBe(`原选「${alias}」`);
+});
+
+const legacy = {
+  model_label: "Kimi", fallback_from_label: "DeepSeek", fallback_used: true,
+  fallback_notice: "原选「DeepSeek」响应超时，已自动切换至备援模型「Kimi」。",
+};
+const mapped = "原选「极速问答」响应超时，已自动切换至备援模型「长文复盘」。";
+
+function replyView(state: AdvisorThoughtState) {
+  return view(<Reply msg={{ id: "id", role: "assistant", agent: "参谋", ts: "10:25", content: "观点",
+    engineMode: "大模型", ...state }} source="大模型" inProgress={false} latest name="" />).html;
+}
+
+function chatView(state: AdvisorThoughtState) {
+  return view(<WarRoomChatPane authenticated focusedName="" focusedSymbol="" lens="balanced"
+    turns={[{ id: "id", role: "advisor", text: "观点", engineMode: "大模型交易参谋", ...state }]}
+    streaming={false} deepConsult={false} suggestions={{}} chatInput="" onLens={vi.fn()}
+    onChangeFocusedSymbol={vi.fn()} onClearFocusedSymbol={vi.fn()} onToggleDeepConsult={vi.fn()}
+    onChangeChatInput={vi.fn()} onSendMessage={vi.fn()} onStopStreaming={vi.fn()} onClearTurns={vi.fn()}
+    onRequireLogin={vi.fn()} onSelectPick={vi.fn()} onPickAction={vi.fn()} onResolveProposal={vi.fn()}
+    onCopyText={vi.fn()} />).html;
+}
+
+it.each(["daily-review", "diagnose", "chat"])("%s 切换旧预设时，切换提示和页脚只显示业务别称", (source) => {
+  const state = advisorPatch({}, source === "chat" ? "meta" : "done", legacy);
+  expect(state).toMatchObject({ modelLabel: "长文复盘", fallbackFromLabel: "极速问答", fallbackNotice: mapped });
+  const render = source === "chat" ? chatView : replyView;
+  const saved = { modelLabel: legacy.model_label, fallbackUsed: true, fallbackNotice: legacy.fallback_notice };
+  for (const html of [render(state), render(saved)]) {
+    expect(html).toContain(mapped);
+    expect(html).toMatch(/>长文复盘<\/span>/);
+    expect(html).not.toMatch(/DeepSeek|Kimi/);
   }
+});
+
+it("包含预设词的自定义名称和正文原样保留", () => {
+  const text = "原选「DeepSeek 专属」切换至「自选 Kimi」，来自 Kimi";
+  const state = advisorPatch({}, "done", {
+    model_label: "自选 Kimi", fallback_from_label: "DeepSeek 专属", fallback_notice: text, fallback_used: true,
+  });
+  expect(state).toMatchObject({ modelLabel: "自选 Kimi", fallbackFromLabel: "DeepSeek 专属", fallbackNotice: text });
+  expect(replyView(state)).toContain(text);
+  expect(chatView(state)).toContain(text);
 });
 
 it.each(["done", "meta"])("从 %s 保留备援说明和实际模型，成功回答可以引用", (event) => {

@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 
@@ -94,7 +95,7 @@ def _turns(messages, gemini):
             if gemini:
                 name, provider_id = names.get(cid, (msg.get("name"), None))
                 result = {"name": name, "response": {"result": content}}
-                if provider_id is not None:
+                if provider_id:
                     result["id"] = provider_id
                 blocks = [{"functionResponse": result}]
             else:
@@ -113,7 +114,7 @@ def _turns(messages, gemini):
                     raise ValueError("工具参数格式不正确")
                 if gemini:
                     block = {"functionCall": {"name": name, "args": args}}
-                    if provider_id is not None:
+                    if provider_id:
                         block["functionCall"]["id"] = provider_id
                     if signature := call.get("thoughtSignature"):
                         block["thoughtSignature"] = signature
@@ -200,7 +201,7 @@ class Reply:
     truncated: bool = False
 
 
-def parse_reply(protocol: str, data: dict[str, Any], offset=0) -> Reply:
+def parse_reply(protocol: str, data: dict[str, Any]) -> Reply:
     if data.get("error"):
         raise ValueError("模型服务返回异常")
     if protocol == "openai":
@@ -236,10 +237,10 @@ def parse_reply(protocol: str, data: dict[str, Any], offset=0) -> Reply:
         reply.truncated = finish == "MAX_TOKENS"
         for part in (choice.get("content") or {}).get("parts") or []:
             if fn := part.get("functionCall"):
-                cid = fn.get("id") if fn.get("id") is not None else f"gemini_{offset + len(reply.tool_calls)}"
-                call = tool_call(fn["name"], fn.get("args"), cid)
-                if fn.get("id") is not None:
-                    call["provider_call_id"] = cid
+                # The provider can omit IDs on only some parallel calls. Keep its ID off the local key.
+                call = tool_call(fn["name"], fn.get("args"), f"gemcall_{uuid4().hex}")
+                if fn.get("id"):
+                    call["provider_call_id"] = fn["id"]
                 if part.get("thoughtSignature"):
                     call["thoughtSignature"] = part["thoughtSignature"]
                 reply.tool_calls.append(call)

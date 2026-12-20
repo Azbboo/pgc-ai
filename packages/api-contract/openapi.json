@@ -1670,16 +1670,9 @@
         "additionalProperties": false,
         "properties": {
           "expected_version": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Version"
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
           },
           "fallback_order": {
             "items": {
@@ -1702,7 +1695,8 @@
           }
         },
         "required": [
-          "profiles"
+          "profiles",
+          "expected_version"
         ],
         "title": "AdminLlmHubUpdate",
         "type": "object"
@@ -1767,6 +1761,18 @@
               }
             ],
             "title": "Base Url"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
           },
           "model": {
             "anyOf": [
@@ -1858,6 +1864,11 @@
               }
             ],
             "title": "Status Code"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -33809,6 +33820,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "配置版本冲突"
           },
           "422": {
             "content": {

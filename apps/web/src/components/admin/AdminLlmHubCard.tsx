@@ -56,6 +56,13 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
     return () => window.removeEventListener("storage", refresh);
   }, [client]);
 
+  function handleProbeConflict(message: string) {
+    setTests({});
+    if (draft) setRejected(true);
+    pushToast({ title: message, tone: "danger" });
+    void client.invalidateQueries({ queryKey: ["admin-llm-hub"] });
+  }
+
   async function test(profile: Profile) {
     setChecking(profile.id);
     if (!hasKey(profile) || conflict) {
@@ -64,7 +71,8 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
       return;
     }
     const result = await checkConnection(profile, hub?.version);
-    setTests((prev) => ({ ...prev, [profile.id]: result }));
+    if (result.conflict) handleProbeConflict(result.text);
+    else setTests((prev) => ({ ...prev, [profile.id]: result }));
     setChecking("");
   }
 
@@ -194,7 +202,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
       )}
       {editing && hub && (
         <AdminLlmProfileDialog profile={editing.row} editing={profiles.some((p) => p.id === editing.row.id)}
-          version={hub.version} conflict={conflict}
+          version={hub.version} conflict={conflict} onVersionConflict={handleProbeConflict}
           close={() => setEditing(undefined)} accept={(row, result) => {
             setDraft(upsertProfile(hub, row));
             setTests({ ...tests, [row.id]: result });

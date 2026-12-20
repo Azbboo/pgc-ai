@@ -24,7 +24,7 @@ USAGE = """SELECT model_name, prompt_tokens, completion_tokens, total_tokens, cr
 def bind(client, *profiles, **scenes):
     order = [p["id"] for p in profiles[1:]]
     assert client.put(
-        HUB, json=dict(profiles=profiles, scene_bindings=scenes, fallback_order=order)
+        HUB, json=dict(expected_version=0, profiles=profiles, scene_bindings=scenes, fallback_order=order)
     ).is_success
 
 

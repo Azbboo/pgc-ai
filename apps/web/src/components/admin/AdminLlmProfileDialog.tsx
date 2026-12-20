@@ -15,11 +15,14 @@ type Props = {
   editing: boolean;
   version?: number;
   conflict?: boolean;
+  onVersionConflict?: (message: string) => void;
   close: () => void;
   accept: (profile: Profile, result?: TestResult) => void;
 };
 
-export function AdminLlmProfileDialog({ profile, editing, close, accept, version, conflict }: Props) {
+export function AdminLlmProfileDialog({
+  profile, editing, close, accept, version, conflict, onVersionConflict,
+}: Props) {
   const [row, setRow] = useState(profile);
   const [result, setResult] = useState<TestResult>();
   const [customAddress, setCustomAddress] = useState(!isBuiltinAddress(profile.base_url));
@@ -52,7 +55,10 @@ export function AdminLlmProfileDialog({ profile, editing, close, accept, version
     const ready = prepare(true);
     if (!ready) return;
     setTesting(true);
-    setResult(await checkConnection(ready, version));
+    setResult(undefined);
+    const checked = await checkConnection(ready, version);
+    setResult(checked);
+    if (checked.conflict) onVersionConflict?.(checked.text);
     setTesting(false);
   }
 

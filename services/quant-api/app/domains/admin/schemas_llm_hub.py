@@ -39,12 +39,15 @@ class SceneBindings(BaseModel):
     brief: str = ""
 
 
-class AdminLlmHubUpdate(BaseModel):
+class LlmHubFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    expected_version: int | None = Field(default=None, ge=0)
     profiles: list[ProfileInput] = Field(max_length=20)
     scene_bindings: SceneBindings = Field(default_factory=SceneBindings)
     fallback_order: list[ProfileId] = Field(default_factory=list)
+
+
+class AdminLlmHubUpdate(LlmHubFields):
+    expected_version: int = Field(ge=0, strict=True)
 
 
 class AdminLlmPreset(BaseModel):
@@ -66,6 +69,7 @@ class AdminLlmHubResponse(BaseModel):
 
 class AdminLlmTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    expected_version: int | None = Field(default=None, ge=0, strict=True)
     profile_id: ProfileId | None = None
     protocol: ProtocolName | None = None
     base_url: Url | None = None
@@ -74,6 +78,7 @@ class AdminLlmTestRequest(BaseModel):
 
 
 class AdminLlmTestResponse(BaseModel):
+    version: int = 0
     ok: bool
     latency_ms: int
     protocol: ProtocolName

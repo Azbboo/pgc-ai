@@ -4,7 +4,7 @@ import { AdvisorThinkingBlock } from "@/components/advisor/AdvisorThinkingBlock"
 import { AdvisorActionCards } from "@/components/advisor/AdvisorActionCards";
 import { AdvisorDebateCards } from "@/components/advisor/AdvisorDebateCards";
 import { AdvisorDegradedBanner } from "@/components/advisor/AdvisorDegradedBanner";
-import { readable } from "@/components/advisor/advisorTypes";
+import { displayModelLabel, readable } from "@/components/advisor/advisorTypes";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { BookMarked, Check, Copy } from "lucide-react";
@@ -178,7 +178,7 @@ export function Reply({
           {canReference(msg) && <AdvisorActionCards state={msg} turnId={msg.id} here />}
           <footer className="mt-2 flex flex-wrap items-center gap-x-2 text-[11px] text-ink2">
             <span>{source}</span>
-            {msg.modelLabel && <span className="max-w-full truncate">{readable(msg.modelLabel)}</span>}
+            {msg.modelLabel && <span className="max-w-full truncate">{displayModelLabel(msg.modelLabel)}</span>}
             {ready && msg.symbol && canReference(msg) && <ArchiveReply msg={{ ...msg, symbol: msg.symbol }} />}
             <button
               type="button"

@@ -7,7 +7,7 @@ export function getLlmHub() {
   return adminRequest<ApiAdminLlmHubResponse>("/admin/llm/hub");
 }
 
-export type VersionedHubUpdate = ApiAdminLlmHubUpdate & { expected_version: number };
+export type VersionedHubUpdate = ApiAdminLlmHubUpdate;
 
 export function updateLlmHub(payload: VersionedHubUpdate) {
   return adminRequest<ApiAdminLlmHubResponse>("/admin/llm/hub", {
@@ -15,7 +15,12 @@ export function updateLlmHub(payload: VersionedHubUpdate) {
   });
 }
 
-export function testLlmConnection(payload: ApiAdminLlmTestRequest) {
+type ProbePayload = ApiAdminLlmTestRequest & (
+  | { profile_id: string; expected_version: number }
+  | { profile_id?: never; api_key: string }
+);
+
+export function testLlmConnection(payload: ProbePayload) {
   return adminRequest<ApiAdminLlmTestResponse>("/admin/llm/test", {
     method: "POST", body: JSON.stringify(payload),
   });

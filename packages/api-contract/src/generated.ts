@@ -256,7 +256,7 @@ export interface components {
       version?: number;
     };
     AdminLlmHubUpdate: {
-      expected_version?: number | null;
+      expected_version: number;
       fallback_order?: string[];
       profiles: components["schemas"]["ProfileInput"][];
       scene_bindings?: components["schemas"]["SceneBindings"];
@@ -270,6 +270,7 @@ export interface components {
     AdminLlmTestRequest: {
       api_key?: string | null;
       base_url?: string | null;
+      expected_version?: number | null;
       model?: string | null;
       profile_id?: string | null;
       protocol?: "openai" | "anthropic" | "gemini" | null;
@@ -283,6 +284,7 @@ export interface components {
       protocol: "openai" | "anthropic" | "gemini";
       reply_preview: string;
       status_code: number | null;
+      version?: number;
     };
     AdminMembershipGrantResponse: {
       action: string;

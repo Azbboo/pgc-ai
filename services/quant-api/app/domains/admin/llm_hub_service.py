@@ -10,7 +10,11 @@ from app.domains.admin.schemas_llm_hub import AdminLlmTestRequest
 from app.domains.audit.logger import write_audit_log
 from app.domains.audit.redaction import REDACTED_VALUE, redact_sensitive
 from app.domains.copilot.llm_gateway import LENGTH_NOTE, call_openai_chat_metered
-from app.services.llm_config_service import read_llm_hub, runtime_snapshot, save_llm_hub
+from app.services.llm_config_service import (
+    read_llm_hub,
+    read_persisted_llm_snapshot,
+    save_llm_hub,
+)
 from app.services.llm_hub_store import _validated_url, validate_fields
 
 PRESETS = [
@@ -63,8 +67,13 @@ def update_hub(db, settings, admin, body, ip):
 
 async def probe(db, settings, body: AdminLlmTestRequest):
     row = {}
+    version = 0
     if body.profile_id:
-        profiles = runtime_snapshot(settings, db=db).get("profiles", [])
+        snapshot = read_persisted_llm_snapshot(db, settings)
+        version = snapshot.get("hub_version", 0)
+        if body.expected_version is not None and version != body.expected_version:
+            raise HTTPException(409, "配置版本已更新，请先加载最新配置后再测通")
+        profiles = snapshot.get("profiles", [])
         row = next((r for r in profiles if r["id"] == body.profile_id), {})
         if not row:
             raise HTTPException(404, "原选模型已移除")
@@ -96,6 +105,7 @@ async def probe(db, settings, body: AdminLlmTestRequest):
         text = text.removesuffix(LENGTH_NOTE)
     preview = redact_sensitive((text or "").replace(key, REDACTED_VALUE))[:64]
     return dict(
+        version=version,
         ok=bool(text),
         latency_ms=int((time.perf_counter() - start) * 1000),
         protocol=protocol,

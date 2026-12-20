@@ -149,7 +149,7 @@ def load_persisted_llm_config(
 
 
 @contextmanager
-def _edit_config(db, settings, updated_by, expected_version=None):
+def _edit_config(db, settings, updated_by):
     """Both legacy and profile writers lock the same row, then publish only after commit."""
     with _runtime_llm_lock:
         transaction = getattr(db, "oltp_transaction", None)
@@ -170,8 +170,6 @@ def _edit_config(db, settings, updated_by, expected_version=None):
                 raw = get_setting(tx, KEY_LLM_CONFIG, {})
                 snapshot = _decode_config(raw, settings=settings, tolerant=True)
             version = snapshot.get("hub_version", 0)
-            if expected_version is not None and version != expected_version:
-                raise HTTPException(409, "配置已被其他窗口更新，请先加载最新配置后重新核对保存")
             yield snapshot
             if tx is not None:
                 snapshot["hub_version"] = version + 1
@@ -255,14 +253,20 @@ def runtime_snapshot(settings=None, *, db=None):
         return dict(_runtime_llm_cfg)
 
 
-def read_llm_hub(db, settings):
-    # The admin editor must see other processes' writes immediately, including after a 409.
+def read_persisted_llm_snapshot(db, settings):
+    """Read admin settings and probe credentials at one revision, bypassing the runtime cache."""
     raw = get_setting(db, KEY_LLM_CONFIG, {})
-    return _redacted_status(_decode_config(raw, settings=settings, tolerant=True), settings)
+    return _decode_config(raw, settings=settings, tolerant=True)
+
+
+def read_llm_hub(db, settings):
+    return _redacted_status(read_persisted_llm_snapshot(db, settings), settings)
 
 
 def save_llm_hub(body, *, db, settings, updated_by):
-    with _edit_config(db, settings, updated_by, body.expected_version) as snapshot:
+    with _edit_config(db, settings, updated_by) as snapshot:
+        if snapshot.get("hub_version", 0) != body.expected_version:
+            raise HTTPException(409, "配置已被其他窗口更新，请先加载最新配置后重新核对保存")
         before = hub.redacted_hub(snapshot)
         snapshot.update(hub.merge_hub(body, snapshot.get("profiles", [])))
     return before, _redacted_status(snapshot, settings)

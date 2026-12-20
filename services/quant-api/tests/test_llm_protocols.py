@@ -120,30 +120,44 @@ def test_gemini_request(suffix, version):
     assert "default" in FN["parameters"]["properties"]["stock"]
 
 
-def test_gemini_matching_ids_for_out_of_order_parallel_results():
-    parts = [
-        {
-            "functionCall": {"name": "quote", "args": {"stock": symbol}, "id": cid},
-            "thoughtSignature": "sig-" + cid,
-        }
-        for cid, symbol in [("id1", "甲"), ("id2", "乙")]
-    ]
-    calls = parse_reply("gemini", gemini(parts)).tool_calls
-    assert [c["provider_call_id"] for c in calls] == [c["id"] for c in calls] == ["id1", "id2"]
+@pytest.mark.parametrize(
+    "ids", [(None, "gemini_0"), ("gemini_1", None), ("id1", "id2"), (None, None), ("", "")]
+)
+@pytest.mark.parametrize("streaming", [True, False])
+async def test_gemini_matching_ids_for_out_of_order_parallel_results(ids, streaming):
+    parts = []
+    for symbol, provider_id in zip(("甲", "乙"), ids, strict=True):
+        fn = {"name": "quote", "args": {"stock": symbol}}
+        if provider_id is not None:
+            fn["id"] = provider_id
+        parts.append({"functionCall": fn, "thoughtSignature": "sig-" + symbol})
+    if streaming:
+        events = await native_events("gemini", stream_response([gemini(parts[:1], None), gemini(parts[1:])]))
+        calls = events[-1]["tool_calls"]
+    else:
+        calls = parse_reply("gemini", gemini(parts)).tool_calls
+    assert len({c["id"] for c in calls}) == 2
+    assert all(c["id"] not in ids for c in calls)
+    for call, provider_id in zip(calls, ids, strict=True):
+        assert ("provider_call_id" in call) == bool(provider_id)
+        assert call.get("provider_call_id") == (provider_id or None)
     messages = [
         MESSAGES[2],
         {"role": "assistant", "tool_calls": calls},
-        {"role": "tool", "tool_call_id": "id2", "content": "200"},
-        {"role": "tool", "tool_call_id": "id1", "content": "100"},
+        {"role": "tool", "tool_call_id": calls[1]["id"], "content": "200"},
+        {"role": "tool", "tool_call_id": calls[0]["id"], "content": "100"},
     ]
     turns = build_request(endpoint("gemini"), messages)[2]["contents"]
-    assert turns[1]["parts"] == parts
-    assert turns[2]["parts"] == [
-        {"functionResponse": {"name": "quote", "id": "id2", "response": {"result": "200"}}},
-        {"functionResponse": {"name": "quote", "id": "id1", "response": {"result": "100"}}},
-    ]
-    local = parse_reply("gemini", gemini(G_PARTS)).tool_calls[0]
-    assert "provider_call_id" not in local and local["id"] == "gemini_0"
+    for i, provider_id in enumerate(ids):
+        expected = {"id": provider_id} if provider_id else {}
+        fn = turns[1]["parts"][i]
+        assert fn["thoughtSignature"] == parts[i]["thoughtSignature"]
+        assert fn["functionCall"] == {"name": "quote", "args": parts[i]["functionCall"]["args"], **expected}
+        assert turns[2]["parts"][1 - i]["functionResponse"] == {
+            "name": "quote",
+            "response": {"result": str(100 * (i + 1))},
+            **expected,
+        }
 
 
 def gemini(parts, finish="STOP"):
@@ -214,7 +228,11 @@ def test_native_reply_and_usage(protocol, body):
     reply = parse_reply(protocol, body)
     assert (reply.content, reply.reasoning, reply.truncated) == ("正文", "思考", True)
     assert json.loads(reply.tool_calls[0]["function"]["arguments"]) == ARGS
-    assert reply.tool_calls == parse_reply(protocol, body).tool_calls
+    again = parse_reply(protocol, body).tool_calls
+    if protocol == "gemini":
+        assert reply.tool_calls[0]["id"] != again[0]["id"]
+    else:
+        assert reply.tool_calls == again
     assert extract_usage_from_response(body) == (23, 9, 32)
     if protocol == "gemini":
         assert reply.tool_calls[0]["thoughtSignature"] == "signature"

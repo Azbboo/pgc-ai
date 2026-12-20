@@ -1,10 +1,11 @@
 import type { ApiAdminLlmHubResponse, ApiProfileOutput } from "@pgc-ai/api-contract";
 import { testLlmConnection, type VersionedHubUpdate } from "@/lib/adminLlmApi";
+import { ApiError } from "@/lib/httpClient";
 import { readable } from "@/components/advisor/advisorTypes";
 
 export type Profile = ApiProfileOutput & { api_key?: string };
 export type Draft = Omit<ApiAdminLlmHubResponse, "profiles"> & { profiles: Profile[] };
-export type TestResult = { ok: boolean; text: string; fingerprint: string };
+export type TestResult = { ok: boolean; text: string; fingerprint: string; conflict?: boolean };
 
 export function hasConflict(draft: Draft | undefined, latest: Draft | undefined) {
   return !!draft && !!latest && (draft.version ?? 0) !== (latest.version ?? 0);
@@ -68,15 +69,21 @@ export async function checkConnection(row: Profile, version = 0): Promise<TestRe
   const identity = fingerprint(row, version);
   if (!hasKey(row)) return { fingerprint: identity, ok: false, text: "请先填写访问密钥" };
   const { protocol, base_url, model, api_key } = row;
+  const stale = {
+    fingerprint: identity, ok: false, conflict: true, text: "配置版本已更新，请先加载最新配置后再测通",
+  };
   try {
     const result = await testLlmConnection({
-      protocol, base_url, model, ...(api_key === undefined ? { profile_id: row.id } : { api_key }),
+      protocol, base_url, model,
+      ...(api_key === undefined ? { profile_id: row.id, expected_version: version } : { api_key }),
     });
+    if (api_key === undefined && result.version !== version) return stale;
     return {
       fingerprint: identity, ok: result.ok,
       text: result.ok ? `连通正常 · ${result.latency_ms}ms` : readable(result.message_cn),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) return stale;
     return { fingerprint: identity, ok: false, text: "未能连通，请核对配置后重试" };
   }
 }

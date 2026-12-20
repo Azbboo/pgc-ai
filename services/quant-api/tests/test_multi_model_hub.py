@@ -77,10 +77,15 @@ def hub(desk, monkeypatch):
     client.close()
 
 
+def put_hub(client, body):
+    version = client.get(HUB).json()["version"]
+    return client.put(HUB, json={**body, "expected_version": version})
+
+
 def test_admin_catalog_privacy_and_metering(hub):
     client, db, cfg = hub
     assert not client.get(HUB).json()["llm_configured"]
-    saved = client.put(HUB, json=payload())
+    saved = put_hub(client, payload())
     assert saved.status_code == 200 and KEY not in saved.text
     assert client.get(HUB).json() == saved.json()
     assert all("api_key" not in p for p in saved.json()["profiles"])
@@ -98,7 +103,7 @@ def test_admin_catalog_privacy_and_metering(hub):
     assert status["reasoning_model"] == status["risk_model"] == "internal-deep"
     assert status["pro_model"] == "internal-daily" and KEY not in str(status)
     client.app.dependency_overrides[get_optional_user] = lambda: MEMBER
-    assert client.put(HUB, json=payload()).status_code == 403
+    assert client.put(HUB, json={**payload(), "expected_version": saved.json()["version"]}).status_code == 403
     assert client.get(HUB).status_code == 403
     assert client.post(PING, json={"profile_id": "deep"}).status_code == 403
     response = client.get(CATALOG)
@@ -125,7 +130,7 @@ def test_updates_preserve_both_legacy_and_profile_credentials(hub):
     )
     row = profile()
     row.pop("id")
-    saved = client.put(HUB, json={"profiles": [row]}).json()["profiles"][0]
+    saved = put_hub(client, {"profiles": [row]}).json()["profiles"][0]
     assert re.fullmatch(r"prof_[a-f0-9]{8}", saved["id"])
     pid = saved["id"]
     store.set_runtime_llm_config(None, None, None, fast_model="older", db=db, settings=cfg)
@@ -136,9 +141,8 @@ def test_updates_preserve_both_legacy_and_profile_credentials(hub):
         ({"api_key": "replacement-fixture"}, "replacement-fixture"),
         ({"api_key": ""}, ""),
     ]:
-        updated = client.put(
-            HUB, json={"profiles": [{**row, "id": pid, **patch} if patch else saved_without_key(saved)]}
-        )
+        rows = [{**row, "id": pid, **patch} if patch else saved_without_key(saved)]
+        updated = put_hub(client, {"profiles": rows})
         assert updated.status_code == 200
         raw = get_setting(db, KEY_LLM_CONFIG)
         assert raw["api_key"].startswith("enc:v1:") and raw["tier_routes"]["fallback"]["api_key"].startswith(
@@ -161,7 +165,7 @@ def saved_without_key(saved):
 def test_hub_put_replaces_non_object_setting(hub, bad_value):
     client, db, cfg = hub
     set_setting(db, KEY_LLM_CONFIG, bad_value)
-    saved = client.put(HUB, json=payload())
+    saved = put_hub(client, payload())
     assert saved.status_code == 200 and saved.json()["llm_configured"] and KEY not in saved.text
     raw = get_setting(db, KEY_LLM_CONFIG)
     assert raw["profiles"] and KEY not in str(raw)
@@ -171,7 +175,7 @@ def test_hub_put_replaces_non_object_setting(hub, bad_value):
 
 def test_invalid_update_is_atomic_and_validation_does_not_echo(hub):
     client, db, cfg = hub
-    assert client.put(HUB, json=payload()).status_code == 200
+    assert put_hub(client, payload()).status_code == 200
     before = get_setting(db, KEY_LLM_CONFIG)
     changes = [
         {"profiles": [profile(base_url=url)]}
@@ -197,7 +201,7 @@ def test_invalid_update_is_atomic_and_validation_does_not_echo(hub):
         ]
     )
     for body in changes:
-        res = client.put(HUB, json=body)
+        res = put_hub(client, body)
         assert res.status_code == 422 and KEY not in res.text
     assert get_setting(db, KEY_LLM_CONFIG) == before
     assert store.resolve_llm_for_tier("reasoning", cfg, db).profile_id == "deep"
@@ -206,7 +210,7 @@ def test_invalid_update_is_atomic_and_validation_does_not_echo(hub):
 
 def test_scene_priority_and_strict_backup_list(hub):
     client, db, cfg = hub
-    assert client.put(HUB, json=payload()).status_code == 200
+    assert put_hub(client, payload()).status_code == 200
     for tier, expected in {
         "default": ["fast"],
         "fast": ["fast"],
@@ -225,16 +229,16 @@ def test_scene_priority_and_strict_backup_list(hub):
         assert reason in plan.requested_unavailable_reason and plan.routes[0].profile_id == "deep"
     body = payload()
     body["scene_bindings"]["brief"] = ""
-    client.put(HUB, json=body)
+    put_hub(client, body)
     assert store.resolve_llm_for_tier("brief", cfg, db).profile_id == "fast"
     body["scene_bindings"] = {}
     body["fallback_order"] = ["missing", "stopped"]
-    client.put(HUB, json=body)
+    put_hub(client, body)
     assert [
         r.profile_id for r in store.resolve_llm_route_chain("fast", cfg, db, model_profile_id="deep")
     ] == ["deep"]
     assert store.resolve_llm_for_tier("default", cfg, db).profile_id == "fast"
-    client.put(HUB, json={"profiles": []})
+    put_hub(client, {"profiles": []})
     assert not store.is_llm_configured(cfg, db=db)
     assert not store.resolve_llm_for_tier("fast", cfg, db)[2]
     store.set_runtime_llm_config(
@@ -248,7 +252,7 @@ def test_explicit_backups_exclude_other_scenes_and_legacy_primary(hub):
     body = payload()
     body["scene_bindings"]["reasoning"] = "expensive"
     body["fallback_order"] = ["stopped", "daily", "missing", "fast", "deep", "daily"]
-    assert client.put(HUB, json=body).status_code == 200
+    assert put_hub(client, body).status_code == 200
     store.set_runtime_llm_config("https://old.invalid", "legacy", KEY, db=db, settings=cfg)
 
     def chain(pid):
@@ -262,7 +266,7 @@ def test_explicit_backups_exclude_other_scenes_and_legacy_primary(hub):
     )
     assert chain("fast") == ["fast", "daily", "deep", "last"]
     body["fallback_order"] = []
-    client.put(HUB, json=body)
+    put_hub(client, body)
     assert chain("fast") == ["fast", "expensive", "legacy", "last"]
 
 
@@ -274,7 +278,7 @@ async def test_no_unlisted_scene_after_503(hub, monkeypatch, pid):
         scene_bindings={"reasoning": "main", "fast": "lab"},
         fallback_order=["spare"],
     )
-    assert client.put(HUB, json=body).status_code == 200
+    assert put_hub(client, body).status_code == 200
     chain = store.resolve_llm_route_chain("reasoning", cfg, db, model_profile_id=pid)
     assert [r.profile_id for r in chain] == ["main", "spare"]
 
@@ -293,7 +297,7 @@ async def test_no_unlisted_scene_after_503(hub, monkeypatch, pid):
 def test_unbound_scenes_follow_catalog_default_before_any_backup(hub, enabled):
     client, db, cfg = hub
     profiles = [profile("spare", sort_order=2, enabled=enabled), profile("main", sort_order=1)]
-    assert client.put(HUB, json=dict(profiles=profiles, fallback_order=["spare"])).is_success
+    assert put_hub(client, dict(profiles=profiles, fallback_order=["spare"])).is_success
     assert [m["id"] for m in client.get(CATALOG).json()["models"] if m["is_default"]] == ["main"]
     for tier in ("default", "fast", "reasoning", "risk", "brief", "pro"):
         for pid in ("auto", "gone"):
@@ -303,7 +307,7 @@ def test_unbound_scenes_follow_catalog_default_before_any_backup(hub, enabled):
 
 def test_probe_stored_draft_and_failures(hub, monkeypatch):
     client, db, _ = hub
-    client.put(HUB, json=payload())
+    put_hub(client, payload())
     initial = get_setting(db, KEY_LLM_CONFIG)
     original = httpx.AsyncClient
     requests = []
@@ -377,7 +381,7 @@ async def test_probe_accepts_short_truncated_text_but_chat_keeps_threshold(hub, 
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_advisor_pre_accept_failover_keeps_model_mode(hub, monkeypatch, streaming):
     client, db, cfg = hub
-    client.put(HUB, json=payload())
+    put_hub(client, payload())
 
     async def reply(body):
         if body["model"] == "internal-deep":
@@ -405,7 +409,7 @@ async def test_advisor_pre_accept_failover_keeps_model_mode(hub, monkeypatch, st
 
 async def test_http_200_native_stream_is_committed_even_before_first_delta(hub, monkeypatch):
     client, db, cfg = hub
-    client.put(HUB, json=payload())
+    put_hub(client, payload())
 
     async def broken(_):
         return httpx.Response(200, text='data: {"type":"message_start","message":{}}\n\n')
@@ -418,7 +422,7 @@ async def test_http_200_native_stream_is_committed_even_before_first_delta(hub, 
 
 def test_database_failure_does_not_publish_an_unsaved_config(hub, monkeypatch):
     client, db, cfg = hub
-    client.put(HUB, json=payload())
+    put_hub(client, payload())
     previous = store.get_redacted_llm_status(cfg, db=db)
 
     def failed(*args, **kwargs):
@@ -426,7 +430,7 @@ def test_database_failure_does_not_publish_an_unsaved_config(hub, monkeypatch):
 
     monkeypatch.setattr(store, "set_setting", failed)
     with pytest.raises(RuntimeError, match="write rejected"):
-        client.put(HUB, json={"profiles": []})
+        put_hub(client, {"profiles": []})
     assert store.get_redacted_llm_status(cfg, db=db) == previous
     assert get_setting(db, KEY_LLM_CONFIG)["profiles"]
 
@@ -437,7 +441,7 @@ async def test_native_advisor_tool_roundtrip(hub, monkeypatch, protocol, streami
     from tests.test_llm_protocols import A_PARTS, G_PARTS, anthropic, frames, gemini, stream_response
 
     client, db, cfg = hub
-    client.put(HUB, json=payload())
+    put_hub(client, payload())
 
     async def reply(body):
         if protocol == "anthropic":

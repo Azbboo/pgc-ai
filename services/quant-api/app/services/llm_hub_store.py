@@ -11,7 +11,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.domains.admin.schemas_llm_hub import AdminLlmHubUpdate
+from app.domains.admin.schemas_llm_hub import LlmHubFields
 from app.domains.audit.redaction import REDACTED_VALUE, redact_sensitive
 from app.infra.secret_crypto import decrypt_secret, encrypt_secret
 from app.services.llm_route import LlmRoute, route_identity
@@ -55,7 +55,7 @@ def validate_fields(fields, secrets):
             raise HTTPException(422, "公开字段不可包含访问密钥")
 
 
-def merge_hub(body: AdminLlmHubUpdate, old: list[dict]) -> dict:
+def merge_hub(body: LlmHubFields, old: list[dict]) -> dict:
     previous = {p["id"]: p for p in old}
     seen = set()
     rows = []
@@ -87,8 +87,8 @@ def load_hub(raw, settings) -> dict:
     if "profiles" not in raw:
         return {}
     try:
-        body = AdminLlmHubUpdate.model_validate(
-            {k: raw[k] for k in AdminLlmHubUpdate.model_fields if k in raw}
+        body = LlmHubFields.model_validate(
+            {k: raw[k] for k in LlmHubFields.model_fields if k in raw}
         )
         for p in body.profiles:
             if not p.id:

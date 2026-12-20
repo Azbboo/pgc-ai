@@ -125,19 +125,50 @@ it("场景选择和备援上下移、移除、添加触发对应改动", () => {
 
 it("列表测通复用已存档案，草稿使用新密钥且不回显异常", async () => {
   const test = vi.spyOn(api, "testLlmConnection").mockResolvedValue({
-    ok: true, protocol: "openai", model: "small", latency_ms: 380, status_code: 200,
+    version: 3, ok: true, protocol: "openai", model: "small", latency_ms: 380, status_code: 200,
     error_code: "", message_cn: "连通正常", reply_preview: "OK",
   });
   const { calls } = render(<AdminLlmHubCard />);
   const button = calls.find(([tag, , text]) => tag === "button" && text === "一键测通")![1] as { onClick: () => void };
   button.onClick();
-  expect(test.mock.calls[0][0].profile_id).toBe("first");
+  expect(test.mock.calls[0][0]).toMatchObject({ profile_id: "first", expected_version: 3 });
   expect(test.mock.calls[0][0]).not.toHaveProperty("api_key");
   const result = await checkConnection({ ...first, api_key: "draft-key" });
   expect(result.text).toBe("连通正常 · 380ms");
   expect(test.mock.lastCall?.[0]).toMatchObject({ api_key: "draft-key" });
+  expect(test.mock.lastCall?.[0]).not.toHaveProperty("expected_version");
+  expect(test.mock.lastCall?.[0]).not.toHaveProperty("profile_id");
   test.mockRejectedValueOnce(new Error("sensitive"));
   expect((await checkConnection(first)).text).not.toContain("sensitive");
+});
+
+it("列表按档案版本测通，冲突时刷新且丢弃过期成功结果", async () => {
+  const refresh = vi.spyOn(cache, "invalidateQueries");
+  const test = vi.spyOn(api, "testLlmConnection").mockRejectedValue(new ApiError("版本已更新", 409));
+  const { calls } = render(<AdminLlmHubCard />);
+  const button = calls.find(([tag, , text]) => tag === "button" && text === "一键测通")![1] as { onClick: () => void };
+  button.onClick();
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey: ["admin-llm-hub"] }));
+  expect(test.mock.calls[0][0]).toMatchObject({ profile_id: "first", expected_version: 3 });
+  const stale = await checkConnection(first, 3);
+  expect(stale).toMatchObject({ conflict: true, ok: false });
+  expect(stale.text).toContain("请先加载最新配置");
+  test.mockResolvedValueOnce({
+    version: 2, ok: true, protocol: "openai", model: "small", latency_ms: 34, status_code: 200,
+    error_code: "", message_cn: "连通正常", reply_preview: "OK",
+  });
+  expect(await checkConnection(first, 3)).toEqual(stale);
+});
+
+it("编辑框使用已存密钥测通时也会核验版本并通知刷新", async () => {
+  const onVersionConflict = vi.fn();
+  const test = vi.spyOn(api, "testLlmConnection").mockRejectedValue(new ApiError("版本已更新", 409));
+  const { calls } = render(<AdminLlmProfileDialog profile={first} editing version={3}
+    onVersionConflict={onVersionConflict} close={vi.fn()} accept={vi.fn()} />);
+  const button = calls.find(([tag, , text]) => tag === "button" && text === "一键测通")![1] as { onClick: () => void };
+  button.onClick();
+  await vi.waitFor(() => expect(onVersionConflict).toHaveBeenCalledOnce());
+  expect(test.mock.calls[0][0]).toMatchObject({ profile_id: "first", expected_version: 3 });
 });
 
 it("另一页签保存新版本后保留原稿、阻止覆盖，加载最新配置才清除旧稿", async () => {
@@ -187,7 +218,7 @@ it("另一页签保存新版本后保留原稿、阻止覆盖，加载最新配�
 
 it("测通结果仅属于测试时的版本、密钥和模型", async () => {
   vi.spyOn(api, "testLlmConnection").mockResolvedValue({
-    ok: true, protocol: "openai", model: "small", latency_ms: 43, status_code: 200,
+    version: 3, ok: true, protocol: "openai", model: "small", latency_ms: 43, status_code: 200,
     error_code: "", message_cn: "连通正常", reply_preview: "OK",
   });
   const result = await checkConnection(first, initial.version);

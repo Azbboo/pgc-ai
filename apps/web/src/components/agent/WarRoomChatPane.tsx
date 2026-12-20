@@ -4,7 +4,7 @@ import { AdvisorThinkingBlock } from "@/components/advisor/AdvisorThinkingBlock"
 import { AdvisorActionCards } from "@/components/advisor/AdvisorActionCards";
 import { AdvisorDebateCards } from "@/components/advisor/AdvisorDebateCards";
 import { AdvisorDegradedBanner } from "@/components/advisor/AdvisorDegradedBanner";
-import { readable } from "@/components/advisor/advisorTypes";
+import { displayModelLabel, readable } from "@/components/advisor/advisorTypes";
 import { AdvisorFallbackNotice } from "@/components/advisor/AdvisorFallbackNotice";
 import type { ChatModelOption } from "@/lib/chatModelsApi";
 import { AdvisorControlStrip } from "@/components/advisor/AdvisorControlStrip";
@@ -258,7 +258,7 @@ export function WarRoomChatPane({
                           ? "量化规则视图"
                           : "来源待核对"}
                     </span>
-                    {turn.modelLabel && <span className="min-w-0 flex-1 truncate px-2">{readable(turn.modelLabel)}</span>}
+                    {turn.modelLabel && <span className="min-w-0 flex-1 truncate px-2">{displayModelLabel(turn.modelLabel)}</span>}
                     <button
                       type="button"
                       onClick={() => onCopyText(readable(turn.text))}
