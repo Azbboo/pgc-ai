@@ -34,6 +34,11 @@ export const THEME_META = {
     swatch: { app: "#0c0a08", panel: "#15120e", control: "#f59e0b", gold: "#f59e0b" },
     preview: { radius: 3, hasSerif: true, topRule: true, elevated: true },
   },
+  console: {
+    id: "console", name: "工业控台", shortDesc: "碳灰金属仪表", craftTag: "碳灰仪器", tone: "dark",
+    swatch: { app: "#0e1012", panel: "#16181c", control: "#38c6f4", gold: "#fb923c" },
+    preview: { radius: 2, hasMonoTitle: true, topRule: true, elevated: true },
+  },
   daylight: {
     id: "daylight", name: "冰川悬浮", shortDesc: "陶瓷景深悬浮", craftTag: "陶瓷悬浮", tone: "light",
     swatch: { app: "#eaf0f7", panel: "#ffffff", control: "#2563eb", gold: "#b45309" },

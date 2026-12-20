@@ -295,6 +295,7 @@ def tabs(d: Desk):
     for label, value, tone in [
         ("纯黑战情", "oled", "dark"), ("冰川悬浮", "daylight", "light"),
         ("暗金殿堂", "amber", "dark"), ("影青玉瓷", "celadon", "light"),
+        ("工业控台", "console", "dark"),
         ("暖宣报刊", "paper", "light"), ("午夜暗房", "midnight", "dark"),
     ]:
         d.btn(label, d.dialog).click()

@@ -59,6 +59,10 @@ const SURFACES = {
     subtle: "#201b15", ink1: "#f6f1e6", ink2: "#aa9e8d", line: "238, 212, 168",
     red: "#f2484b", green: "#14b88a", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#aa9e8d",
   },
+  console: {
+    subtle: "#202328", ink1: "#f3f5f8", ink2: "#9aa2ad", line: "220, 226, 234",
+    red: "#ff4757", green: "#12b886", optic: "#38c6f4", purple: "#c084fc", tooltipBody: "#cbd5e1",
+  },
   daylight: {
     subtle: "#eef3f8", ink1: "#0f172a", ink2: "#4e5d70", line: "15, 23, 42",
     red: "#e11d48", green: "#047857", optic: "#2563eb", purple: "#7c3aed", tooltipBody: "#334155",

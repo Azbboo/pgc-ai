@@ -43,6 +43,21 @@
   --desk-light: radial-gradient(68rem 27rem at 50% -4rem, rgb(245 158 11 / 7%), transparent 78%);
 }
 
+[data-optic="console"] {
+  --font-display: var(--font-mono);
+  --display-spacing: 0.03em;
+  --card-radius: 4px;
+  --subtle-radius: 3px;
+  --desk-gap: 4px;
+  --header-bg: #111316;
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), inset 0 0 0 1px rgb(255 255 255 / 4%), 0 10px 24px -16px rgb(0 0 0 / 88%);
+  --desk-light:
+    radial-gradient(64rem 20rem at 50% -6rem, rgb(56 198 244 / 7%), transparent 74%),
+    radial-gradient(circle at 1px 1px, rgb(220 226 234 / 6%) 1px, transparent 0);
+}
+[data-optic="console"][data-density="compact"] { --desk-gap: 3px; }
+[data-optic="console"][data-density="relaxed"] { --desk-gap: 6px; }
+
 [data-optic="daylight"] {
   --card-radius: 12px;
   --subtle-radius: 8px;
@@ -150,6 +165,31 @@ body { background-image: var(--desk-light); }
   border-top: 2px solid rgb(var(--ink-1-rgb) / 22%);
 }
 [data-optic="paper"] .terminal-topbar { box-shadow: inset 0 -1px 0 var(--line-strong); }
+
+[data-optic="console"] body { background-size: auto, 20px 20px; }
+[data-optic="console"] :is(.pgc-surface, .panel-card, .pgc-theme-detail > *, .pgc-auction > aside, .pgc-auction > section) {
+  border-top: 1px solid rgb(220 226 234 / 20%);
+}
+[data-optic="console"] :is(.pgc-surface, .panel-card, .pgc-theme-detail > *, .pgc-auction > aside, .pgc-auction > section):focus-within {
+  border-color: rgb(var(--control-rgb) / 48%);
+}
+[data-optic="console"] .terminal-topbar {
+  box-shadow: inset 0 -1px 0 rgb(220 226 234 / 16%), 0 6px 18px -12px rgb(0 0 0 / 85%);
+}
+[data-optic="console"] :is(.desk-button, .pgc-theme-card, .pgc-workbar [role="tab"]):not(:focus) {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+/* The two navigation modes use pressed buttons or current links for scenes. */
+[data-optic="console"] .pgc-workbar[data-historical="false"] > [role="group"] > :is([aria-pressed="true"], [aria-current="page"]),
+[data-optic="console"] .pgc-workbar [role="tab"][aria-selected="true"],
+[data-optic="console"] .pgc-exchange button[aria-pressed="true"] {
+  color: var(--control-label);
+  background-color: var(--control-selected);
+  text-shadow: 0 0 8px rgb(var(--control-rgb) / 24%);
+}
+[data-optic="console"] .mood-pulse-line {
+  box-shadow: 0 0 6px rgb(var(--mood-rgb) / 32%);
+}
 
 /* Only titles and section tabs use the display face. */
 .pgc-wordmark,

@@ -7,8 +7,8 @@ describe("getThemeColors", () => {
     vi.unstubAllGlobals();
   });
 
-  it("注册表按深色三套、浅色三套排列，拒绝异常值和原型键", () => {
-    expect(DARK_THEMES).toEqual(["midnight", "oled", "amber"]);
+  it("注册表按深色四套、浅色三套排列，拒绝异常值和原型键", () => {
+    expect(DARK_THEMES).toEqual(["midnight", "oled", "amber", "console"]);
     expect(LIGHT_THEMES).toEqual(["daylight", "paper", "celadon"]);
     expect(OPTIC_THEMES).toEqual([...DARK_THEMES, ...LIGHT_THEMES]);
     expect(normalizeOpticTheme("abyss")).toBe("midnight");
@@ -27,6 +27,7 @@ describe("getThemeColors", () => {
     ["midnight", false, "#12161d", "#08090c", "#1a1f29", "#f2f4f8", "#909bad", "#38bdf8"],
     ["oled", false, "#07080a", "#000000", "#111318", "#f2f4f8", "#909bad", "#38bdf8"],
     ["amber", false, "#15120e", "#0c0a08", "#201b15", "#f6f1e6", "#aa9e8d", "#38bdf8"],
+    ["console", false, "#16181c", "#0e1012", "#202328", "#f3f5f8", "#9aa2ad", "#38c6f4"],
     ["daylight", true, "#ffffff", "#eaf0f7", "#eef3f8", "#0f172a", "#4e5d70", "#2563eb"],
     ["paper", true, "#faf6ee", "#f2ebe0", "#e9e0d0", "#1c1917", "#5c5449", "#0f4c81"],
     ["celadon", true, "#f6faf8", "#e7f0eb", "#dce9e2", "#10221e", "#465e58", "#0369a1"],
@@ -44,6 +45,15 @@ describe("getThemeColors", () => {
     const duringSwitch = getThemeColors(theme);
     expect(staleStyle).not.toHaveBeenCalled();
     expect(duringSwitch).toMatchObject({ chartBg: panelBg, bgApp, optic, grid: palette.grid, tooltipBg: palette.tooltipBg });
+  });
+
+  it("工业控台反转涨跌时保留冷银网格、橙色均价与青蓝分时", () => {
+    const fixed = {
+      grid: "rgba(220, 226, 234, 0.075)", gold: "#fb923c", optic: "#38c6f4",
+      purple: "#c084fc", tooltipBody: "#cbd5e1",
+    };
+    expect(getThemeColors("console")).toMatchObject({ ...fixed, up: "#ff4757", down: "#12b886" });
+    expect(getThemeColors("console", "green-up")).toMatchObject({ ...fixed, up: "#12b886", down: "#ff4757" });
   });
 
   it.each(OPTIC_THEMES)("%s 半透明表面合成为实色，日 K 轴标不接收斜杠颜色", (theme) => {

@@ -92,6 +92,32 @@
   --brand-start: #f59e0b; --brand-mid: #f7f1e3; --brand-end: #fbbf24;
 }
 
+[data-optic="console"] {
+  color-scheme: dark;
+  --chart-bg: #16181c;
+  --bg-app: #0e1012; --bg-app-rgb: 14 16 18;
+  --bg-rail: #121417; --bg-rail-rgb: 18 20 23;
+  --bg-panel: #16181c; --bg-panel-rgb: 22 24 28;
+  --bg-subtle: #202328; --bg-subtle-rgb: 32 35 40;
+  --line: rgb(220 226 234 / 12%);
+  --line-strong: rgb(220 226 234 / 24%);
+  --ink-1: #f3f5f8; --ink-1-rgb: 243 245 248;
+  --ink-2: #9aa2ad; --ink-2-rgb: 154 162 173;
+  --up: #ff4757; --up-rgb: 255 71 87;
+  --down: #12b886; --down-rgb: 18 184 134;
+  --gold: #fb923c; --gold-rgb: 251 146 60; --gold-ink: #1a0d02;
+  --optic: #38c6f4; --optic-rgb: 56 198 244; --series-rgb: 56 198 244;
+  --purple: #c084fc; --purple-rgb: 192 132 252;
+  --mood-rgb: 251 146 60;
+  --status-danger-rgb: 239 68 68;
+  --status-success-rgb: 16 185 129;
+  --control-rgb: 56 198 244; --control-ink: #05141c;
+  --control-tone: 92%; --direction-tone: 72%;
+  --control-selected: rgb(56 198 244 / 14%);
+  --control-track: #1b1e23;
+  --brand-start: #38c6f4; --brand-mid: #eef2f6; --brand-end: #fb923c;
+}
+
 [data-optic="daylight"] {
   color-scheme: light;
   --chart-bg: #ffffff;
@@ -269,6 +295,11 @@
 [data-optic="amber"][data-color-scheme="green-up"] {
   --up: #14b88a; --up-rgb: 20 184 138;
   --down: #f2484b; --down-rgb: 242 72 75;
+}
+
+[data-optic="console"][data-color-scheme="green-up"] {
+  --up: #12b886; --up-rgb: 18 184 134;
+  --down: #ff4757; --down-rgb: 255 71 87;
 }
 
 [data-optic="paper"][data-color-scheme="green-up"] {

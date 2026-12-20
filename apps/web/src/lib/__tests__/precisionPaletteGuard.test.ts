@@ -94,12 +94,15 @@ describe("实盘图表焦点与文字", () => {
     expect(contrast(tokens["ink-1"], background)).toBeGreaterThanOrEqual(13.6);
   });
 
-  it("去投影规则排除焦点按钮，调价键盘轮廓在六套画布上均清晰", () => {
+  it("装饰投影排除焦点按钮，调价键盘轮廓在七套画布上均清晰", () => {
     const resets = Array.from(skins.matchAll(/([^{}]+)\{([^{}]+)\}/g))
       .filter(([, selector, body]) => selector.includes(".pgc-surface") && selector.includes("button")
         && /box-shadow:\s*none/.test(body));
     expect(resets.length).toBeGreaterThan(0);
     for (const [, selector] of resets) expect(selector).toContain(":not(:focus)");
+    const keycap = skins.match(/\[data-optic="console"\] :is\(\.desk-button,[^{]+\{[^}]+\}/)?.[0];
+    expect(keycap).toContain(":not(:focus)");
+    expect(keycap).toContain("box-shadow: inset");
     for (const label of ["观察上沿", "防守价"]) {
       const html = renderToStaticMarkup(React.createElement(ChartLevel, {
         line: { id: label, label, price: 100, tone: "text-gold" }, y: 60, labelY: 60,
@@ -184,8 +187,9 @@ describe("Precision Desk 调色板", () => {
   it.each([
     ["midnight", "#04131d", "#1c1406"],
     ["oled", "#030b12", "#140e04"],
-    ["daylight", "#ffffff", "#ffffff"],
     ["amber", "#1a1102", "#1a1102"],
+    ["console", "#05141c", "#1a0d02"],
+    ["daylight", "#ffffff", "#ffffff"],
     ["paper", "#ffffff", "#ffffff"],
     ["celadon", "#ffffff", "#ffffff"],
   ] as const)("%s 控件与面板文字满足正文对比度", (theme, controlInk, goldInk) => {
@@ -201,7 +205,7 @@ describe("Precision Desk 调色板", () => {
   });
 
   it.each([
-    ["midnight", 6, 5, 4], ["oled", 0, 0, 2], ["amber", 8, 6, 5],
+    ["midnight", 6, 5, 4], ["oled", 0, 0, 2], ["amber", 8, 6, 5], ["console", 4, 3, 4],
     ["daylight", 12, 8, 7], ["paper", 2, 2, 5], ["celadon", 10, 7, 6],
   ] as const)("%s 卡片、次级控件、留白和景深互不覆盖", (id, radius, subtle, gap) => {
     const defaults = declarations(":root", skins);
@@ -214,7 +218,19 @@ describe("Precision Desk 调色板", () => {
     expect(skin["desk-light"] === "none").toBe(id === "oled" || id === "paper");
     expect(skin["panel-blur"]).toBe(id === "daylight" ? "blur(14px) saturate(135%)" : "none");
     expect(skin["font-display"]).toBe(id === "amber" || id === "paper" ? "var(--font-serif-display)"
-      : id === "oled" ? "var(--font-mono)" : "var(--font-sans)");
+      : id === "oled" || id === "console" ? "var(--font-mono)" : "var(--font-sans)");
+  });
+
+  it("工业控台的点阵限于背景，三档留白和顶光独立于画布", () => {
+    const skin = declarations('[data-optic="console"]', skins);
+    expect(skin["display-spacing"]).toBe("0.03em");
+    expect(skin["header-bg"]).toBe("#111316");
+    expect(skin["desk-light"]).toContain("radial-gradient(circle at 1px 1px");
+    expect(skin["panel-shadow"]).toContain("inset 0 1px 0 rgb(255 255 255 / 12%)");
+    expect(skins).toContain('[data-optic="console"] body { background-size: auto, 20px 20px; }');
+    for (const [density, gap] of [["compact", "3px"], ["relaxed", "6px"]]) {
+      expect(declarations(`[data-optic="console"][data-density="${density}"]`, skins)["desk-gap"]).toBe(gap);
+    }
   });
 
   it.each(OPTIC_THEMES)("%s 色卡、画布和样式的表面、主色与反转涨跌色一致", (theme) => {
