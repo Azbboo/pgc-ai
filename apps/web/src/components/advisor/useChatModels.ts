@@ -14,7 +14,9 @@ export function useChatModels() {
   const generation = useAuthStore((s) => s.generation);
   const token = useAuthStore((s) => s.accessToken);
   const enabled = !!owner && owner !== "user-demo-trader";
-  const preferred = useTerminalStore((s) => s.preferredChatModel);
+  const preferred = useTerminalStore((s) =>
+    owner && s.preferredChatModelOwner === owner ? s.preferredChatModel : "auto"
+  );
   const onModelChange = useTerminalStore((s) => s.setPreferredChatModel);
   const cache = useQueryClient();
   const query = useQuery({

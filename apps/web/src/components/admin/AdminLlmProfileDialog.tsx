@@ -4,7 +4,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { presets, protocols } from "./adminLlmPresets";
+import { isBuiltinAddress, presets, protocols } from "./adminLlmPresets";
 import { checkConnection, type Profile, type TestResult } from "./adminLlmDraft";
 
 const input = "block mt-1 min-h-9 w-full rounded-lg border border-hairline bg-subtle px-2.5 text-xs text-ink1";
@@ -13,13 +13,16 @@ const secondary = "rounded-lg border border-hairline px-3 py-2 text-xs text-ink1
 type Props = {
   profile: Profile;
   editing: boolean;
+  version?: number;
+  conflict?: boolean;
   close: () => void;
   accept: (profile: Profile, result?: TestResult) => void;
 };
 
-export function AdminLlmProfileDialog({ profile, editing, close, accept }: Props) {
+export function AdminLlmProfileDialog({ profile, editing, close, accept, version, conflict }: Props) {
   const [row, setRow] = useState(profile);
   const [result, setResult] = useState<TestResult>();
+  const [customAddress, setCustomAddress] = useState(!isBuiltinAddress(profile.base_url));
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState("");
   const clearing = row.api_key === "";
@@ -49,7 +52,7 @@ export function AdminLlmProfileDialog({ profile, editing, close, accept }: Props
     const ready = prepare(true);
     if (!ready) return;
     setTesting(true);
-    setResult(await checkConnection(ready));
+    setResult(await checkConnection(ready, version));
     setTesting(false);
   }
 
@@ -70,10 +73,13 @@ export function AdminLlmProfileDialog({ profile, editing, close, accept }: Props
           }}>
             <fieldset disabled={testing} className="grid min-w-0 gap-3 sm:grid-cols-2">
               <div className="flex flex-wrap gap-1.5 sm:col-span-2">
-                {presets.map(({ label, base_url, protocol, model }) => (
-                  <button key={label} type="button" className="rounded-full border border-hairline bg-subtle px-2.5 py-1 hover:border-optic"
-                    onClick={() => patch({ protocol, base_url, model, display_name: label === "自定义" ? "" : label })}>
-                    {label}
+                {presets.map(({ presetLabel, defaultDisplayName, base_url, protocol, model }) => (
+                  <button key={presetLabel} type="button" className="rounded-full border border-hairline bg-subtle px-2.5 py-1 hover:border-optic"
+                    onClick={() => {
+                      setCustomAddress(!isBuiltinAddress(base_url));
+                      patch({ protocol, base_url, model, display_name: defaultDisplayName });
+                    }}>
+                    {presetLabel}
                   </button>
                 ))}
               </div>
@@ -86,10 +92,17 @@ export function AdminLlmProfileDialog({ profile, editing, close, accept }: Props
                 <PrecisionSelect id="model-protocol" aria-label="接入协议" variant="field" options={protocols}
                   value={row.protocol} onChange={(protocol) => patch({ protocol })} />
               </div>
-              <label className="sm:col-span-2">模型服务地址
-                <input type="url" required maxLength={512} placeholder="https://llm.example.com/v1" className={input}
-                  value={row.base_url} onChange={(e) => patch({ base_url: e.target.value })} />
-              </label>
+              {!customAddress && isBuiltinAddress(row.base_url) ? (
+                <div className="flex items-center justify-between sm:col-span-2">
+                  <span>已选用内置默认地址</span>
+                  <button type="button" className={secondary} onClick={() => setCustomAddress(true)}>自定义地址</button>
+                </div>
+              ) : (
+                <label className="sm:col-span-2">模型服务地址
+                  <input type="url" required maxLength={512} placeholder="https://llm.example.com/v1" className={input}
+                    value={row.base_url} onChange={(e) => patch({ base_url: e.target.value })} />
+                </label>
+              )}
               <label className="sm:col-span-2">模型名称
                 <input required maxLength={120} className={input} value={row.model} onChange={(e) => patch({ model: e.target.value })} />
               </label>
@@ -116,10 +129,10 @@ export function AdminLlmProfileDialog({ profile, editing, close, accept }: Props
               </label>
             </fieldset>
             <div role="status" className={`mt-3 min-h-5 ${error || !result?.ok ? "text-statusDanger" : "text-statusSuccess"}`}>
-              {error || result?.text}
+              {conflict ? "另一窗口已更新配置，确认后请加载最新配置再核对。" : error || result?.text}
             </div>
             <div className="mt-2 flex items-center gap-2 border-t border-hairline pt-3">
-              <button type="button" className={secondary} disabled={testing} onClick={() => void probe()}>
+              <button type="button" className={secondary} disabled={testing || conflict} onClick={() => void probe()}>
                 {testing ? "正在测试…" : "一键测通"}
               </button>
               <Dialog.Close className={secondary + " ml-auto"} type="button">取消</Dialog.Close>

@@ -51,10 +51,17 @@ class Delivery:
     completion_tokens: int = 0
     block: dict = field(default_factory=dict)
     views: list = field(default_factory=list)
+    usage_legs: list[tuple[str, int, int]] = field(default_factory=list)
+    debate_fallback: dict = field(default_factory=dict)
     sources: list = field(default_factory=list)
 
+    def record_usage(self, name, p, c):
+        self.usage_legs.append((name, p, c))
+        self.prompt_tokens += p
+        self.completion_tokens += c
+
     def metadata(self):
-        return {
+        result = {
             key: getattr(self, key)
             for key in (
                 "model_used",
@@ -66,6 +73,9 @@ class Delivery:
                 "fallback_notice",
             )
         }
+        if not self.fallback_used:
+            result.update(self.debate_fallback)
+        return result
 
 
 async def heartbeats(events, start, budget):
@@ -261,12 +271,13 @@ async def read_tool(db, name, args, ctx, delivery):
 async def react(db, messages, chain, delivery, *, deep, streaming, ctx):
     if deep:
         yield "status", dict(phase="thinking", label="多空双方正在独立核验…")
-        views, p, c, error = await debate(chain, messages)
+        views, legs, fallback, error = await debate(chain, messages)
         if error:
             delivery.reason = error
             return
-        delivery.prompt_tokens += p
-        delivery.completion_tokens += c
+        for leg in legs:
+            delivery.record_usage(*leg)
+        delivery.debate_fallback = fallback
         delivery.views = views
         for view in views:
             yield "debate_view", view
@@ -308,8 +319,7 @@ async def react(db, messages, chain, delivery, *, deep, streaming, ctx):
                     complete = event
             if not complete:
                 return
-            delivery.prompt_tokens += complete["prompt_tokens"]
-            delivery.completion_tokens += complete["completion_tokens"]
+            delivery.record_usage(delivery.model, complete["prompt_tokens"], complete["completion_tokens"])
             calls = complete["tool_calls"][:3]
             if not calls:
                 delivery.truncated = complete["truncated"]

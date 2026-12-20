@@ -4,6 +4,12 @@ import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import type { ChatModelOption } from "@/lib/chatModelsApi";
 import { readable, lenses, type AdvisorLens, type AdvisorPrivateBadge } from "./advisorTypes";
 
+// Existing installations may still have the original preset labels.
+const legacyLabels = new Map([
+  ["DeepSeek", "极速问答"], ["通义千问", "通用研判"], ["智谱", "深度推演"], ["Kimi", "长文复盘"],
+  ["Anthropic 官方", "深度会诊"], ["Google Gemini", "多模态分析"], ["本地服务", "本地模型"],
+]);
+
 const names = {
   actual: "持仓",
   paper: "模拟仓",
@@ -92,7 +98,7 @@ export function AdvisorControlStrip({
               onChange={onModelChange}
               options={[
                 { value: "auto", label: "自动路由", hint: "按场景" },
-                ...modelOptions.map((m) => ({ value: m.id, label: readable(m.label), hint: m.scenes.join(" · ") })),
+                ...modelOptions.map((m) => ({ value: m.id, label: legacyLabels.get(m.label) ?? readable(m.label), hint: m.scenes.join(" · ") })),
               ]}
             />
           </div>

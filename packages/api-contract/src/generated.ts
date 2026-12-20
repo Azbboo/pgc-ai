@@ -253,8 +253,10 @@ export interface components {
       presets: components["schemas"]["AdminLlmPreset"][];
       profiles: components["schemas"]["ProfileOutput"][];
       scene_bindings: components["schemas"]["SceneBindings"];
+      version?: number;
     };
     AdminLlmHubUpdate: {
+      expected_version?: number | null;
       fallback_order?: string[];
       profiles: components["schemas"]["ProfileInput"][];
       scene_bindings?: components["schemas"]["SceneBindings"];

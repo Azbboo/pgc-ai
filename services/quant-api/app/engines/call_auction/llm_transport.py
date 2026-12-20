@@ -75,7 +75,7 @@ class AuctionLlmCircuitBreaker:
         self.client: httpx.AsyncClient | None = None
         self.slots = asyncio.Semaphore(4)
         self.routes: dict[tuple[str, str, str, bytes], _Circuit] = {}
-        self.usage: list[tuple[int, int]] = []
+        self.usage: list[tuple[str, int, int]] = []
 
     @property
     def temporary(self):
@@ -112,7 +112,7 @@ class AuctionLlmCircuitBreaker:
         p, c, _ = extract_usage_from_response(
             data, prompt_chars=len(sp) + len(up), completion_chars=len(content)
         )
-        self.usage.append((p, c))
+        self.usage.append((model, p, c))
         return _extract_json_dict(content)
 
     async def _attempt(self, circuit: _Circuit, route: Route, sp, up, temp):

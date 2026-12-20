@@ -1648,6 +1648,11 @@
           },
           "scene_bindings": {
             "$ref": "#/components/schemas/SceneBindings"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -1664,6 +1669,18 @@
       "AdminLlmHubUpdate": {
         "additionalProperties": false,
         "properties": {
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
           "fallback_order": {
             "items": {
               "pattern": "^[a-zA-Z0-9_-]{2,48}$",
@@ -33743,6 +33760,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "配置版本冲突"
           },
           "422": {
             "content": {

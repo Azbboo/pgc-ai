@@ -26,7 +26,7 @@ def get_hub(
     return service.read_hub(db, settings)
 
 
-@router.put("/hub", response_model=AdminLlmHubResponse)
+@router.put("/hub", response_model=AdminLlmHubResponse, responses={409: {"description": "配置版本冲突"}})
 def put_hub(
     body: AdminLlmHubUpdate,
     request: Request,

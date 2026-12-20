@@ -218,7 +218,7 @@ def test_scene_priority_and_strict_backup_list(hub):
         chain = store.resolve_llm_route_chain(tier, cfg, db)
         assert [r.profile_id for r in chain] == expected
     chosen = store.resolve_llm_route_plan("reasoning", cfg, db, model_profile_id="daily")
-    assert [r.profile_id for r in chosen.routes] == ["daily", "fast", "deep"]
+    assert [r.profile_id for r in chosen.routes] == ["daily", "fast"]
     assert chosen.requested_profile_id == "daily" and chosen.requested_label == "样本daily"
     for pid, reason in [("stopped", "停用"), ("missing", "未配置密钥"), ("deleted", "移除")]:
         plan = store.resolve_llm_route_plan("reasoning", cfg, db, model_profile_id=pid)
@@ -226,7 +226,7 @@ def test_scene_priority_and_strict_backup_list(hub):
     body = payload()
     body["scene_bindings"]["brief"] = ""
     client.put(HUB, json=body)
-    assert store.resolve_llm_for_tier("brief", cfg, db).profile_id == "deep"
+    assert store.resolve_llm_for_tier("brief", cfg, db).profile_id == "fast"
     body["scene_bindings"] = {}
     body["fallback_order"] = ["missing", "stopped"]
     client.put(HUB, json=body)
@@ -243,7 +243,7 @@ def test_scene_priority_and_strict_backup_list(hub):
     assert store.is_llm_configured(cfg, db=db)
 
 
-def test_manual_profile_uses_ordered_backups_before_scene_and_legacy(hub):
+def test_explicit_backups_exclude_other_scenes_and_legacy_primary(hub):
     client, db, cfg = hub
     body = payload()
     body["scene_bindings"]["reasoning"] = "expensive"
@@ -255,8 +255,50 @@ def test_manual_profile_uses_ordered_backups_before_scene_and_legacy(hub):
         routes = store.resolve_llm_route_chain("reasoning", cfg, db, model_profile_id=pid)
         return [r.profile_id or r[1] for r in routes]
 
-    assert chain("fast") == ["fast", "daily", "deep", "expensive", "legacy"]
-    assert chain("auto") == chain("stopped") == ["expensive", "legacy", "daily", "fast", "deep"]
+    assert chain("fast") == ["fast", "daily", "deep"]
+    assert chain("auto") == chain("stopped") == ["expensive", "daily", "fast", "deep"]
+    store.set_runtime_llm_config(
+        None, None, None, db=db, settings=cfg, tier_routes={"fallback": {"model": "last", "api_key": KEY}}
+    )
+    assert chain("fast") == ["fast", "daily", "deep", "last"]
+    body["fallback_order"] = []
+    client.put(HUB, json=body)
+    assert chain("fast") == ["fast", "expensive", "legacy", "last"]
+
+
+@pytest.mark.parametrize("pid", ["auto", "main", "stopped"])
+async def test_no_unlisted_scene_after_503(hub, monkeypatch, pid):
+    client, db, cfg = hub
+    body = dict(
+        profiles=[profile("main"), profile("lab"), profile("spare"), profile("stopped", enabled=False)],
+        scene_bindings={"reasoning": "main", "fast": "lab"},
+        fallback_order=["spare"],
+    )
+    assert client.put(HUB, json=body).status_code == 200
+    chain = store.resolve_llm_route_chain("reasoning", cfg, db, model_profile_id=pid)
+    assert [r.profile_id for r in chain] == ["main", "spare"]
+
+    async def refuse(request):
+        return httpx.Response(503)
+
+    requests, _ = setup(monkeypatch, refuse, chain=chain)
+    _, done = await ask(db, settings=cfg, model_profile_id=pid, deep_consult=True)
+    assert not done["llm_used"] and len(requests) == 4
+    for role in ("主攻多头派", "空头风控派"):
+        sent = [r["model"] for r in requests if role in r["messages"][0]["content"]]
+        assert sent == ["internal-main", "internal-spare"]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_unbound_scenes_follow_catalog_default_before_any_backup(hub, enabled):
+    client, db, cfg = hub
+    profiles = [profile("spare", sort_order=2, enabled=enabled), profile("main", sort_order=1)]
+    assert client.put(HUB, json=dict(profiles=profiles, fallback_order=["spare"])).is_success
+    assert [m["id"] for m in client.get(CATALOG).json()["models"] if m["is_default"]] == ["main"]
+    for tier in ("default", "fast", "reasoning", "risk", "brief", "pro"):
+        for pid in ("auto", "gone"):
+            routes = store.resolve_llm_route_chain(tier, cfg, db, model_profile_id=pid)
+            assert [r.profile_id for r in routes] == (["main", "spare"] if enabled else ["main"])
 
 
 def test_probe_stored_draft_and_failures(hub, monkeypatch):

@@ -92,21 +92,20 @@ def _turns(messages, gemini):
             role = "user"
             cid = msg["tool_call_id"]
             if gemini:
-                blocks = [
-                    {
-                        "functionResponse": {
-                            "name": names.get(cid) or msg.get("name"),
-                            "response": {"result": content},
-                        }
-                    }
-                ]
+                name, provider_id = names.get(cid, (msg.get("name"), None))
+                result = {"name": name, "response": {"result": content}}
+                if provider_id is not None:
+                    result["id"] = provider_id
+                blocks = [{"functionResponse": result}]
             else:
                 blocks = [{"type": "tool_result", "tool_use_id": cid, "content": str(content)}]
         else:
             blocks = list(_blocks(content, gemini))
             for call in msg.get("tool_calls") or []:
                 fn, cid = call["function"], call["id"]
-                name = names[cid] = fn["name"]
+                name = fn["name"]
+                provider_id = call.get("provider_call_id")
+                names[cid] = name, provider_id
                 args = fn.get("arguments") or {}
                 if isinstance(args, str):
                     args = json.loads(args)
@@ -114,6 +113,8 @@ def _turns(messages, gemini):
                     raise ValueError("工具参数格式不正确")
                 if gemini:
                     block = {"functionCall": {"name": name, "args": args}}
+                    if provider_id is not None:
+                        block["functionCall"]["id"] = provider_id
                     if signature := call.get("thoughtSignature"):
                         block["thoughtSignature"] = signature
                     blocks.append(block)
@@ -235,8 +236,10 @@ def parse_reply(protocol: str, data: dict[str, Any], offset=0) -> Reply:
         reply.truncated = finish == "MAX_TOKENS"
         for part in (choice.get("content") or {}).get("parts") or []:
             if fn := part.get("functionCall"):
-                cid = fn.get("id") or f"gemini_{offset + len(reply.tool_calls)}"
+                cid = fn.get("id") if fn.get("id") is not None else f"gemini_{offset + len(reply.tool_calls)}"
                 call = tool_call(fn["name"], fn.get("args"), cid)
+                if fn.get("id") is not None:
+                    call["provider_call_id"] = cid
                 if part.get("thoughtSignature"):
                     call["thoughtSignature"] = part["thoughtSignature"]
                 reply.tool_calls.append(call)

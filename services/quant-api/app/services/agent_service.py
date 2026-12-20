@@ -323,6 +323,15 @@ async def _brief(db, owner, role, symbol, question, system, prompt, settings, hi
         "degraded_reason": info.get("reason_cn"),
         "llm_used": bool(text),
         **info,
+        **({
+            "model_used": usage.get("model", ""),
+            "profile_id": usage.get("profile_id", ""),
+            "model_label": usage.get("model_label", ""),
+            "fallback_used": usage.get("fallback_used", False),
+            "fallback_from_label": usage.get("fallback_from_label", ""),
+            "fallback_reason_cn": usage.get("fallback_reason_cn", ""),
+            "fallback_notice": usage.get("fallback_notice", ""),
+        } if text else {}),
     }
 
 

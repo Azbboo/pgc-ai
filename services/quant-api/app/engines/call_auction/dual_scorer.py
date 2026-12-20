@@ -14,6 +14,7 @@ from app.domains.copilot.metering import (
     record_background_llm_usage,
     should_degrade_llm_for_budget,
 )
+from app.domains.copilot.metering_policy import aggregate_usage_legs
 from app.services.llm_config_service import resolve_llm_for_tier
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import clamp, safe_float
@@ -403,15 +404,14 @@ async def score_candidates_dual_async(
         await transport.aclose()
     if is_live_today:
         transport.diagnostics(results, pro, risk)
-    usage_acc = transport.usage
-    if usage_acc:
+    for name, (prompt, completion) in aggregate_usage_legs(transport.usage).items():
         record_background_llm_usage(
             db,
             agent_role="auction_dual_scorer",
             engine_mode="大模型双通道",
-            model_name=pro_model or risk_model,
-            prompt_tokens=sum(p for p, _ in usage_acc),
-            completion_tokens=sum(c for _, c in usage_acc),
+            model_name=name,
+            prompt_tokens=prompt,
+            completion_tokens=completion,
             status_str="OK",
             latency_ms=int((time.perf_counter() - t0) * 1000),
             settings=cfg,

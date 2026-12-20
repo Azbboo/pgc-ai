@@ -1,10 +1,23 @@
-import type { ApiAdminLlmHubResponse, ApiAdminLlmHubUpdate, ApiProfileOutput } from "@pgc-ai/api-contract";
-import { testLlmConnection } from "@/lib/adminLlmApi";
+import type { ApiAdminLlmHubResponse, ApiProfileOutput } from "@pgc-ai/api-contract";
+import { testLlmConnection, type VersionedHubUpdate } from "@/lib/adminLlmApi";
 import { readable } from "@/components/advisor/advisorTypes";
 
 export type Profile = ApiProfileOutput & { api_key?: string };
 export type Draft = Omit<ApiAdminLlmHubResponse, "profiles"> & { profiles: Profile[] };
-export type TestResult = { ok: boolean; text: string };
+export type TestResult = { ok: boolean; text: string; fingerprint: string };
+
+export function hasConflict(draft: Draft | undefined, latest: Draft | undefined) {
+  return !!draft && !!latest && (draft.version ?? 0) !== (latest.version ?? 0);
+}
+
+// Local component state only. Never send, persist or render this identity.
+function fingerprint(row: Profile, version: number) {
+  return [row.protocol, row.base_url, row.model, hasKey(row), row.api_key ?? "", version].join("|");
+}
+
+export function currentResult(row: Profile, version = 0, result?: TestResult) {
+  return hasKey(row) && result?.fingerprint === fingerprint(row, version) ? result : undefined;
+}
 
 export function newProfile(): Profile {
   const bytes = crypto.getRandomValues(new Uint8Array(4));
@@ -40,8 +53,9 @@ export function removeProfile(draft: Draft, id: string): Draft {
   };
 }
 
-export function savePayload({ profiles, scene_bindings, fallback_order }: Draft): ApiAdminLlmHubUpdate {
+export function savePayload({ profiles, scene_bindings, fallback_order, version = 0 }: Draft): VersionedHubUpdate {
   return {
+    expected_version: version,
     profiles: profiles.map(({ id, display_name, base_url, model, protocol, note, enabled, api_key }, sort_order) =>
       ({ id, display_name, base_url, model, protocol, note, enabled, sort_order, ...(api_key !== undefined && { api_key }) })
     ),
@@ -50,18 +64,19 @@ export function savePayload({ profiles, scene_bindings, fallback_order }: Draft)
   };
 }
 
-export async function checkConnection(row: Profile): Promise<TestResult> {
-  if (!hasKey(row)) return { ok: false, text: "请先填写访问密钥" };
+export async function checkConnection(row: Profile, version = 0): Promise<TestResult> {
+  const identity = fingerprint(row, version);
+  if (!hasKey(row)) return { fingerprint: identity, ok: false, text: "请先填写访问密钥" };
   const { protocol, base_url, model, api_key } = row;
   try {
     const result = await testLlmConnection({
       protocol, base_url, model, ...(api_key === undefined ? { profile_id: row.id } : { api_key }),
     });
     return {
-      ok: result.ok,
+      fingerprint: identity, ok: result.ok,
       text: result.ok ? `连通正常 · ${result.latency_ms}ms` : readable(result.message_cn),
     };
   } catch {
-    return { ok: false, text: "未能连通，请核对配置后重试" };
+    return { fingerprint: identity, ok: false, text: "未能连通，请核对配置后重试" };
   }
 }

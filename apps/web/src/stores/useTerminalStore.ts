@@ -99,6 +99,7 @@ export const useTerminalStore = create<TerminalStore>()(
         density: s.density,
         fontLevel: s.fontLevel,
         preferredChatModel: s.preferredChatModel,
+        preferredChatModelOwner: s.preferredChatModelOwner,
         privacyMode: s.privacyMode,
         hideIdentity: s.hideIdentity,
         hideSymbols: s.hideSymbols,
@@ -189,6 +190,7 @@ function resetPersonalState(owner?: string) {
   const defaults = useTerminalStore.getInitialState();
   useTerminalStore.setState({
     preferredChatModel: "auto",
+    preferredChatModelOwner: "",
     privacyMode: defaults.privacyMode,
     hideIdentity: defaults.hideIdentity,
     hideSymbols: defaults.hideSymbols,

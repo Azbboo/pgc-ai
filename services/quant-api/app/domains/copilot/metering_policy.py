@@ -177,6 +177,8 @@ def extract_usage_from_response(
         try:
             p_tok = max(0, int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("promptTokenCount") or 0))
             c_tok = max(0, int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("candidatesTokenCount") or 0))
+            if "thoughtsTokenCount" in usage:
+                c_tok += max(0, int(usage.get("thoughtsTokenCount") or 0))
             t_tok = max(0, int(usage.get("total_tokens") or usage.get("totalTokenCount") or 0))
         except (TypeError, ValueError, OverflowError):
             p_tok = c_tok = t_tok = 0
@@ -188,6 +190,14 @@ def extract_usage_from_response(
     if t_tok <= 0:
         t_tok = p_tok + c_tok
     return p_tok, c_tok, t_tok
+
+
+def aggregate_usage_legs(legs: list[tuple[str, int, int]]) -> dict[str, tuple[int, int]]:
+    totals: dict[str, tuple[int, int]] = {}
+    for name, prompt, completion in legs:
+        p, c = totals.get(name, (0, 0))
+        totals[name] = p + max(0, int(prompt)), c + max(0, int(completion))
+    return totals
 
 
 def estimate_cost_cny(

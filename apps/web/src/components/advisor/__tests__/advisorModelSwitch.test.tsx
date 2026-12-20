@@ -44,6 +44,36 @@ it("目录返回后归一化失效偏好，加载期间不丢失选择，切换�
   expect(view(<Model />).html).toBe("<span>pro</span>");
   useAuthStore.getState().clearAuth();
   expect(useTerminalStore.getState().preferredChatModel).toBe("auto");
+  expect(useTerminalStore.getState().preferredChatModelOwner).toBe("");
+});
+
+it("重开页面换账号，即使同名档案可用，首帧也不沿用上一账号的偏好", () => {
+  const store = useTerminalStore.getState();
+  store.setPreferredChatModel("pro");
+  expect(useTerminalStore.getState().preferredChatModelOwner).toBe(user.user_id);
+  const persisted = useTerminalStore.persist.getOptions().partialize!(useTerminalStore.getState());
+  expect(persisted).toMatchObject({ preferredChatModel: "pro", preferredChatModelOwner: user.user_id });
+  useAuthStore.getState().clearAuth();
+  useTerminalStore.setState({ preferredChatModel: "pro", preferredChatModelOwner: user.user_id });
+  useAuthStore.getState().setAuth({ ...user, user_id: "other" }, "other");
+  function FirstFrame() {
+    const { modelId } = useChatModels();
+    return <span>{modelId}</span>;
+  }
+  expect(view(<FirstFrame />).html).toBe("<span>auto</span>");
+  client.setQueryData(["chat-models", "other", useAuthStore.getState().generation], { models });
+  expect(view(<FirstFrame />).html).toBe("<span>auto</span>");
+  store.setPreferredChatModel("pro", "other");
+  expect(view(<FirstFrame />).html).toBe("<span>pro</span>");
+});
+
+it("新旧预设在交易者选择器中均显示业务别称", () => {
+  for (const label of ["DeepSeek", "极速问答"]) {
+    const { html } = view(<AdvisorControlStrip authenticated lens="balanced" onLens={vi.fn()}
+      deepConsult={false} onDeep={vi.fn()} modelId="pro" modelOptions={[{ ...models[0], label }]} onModelChange={vi.fn()} />);
+    expect(html).toContain("极速问答");
+    expect(html).not.toContain("DeepSeek");
+  }
 });
 
 it.each(["done", "meta"])("从 %s 保留备援说明和实际模型，成功回答可以引用", (event) => {

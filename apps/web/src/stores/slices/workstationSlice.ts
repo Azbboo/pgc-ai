@@ -1,3 +1,4 @@
+import { useAuthStore } from "../useAuthStore";
 import { closedPreview } from "@/stores/stockPreview";
 import { ReadingPosition } from "../readingPosition";
 import { focusChart } from "../compareSymbols";
@@ -37,7 +38,8 @@ import { EMPTY_SLOTS, upsertRecent } from "./helpers";
 
 export interface WorkstationSlice {
   preferredChatModel: string;
-  setPreferredChatModel: (id: string) => void;
+  preferredChatModelOwner: string;
+  setPreferredChatModel: (id: string, owner?: string) => void;
   sheetId: number;
   places: ReadingPosition;
   listControls: ListControls;
@@ -133,7 +135,9 @@ export interface WorkstationSlice {
 
 export const createWorkstationSlice: StateCreator<TerminalStore, [], [], WorkstationSlice> = (set, get) => ({
   preferredChatModel: "auto",
-  setPreferredChatModel: (id) => set({ preferredChatModel: id }),
+  preferredChatModelOwner: "",
+  setPreferredChatModel: (id, owner = useAuthStore.getState().authUser?.user_id ?? "") =>
+    set({ preferredChatModel: id, preferredChatModelOwner: owner }),
   sheetId: 0,
   places: new ReadingPosition(),
   listControls: initialList,

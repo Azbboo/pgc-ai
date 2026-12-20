@@ -120,6 +120,32 @@ def test_gemini_request(suffix, version):
     assert "default" in FN["parameters"]["properties"]["stock"]
 
 
+def test_gemini_matching_ids_for_out_of_order_parallel_results():
+    parts = [
+        {
+            "functionCall": {"name": "quote", "args": {"stock": symbol}, "id": cid},
+            "thoughtSignature": "sig-" + cid,
+        }
+        for cid, symbol in [("id1", "甲"), ("id2", "乙")]
+    ]
+    calls = parse_reply("gemini", gemini(parts)).tool_calls
+    assert [c["provider_call_id"] for c in calls] == [c["id"] for c in calls] == ["id1", "id2"]
+    messages = [
+        MESSAGES[2],
+        {"role": "assistant", "tool_calls": calls},
+        {"role": "tool", "tool_call_id": "id2", "content": "200"},
+        {"role": "tool", "tool_call_id": "id1", "content": "100"},
+    ]
+    turns = build_request(endpoint("gemini"), messages)[2]["contents"]
+    assert turns[1]["parts"] == parts
+    assert turns[2]["parts"] == [
+        {"functionResponse": {"name": "quote", "id": "id2", "response": {"result": "200"}}},
+        {"functionResponse": {"name": "quote", "id": "id1", "response": {"result": "100"}}},
+    ]
+    local = parse_reply("gemini", gemini(G_PARTS)).tool_calls[0]
+    assert "provider_call_id" not in local and local["id"] == "gemini_0"
+
+
 def gemini(parts, finish="STOP"):
     return {"candidates": [{"content": {"parts": parts}, "finishReason": finish}], "usageMetadata": G_USAGE}
 
@@ -392,7 +418,7 @@ async def test_auction_native(protocol):
     async with httpx.AsyncClient(transport=httpx.MockTransport(wire)) as client:
         breaker.client = client
         assert await breaker._post(endpoint(protocol), "规则", "提问", 0.1) == {"pro_score": 73}
-    assert breaker.usage == [(23, 9)]
+    assert breaker.usage == [("models/test", 23, 9)]
 
 
 def test_redaction_and_classification():

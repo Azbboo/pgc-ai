@@ -42,7 +42,7 @@ def final_events(reply: Reply, data, prompt_chars, *, streaming):
 
     calls = reply.tool_calls
     content = reply.content
-    if reply.truncated and not calls and len(content.strip()) < 40:
+    if reply.truncated and (calls or len(content.strip()) < 40):
         yield {"kind": "truncated_empty"}
         return
     if not calls and not content.strip():

@@ -409,6 +409,7 @@ async def stream_trading_advisor_chat(
         symbol=norm_sym,
         llm_used=llm_used,
         model_name=delivery.model if llm_used else "",
+        usage_legs=delivery.usage_legs if llm_used else None,
         engine_mode=engine_mode,
         prompt_tokens=delivery.prompt_tokens if llm_used else 0,
         completion_tokens=delivery.completion_tokens if llm_used else 0,

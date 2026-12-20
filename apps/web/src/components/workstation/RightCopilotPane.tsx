@@ -289,6 +289,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         const result = await api.dailyReview(token, tradeDate);
         if (controller.signal.aborted || useAuthStore.getState().generation !== generation) return;
         append({
+          ...advisorPatch({}, "done", result),
           id: `rev-${Date.now()}`,
           agent: readable(result.agent),
           degraded: result.degraded

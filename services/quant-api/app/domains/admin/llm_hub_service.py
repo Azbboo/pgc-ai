@@ -10,7 +10,7 @@ from app.domains.admin.schemas_llm_hub import AdminLlmTestRequest
 from app.domains.audit.logger import write_audit_log
 from app.domains.audit.redaction import REDACTED_VALUE, redact_sensitive
 from app.domains.copilot.llm_gateway import LENGTH_NOTE, call_openai_chat_metered
-from app.services.llm_config_service import get_redacted_llm_status, runtime_snapshot, save_llm_hub
+from app.services.llm_config_service import read_llm_hub, runtime_snapshot, save_llm_hub
 from app.services.llm_hub_store import _validated_url, validate_fields
 
 PRESETS = [
@@ -29,10 +29,13 @@ PRESETS = [
 
 
 def read_hub(db, settings):
-    status = get_redacted_llm_status(settings, db=db)
+    return _hub_view(read_llm_hub(db, settings))
+
+
+def _hub_view(status):
     return {
         k: status[k]
-        for k in ("llm_configured", "engine_mode", "profiles", "scene_bindings", "fallback_order")
+        for k in ("version", "llm_configured", "engine_mode", "profiles", "scene_bindings", "fallback_order")
     } | {"presets": PRESETS}
 
 
@@ -41,9 +44,8 @@ def _audit_view(snapshot):
 
 
 def update_hub(db, settings, admin, body, ip):
-    before = read_hub(db, settings)
-    save_llm_hub(body, db=db, settings=settings, updated_by=admin.user_id)
-    after = read_hub(db, settings)
+    before, status = save_llm_hub(body, db=db, settings=settings, updated_by=admin.user_id)
+    after = _hub_view(status)
     write_audit_log(
         db,
         category="admin_action",

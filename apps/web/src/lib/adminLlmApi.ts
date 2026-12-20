@@ -7,7 +7,9 @@ export function getLlmHub() {
   return adminRequest<ApiAdminLlmHubResponse>("/admin/llm/hub");
 }
 
-export function updateLlmHub(payload: ApiAdminLlmHubUpdate) {
+export type VersionedHubUpdate = ApiAdminLlmHubUpdate & { expected_version: number };
+
+export function updateLlmHub(payload: VersionedHubUpdate) {
   return adminRequest<ApiAdminLlmHubResponse>("/admin/llm/hub", {
     method: "PUT", body: JSON.stringify(payload),
   });

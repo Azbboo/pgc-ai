@@ -17,6 +17,7 @@ from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.copilot.immediate_quota import claim
 from app.domains.copilot.metering_policy import (
     DEFAULT_AI_METERING_POLICY,
+    aggregate_usage_legs,
     estimate_cost_cny,
     extract_usage_from_response,
     get_ai_metering_policy,
@@ -388,6 +389,7 @@ def finalize_ai_usage(
     status_str: str = "OK",
     latency_ms: int | None = None,
     settings: Settings | None = None,
+    usage_legs: list[tuple[str, int, int]] | None = None,
 ) -> None:
     """Idempotently settle credits (refund on configured LLM failure/degradation), compute cost & log telemetry."""
     res = reservation or get_active_ai_reservation()
@@ -395,21 +397,18 @@ def finalize_ai_usage(
         if res.delivery is None:
             res.delivery=dict(agent_role=agent_role,user_id=user_id,symbol=symbol,llm_used=llm_used,
                 model_name=model_name,engine_mode=engine_mode,prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,status_str=status_str,latency_ms=latency_ms)
+                completion_tokens=completion_tokens,status_str=status_str,latency_ms=latency_ms,
+                usage_legs=usage_legs)
         return
     cfg = settings or get_settings()
     rt = get_redis_runtime(cfg)
     policy = get_ai_metering_policy(db)
 
-    p_tok = max(0, int(prompt_tokens))
-    c_tok = max(0, int(completion_tokens))
-    t_tok = p_tok + c_tok
     eff_role = (res.agent_role if res else agent_role) or "copilot"
     eff_uid = res.user_id if res else ((user_id or "").strip() or None)
     eff_sym = (res.symbol if res else symbol) or symbol
 
     credits_charged = 0
-    est_cost = 0.0
 
     if res is not None:
         if res.finalized:
@@ -422,17 +421,23 @@ def finalize_ai_usage(
         else:
             _refund_reservation(rt, res)
 
-    if llm_used and status_str == "OK":
-        est_cost = estimate_cost_cny(model_name, p_tok, c_tok, policy)
-        if est_cost > 0 or t_tok > 0:
-            rt.record_ai_budget_spend(_today_utc_iso(), cost_cny=est_cost, total_tokens=t_tok)
-
-    record_ai_usage_event(
-        db, user_id=eff_uid, agent_role=eff_role, symbol=eff_sym, engine_mode=engine_mode,
-        model_name=model_name if llm_used else "", status=status_str, latency_ms=latency_ms,
-        prompt_tokens=p_tok, completion_tokens=c_tok, total_tokens=t_tok,
-        credits_charged=credits_charged, est_cost_cny=est_cost,
-    )
+    main = model_name if llm_used else ""
+    legs = usage_legs if llm_used and usage_legs else [(main, prompt_tokens, completion_tokens)]
+    totals = aggregate_usage_legs(legs)
+    charged_model = main if main in totals else next(iter(totals))
+    success = llm_used and status_str == "OK"
+    costs = {name: estimate_cost_cny(name, p, c, policy) if success else 0.0
+             for name, (p, c) in totals.items()}
+    total_tokens = sum(p + c for p, c in totals.values())
+    if success and total_tokens:
+        rt.record_ai_budget_spend(_today_utc_iso(), cost_cny=math.fsum(costs.values()), total_tokens=total_tokens)
+    for name, (p, c) in totals.items():
+        record_ai_usage_event(
+            db, user_id=eff_uid, agent_role=eff_role, symbol=eff_sym, engine_mode=engine_mode,
+            model_name=name, status=status_str, latency_ms=latency_ms,
+            prompt_tokens=p, completion_tokens=c, total_tokens=p + c,
+            credits_charged=credits_charged if name == charged_model else 0, est_cost_cny=costs[name],
+        )
 
 
 def record_background_llm_usage(

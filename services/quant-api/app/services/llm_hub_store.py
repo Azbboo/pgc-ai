@@ -151,10 +151,6 @@ def plan(snapshot: dict[str, Any], cfg, tier: str, requested: str | None) -> Llm
             candidates.append(route)
             seen.add(identity)
 
-    def push_backups():
-        for item in order:
-            push(active.get(item))
-
     pid = (requested or "").strip()
     if pid == "auto":
         pid = ""
@@ -163,7 +159,6 @@ def plan(snapshot: dict[str, Any], cfg, tier: str, requested: str | None) -> Llm
     if chosen:
         label = chosen.display_name
         push(chosen)
-        push_backups()
     elif pid:
         row = next((p for p in snapshot.get("profiles", []) if p["id"] == pid), None)
         if not row:
@@ -175,16 +170,13 @@ def plan(snapshot: dict[str, Any], cfg, tier: str, requested: str | None) -> Llm
     fast = active.get(bindings.get("fast"))
     reasoning = active.get(bindings.get("reasoning"))
     if tier in ("brief", "pro"):
-        scene = active.get(bindings.get("brief")) or reasoning or fast
+        scene = active.get(bindings.get("brief"))
     elif tier in ("reasoning", "risk"):
         scene = reasoning
-    elif tier in ("fast", "default"):
-        scene = fast
     else:
-        scene = None
-    push(scene)
-    if tier == "default" and not scene and (not candidates or not order):
-        push(default_profile(snapshot))
+        scene = fast if tier in ("fast", "default") else None
+    if tier != "fallback" and not (chosen and order):
+        push(scene or default_profile(snapshot))
 
     base = _validated_url(str(snapshot.get("base_url") or cfg.llm_base_url))
     model = snapshot.get("model") or cfg.llm_model
@@ -209,14 +201,15 @@ def plan(snapshot: dict[str, Any], cfg, tier: str, requested: str | None) -> Llm
                 )
             )
 
-    override("reasoning" if tier == "brief" else tier, target)
-    push(LlmRoute(base, target, key))
-    if not chosen:
-        push_backups()
-    override("fallback", model)
-    push(fast)
-    push(LlmRoute(base, model, key))
+    if order:
+        for item in order:
+            push(active.get(item))
+        override("fallback", model)
+    else:
+        override("reasoning" if tier == "brief" else tier, target)
+        push(LlmRoute(base, target, key))
+        override("fallback", model)
+        push(fast)
+        push(LlmRoute(base, model, key))
     keyed = [r for r in candidates if r[2]]
-    if not keyed and active and not order:
-        keyed = [next(iter(active.values()))]
     return LlmRoutePlan(keyed or candidates[:1] or [LlmRoute(base, model, None)], pid, label, reason)

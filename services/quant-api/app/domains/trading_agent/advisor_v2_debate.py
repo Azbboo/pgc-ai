@@ -44,15 +44,18 @@ async def debate(chain, messages):
 
     results = await asyncio.gather(*(argument(role) for role in ROLES), return_exceptions=True)
     views = []
-    p = c = 0
+    legs = []
+    fallback = {}
     for role, res in zip(ROLES, results, strict=True):
         if isinstance(res, BaseException):
-            return [], 0, 0, "timeout" if isinstance(res, TimeoutError) else "provider_error"
+            return [], [], {}, "timeout" if isinstance(res, TimeoutError) else "provider_error"
         text, pt, ct, usage = res
         if not text:
-            return [], 0, 0, usage.get("reason_code") or "provider_error"
-        p += pt
-        c += ct
+            return [], [], {}, usage.get("reason_code") or "provider_error"
+        legs.append((usage.get("model") or chain[0][1], pt, ct))
+        if usage.get("fallback_used") and not fallback:
+            fallback = {k: usage[k] for k in ("fallback_used", "fallback_from_label",
+                                              "fallback_reason_cn", "fallback_notice") if k in usage}
         views.append({"role": role, "text": text, "source": "llm"})
     judge = (
         system + "\n实战主裁。综合多空论据，核验事实，严守硬否决，输出条件剧本与verdict_card。"
@@ -65,4 +68,4 @@ async def debate(chain, messages):
         *conversation[:-1],
         {"role": "user", "content": question},
     ]
-    return views, p, c, ""
+    return views, legs, fallback, ""

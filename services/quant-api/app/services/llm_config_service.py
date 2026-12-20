@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from typing import Any
 
 from fastapi import HTTPException
@@ -11,6 +12,7 @@ from fastapi import HTTPException
 from app.config import Settings, get_settings
 from app.domains.admin.settings_store import KEY_LLM_CONFIG, get_setting, set_setting
 from app.domains.audit.redaction import REDACTED_VALUE
+from app.infra.oltp_store import PostgresOLTPStore
 from app.infra.secret_crypto import decrypt_secret
 from app.services import llm_hub_store as hub
 from app.services.llm_hub_store import LlmRoutePlan, _validated_url
@@ -83,18 +85,32 @@ def _sanitize_tier_routes_in(
     return out
 
 
-def _decode_config(raw: Any, *, settings: Settings | None = None) -> dict[str, Any]:
+def _decode_config(raw: Any, *, settings: Settings | None = None, tolerant: bool = False) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return {}
     decoded = hub.load_hub(raw, settings)
+    version = raw.get("hub_version")
+    if type(version) is int and version >= 0:
+        decoded["hub_version"] = version
     for field in ("model", "fast_model", "reasoning_model", "pro_model", "risk_model"):
         if name := str(raw.get(field) or "").strip():
             decoded[field] = name
-    if url := _validated_url(str(raw.get("base_url") or "")):
-        decoded["base_url"] = url
+    try:
+        if url := _validated_url(str(raw.get("base_url") or "")):
+            decoded["base_url"] = url
+    except HTTPException:
+        if not tolerant:
+            raise
     if secret := decrypt_secret(raw.get("api_key"), settings=settings):
         decoded["api_key"] = secret
-    routes = _sanitize_tier_routes_in(raw.get("tier_routes"), decrypt_keys=True, settings=settings)
+    routes = {}
+    if isinstance(raw.get("tier_routes"), dict):
+        for tier, spec in raw["tier_routes"].items():
+            try:
+                routes.update(_sanitize_tier_routes_in({tier: spec}, decrypt_keys=True, settings=settings))
+            except HTTPException:
+                if not tolerant:
+                    raise
     if routes:
         decoded["tier_routes"] = routes
     return decoded
@@ -132,6 +148,37 @@ def load_persisted_llm_config(
             return _apply_dict_to_runtime(None, settings=settings)
 
 
+@contextmanager
+def _edit_config(db, settings, updated_by, expected_version=None):
+    """Both legacy and profile writers lock the same row, then publish only after commit."""
+    with _runtime_llm_lock:
+        transaction = getattr(db, "oltp_transaction", None)
+        with transaction() if transaction else nullcontext(db) as tx:
+            if tx is None:
+                snapshot = dict(_runtime_llm_cfg)
+            else:
+                store = getattr(tx, "oltp", tx)
+                if isinstance(store, PostgresOLTPStore):
+                    store.execute(
+                        "INSERT INTO platform_settings(setting_key,value_json) VALUES(?,?) "
+                        "ON CONFLICT(setting_key) DO NOTHING", [KEY_LLM_CONFIG, "{}"],
+                    )
+                    store.fetch_scalar(
+                        "SELECT setting_key FROM platform_settings WHERE setting_key=? FOR UPDATE",
+                        [KEY_LLM_CONFIG],
+                    )
+                raw = get_setting(tx, KEY_LLM_CONFIG, {})
+                snapshot = _decode_config(raw, settings=settings, tolerant=True)
+            version = snapshot.get("hub_version", 0)
+            if expected_version is not None and version != expected_version:
+                raise HTTPException(409, "配置已被其他窗口更新，请先加载最新配置后重新核对保存")
+            yield snapshot
+            if tx is not None:
+                snapshot["hub_version"] = version + 1
+                set_setting(tx, KEY_LLM_CONFIG, hub.encrypt_config(snapshot, settings), updated_by=updated_by)
+        _publish(snapshot)
+
+
 def set_runtime_llm_config(
     base_url: str | None,
     model: str | None,
@@ -147,13 +194,8 @@ def set_runtime_llm_config(
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Update runtime LLM config (including optional per-tier multi-provider routes) & persist encrypted."""
-    with _runtime_llm_lock:
-        cfg = settings or get_settings()
-        snapshot = dict(_runtime_llm_cfg)
-        if db is not None:
-            raw = get_setting(db, KEY_LLM_CONFIG, None)
-            if isinstance(raw, dict):
-                snapshot = _decode_config(raw, settings=cfg)
+    cfg = settings or get_settings()
+    with _edit_config(db, cfg, updated_by) as snapshot:
         if tier_routes is not None:
             merged_routes = _sanitize_tier_routes_in(
                 tier_routes,
@@ -188,11 +230,7 @@ def set_runtime_llm_config(
                 snapshot["tier_routes"] = merged_routes
             else:
                 snapshot.pop("tier_routes", None)
-        if db is not None:
-            set_setting(db, KEY_LLM_CONFIG, hub.encrypt_config(snapshot, cfg), updated_by=updated_by)
-        _publish(snapshot)
-
-    return get_redacted_llm_status(settings=settings, db=db)
+    return _redacted_status(snapshot, cfg)
 
 
 def _ensure_runtime_fresh(db: DuckDBClient | None, cfg: Settings) -> None:
@@ -203,12 +241,12 @@ def _ensure_runtime_fresh(db: DuckDBClient | None, cfg: Settings) -> None:
     if not _runtime_llm_cfg or (now - _runtime_llm_loaded_at) >= _RUNTIME_REFRESH_INTERVAL:
         try:
             raw = get_setting(db, KEY_LLM_CONFIG, None)
-            if isinstance(raw, dict):
-                _apply_dict_to_runtime(raw, settings=cfg)
+        except Exception:
+            return
+        try:
+            _apply_dict_to_runtime(raw if isinstance(raw, dict) else None, settings=cfg)
         except HTTPException:
             _apply_dict_to_runtime(None, settings=cfg)
-        except Exception:
-            pass
 
 
 def runtime_snapshot(settings=None, *, db=None):
@@ -217,16 +255,17 @@ def runtime_snapshot(settings=None, *, db=None):
         return dict(_runtime_llm_cfg)
 
 
+def read_llm_hub(db, settings):
+    # The admin editor must see other processes' writes immediately, including after a 409.
+    raw = get_setting(db, KEY_LLM_CONFIG, {})
+    return _redacted_status(_decode_config(raw, settings=settings, tolerant=True), settings)
+
+
 def save_llm_hub(body, *, db, settings, updated_by):
-    with _runtime_llm_lock:
-        raw = get_setting(db, KEY_LLM_CONFIG, {})
-        raw = raw if isinstance(raw, dict) else {}
-        snapshot = _decode_config(raw, settings=settings)
-        merged = hub.merge_hub(body, snapshot.get("profiles", []))
-        snapshot.update(merged)
-        persisted = {**raw, **hub.encrypt_config(snapshot, settings)}
-        set_setting(db, KEY_LLM_CONFIG, persisted, updated_by=updated_by)
-        _publish(snapshot)
+    with _edit_config(db, settings, updated_by, body.expected_version) as snapshot:
+        before = hub.redacted_hub(snapshot)
+        snapshot.update(hub.merge_hub(body, snapshot.get("profiles", [])))
+    return before, _redacted_status(snapshot, settings)
 
 
 def _resolve_llm_effective(settings: Settings | None = None, db: DuckDBClient | None = None) -> LlmRoute:
@@ -310,7 +349,10 @@ def get_redacted_llm_status(
     db: DuckDBClient | None = None,
 ) -> dict[str, Any]:
     cfg = settings or get_settings()
-    snapshot = runtime_snapshot(cfg, db=db)
+    return _redacted_status(runtime_snapshot(cfg, db=db), cfg)
+
+
+def _redacted_status(snapshot, cfg):
     default = hub.default_profile(snapshot)
     tiers = {
         f"{tier}_model": hub.plan(snapshot, cfg, tier, None).routes[0][1]
@@ -327,6 +369,7 @@ def get_redacted_llm_status(
     }
     any_key = _configured(snapshot, cfg)
     return {
+        "version": snapshot.get("hub_version", 0),
         "llm_configured": any_key,
         "base_url": default[0] if default else _validated_url(snapshot.get("base_url") or cfg.llm_base_url),
         "model": default[1] if default else snapshot.get("model") or cfg.llm_model,
