@@ -375,34 +375,32 @@ def _sync_local_copy(writer, monkeypatch, day, title, body):
         assert sync.sync_intraday_intel(writer, settings, force=True)["news_count"] == 1
 
 
-async def assert_intraday_copy(writer, reader, monkeypatch, high):
+async def assert_intraday_copy(writer, reader, monkeypatch, mode):
     first, second = "2026-12-16", DAY
     title = "公司回应市场传闻"
     order = "光模块订单落地"
+    high = mode in ("high", "local", "internal")
     correction = "更正，取消前述订单" + ("，网络安全重大合同中标" if high else "")
     confirmed = "再次确认服务器重大合同中标，业绩预亏修正为业绩预增"
     release = utc("08:00").replace(day=16)
-    monkeypatch.setattr(collector, "_collect_internal_l1", lambda *a, **kw: [])
 
-    async def receive(store, day, clock, summary):
+    async def receive(day, clock, summary, *, read_only=False):
         now = at(clock).replace(day=day)
-        monkeypatch.setattr(sessions, "now_cn", lambda: now)
+        store = reader if read_only else writer
         record = RawIntelRecord(
-            "",
-            str(now.date()),
-            "PUBLIC_FEED",
-            "同花顺快讯",
-            "FLASH",
-            title,
-            summary,
-            symbols=[SYMBOL],
-            published_at=release,
-            release_utc=release,
+            "", str(now.date()), "PUBLIC_FEED", "同花顺快讯", "FLASH", title, summary,
+            symbols=[SYMBOL], published_at=release, release_utc=release,
         )
-        monkeypatch.setattr(collector, "collect_public_feeds", lambda day: ([record], {}))
-        (story,), _ = await collector.collect_multilayer_intel(
-            store, trade_date=str(now.date()), cutoff_cn=at("15:00").replace(day=day)
-        )
+        with monkeypatch.context() as m:
+            if writer is reader and read_only:  # Simulate the snapshot boundary in single-store tests.
+                m.setattr(reader, "read_only", True)
+            assert store.read_only == read_only
+            m.setattr(sessions, "now_cn", lambda: now)
+            m.setattr(collector, "_collect_internal_l1", lambda *a, **kw: [])
+            m.setattr(collector, "collect_public_feeds", lambda day: ([record], {}))
+            (story,), _ = await collector.collect_multilayer_intel(
+                store, trade_date=str(now.date()), cutoff_cn=at("15:00").replace(day=day)
+            )
         return story
 
     def check(day, clock, expected):
@@ -410,35 +408,48 @@ async def assert_intraday_copy(writer, reader, monkeypatch, high):
         singles = {d: available_news(writer, [d])[d] for d in (first, second)}
         target = first if day == 16 else second
         assert [r["summary"] for r in singles[target]] == ([expected] if expected else [])
-        assert len(_load_sector_catalysts(writer, "算力", "", target)) == int(bool(expected))
+        assert len(_load_sector_catalysts(writer, "算力", "", target)) == int(expected in (order, confirmed))
         if day == 17:
             assert not singles[first]
         for dates in ([first, second], [second, first], ["2026-12-10", second, "2026-12-25", first]):
             rows = available_news(writer, dates)
             assert all(rows[d] == singles[d] for d in singles)
+        return singles[target]
 
-    with monkeypatch.context() as m:
-        if writer is reader:  # Simulate just the read-only snapshot boundary in single-store tests.
-            m.setattr(reader, "read_only", True)
-        assert reader.read_only
-        assert (await receive(reader, 16, "08:10", order)).importance_score == 81
+    if mode in ("high", "flip"):
+        assert (await receive(16, "08:10", order, read_only=True)).importance_score == 81
     _sync_local_copy(writer, monkeypatch, first, title, order)
-    with monkeypatch.context() as m:
-        if writer is reader:
-            m.setattr(reader, "read_only", True)
-        update = await receive(reader, 16, "08:25", correction)
-    assert update.materiality_passed == high
+    if mode == "internal":
+        monkeypatch.setattr(sessions, "now_cn", lambda: at("08:11").replace(day=16))
+        with patch.object(collector, "datetime", wraps=collector.datetime) as clock:
+            clock.now.return_value = utc("08:11").replace(day=16)
+            items, _ = await collector.collect_multilayer_intel(
+                writer, trade_date=first, offline_only=True, cutoff_cn=at("15:00").replace(day=16)
+            )
+        assert any(r.source_tier == "INTERNAL" and r.summary == order for r in items)
+    update = await receive(16, "08:25", order if mode == "match" else correction, read_only=True)
+    assert update.materiality_passed == (high or mode == "match")
+    if mode in ("local", "internal"):
+        tiers = writer.fetchall_tuples(
+            "SELECT source_tier FROM intel_raw_items WHERE title=? ORDER BY created_at", [title]
+        )
+        assert tiers == ([("INTERNAL",)] if mode == "internal" else []) + [("PUBLIC_FEED",)]
     assert writer.fetchall_tuples("SELECT news_id FROM intel_catalyst_news") == [("nw-751f7158e8232be9",)]
     check(16, "08:24:59", order)
-    check(16, "08:25", None)
-    if high:
+    for clock_cn in ("08:25", "09:50", "15:00"):
+        check(16, clock_cn, order if mode == "match" else None)
+    if mode in ("match", "local_low"):
         return
 
-    assert update.importance_score == 28
-    assert (await receive(writer, 16, "09:50", correction)).item_id == update.item_id
+    assert update.importance_score == (93 if high else 28)
+    assert (await receive(16, "09:50", correction)).item_id == update.item_id
+    if high:
+        assert check(16, "09:50", correction)[0]["news_id"].startswith("ag_")
+        assert not catalyst_counts(writer, first, sessions.now_cn())["SUB:AI_COMPUTE"]
+        return
     check(16, "09:50", None)
     check(16, "15:00", None)
-    assert (await receive(writer, 17, "11:00", confirmed)).importance_score == 85
+    assert (await receive(17, "11:00", confirmed)).importance_score == 85
     assert writer.fetch_scalar("SELECT count(*) FROM intel_raw_items") == 3
     assert writer.fetch_scalar("SELECT count(*) FROM intel_catalyst_news") == 2
     check(16, "08:24:59", order)
@@ -448,9 +459,9 @@ async def assert_intraday_copy(writer, reader, monkeypatch, high):
     check(17, "15:00", confirmed)
 
 
-@pytest.mark.parametrize("high", [False, True])
-async def test_standalone_intraday_copy(db, monkeypatch, high):
-    await assert_intraday_copy(db, db, monkeypatch, high)
+@pytest.mark.parametrize("mode", ["flip", "high", "local", "internal", "local_low", "match"])
+async def test_standalone_intraday_copy(db, monkeypatch, mode):
+    await assert_intraday_copy(db, db, monkeypatch, mode)
 
 
 @pytest.mark.parametrize("mode", ["title", "fingerprint", "missing"])

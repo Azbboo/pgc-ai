@@ -97,19 +97,15 @@ def _public_history(db, prefixes: set[str], title_hashes: dict[str, str], last: 
 
 def _latest_at(versions, day: date, end: datetime):
     latest = {}
-    revised = set()
     by_title = defaultdict(set)
     for key, history in versions.items():
         for row in history:
             if row["trade_date"] > day or row["first_seen"] > end or row["created_at"] > end:
                 continue
-            # A later headline must not create an alias or count as a revision on an earlier day.
+            # History is newest first. Only visible headlines can establish an alias.
             by_title[row["title"]].add(key)
-            if key in latest:
-                revised.add(key)
-            else:
-                latest[key] = row
-    return latest, revised, by_title
+            latest.setdefault(key, row)
+    return latest, by_title
 
 
 def _summary(row: Row) -> str:
@@ -149,7 +145,7 @@ def available_news(db: DuckDBClient, dates: list[str]) -> dict[str, list[Row]]:
         end = min(now, datetime.combine(day, time(7)))  # 15:00 Shanghai in UTC
         start = day - timedelta(days=3)
         candidates = [r for r in rows if start <= r["trade_date"] <= day]
-        latest, revised, by_title = _latest_at(versions, day, end)
+        latest, by_title = _latest_at(versions, day, end)
         # The batch is only a prefetch. Build all links and exclusions from this day's candidates.
         for row in candidates:
             title, news_id = row["title"], row["news_id"]
@@ -167,8 +163,9 @@ def available_news(db: DuckDBClient, dates: list[str]) -> dict[str, list[Row]]:
                 continue
             news_id = row["news_id"]
             if not news_id.startswith("ag_"):
+                # The first public version can already be a correction to a local-only story.
                 if any(
-                    key in revised and _summary(latest[key]) != _summary(row)
+                    key in latest and _summary(latest[key]) != _summary(row)
                     for key in by_title[row["title"]]
                 ):
                     continue
