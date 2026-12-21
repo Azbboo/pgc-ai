@@ -141,14 +141,20 @@ async def post_step(client, *, url, headers, payload, protocol="openai"):
 async def routes(client, chain, messages, tools, streaming, delivery):
     reason = delivery.fallback_reason_cn or delivery.requested_unavailable_reason
     original = as_llm_route(chain[0])
-    for index in range(delivery.route_index, len(chain)):
+    start_index = delivery.route_index
+    for index in range(start_index, len(chain)):
         route = as_llm_route(chain[index])
+        step_messages = (
+            messages
+            if index == start_index or route.protocol != "openai"
+            else [{k: v for k, v in msg.items() if k != "reasoning_content"} for msg in messages]
+        )
         accepted = False
         delivery.reason = "provider_error"
         try:
             for schema in [tools, None] if tools else [None]:
                 url, headers, payload = build_request(
-                    route, messages, temperature=0.3, tools=schema, stream=streaming
+                    route, step_messages, temperature=0.3, tools=schema, stream=streaming
                 )
                 kwargs = dict(url=url, headers=headers, payload=payload)
                 send = post_step
@@ -366,7 +372,10 @@ async def react(db, messages, chain, delivery, *, deep, streaming, ctx):
             if visible:
                 yield "reset", {"label": "继续核验新资料"}
                 delivery.emitted = False
-            messages.append(dict(role="assistant", content=complete["content"] or None, tool_calls=calls))
+            assistant_msg = dict(role="assistant", content=complete["content"] or None, tool_calls=calls)
+            if complete.get("has_reasoning") or complete.get("reasoning"):
+                assistant_msg["reasoning_content"] = complete.get("reasoning") or ""
+            messages.append(assistant_msg)
             for tc in calls:
                 fn = tc["function"]
                 name = fn["name"]

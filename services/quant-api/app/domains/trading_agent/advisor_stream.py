@@ -34,6 +34,8 @@ async def _stream_llm_step(
     """Consume one OpenAI-compatible streaming Chat Completions step, yielding live deltas & assembled tool_calls."""
     tool_calls_acc: dict[int, dict[str, str]] = {}
     content_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    has_reasoning = False
     complete = truncated = False
     emitted_reasoning_hint = False
     raw_usage: dict[str, Any] | None = None
@@ -96,12 +98,15 @@ async def _stream_llm_step(
                         truncated |= finish == "length"
                     delta = choices[0].get("delta") or {}
 
+                    if "reasoning_content" in delta or "reasoning" in delta:
+                        has_reasoning = True
                     reasoning_piece = delta.get("reasoning_content") or delta.get("reasoning")
                     if reasoning_piece and not emitted_reasoning_hint:
                         emitted_reasoning_hint = True
                         yield {"kind": "reasoning_active"}
 
                     if isinstance(reasoning_piece, str) and reasoning_piece:
+                        reasoning_parts.append(reasoning_piece)
                         yield {"kind": "reasoning_delta", "text": reasoning_piece}
 
                     content_piece = delta.get("content")
@@ -160,6 +165,8 @@ async def _stream_llm_step(
     yield {
         "kind": "step_complete",
         "content": comp_text + (LENGTH_NOTE if truncated else ""),
+        "reasoning": "".join(reasoning_parts),
+        "has_reasoning": has_reasoning,
         "truncated": truncated,
         "tool_calls": assembled_tcs,
         "prompt_tokens": p_tok,

@@ -32,7 +32,10 @@ async def safe_step_events(events, key):
             for channel, suffix in pending.items():
                 if suffix:
                     yield {"kind": channel, "text": suffix}
-            yield {**event, "content": event["content"].replace(key, REDACTED_VALUE)}
+            redacted = {**event, "content": event["content"].replace(key, REDACTED_VALUE)}
+            if isinstance(event.get("reasoning"), str):
+                redacted["reasoning"] = event["reasoning"].replace(key, REDACTED_VALUE)
+            yield redacted
         else:
             yield event
 
@@ -64,6 +67,8 @@ def final_events(reply: Reply, data, prompt_chars, *, streaming):
     yield dict(
         kind="step_complete",
         content=content,
+        reasoning=reply.reasoning,
+        has_reasoning=bool(reply.reasoning),
         tool_calls=calls,
         truncated=reply.truncated,
         prompt_tokens=p,
