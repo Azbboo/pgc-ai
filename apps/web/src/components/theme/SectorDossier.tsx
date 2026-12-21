@@ -35,7 +35,7 @@ export function SectorDossier({ row }: { row?: SectorResonanceItem }) {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-[121] flex w-full max-w-[620px] flex-col bg-panel text-xs text-ink1 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-3xl">
+        <Dialog.Content className="fixed inset-y-0 right-0 z-[121] flex w-full max-w-[620px] flex-col bg-panel text-xs text-ink1 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card">
           <header className="flex items-center justify-between gap-3 p-5 pb-3">
             <div>
               <Dialog.Title className="text-base font-bold">
@@ -60,11 +60,11 @@ export function SectorDossier({ row }: { row?: SectorResonanceItem }) {
             </Dialog.Close>
           </header>
           {row && (
-            <nav className="mx-4 flex gap-1 rounded-xl bg-subtle/75 p-1" aria-label="板块复核视图">
+            <nav className="mx-4 flex gap-1 rounded-subtle bg-subtle/75 p-1" aria-label="板块复核视图">
               {tabs.map((title) => (
                 <button
                   type="button"
-                  className="h-8 flex-1 rounded-lg text-ink2 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
+                  className="h-8 flex-1 rounded-subtle text-ink2 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
                   key={title}
                   aria-pressed={section === title}
                   onClick={() => setSelected(title)}

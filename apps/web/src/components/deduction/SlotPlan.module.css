@@ -10,7 +10,7 @@
   padding:14px;
   gap:12px;
   line-height:1.55;
-  border-radius:19px;
+  border-radius:var(--card-radius);
   background:rgb(var(--bg-panel-rgb));
 }
 .line,.control {min-width:0}

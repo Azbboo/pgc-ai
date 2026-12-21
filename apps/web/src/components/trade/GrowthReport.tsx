@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
+import { InfoTip } from "@/components/shared/InfoTip";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useMemo, useRef } from "react";
 import { ChevronRight, X } from "lucide-react";
@@ -102,22 +104,22 @@ export function GrowthReport({ journal, review }: Props) {
           {today}
         </span>
       </div>
-      <p className="text-ink2">
-        只用本账本的真实记录，按平仓日归集。首次买入到全部卖完算一轮。 仍在持有的 {data.ongoing} 轮不参与。
-        {data.opening > 0 && "期初带入的持仓缺少首次买入，已排除。"}
-        {journal.adjustments?.some((a) => a.category === "cash") && "买卖盈亏不含分红与补扣。"}
-        {n > 0 && (
-          <>
-            共 {n} 轮，涉及 {data.stocks} 只股票。
-          </>
-        )}
-      </p>
+      <div className="flex items-center gap-1 text-ink2">
+        <span className="font-mono-num">共 {n} 轮 · {data.stocks} 只股票</span>
+        <InfoTip
+          label="平仓统计口径"
+          content={[
+            "只用本账本的真实记录，按平仓日归集。首次买入到全部卖完算一轮。",
+            `仍在持有的 ${data.ongoing} 轮不参与。`,
+            data.opening > 0 && "期初带入的持仓缺少首次买入，已排除。",
+            journal.adjustments?.some((a) => a.category === "cash") && "买卖盈亏不含分红与补扣。",
+          ].filter(Boolean).join("\n")}
+        />
+      </div>
       {!n ? (
-        <p role="status" className={styles.info}>
-          {span
-            ? "这段时间还没有完整买卖。可以切到全部，查看更早的记录。"
-            : "有完整买入与卖出记录后，可在这里回顾执行、判断和盈亏。"}
-        </p>
+        <div role="status">
+          <EmptyState title={span ? "所选时段暂无完整买卖" : "暂无完整买卖记录"} />
+        </div>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">

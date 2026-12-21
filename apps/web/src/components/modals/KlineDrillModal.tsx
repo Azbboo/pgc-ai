@@ -282,7 +282,7 @@ export function KlineDrillModal() {
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="glass-surface pgc-pop-in fixed inset-2.5 z-50 mx-auto flex max-w-[1440px] flex-col overflow-hidden rounded-2xl border border-line-strong shadow-2xl outline-none md:inset-5"
+          className="glass-surface pgc-pop-in fixed inset-2.5 z-50 mx-auto flex max-w-[1440px] flex-col overflow-hidden rounded-card border border-line-strong shadow-2xl outline-none md:inset-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -294,14 +294,14 @@ export function KlineDrillModal() {
               </Dialog.Title>
               {pack && (
                 <>
-                  <span className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-bold text-gold">
+                  <span className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[11px] font-bold text-gold">
                     {blindMode ? "盲盒标的 · 隐藏真身" : `${pack.name} (${pack.code})`}
                   </span>
-                  <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink2">
+                  <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
                     ±{pack.board_limit_pct}%板 · 进度 {stepDoneCount}/{totalSteps} 日
                   </span>
                   {!blindMode && (
-                    <span className="rounded bg-up/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-up">
+                    <span className="rounded bg-up/15 px-1.5 py-0.5 text-[11px] font-semibold text-up">
                       {pack.difficulty_tag} · {pack.date_span}
                     </span>
                   )}
@@ -367,7 +367,7 @@ export function KlineDrillModal() {
                     <span className="text-[11px] text-down">低 {fmtPrice(curBar.l)}</span>
                     <span className="text-[11px] text-gold">量比 {fmtRatio(curBar.vMult)}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-[10.5px]">
+                  <div className="flex items-center gap-2 text-[11px]">
                     <span className="text-optic">MA5 {fmtPrice(curBar.ma5)}</span>
                     <span className="text-gold">MA10 {fmtPrice(curBar.ma10)}</span>
                     <span className="text-purpleWarn">MA20 {fmtPrice(curBar.ma20)}</span>

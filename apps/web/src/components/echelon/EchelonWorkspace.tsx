@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
 import { useEffect, useState } from "react";
 import { Layers, Network, TrendingUp } from "lucide-react";
 import { api } from "@/lib/api";
@@ -129,12 +130,12 @@ export function EchelonWorkspace() {
           <SafetySpaceMatrix tradeDate={tradeDate} />
         ) : !data ? (
           loadError ? (
-            <div className="mx-auto max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+            <div className="mx-auto max-w-md rounded-card border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
               <div className="font-semibold">{loadError}</div>
               <button
                 type="button"
                 disabled={!tradeDate} onClick={() => void query.refetch()}
-                className="mt-3 rounded-md border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                className="mt-3 rounded-subtle border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
               >
                 重新加载
               </button>
@@ -146,9 +147,9 @@ export function EchelonWorkspace() {
           <LadderFunnelMap data={data} {...ladder} />
         ) : echelonMode === "TODAY" ? (
           <section className="space-y-2">
-            {!data.ladder_tiers.length && <p className="py-8 text-center text-xs text-ink2">当日暂无连板明细</p>}
+            {!data.ladder_tiers.length && <EmptyState title="当日暂无连板明细" />}
             {data.ladder_tiers.map((tier) => (
-              <div key={tier.tier_label} className="overflow-hidden rounded-md border border-hairline bg-panel">
+              <div key={tier.tier_label} className="overflow-hidden rounded-card border border-hairline bg-panel">
                 <header className="flex h-8 items-center justify-between border-b border-hairline bg-rail/60 px-3 text-xs">
                   <h2 className="font-mono-num flex items-center gap-1.5 font-semibold text-ink1">
                     <Layers size={14} className="text-optic" />{tier.tier_label}
@@ -164,7 +165,7 @@ export function EchelonWorkspace() {
             ))}
           </section>
         ) : (
-          <section className="overflow-hidden rounded-md border border-hairline bg-panel">
+          <section className="overflow-hidden rounded-card border border-hairline bg-panel">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="border-b border-hairline bg-rail/70 text-[11px] text-ink2">
@@ -179,6 +180,13 @@ export function EchelonWorkspace() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
+                  {!data.evo_matrix?.length && (
+                    <tr>
+                      <td colSpan={2 + (data.evo_dates?.length ?? 0)}>
+                        <EmptyState title="暂无五日晋级记录" />
+                      </td>
+                    </tr>
+                  )}
                   {(data?.evo_matrix ?? []).map((row) => (
                     <tr
                       key={row.symbol}
@@ -219,7 +227,7 @@ export function EchelonWorkspace() {
                           {row.symbol.split(".")[0]}
                         </span>
                         <span
-                          className={`ml-2 rounded-[3px] border px-1.5 py-0.5 text-[10px] ${drvBadgeStyle(row.drv_class)}`}
+                          className={`ml-2 rounded-subtle border px-1.5 py-0.5 text-[10px] ${drvBadgeStyle(row.drv_class)}`}
                         >
                           {row.drv_label}
                         </span>
@@ -249,7 +257,7 @@ export function EchelonWorkspace() {
                         return (
                           <td key={idx} className="py-1.5 text-center">
                             <span
-                              className={`font-mono-num inline-block rounded-[3px] px-1.5 py-0.5 text-[11px] ${badge}`}
+                              className={`font-mono-num inline-block rounded-subtle px-1.5 py-0.5 text-[11px] ${badge}`}
                             >
                               {label}
                             </span>
@@ -266,7 +274,7 @@ export function EchelonWorkspace() {
 
         {data && echelonMode !== "SAFETY" && (
           <section className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-            <div className="min-w-0 rounded-md border border-hairline bg-panel px-2 pb-2 lg:col-span-6">
+            <div className="min-w-0 rounded-card border border-hairline bg-panel px-2 pb-2 lg:col-span-6">
               <div className="-mx-2 mb-2 flex min-h-[34px] items-center gap-1.5 border-b border-hairline bg-rail/60 px-3 text-xs font-semibold text-ink1">
                 <Network className="h-3.5 w-3.5 text-optic" />
                 主力资金流向图 <span className="text-[10px] font-normal text-ink2">资金来源 → 核心主线 → 前排龙头</span>
@@ -278,17 +286,17 @@ export function EchelonWorkspace() {
                   onSelectSymbol={(sym) => selectStock(sym, true, { day, title: "连板梯队", items: [] })}
                 />
               ) : (
-                <p className="py-10 text-center text-xs text-ink2">当日暂无可核对的资金流向数据</p>
+                <EmptyState title="当日暂无可核对的资金流向数据" />
               )}
             </div>
 
-            <div className="min-w-0 rounded-md border border-hairline bg-panel px-2 pb-2 lg:col-span-6">
+            <div className="min-w-0 rounded-card border border-hairline bg-panel px-2 pb-2 lg:col-span-6">
               <div className="-mx-2 mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-1 border-b border-hairline bg-rail/60 px-3 py-1 text-xs font-semibold text-ink1">
                 <div className="flex items-center gap-1.5">
                   <TrendingUp className="h-3.5 w-3.5 text-up" />
                   {sectorSort === "resonance" ? "板块共振强弱热力图" : "板块成交额 × 涨跌强弱热力图"}
                 </div>
-                <div className="flex items-center divide-x divide-hairline overflow-hidden rounded-[4px] border border-hairline bg-panel text-[11px]">
+                <div className="flex items-center divide-x divide-hairline overflow-hidden rounded-subtle border border-hairline bg-panel text-[11px]">
                   <button
                     type="button"
                     aria-pressed={sectorSort === "resonance"}
@@ -320,7 +328,7 @@ export function EchelonWorkspace() {
                   onSelectSymbol={(sym) => selectStock(sym, true, { day, title: "连板梯队", items: [] })}
                 />
               ) : (
-                <p className="py-10 text-center text-xs text-ink2">当日暂无可核对的板块强弱数据</p>
+                <EmptyState title="当日暂无可核对的板块强弱数据" />
               )}
             </div>
           </section>

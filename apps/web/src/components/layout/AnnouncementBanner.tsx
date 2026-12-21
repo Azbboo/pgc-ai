@@ -72,7 +72,7 @@ export function AnnouncementBanner() {
       <div className="flex min-w-0 items-center gap-2">
         <Icon className={`h-3.5 w-3.5 shrink-0 ${iconClass}`} />
         <span className="shrink-0 font-semibold">{activeBanner.title}</span>
-        <span className="truncate text-[11.5px] text-ink2">{activeBanner.content}</span>
+        <span className="truncate text-[12px] text-ink2">{activeBanner.content}</span>
       </div>
 
       <div className="flex shrink-0 items-center gap-2">

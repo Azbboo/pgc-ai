@@ -51,7 +51,7 @@ export function MobileNavBar({ items, active, more }: MobileNavProps) {
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="pgc-pop-in fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-hairline bg-panel px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-3 text-ink1"
+            className="pgc-pop-in fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-card border-t border-hairline bg-panel px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-3 text-ink1"
           >
             <div className="mb-3 flex items-center justify-between">
               <Dialog.Title className="font-bold">我的工作台</Dialog.Title>

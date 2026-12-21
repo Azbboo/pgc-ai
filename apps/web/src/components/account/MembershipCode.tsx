@@ -18,7 +18,7 @@ const ACTIONS = {
 
 function Timeline({ offer }: { offer: ApiCodePreview }) {
   return (
-    <div className="mt-3 rounded-xl bg-subtle p-3 text-xs text-ink2" role="status">
+    <div className="mt-3 rounded-subtle bg-subtle p-3 text-xs text-ink2" role="status">
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-sm text-ink1">
           {offer.plan_name} · {offer.days} 天
@@ -29,7 +29,7 @@ function Timeline({ offer }: { offer: ApiCodePreview }) {
         {offer.terms.map((term, index) => (
           <li
             key={index}
-            className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 ${term.added ? "bg-optic/10 text-optic" : ""}`}
+            className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-subtle px-2 py-1.5 ${term.added ? "bg-optic/10 text-optic" : ""}`}
           >
             <span className="min-w-28 font-semibold">
               {index + 1} · {term.plan_name}
@@ -110,7 +110,7 @@ export function MembershipCode() {
   }
 
   const primary =
-    "inline-flex h-9 items-center justify-center gap-1.5 rounded-[5px] bg-optic px-5 text-xs font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50";
+    "inline-flex h-9 items-center justify-center gap-1.5 rounded-subtle bg-optic px-5 text-xs font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50";
   return (
     <section className="panel-card p-4 text-xs">
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
@@ -128,7 +128,7 @@ export function MembershipCode() {
           autoComplete="off"
           spellCheck={false}
           placeholder="请输入会员兑换码"
-          className="font-mono-num h-9 min-w-0 grow rounded-lg border border-hairline bg-subtle px-3 text-xs text-ink1 focus:border-optic"
+          className="font-mono-num h-9 min-w-0 grow rounded-subtle border border-hairline bg-subtle px-3 text-xs text-ink1 placeholder:text-ink2 focus:border-optic"
         />
         {!offer && (
           <button type="submit" disabled={submitting || !code.trim()} className={primary}>
@@ -144,7 +144,7 @@ export function MembershipCode() {
               type="button"
               disabled={submitting}
               onClick={() => reset("")}
-              className="rounded-lg px-3 text-ink2 hover:text-ink1"
+              className="rounded-subtle px-3 text-ink2 hover:text-ink1"
             >
               取消预览
             </button>

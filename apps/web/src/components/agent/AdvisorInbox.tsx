@@ -56,7 +56,7 @@ function HiddenPicks() {
         <p>还没有忽略过股票。</p>
       ) : null}
       {items.map((p) => (
-        <div key={p.pick_id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-panel p-3">
+        <div key={p.pick_id} className="flex flex-wrap items-center gap-2 rounded-subtle bg-panel p-3">
           <span>
             {p.name} <span className="font-mono-num text-ink2">{shortCode(p.symbol)}</span>
           </span>
@@ -107,7 +107,7 @@ export function AdvisorInbox({ data }: { data: AdvisorInboxState }) {
             type="button"
             aria-pressed={filter === f}
             onClick={() => setFilter(f)}
-            className="desk-button !rounded-xl"
+            className="desk-button !rounded-subtle"
           >
             {f}
           </button>
@@ -121,7 +121,7 @@ export function AdvisorInbox({ data }: { data: AdvisorInboxState }) {
       ) : (
         <>
           {query.isError && (
-            <p role="alert" className="rounded-xl bg-gold/10 p-3 text-gold">
+            <p role="alert" className="rounded-subtle bg-gold/10 p-3 text-gold">
               记录读取失败
               <button className="desk-button" onClick={() => void data.refresh()}>
                 重试
@@ -129,7 +129,7 @@ export function AdvisorInbox({ data }: { data: AdvisorInboxState }) {
             </p>
           )}
           {!list.length && !query.isError && (
-            <div className="rounded-2xl bg-panel p-4 leading-6 text-ink2">
+            <div className="rounded-subtle bg-panel p-4 leading-6 text-ink2">
               {query.isPending
                 ? "正在读取建议…"
                 : filter === "待确认"

@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Check, Plus, Trash2 } from "lucide-react";
@@ -128,7 +129,19 @@ function RulePanel({ underlying, owner }: { underlying: string; owner?: string }
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3 text-xs leading-5">
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <span className="font-mono-num text-sm font-semibold">{underlying}</span>
+        <div className="flex items-center gap-1">
+          <span className="font-mono-num text-sm font-semibold">{underlying}</span>
+          <InfoTip
+            label="提醒触发条件与时段"
+            content={[
+              kind === "GEX_WALL_TOUCH" &&
+                "最近到期的合约中，标的价同时达到参考价和看涨墙位，或同时降至参考价和看跌墙位时记录。",
+              kind === "ZERO_GAMMA_CROSS" &&
+                "最近到期的零伽马位与跟踪价相差不超过 0.5 美元或 0.5%（取大值），且相邻有效报价在该位两侧时记录。",
+              "仅在常规时段核对有效报价。普通触发只进摘要。期权限已采集的前三个到期日，延迟观察需单独开启。",
+            ].filter(Boolean).join("\n")}
+          />
+        </div>
         <button
           className={css.secondary}
           onClick={() => (member ? open("alerts") : gate("登录后查看个人提醒"))}
@@ -139,14 +152,14 @@ function RulePanel({ underlying, owner }: { underlying: string; owner?: string }
       </div>
       <form onSubmit={create}>
         <fieldset disabled={busy} className="min-w-0 space-y-2">
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-rail p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-subtle bg-rail p-1">
             {(Object.keys(ruleNames) as Kind[]).map((k) => (
               <button
                 key={k}
                 type="button"
                 aria-pressed={k === kind}
                 onClick={() => changeKind(k)}
-                className="min-h-8 rounded-lg px-1.5 text-ink2 hover:text-optic aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
+                className="min-h-8 rounded-subtle px-1.5 text-ink2 hover:text-optic aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
               >
                 {ruleNames[k]}
               </button>
@@ -197,16 +210,6 @@ function RulePanel({ underlying, owner }: { underlying: string; owner?: string }
               placeholder={target.iv ? "例如 35 代表 35%" : "填写价格"}
             />
           </label>
-          {kind === "GEX_WALL_TOUCH" && (
-            <p className="text-ink2">
-              最近到期的合约中，标的价同时达到参考价和看涨墙位，或同时降至参考价和看跌墙位时记录。
-            </p>
-          )}
-          {kind === "ZERO_GAMMA_CROSS" && (
-            <p className="text-ink2">
-              最近到期的零伽马位与跟踪价相差不超过 0.5 美元或 0.5%（取大值），且相邻有效报价在该位两侧时记录。
-            </p>
-          )}
           <label className={css.field}>
             依据
             <input
@@ -220,9 +223,6 @@ function RulePanel({ underlying, owner }: { underlying: string; owner?: string }
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
             关联已确认计划，按偏好主动提示
           </label>
-          <p className="text-[11px] text-ink2">
-            仅在常规时段核对有效报价。普通触发只进摘要。期权限已采集的前三个到期日，延迟观察需单独开启。
-          </p>
           <button type="submit" className={css.primary + " w-full"}>
             <Plus size={14} />
             保存提醒规则
@@ -258,7 +258,7 @@ function RulePanel({ underlying, owner }: { underlying: string; owner?: string }
                 ? "已启用"
                 : "已暂停";
           return (
-            <section key={id} className="space-y-1 rounded-xl bg-subtle/65 p-3">
+            <section key={id} className="space-y-1 rounded-card bg-subtle/65 p-3">
               <div className="flex items-start justify-between gap-2">
                 <strong className="font-mono-num break-all">{rule.symbol}</strong>
                 <span className="shrink-0 text-ink2">{desc}</span>

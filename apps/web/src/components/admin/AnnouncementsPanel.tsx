@@ -204,7 +204,7 @@ export function AnnouncementsPanel() {
                       <td className="px-3.5 py-2.5">
                         <div className="text-ink1">{labelOf(ANNOUNCEMENT_KIND_LABELS, item.kind)}</div>
                         <div
-                          className={`text-[10.5px] font-semibold ${
+                          className={`text-[11px] font-semibold ${
                             item.severity === "IMPORTANT"
                               ? "text-up"
                               : item.severity === "WARN"
@@ -236,7 +236,7 @@ export function AnnouncementsPanel() {
                       <td className="font-mono-num px-3.5 py-2.5 text-right font-semibold text-ink1">
                         {fmtSafeInt(item.read_count)}
                       </td>
-                      <td className="font-mono-num px-3.5 py-2.5 text-[10.5px] text-ink2">
+                      <td className="font-mono-num px-3.5 py-2.5 text-[11px] text-ink2">
                         <div>起：{item.starts_at ? fmtDateTime(item.starts_at, true) : "即时"}</div>
                         <div>止：{item.ends_at ? fmtDateTime(item.ends_at, true) : "长期"}</div>
                       </td>

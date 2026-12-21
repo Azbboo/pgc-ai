@@ -37,7 +37,7 @@ export function WarRoomPickList({
         const strike = safeNum(pick.strike_low);
         const stop = safeNum(pick.stop_price);
         return (
-          <div
+          <article
             key={pick.pick_id}
             className={`relative flex items-stretch border-b border-[color:color-mix(in_srgb,var(--line)_80%,transparent)] transition-colors ${
               active
@@ -52,7 +52,9 @@ export function WarRoomPickList({
               className={`${columns} min-w-0 flex-1 gap-y-1 py-2 text-right text-[13px]`}
             >
               <span className="flex min-w-0 items-center gap-1.5 text-left">
-                <strong className={`truncate text-sm font-semibold ${active ? "text-optic" : "text-ink1"}`}>{pick.name}</strong>
+                <strong className={`truncate text-sm font-semibold ${active ? "text-[var(--control-label)]" : "text-ink1"}`}>
+                  {pick.name}
+                </strong>
                 <span className="font-mono-num text-[11px] text-ink2">{shortCode(pick.symbol)}</span>
               </span>
               <span className="font-mono-num font-semibold">{px > 0 ? fmtPrice(px) : "—"}</span>
@@ -63,7 +65,7 @@ export function WarRoomPickList({
               </span>
               <span className="col-span-3 flex min-w-0 items-center gap-1.5 text-[11px] text-ink2">
                 <SetupBadge setup={setup} />
-                <span className={`shrink-0 rounded border px-1.5 py-px font-medium ${gradeCls(pick.grade)}`}>
+                <span className={`shrink-0 rounded-subtle border px-1.5 py-px font-medium ${gradeCls(pick.grade)}`}>
                   {gradeTitle(pick.grade)}
                 </span>
                 <BoardBadge boards={pick.quant_facts?.boards} />
@@ -98,7 +100,7 @@ export function WarRoomPickList({
             >
               <ChartCandlestick size={16} />
             </button>
-          </div>
+          </article>
         );
       })}
     </div>

@@ -64,7 +64,7 @@ export function StructureStudy({
   return (
     <section
       aria-label="期权结构研究"
-      className="flex min-h-0 flex-1 flex-col overflow-auto rounded-[var(--desk-round)] bg-panel text-xs"
+      className="flex min-h-0 flex-1 flex-col overflow-auto rounded-card bg-panel text-xs"
     >
       <ChainFilters {...{ chain, expirations, loading }} />
       {!s ? (
@@ -76,7 +76,7 @@ export function StructureStudy({
                 ? "行情已更新，等待同一快照的结构"
                 : "该到期日暂无可核对的结构数据"}
           </p>
-          <button className="mt-3 rounded-lg bg-subtle px-3 py-2 text-optic" type="button" onClick={refresh}>
+          <button className="mt-3 rounded-subtle bg-subtle px-3 py-2 text-optic" type="button" onClick={refresh}>
             重新读取
           </button>
         </div>
@@ -104,9 +104,9 @@ export function StructureStudy({
             </span>
           </div>
           {!!s.incomplete?.length && (
-            <p className="rounded-xl bg-gold/10 px-3 py-2 leading-5 text-gold">{s.incomplete.join("，")}。</p>
+            <p className="rounded-subtle bg-gold/10 px-3 py-2 leading-5 text-gold">{s.incomplete.join("，")}。</p>
           )}
-          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-rail px-3 py-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 rounded-subtle bg-rail px-3 py-3 sm:grid-cols-4">
             {(
               [
                 ["Call", s.call_wall, "text-up"],
@@ -133,9 +133,9 @@ export function StructureStudy({
                 <span className="text-up">看涨持仓 {fmtIntCount(s.total_call_oi)}</span>
                 <span className="text-down">看跌持仓 {fmtIntCount(s.total_put_oi)}</span>
               </div>
-              <div className="h-1.5 overflow-hidden rounded-lg bg-down/75">
+              <div className="h-1.5 overflow-hidden rounded-subtle bg-down/75">
                 <div
-                  className="h-full rounded-lg bg-up"
+                  className="h-full rounded-subtle bg-up"
                   style={{ width: ((s.total_call_oi ?? 0) / interest) * 100 + "%" }}
                 />
               </div>
@@ -147,7 +147,7 @@ export function StructureStudy({
             }
           >
             {s.has_gex && (
-              <div className="h-[clamp(245px,32vh,370px)] rounded-xl bg-rail">
+              <div className="h-[clamp(245px,32vh,370px)] rounded-subtle bg-rail">
                 <UsGexProfileChart key={s.underlying + s.expiration} structure={s} {...{ located, locate }} />
               </div>
             )}
@@ -159,7 +159,7 @@ export function StructureStudy({
                     type="button"
                     disabled={key === "gamma" && !s.has_gex}
                     aria-pressed={key === order}
-                    className="h-7 rounded-lg px-2 text-ink2 aria-pressed:bg-subtle aria-pressed:text-ink1 disabled:opacity-50"
+                    className="h-7 rounded-subtle px-2 text-ink2 aria-pressed:bg-subtle aria-pressed:text-ink1 disabled:opacity-50"
                     onClick={() => setOrder(key)}
                   >
                     {{ interest: "持仓集中度", strike: "行权价", gamma: "敞口绝对值" }[key]}
@@ -201,7 +201,7 @@ export function StructureStudy({
                                 aria-label={"查看合约 " + c.occ_symbol}
                                 title={c.occ_symbol}
                                 className={
-                                  "h-8 w-full rounded px-1 text-right hover:bg-optic/10 " +
+                                  "h-8 w-full rounded-subtle px-1 text-right hover:bg-optic/10 " +
                                   (i ? "text-down" : "text-up")
                                 }
                                 onClick={() => {
@@ -229,8 +229,8 @@ export function StructureStudy({
               </div>
             </div>
           </div>
-          <details className="rounded-xl bg-rail px-3 py-2 leading-5 text-ink2">
-            <summary className="cursor-pointer text-ink1">估算口径与局限</summary>
+          <details className="rounded-subtle bg-rail px-3 py-1 leading-5 text-ink2">
+            <summary className="cursor-pointer py-1 font-semibold text-ink1">估算口径与局限</summary>
             <p>
               仅统计该到期日返回的合约。两侧持仓量最大的行权价为墙位，最大痛点按已知行权价中到期内在价值合计最小的位置计算。百分比相对快照正股价。
             </p>

@@ -83,7 +83,7 @@ export function PlanReminder({ plan }: { plan: Plan }) {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/45" />
-        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] w-[min(380px,96vw)] -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-2xl bg-panel p-4 text-xs leading-5 text-ink1 shadow-2xl">
+        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] w-[min(380px,96vw)] -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-card bg-panel p-4 text-xs leading-5 text-ink1 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">
             {plan.name} · {book.terms.scenarios[book.terms.primary].label}
           </Dialog.Title>

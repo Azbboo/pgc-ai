@@ -104,7 +104,7 @@ export function AtlasWorkspace() {
       .then((res) => {
         if (!alive) return;
         if (!Array.isArray(res?.active_track?.parts)) {
-          setLoadError("暂无可核对的产业图谱，请切换赛道或重试。");
+          setLoadError("暂无可核对的产业图谱。");
           return;
         }
         setPayload(res);
@@ -213,7 +213,7 @@ export function AtlasWorkspace() {
                 onSelectTrack={handleSelectTrack}
                 onOpenFactory={openFactoryModal}
               />
-              <Dialog.Close className="desk-button self-start rounded-md border border-hairline bg-panel" aria-label="关闭目录">
+              <Dialog.Close className="desk-button self-start rounded-subtle border border-hairline bg-panel" aria-label="关闭目录">
                 <X size={16} />
               </Dialog.Close>
             </Dialog.Content>
@@ -235,7 +235,7 @@ export function AtlasWorkspace() {
       {activeTrack && atlasOverlays?.tracks?.[activeTrack.track_key] && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px]">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 rounded bg-gold/20 px-1.5 py-0.5 text-[10px] font-bold text-gold">
+            <span className="shrink-0 rounded-subtle bg-gold/20 px-1.5 py-0.5 text-[10px] font-bold text-gold">
               当日催化 · {atlasOverlays.tracks[activeTrack.track_key].catalyst_count} 条
             </span>
             <span className="truncate font-medium text-ink1">
@@ -250,7 +250,7 @@ export function AtlasWorkspace() {
                 data-preview-symbol={pk.symbol}
                 data-stock-name={pk.name}
                 onClick={() => selectStock(pk.symbol, true)}
-                className="rounded border border-optic/40 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                className="rounded-subtle border border-optic/40 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
               >
                 [{pk.grade}] {pk.name}
               </button>
@@ -279,14 +279,14 @@ export function AtlasWorkspace() {
 
         {/* Center Panoramic Viewport + Right Stock Drawer */}
         {!activeTrack ? (
-          <div className="flex min-h-56 flex-1 items-center justify-center rounded-md border border-hairline bg-panel p-4 text-xs text-ink2">
+          <div className="flex min-h-56 flex-1 items-center justify-center rounded-subtle border border-hairline bg-panel p-4 text-xs text-ink2">
             {loadError ? (
-              <div className="max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-statusDanger">
+              <div className="max-w-md rounded-subtle border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-statusDanger">
                 <div className="font-semibold">{loadError}</div>
                 <button
                   type="button"
                   onClick={() => setRefreshTick((t) => t + 1)}
-                  className="mt-3 rounded-md border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                  className="mt-3 rounded-subtle border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                 >
                   重新加载
                 </button>
@@ -302,7 +302,7 @@ export function AtlasWorkspace() {
             }`}
           >
             {/* CENTER: Interactive Photorealistic 2.5D / Geo Map / Macro Causal Stage */}
-            <div className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto rounded-md border border-hairline bg-panel p-1.5">
+            <div className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto rounded-card border border-hairline bg-panel p-1.5">
               <AtlasMetrics
                 track={activeTrack}
                 day={payload?.trade_date}
@@ -355,7 +355,7 @@ export function AtlasWorkspace() {
                 {/* Floating Continuous Heatmap Color-Scale Legend */}
                 {trackKind === "hardware_3d" && (
                   <div
-                    className={`pointer-events-none absolute bottom-3 left-3 z-20 w-52 rounded-md border px-2.5 py-1.5 backdrop-blur-sm ${
+                    className={`pointer-events-none absolute bottom-3 left-3 z-20 w-52 rounded-subtle border px-2.5 py-1.5 backdrop-blur-sm ${
                       isDarkStage
                         ? "border-slate-700/80 bg-[#0A1324]/85 text-slate-200"
                         : "border-slate-300/80 bg-white/90 text-slate-700"

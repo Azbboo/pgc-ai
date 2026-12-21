@@ -31,7 +31,7 @@ function ReviewLesson({ initial, close }: { initial: Lesson; close: () => void }
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[132] bg-black/55 backdrop-blur-sm" />
       <Dialog.Content
-        className="pgc-pop-in fixed left-1/2 top-1/2 z-[133] grid max-h-[92dvh] w-[min(450px,94vw)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-3xl bg-panel p-5 text-xs leading-5 text-ink1 shadow-2xl"
+        className="pgc-pop-in fixed left-1/2 top-1/2 z-[133] grid max-h-[92dvh] w-[min(450px,94vw)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-card bg-panel p-5 text-xs leading-5 text-ink1 shadow-2xl"
         onPointerDownOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => {
           if (save.isPending) e.preventDefault();
@@ -51,12 +51,12 @@ function ReviewLesson({ initial, close }: { initial: Lesson; close: () => void }
         </div>
         <Dialog.Description className="text-ink2">
           {initial.automatic
-            ? "参谋案例按待核实推测保存。核实后可在「记忆与纪律」更正为本人陈述并逐条确认。"
+            ? "参谋案例先存为待核实推测。核实后可到「记忆与纪律」改为本人陈述，逐条确认。"
             : "只保存下方文字及适用范围。确认前不会用于研究或纪律提醒，原始复盘保持不变。"}
         </Dialog.Description>
         {saved ? (
           <>
-            <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-subtle p-3">
+            <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-subtle bg-subtle p-3">
               {content}
             </p>
             <div className="flex justify-end gap-3">
@@ -120,7 +120,7 @@ function ReviewLesson({ initial, close }: { initial: Lesson; close: () => void }
                 <span className="break-words">{initial.title}</span>
                 <textarea
                   aria-label="待保存的记忆"
-                  className="w-full rounded-xl bg-subtle p-3 text-sm leading-6 text-ink1"
+                  className="w-full rounded-subtle bg-subtle p-3 text-sm leading-6 text-ink1"
                   rows={5}
                   value={content}
                   onChange={(e) => setContent(e.target.value)}

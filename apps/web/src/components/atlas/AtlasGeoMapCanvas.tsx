@@ -129,7 +129,7 @@ export function AtlasGeoMapCanvas({
 
   return (
     <div
-      className={`relative flex h-full w-full flex-col overflow-hidden rounded-xl border border-hairline ${
+      className={`relative flex h-full w-full flex-col overflow-hidden rounded-subtle border border-hairline ${
         isDark
           ? "bg-[radial-gradient(ellipse_at_center,#101D34_0%,#070E1B_78%)]"
           : "bg-[radial-gradient(ellipse_at_center,#F8FBFF_0%,#EAF0F8_80%)]"
@@ -310,7 +310,7 @@ export function AtlasGeoMapCanvas({
                     x="10"
                     y="16.5"
                     fill={isDark ? "#F1F5F9" : "#0F172A"}
-                    fontSize="10.2"
+                    fontSize="11"
                     fontWeight="700"
                   >
                     {part.name.slice(0, 6)}
@@ -350,23 +350,23 @@ export function AtlasGeoMapCanvas({
                 borderColor: isSel ? st.hex : undefined,
                 opacity: isSel ? 1 : st.opacityDim,
               }}
-              className={`rounded-lg border px-2 py-1.5 text-left transition-colors ${
+              className={`rounded-subtle border px-2 py-1.5 text-left transition-colors ${
                 isSel ? "bg-subtle shadow-sm" : "border-hairline bg-rail/70 hover:bg-subtle/70"
               }`}
             >
               <div className="flex items-center justify-between gap-1">
                 <span
                   style={{ backgroundColor: st.hex }}
-                  className="font-mono-num rounded px-1 py-0.2 text-[9.5px] font-extrabold text-white"
+                  className="font-mono-num rounded-subtle px-1 py-0.2 text-[11px] font-extrabold text-white"
                 >
                   {part.code}
                 </span>
-                <span style={{ color: st.hex }} className="font-mono-num text-[10.5px] font-extrabold">
+                <span style={{ color: st.hex }} className="font-mono-num text-[11px] font-extrabold">
                   {colorMode === "today_pct" ? fmtPct(part.pct_chg) : st.metricTag}
                 </span>
               </div>
               <div className="mt-1 truncate text-[11px] font-bold text-ink1">{part.name}</div>
-              <div className="truncate text-[9.5px] text-ink2">{part.geo_region || part.causal_bridge}</div>
+              <div className="truncate text-[11px] text-ink2">{part.geo_region || part.causal_bridge}</div>
             </motion.button>
           );
         })}

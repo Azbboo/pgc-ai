@@ -85,7 +85,7 @@ export function AtlasMacroFlowCanvas({
                       {colorMode === "today_pct" ? fmtPct(part.pct_chg) : st.metricTag}
                     </b>
                   </div>
-                  <div className="font-mono-num mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-ink2">
+                  <div className="font-mono-num mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink2">
                     <span>5日 {fmtPct(part.cum_5d_pct)}</span>
                     {lag != null && (
                       <span>

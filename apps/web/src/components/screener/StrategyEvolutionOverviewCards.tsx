@@ -80,7 +80,7 @@ export function FocusedEmotionStrip({
 }) {
   return (
     <section className="panel-card rounded-[var(--desk-round)] border border-hairline bg-panel px-3 py-2">
-      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="font-semibold text-ink1">
           {strategyName} · 各情绪阶段实测适配（点选过滤下方账单）
         </span>
@@ -114,7 +114,7 @@ export function FocusedEmotionStrip({
               <div className="flex items-center justify-between text-[10px]">
                 <span className="font-semibold text-ink1">{cell.stage_label}</span>
                 {isToday && (
-                  <span className="rounded bg-gold px-1 text-[8.5px] font-bold text-[var(--gold-ink)]">
+                  <span className="rounded bg-gold px-1 text-[11px] font-bold text-[var(--gold-ink)]">
                     今日
                   </span>
                 )}
@@ -127,7 +127,7 @@ export function FocusedEmotionStrip({
                     {cell.avg_close_pct >= 0 ? "+" : ""}
                     {cell.avg_close_pct.toFixed(1)}%
                   </span>
-                  <span className="text-[9.5px] text-ink2">胜{cell.win_rate.toFixed(0)}%</span>
+                  <span className="text-[11px] text-ink2">胜{cell.win_rate.toFixed(0)}%</span>
                 </div>
               )}
             </button>

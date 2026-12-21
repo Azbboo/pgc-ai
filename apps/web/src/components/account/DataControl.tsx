@@ -20,11 +20,11 @@ export function DataControl({ owner, token }: { owner: string; token: string }) 
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideIdentity || s.hideSymbols || s.hideResearch);
   return (
     <div className="space-y-5 text-sm">
-      <section className="rounded-2xl bg-panel p-4 md:p-6">
+      <section className="rounded-card bg-panel p-4 md:p-6">
         <PrivacyControls />
       </section>
       {hidden ? (
-        <div className="rounded-2xl bg-panel p-5 text-xs leading-6 text-ink2">
+        <div className="rounded-subtle bg-panel p-5 text-xs leading-6 text-ink2">
           当前正在遮挡个人资料。需要导出完整明文时，先在私密环境关闭遮挡。
         </div>
       ) : (
@@ -99,7 +99,7 @@ function ExportForm({ owner, token }: { owner: string; token: string }) {
     }
   }
   return (
-    <section className="space-y-4 rounded-2xl bg-panel p-4 md:p-6">
+    <section className="space-y-4 rounded-card bg-panel p-4 md:p-6">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">导出个人资料</h2>
         <button
@@ -137,7 +137,7 @@ function ExportForm({ owner, token }: { owner: string; token: string }) {
           return (
             <div
               key={section.key}
-              className={"flex items-start gap-3 rounded-xl p-3 " + (active ? "bg-optic/10" : "bg-subtle")}
+              className={"flex items-start gap-3 rounded-subtle p-3 " + (active ? "bg-optic/10" : "bg-subtle")}
             >
               <input
                 type="checkbox"
@@ -167,7 +167,7 @@ function ExportForm({ owner, token }: { owner: string; token: string }) {
         })}
       </fieldset>
       {checking && (
-        <div className="space-y-2 rounded-xl bg-gold/10 p-3 text-xs leading-6">
+        <div className="space-y-2 rounded-subtle bg-gold/10 p-3 text-xs leading-6">
           <strong>本次包含 {chosen.map((s) => s.label).join("、")}</strong>
           <p>将下载一份未加密的本地文件，约 {count} 条。请确认设备和下载目录仅供本人使用。</p>
         </div>

@@ -173,7 +173,7 @@ function StatementEditor({
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/55" />
       <Dialog.Content
-        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(520px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl bg-panel text-xs leading-5 text-ink1 shadow-2xl"
+        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(520px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card bg-panel text-xs leading-5 text-ink1 shadow-2xl"
         onPointerDownOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => {
           if (busy) e.preventDefault();
@@ -208,7 +208,7 @@ function StatementEditor({
                   <button
                     key={k}
                     type="button"
-                    className="min-h-8 rounded-lg bg-subtle px-2 text-ink2 aria-pressed:bg-optic/15 aria-pressed:text-optic max-sm:min-h-10"
+                    className="min-h-8 rounded-subtle bg-subtle px-2 text-ink2 aria-pressed:bg-optic/15 aria-pressed:text-optic max-sm:min-h-10"
                     aria-pressed={mode === k}
                     onClick={() => {
                       if (mode !== k) clear(k);
@@ -225,7 +225,7 @@ function StatementEditor({
                     .slice()
                     .reverse()
                     .map((item) => (
-                      <div className="flex items-center gap-1 rounded-xl bg-subtle p-3" key={item.seq}>
+                      <div className="flex items-center gap-1 rounded-subtle bg-subtle p-3" key={item.seq}>
                         <PostingLine item={item} />
                         <button
                           type="button"

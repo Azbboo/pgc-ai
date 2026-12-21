@@ -99,7 +99,7 @@ function Statement({ owner, token }: { owner: string; token: string }) {
         <p role="status">正在核对额度…</p>
       ) : (
         <>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(190px,100%),1fr))] gap-3 rounded-xl bg-subtle px-4 py-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(190px,100%),1fr))] gap-3 rounded-subtle bg-subtle px-4 py-3">
             <WindowUsage title="本小时" value={data.hour} />
             <WindowUsage title="本日" value={data.day} />
             <div>
@@ -121,7 +121,7 @@ function Statement({ owner, token }: { owner: string; token: string }) {
           </div>
           <details>
             <summary className="cursor-pointer select-none text-optic">即时问答等其他任务的预计消耗</summary>
-            <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-x-5 gap-y-2 rounded-lg bg-subtle px-3 py-2">
+            <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-x-5 gap-y-2 rounded-subtle bg-subtle px-3 py-2">
               {data.prices.slice(3).map((price) => (
                 <p key={price.title} className="flex justify-between">
                   {price.title} <b className="font-mono-num text-ink1">{price.points} 点</b>
@@ -141,7 +141,7 @@ function Statement({ owner, token }: { owner: string; token: string }) {
                   {data.recent.map((entry, i) => (
                     <li
                       key={entry.when + i}
-                      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-subtle px-3 py-2"
+                      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-subtle bg-subtle px-3 py-2"
                     >
                       <span className="font-mono-num text-[11px]">{fmtDateStr(entry.when)}</span>
                       {entry.task ? (

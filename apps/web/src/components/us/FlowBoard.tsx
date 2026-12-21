@@ -14,7 +14,7 @@ import { FlowEvidence } from "./FlowEvidence";
 import { direction, groupFlows, groupingNames, type Grouping } from "./flowGroups";
 
 const classes =
-  "h-8 shrink-0 rounded-md px-2.5 text-ink2 hover:text-ink1 aria-pressed:bg-subtle aria-pressed:text-optic";
+  "h-8 shrink-0 rounded-subtle px-2.5 text-ink2 hover:text-ink1 aria-pressed:bg-subtle aria-pressed:text-optic";
 const options = ["全部来源", "快照估算", "逐笔汇总", "来源待核"] as const;
 
 export function FlowBoard({ rows, today, scope }: { rows: Event[]; today: string; scope: string }) {
@@ -48,8 +48,8 @@ export function FlowBoard({ rows, today, scope }: { rows: Event[]; today: string
   ) : null;
   return (
     <div className="flex h-full min-h-0 flex-col gap-1">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-hairline bg-panel px-2.5 py-1.5">
-        <div className="flex items-center rounded-[5px] border border-hairline bg-rail p-0.5" role="group" aria-label="异动聚合">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-subtle border border-hairline bg-panel px-2.5 py-1.5">
+        <div className="flex items-center rounded-subtle border border-hairline bg-rail p-0.5" role="group" aria-label="异动聚合">
           <button
             type="button"
             className={classes}
@@ -94,7 +94,7 @@ export function FlowBoard({ rows, today, scope }: { rows: Event[]; today: string
       <div className="flex min-h-0 flex-1 gap-1">
         <section
           ref={element}
-          className="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-hairline bg-panel p-2"
+          className="min-h-0 min-w-0 flex-1 overflow-auto rounded-subtle border border-hairline bg-panel p-2"
         >
           {!events.length ? (
             <div className="grid h-full place-content-center gap-3 text-center text-ink2">
@@ -127,9 +127,9 @@ export function FlowBoard({ rows, today, scope }: { rows: Event[]; today: string
                       {g.day} · {g.origin}
                     </span>
                   </span>
-                  <span className="order-last col-span-2 h-2 overflow-hidden rounded-[3px] bg-app sm:order-none sm:col-span-1">
+                  <span className="order-last col-span-2 h-2 overflow-hidden rounded-subtle bg-app sm:order-none sm:col-span-1">
                     <span
-                      className="flex h-full overflow-hidden rounded-[3px] bg-down/75"
+                      className="flex h-full overflow-hidden rounded-subtle bg-down/75"
                       style={{ width: (maximum > 0 ? (100 * g.premium) / maximum : 0) + "%" }}
                     >
                       <span
@@ -204,7 +204,7 @@ export function FlowBoard({ rows, today, scope }: { rows: Event[]; today: string
           )}
         </section>
         {evidence && !mobile && (
-          <aside className="hidden w-[330px] min-w-0 overflow-hidden rounded-md border border-hairline bg-panel lg:block">
+          <aside className="hidden w-[330px] min-w-0 overflow-hidden rounded-subtle border border-hairline bg-panel lg:block">
             {evidence}
           </aside>
         )}
@@ -220,7 +220,7 @@ export function FlowBoard({ rows, today, scope }: { rows: Event[]; today: string
           <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-sm" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="fixed inset-x-0 bottom-0 z-[71] mx-auto h-[86dvh] max-w-md rounded-t-md border-t border-line-strong bg-panel pb-[env(safe-area-inset-bottom)]"
+            className="fixed inset-x-0 bottom-0 z-[71] mx-auto h-[86dvh] max-w-md rounded-t-card border-t border-line-strong bg-panel pb-[env(safe-area-inset-bottom)]"
           >
             <Dialog.Title className="sr-only">核对异动证据</Dialog.Title>
             {evidence}

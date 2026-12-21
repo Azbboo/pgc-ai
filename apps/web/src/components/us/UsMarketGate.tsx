@@ -19,7 +19,7 @@ export function UsMarketGate() {
         </p>
         <button
           type="button"
-          className="mt-7 inline-flex h-11 items-center gap-2 rounded-lg bg-optic px-5 text-sm font-semibold text-[var(--control-ink)]"
+          className="mt-7 inline-flex h-11 items-center gap-2 rounded-subtle bg-optic px-5 text-sm font-semibold text-[var(--control-ink)]"
           onClick={() => {
             setMarketMode("CN_A");
             router.replace("/");

@@ -14,12 +14,12 @@ import { stamp } from "./proposalDisplay";
 import { checkProfile, differences, profileForm, tiers, type ProfileForm } from "./profileChanges";
 
 const targets = [
-  ["sync_watchlist", "自选 · 精选", "只自动清理本组到期的自动记录，手动分组保留。"],
-  ["sync_research_pool", "待买预案 · 待核对", "只加入候选，比例为零。下次盘后同步时，未保留的旧候选归档。"],
-  ["sync_review_plan", "盘后复盘 · 明日备选", "在公开备选中标记同步记录，五格计划保持原样。"],
+  ["sync_watchlist", "自选 · 精选", "仅清理本组到期的同步记录，保留手动分组。"],
+  ["sync_research_pool", "待买预案 · 待核对", "候选仓位为零，下次盘后同步归档未保留的旧候选。"],
+  ["sync_review_plan", "盘后复盘 · 明日备选", "仅标记公开备选，五格计划不变。"],
 ] as const;
 const action =
-  "inline-flex min-h-10 items-center justify-center gap-1 rounded-xl bg-optic px-4 font-semibold disabled:opacity-45";
+  "inline-flex min-h-10 items-center justify-center gap-1 rounded-subtle bg-optic px-4 font-semibold disabled:opacity-45";
 
 type Pending = { revision: number; form: ProfileForm };
 function Changes({ rows }: { rows: ReturnType<typeof differences> }) {
@@ -136,17 +136,17 @@ export function AdvisorProfile() {
       <fieldset
         hidden={preview && !stale}
         disabled={saving || (preview && !stale)}
-        className="space-y-3 rounded-2xl bg-panel p-4"
+        className="space-y-3 rounded-card bg-panel p-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>资金规模</span>
-          <div role="group" aria-label="资金规模" className="flex rounded-xl bg-subtle p-1">
+          <div role="group" aria-label="资金规模" className="flex rounded-subtle bg-subtle p-1">
             {tiers.map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={id === form.capital_tier}
-                className="desk-button !rounded-lg !px-3"
+                className="desk-button !rounded-subtle !px-3"
                 onClick={() => update({ capital_tier: id })}
               >
                 {label}
@@ -160,7 +160,7 @@ export function AdvisorProfile() {
             <input
               inputMode="decimal"
               aria-label="单只仓位上限"
-              className="font-mono-num h-10 w-24 rounded-xl bg-subtle px-3 text-right text-base text-optic outline-optic"
+              className="font-mono-num h-10 w-24 rounded-subtle bg-subtle px-3 text-right text-base text-optic outline-optic"
               value={form.max_single_pos_pct}
               maxLength={5}
               onChange={(e) => update({ max_single_pos_pct: e.target.value })}
@@ -175,7 +175,7 @@ export function AdvisorProfile() {
       <fieldset
         hidden={preview && !stale}
         disabled={saving || (preview && !stale)}
-        className="space-y-2 rounded-2xl bg-panel p-4"
+        className="space-y-2 rounded-card bg-panel p-4"
       >
         <label className="flex cursor-pointer items-center gap-2 py-1 font-semibold">
           <ShieldCheck size={16} className="text-optic" />
@@ -191,7 +191,7 @@ export function AdvisorProfile() {
         <p className="text-ink2">仅接收授权后完成的公开盘后研判，限重点候选。可随时关闭，已有记录保留。</p>
         {form.auto_sync_enabled &&
           targets.map(([field, label, help]) => (
-            <div key={field} className="rounded-xl bg-subtle/65 p-3">
+            <div key={field} className="rounded-subtle bg-subtle/65 p-3">
               <label className="flex cursor-pointer items-start gap-2.5">
                 <input
                   type="checkbox"
@@ -226,7 +226,7 @@ export function AdvisorProfile() {
         </p>
       </fieldset>
       {stale ? (
-        <div className="space-y-2 rounded-2xl bg-gold/10 p-3">
+        <div className="space-y-2 rounded-subtle bg-gold/10 p-3">
           <p role="alert" className="text-gold">
             其他页面已保存新设置。你的草稿仍在，以下是与最新设置的区别。
           </p>
@@ -249,7 +249,7 @@ export function AdvisorProfile() {
           )}
         </div>
       ) : (
-        <div className="space-y-2 rounded-2xl bg-panel p-4 shadow-md">
+        <div className="space-y-2 rounded-card bg-panel p-4 shadow-md">
           {preview && (
             <>
               <h3 className="text-sm font-semibold">核对本次变更</h3>
@@ -298,7 +298,7 @@ export function AdvisorProfile() {
           </div>
         </div>
       )}
-      <details className="rounded-2xl bg-panel p-4">
+      <details className="rounded-card bg-panel p-4">
         <summary className="cursor-pointer">
           <History size={15} className="mr-2 inline text-optic" />
           变更记录 · {history.data?.length ?? 0}
@@ -310,7 +310,7 @@ export function AdvisorProfile() {
           </button>
         ) : (
           history.data?.map((entry) => (
-            <div key={entry.revision} className="mt-2 rounded-xl bg-subtle/60 p-3">
+            <div key={entry.revision} className="mt-2 rounded-subtle bg-subtle/60 p-3">
               <time className="font-mono-num text-ink2">
                 {stamp(entry.at)} · 第 {entry.revision} 次
               </time>

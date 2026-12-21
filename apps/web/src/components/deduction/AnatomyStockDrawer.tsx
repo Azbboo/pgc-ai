@@ -70,8 +70,8 @@ export function AnatomyStockDrawer({
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h4 className="truncate text-[13.5px] font-extrabold text-ink1">{part.name}</h4>
-                <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[9.5px] font-semibold text-ink2">
+                <h4 className="truncate text-[14px] font-extrabold text-ink1">{part.name}</h4>
+                <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[11px] font-semibold text-ink2">
                   {part.tier_label}
                 </span>
               </div>
@@ -93,7 +93,7 @@ export function AnatomyStockDrawer({
         {/* 4 Compact Real-Time Metrics */}
         <div className="font-mono-num mt-2.5 grid grid-cols-4 gap-1.5 text-center">
           <div className="rounded-lg bg-subtle/70 px-1 py-2">
-            <div className="text-[9.5px] text-ink2">当日均值</div>
+            <div className="text-[11px] text-ink2">当日均值</div>
             <div
               className={`mt-0.5 text-[12px] font-extrabold ${
                 part.pct_chg == null || part.pct_chg === 0 ? "text-ink2" : part.pct_chg > 0 ? "text-up" : "text-down"
@@ -103,7 +103,7 @@ export function AnatomyStockDrawer({
             </div>
           </div>
           <div className="rounded-lg bg-subtle/70 px-1 py-2">
-            <div className="text-[9.5px] text-ink2">近 5 日</div>
+            <div className="text-[11px] text-ink2">近 5 日</div>
             <div
               className={`mt-0.5 text-[12px] font-bold ${
                 part.cum_5d_pct == null || part.cum_5d_pct === 0 ? "text-ink2" : part.cum_5d_pct > 0 ? "text-up" : "text-down"
@@ -113,9 +113,9 @@ export function AnatomyStockDrawer({
             </div>
           </div>
           <div className="rounded-lg bg-subtle/70 px-1 py-2">
-            <div className="text-[9.5px] text-ink2">差距 · 百分点</div>
+            <div className="text-[11px] text-ink2">差距 · 百分点</div>
             <div
-              className={`mt-0.5 text-[11.5px] font-bold ${
+              className={`mt-0.5 text-[12px] font-bold ${
                 lag5 == null ? "text-ink2" : lag5 >= 1.5 ? "text-optic" : lag5 <= -1.5 ? "text-up" : "text-ink1"
               }`}
             >
@@ -123,7 +123,7 @@ export function AnatomyStockDrawer({
             </div>
           </div>
           <div className="rounded-lg bg-subtle/70 px-1 py-2">
-            <div className="text-[9.5px] text-ink2">近 20 日</div>
+            <div className="text-[11px] text-ink2">近 20 日</div>
             <div
               className={`mt-0.5 text-[12px] font-bold ${
                 part.cum_20d_pct == null || part.cum_20d_pct === 0 ? "text-ink2" : part.cum_20d_pct > 0 ? "text-up" : "text-down"
@@ -134,11 +134,11 @@ export function AnatomyStockDrawer({
           </div>
         </div>
 
-        <p className="mt-2 text-[10.5px] leading-relaxed text-ink2">{part.description}</p>
+        <p className="mt-2 text-[11px] leading-relaxed text-ink2">{part.description}</p>
       </div>
 
       {/* Sub-header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-3 pt-3 pb-1 text-[10.5px]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-3 pt-3 pb-1 text-[11px]">
         <span className="flex items-center gap-1 font-bold text-ink1">
           <ShieldCheck className="h-3.5 w-3.5 text-optic" />
           成分 {part.stock_count}/{part.universe_count} · 5日 {part.sample_5d} · 20日 {part.sample_20d}
@@ -177,7 +177,7 @@ export function AnatomyStockDrawer({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span
-                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${stockRoleClass(
+                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold ${stockRoleClass(
                         stk.role_type
                       )}`}
                     >
@@ -188,7 +188,7 @@ export function AnatomyStockDrawer({
                     </span>
                     <span className="font-mono-num shrink-0 text-[10px] text-ink2">{stk.code}</span>
                     {stk.boards >= 1 && (
-                      <span className="font-mono-num shrink-0 rounded bg-up/15 px-1 py-0.5 text-[9.5px] font-bold text-up">
+                      <span className="font-mono-num shrink-0 rounded bg-up/15 px-1 py-0.5 text-[11px] font-bold text-up">
                         {stk.boards}板
                       </span>
                     )}
@@ -213,7 +213,7 @@ export function AnatomyStockDrawer({
                   </button>
                 </div>
 
-                <div className="font-mono-num mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px]">
+                <div className="font-mono-num mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]">
                   <span
                     className={safeNum(stk.pct_chg) >= 0 ? "font-bold text-up" : "font-bold text-down"}
                   >
@@ -237,7 +237,7 @@ export function AnatomyStockDrawer({
                   <span className="text-ink2">额 {stk.amount_yi == null ? "—" : stk.amount_yi.toFixed(1) + "亿"}</span>
                 </div>
 
-                <div title={stk.reason} className="mt-1 flex items-start gap-1 text-[10.5px] leading-relaxed text-ink2">
+                <div title={stk.reason} className="mt-1 flex items-start gap-1 text-[11px] leading-relaxed text-ink2">
                   <TrendingUp className="mt-0.5 h-2.5 w-2.5 shrink-0 opacity-70" />
                   <span>{stk.reason}</span>
                 </div>
@@ -248,7 +248,7 @@ export function AnatomyStockDrawer({
       </div>
 
       {/* Transparent Disclaimer Footer */}
-      <div className="flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[9.5px] text-ink2">
+      <div className="flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[11px] text-ink2">
         <Info className="h-3 w-3 shrink-0 opacity-75" />
         <details className="min-w-0"><summary className="cursor-pointer">样本与估算说明</summary><p className="pt-1 leading-relaxed">{disclaimer}</p></details>
       </div>

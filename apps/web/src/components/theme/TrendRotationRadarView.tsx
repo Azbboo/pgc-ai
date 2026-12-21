@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import { Compass, Filter, FolderPlus, RefreshCw, Search, TrendingUp } from "lucide-react";
@@ -122,7 +123,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
               onClick={loadBoard}
               disabled={loading}
               title="刷新趋势轮动"
-              className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1"
+              className="rounded-subtle p-1 text-ink2 hover:bg-subtle hover:text-ink1"
             >
               <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin text-optic" : ""}`} />
             </button>
@@ -141,7 +142,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                 key={st}
                 type="button"
                 onClick={() => setStageFilter(st)}
-                className={`rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
+                className={`rounded-subtle border px-1.5 py-0.5 text-[10px] transition-colors ${
                   stageFilter === st
                     ? "border-optic/60 bg-optic/15 font-semibold text-optic"
                     : "border-hairline text-ink2 hover:text-ink1"
@@ -160,7 +161,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
                 placeholder="筛选大消费/百货/红利…"
-                className="w-full rounded border border-hairline bg-panel py-1 pl-6 pr-2 text-[11px] text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none"
+                className="w-full rounded-subtle border border-hairline bg-panel py-1 pl-6 pr-2 text-[11px] text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
               />
             </div>
             <PrecisionSelect<SectorResonanceSortKey>
@@ -193,7 +194,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                     <span className="font-mono-num text-[10px] text-ink2">#{sec.rank_today}</span>
                     <span className="truncate text-xs font-semibold text-ink1">{sec.sector_name}</span>
                     <span
-                      className={`shrink-0 rounded border px-1 py-0.2 text-[9.5px] font-semibold ${stageBadgeCls(sec.lifecycle_stage)}`}
+                      className={`shrink-0 rounded-subtle border px-1 py-0.2 text-[11px] font-semibold ${stageBadgeCls(sec.lifecycle_stage)}`}
                     >
                       {sec.lifecycle_label}
                     </span>
@@ -214,7 +215,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
             );
           })}
           {!loading && (board?.sectors.length ?? 0) === 0 && (
-            <div className="px-4 py-8 text-center text-xs text-ink2">当前筛选条件下暂无板块</div>
+            <EmptyState title="暂无符合条件的板块" />
           )}
         </div>
       </aside>
@@ -229,11 +230,11 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                   <Compass className="h-4 w-4 text-gold" />
                   <h2 className="text-sm font-bold text-ink1">{selectedSector.sector_name}</h2>
                   <span
-                    className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${stageBadgeCls(selectedSector.lifecycle_stage)}`}
+                    className={`rounded-subtle border px-2 py-0.5 text-[11px] font-semibold ${stageBadgeCls(selectedSector.lifecycle_stage)}`}
                   >
                     {selectedSector.lifecycle_label}
                   </span>
-                  <span className="font-mono-num rounded bg-optic/15 px-2 py-0.5 text-[11px] font-bold text-optic">
+                  <span className="font-mono-num rounded-subtle bg-optic/15 px-2 py-0.5 text-[11px] font-bold text-optic">
                     四维共振 {selectedSector.resonance_score.toFixed(1)} 分
                   </span>
                   {selectedSector.rank_delta_3d !== 0 && (
@@ -253,7 +254,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                       `/screener?sector=${encodeURIComponent(selectedSector.sector_code)}&level=${selectedSector.level}`
                     )
                   }
-                  className="flex items-center gap-1 rounded border border-optic/50 bg-optic/15 px-2.5 py-1 text-[11px] font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
+                  className="flex items-center gap-1 rounded-subtle border border-optic/50 bg-optic/15 px-2.5 py-1 text-[11px] font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
                 >
                   <Filter className="h-3 w-3" />
                   板块一键下钻选股
@@ -263,37 +264,37 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
               <p className="text-xs text-ink2">{selectedSector.reason_brief}</p>
 
               <div className="font-mono-num grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4 lg:grid-cols-6">
-                <div className="rounded border border-hairline bg-subtle/40 px-2.5 py-1.5">
+                <div className="rounded-subtle border border-hairline bg-subtle/40 px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">广度红盘率</div>
                   <div className={`text-xs font-bold ${selectedSector.red_ratio_pct >= 60 ? "text-up" : "text-ink1"}`}>
                     {selectedSector.red_ratio_pct.toFixed(1)}% ({selectedSector.adv_count}/{selectedSector.member_count})
                   </div>
                 </div>
-                <div className="rounded border border-hairline bg-subtle/40 px-2.5 py-1.5">
+                <div className="rounded-subtle border border-hairline bg-subtle/40 px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">当日 / 5日超额</div>
                   <div className={`text-xs font-bold ${selectedSector.rs_5d_pct >= 0 ? "text-up" : "text-down"}`}>
                     {fmtPct(selectedSector.rs_1d_pct)} / {fmtPct(selectedSector.rs_5d_pct)}
                   </div>
                 </div>
-                <div className="rounded border border-hairline bg-subtle/40 px-2.5 py-1.5">
+                <div className="rounded-subtle border border-hairline bg-subtle/40 px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">5日量比 / 成交</div>
                   <div className="text-xs font-bold text-gold">
                     {selectedSector.vol_ratio_5d.toFixed(2)}x · {selectedSector.amount_yi.toFixed(0)}亿
                   </div>
                 </div>
-                <div className="rounded border border-hairline bg-subtle/40 px-2.5 py-1.5">
+                <div className="rounded-subtle border border-hairline bg-subtle/40 px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">涨停 / 跨子行业</div>
                   <div className="text-xs font-bold text-up">
                     {selectedSector.zt_cnt}家 / {selectedSector.zt_sub_industries}方向
                   </div>
                 </div>
-                <div className="rounded border border-hairline bg-subtle/40 px-2.5 py-1.5">
+                <div className="rounded-subtle border border-hairline bg-subtle/40 px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">均线趋势站位</div>
                   <div className="text-xs font-bold text-ink1">
                     {selectedSector.above_ma10 ? "站上10日线" : "10日线下"} · {selectedSector.above_ma20 ? "20日上" : "20日下"}
                   </div>
                 </div>
-                <div className="rounded border border-hairline bg-subtle/40 px-2.5 py-1.5">
+                <div className="rounded-subtle border border-hairline bg-subtle/40 px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">5日基金流 / 催化</div>
                   <div className="text-xs font-bold text-optic">
                     {selectedSector.etf_net_5d_yi >= 0 ? "+" : ""}
@@ -311,7 +312,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                 </span>
                 {loadingMembers && <span className="text-[11px] text-ink2">加载成分中…</span>}
               </div>
-              <div className="overflow-x-auto rounded-md border border-hairline bg-panel">
+              <div className="overflow-x-auto rounded-card border border-hairline bg-panel">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-hairline bg-subtle/50 text-[11px] text-ink2">
                     <tr>
@@ -346,12 +347,12 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                             <span className="font-semibold text-ink1">{m.name}</span>
                             <span className="font-mono-num text-[10px] text-ink2">{m.code}</span>
                             {m.boards > 0 && (
-                              <span className="font-mono-num rounded bg-up/15 px-1 text-[10px] font-bold text-up">
+                              <span className="font-mono-num rounded-subtle bg-up/15 px-1 text-[10px] font-bold text-up">
                                 {m.boards}板
                               </span>
                             )}
                             {m.industry && (
-                              <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+                              <span className="rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
                                 {m.industry}
                               </span>
                             )}
@@ -377,7 +378,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                               e.stopPropagation();
                               onQuickPool(m.symbol, m.name);
                             }}
-                            className="ml-1 inline-flex items-center gap-0.5 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
+                            className="ml-1 inline-flex items-center gap-0.5 rounded-subtle border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                           >
                             <FolderPlus className="h-3 w-3" />
                             入池
@@ -392,7 +393,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
           </>
         ) : (
           <div className="flex flex-1 items-center justify-center text-xs text-ink2">
-            请选择左侧板块查看四维共振详情与核心成分股
+            <EmptyState title="暂无板块共振详情" />
           </div>
         )}
       </section>

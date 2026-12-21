@@ -35,7 +35,7 @@ export function LadderStockTile({
   const busy = pendingSymbol === symbol;
   return (
     <div
-      className={`group flex min-w-0 max-w-full items-center gap-1 rounded-[4px] border border-hairline border-l-2 pr-1 transition-colors hover:border-optic/60 hover:bg-subtle/70 ${
+      className={`group flex min-w-0 max-w-full items-center gap-1 rounded-subtle border border-hairline border-l-2 pr-1 transition-colors hover:border-optic/60 hover:bg-subtle/70 ${
         detail ? "bg-app/70" : "bg-app/75"
       } ${driverEdge(stock.drv_class)}`}
       onContextMenu={(e) => onContextMenuStock(e, symbol, name)}
@@ -69,7 +69,7 @@ export function LadderStockTile({
             aria-label="战术推演"
             disabled={busy}
             onClick={() => onTactical(symbol)}
-            className="grid size-7 place-items-center rounded text-optic hover:bg-optic/10"
+            className="grid size-7 place-items-center rounded-subtle text-optic hover:bg-optic/10"
           >
             {busy ? <LoaderCircle size={14} className="motion-safe:animate-spin" /> : <Crosshair size={14} />}
           </button>
@@ -79,7 +79,7 @@ export function LadderStockTile({
           title={`${name} · 加入待买预案`}
           aria-label="加入待买预案"
           onClick={(e) => onQuickBattlePlan(e, symbol, name)}
-          className="flex h-7 min-w-7 items-center justify-center gap-1 rounded px-1 text-[10px] hover:bg-optic/10 hover:text-optic"
+          className="flex h-7 min-w-7 items-center justify-center gap-1 rounded-subtle px-1 text-[10px] hover:bg-optic/10 hover:text-optic"
         >
           <FolderPlus size={14} />
           {detail && "+预案"}

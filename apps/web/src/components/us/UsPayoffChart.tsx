@@ -259,7 +259,7 @@ export function UsPayoffChart({ simResult, dteOffset, loading = false, onRetry }
           {onRetry ? (
             <div className="text-center">
               <p>暂时无法计算盈亏曲线</p>
-              <button type="button" onClick={onRetry} className="mt-2 rounded-md bg-optic/10 px-3 py-2 text-optic">
+              <button type="button" onClick={onRetry} className="mt-2 rounded-subtle bg-optic/10 px-3 py-2 text-optic">
                 重新计算
               </button>
             </div>

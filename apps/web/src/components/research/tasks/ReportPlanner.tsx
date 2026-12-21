@@ -41,7 +41,7 @@ export function ReportPlanner({ report }: { report: Report }) {
         <ListChecks size={15} /> {expanded ? "收起预案" : "用这版报告拟定预案"}
       </button>
       {expanded && (
-        <div className="grid gap-2 rounded-xl bg-subtle p-3 text-xs leading-5">
+        <div className="grid gap-2 rounded-subtle bg-subtle p-3 text-xs leading-5">
           {plans.isError || study.isError ? (
             <button
               className="text-gold"

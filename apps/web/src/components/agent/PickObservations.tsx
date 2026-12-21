@@ -22,7 +22,7 @@ export function PickObservations({
     [pick, quotes.data, verdict?.run_kind]
   );
   if (!reading || reading.days.length < 2) {
-    if (quotes.isFetching) return <div className="h-3 rounded-sm bg-subtle" aria-hidden />;
+    if (quotes.isFetching) return <div className="h-3 rounded-subtle bg-subtle" aria-hidden />;
     if (!quotes.isError) return null;
     return (
       <button type="button" className="desk-button" onClick={() => void quotes.refetch()}>
@@ -48,7 +48,7 @@ export function PickObservations({
 export function PickSources({ verdict }: { verdict: StockAgentVerdictPayload | null }) {
   if (!verdict?.catalyst) return null;
   return (
-    <section className="space-y-2 rounded-2xl bg-panel p-4 text-xs text-ink2">
+    <section className="space-y-2 rounded-card bg-panel p-4 text-xs text-ink2">
       <h3 className="flex flex-wrap items-center gap-1.5 text-ink1">
         <FileSearch className="text-optic" size={15} />
         当时可查的资料
@@ -57,7 +57,7 @@ export function PickSources({ verdict }: { verdict: StockAgentVerdictPayload | n
       {verdict.evidence_items.map((item) => {
         const title = formatIntelText(item.title);
         return (
-          <article key={item.item_id} className="space-y-1 rounded-xl bg-subtle/70 px-3 py-2.5">
+          <article key={item.item_id} className="space-y-1 rounded-card bg-subtle/70 px-3 py-2.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               {item.source_name}
               <time className="font-mono-num">

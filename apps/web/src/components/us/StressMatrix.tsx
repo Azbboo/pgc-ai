@@ -73,13 +73,13 @@ export function StressMatrix({ report }: { report: ApiStressResponse }) {
             key={k}
             onClick={() => setMetric(k)}
             aria-pressed={k === metric}
-            className="rounded-lg px-2 py-1.5 text-ink2 aria-pressed:bg-optic/10 aria-pressed:text-optic"
+            className="rounded-subtle px-2 py-1.5 text-ink2 aria-pressed:bg-optic/10 aria-pressed:text-optic"
           >
             {k === "pnl" ? fields[k] : <OptionTermTooltip term={fields[k]} />}
           </button>
         ))}
       </div>
-      <div className="overflow-auto rounded-2xl bg-rail p-1">
+      <div className="overflow-auto rounded-subtle bg-rail p-1">
         <table className="font-mono-num w-full border-separate border-spacing-0 text-right max-sm:text-[11px] max-sm:[&_td]:!px-1 max-sm:[&_th]:!px-1 [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2">
           <thead>
             <tr>

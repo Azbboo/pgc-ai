@@ -78,7 +78,7 @@ export function SectorMinutes({
                 key={row.code}
                 onClick={() => jump?.(row.code)}
                 aria-pressed={row.code === selected}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-subtle/60 px-2.5 py-2 text-xs hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:font-semibold"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-subtle bg-subtle/60 px-2.5 py-2 text-xs hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:font-semibold"
               >
                 <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: row.color }} />
                 {row.name}
@@ -120,7 +120,7 @@ export function SectorMinutes({
         <button
           type="button"
           onClick={() => setFilters({ horizon: 20 })}
-          className="rounded-xl bg-optic/10 px-3 py-2 text-xs text-optic"
+          className="rounded-subtle bg-optic/10 px-3 py-2 text-xs text-optic"
         >
           查看近 20 日走势与资金
         </button>

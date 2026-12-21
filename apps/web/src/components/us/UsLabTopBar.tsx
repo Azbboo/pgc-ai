@@ -51,7 +51,7 @@ export function UsLabTopBar({
   onBackToOptions,
 }: UsLabTopBarProps) {
   return (
-    <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-3 py-1 [&_button]:h-8">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 rounded-subtle border border-hairline bg-panel px-3 py-1 [&_button]:h-8">
       <div className="flex flex-wrap items-center gap-2">
         <Activity className="h-[18px] w-[18px] text-optic" />
         <h1 className="sr-only">策略沙盘</h1>
@@ -70,7 +70,7 @@ export function UsLabTopBar({
         ) : (
           <label className="inline-flex items-center gap-2 text-gold">
             假设价格
-            <span className="font-mono-num flex h-8 items-center rounded-[4px] border border-hairline bg-rail px-2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
+            <span className="font-mono-num flex h-8 items-center rounded-subtle border border-hairline bg-rail px-2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
               $
               <LabNumber
                 key={underlying}
@@ -116,7 +116,7 @@ export function UsLabTopBar({
           type="button"
           onClick={onOpenSaveTemplate}
           disabled={!legsCount}
-          className="inline-flex items-center gap-1 rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 hover:border-optic"
+          className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-rail px-2 py-1 text-xs text-ink1 hover:border-optic"
         >
           <BookmarkPlus className="h-3 w-3 text-optic" />
           保存模板
@@ -126,7 +126,7 @@ export function UsLabTopBar({
             type="button"
             onClick={onOpenDeleteTemplate}
             title="删除选中模板"
-            className="rounded-[4px] border border-hairline bg-rail p-1 text-ink2 hover:border-up hover:text-up"
+            className="rounded-subtle border border-hairline bg-rail p-1 text-ink2 hover:border-up hover:text-up"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -135,7 +135,7 @@ export function UsLabTopBar({
           type="button"
           disabled={recordingBusy || legsCount === 0}
           onClick={onRecordToLedger}
-          className="inline-flex items-center gap-1 rounded-[5px] bg-optic px-2.5 py-1 text-xs font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded-subtle bg-optic px-2.5 py-1 text-xs font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
         >
           <BookPlus className="h-3.5 w-3.5" />
           {recordingBusy ? "记账中..." : "记入模拟账本"}
@@ -143,7 +143,7 @@ export function UsLabTopBar({
         <Link
           href="/us/options"
           onClick={onBackToOptions}
-          className="inline-flex h-8 items-center gap-1 rounded-[5px] px-2 text-xs text-ink2 hover:bg-subtle hover:text-ink1"
+          className="inline-flex h-8 items-center gap-1 rounded-subtle px-2 text-xs text-ink2 hover:bg-subtle hover:text-ink1"
         >
           <ArrowLeft className="h-3 w-3" />
           期权看盘

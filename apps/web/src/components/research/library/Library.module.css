@@ -19,7 +19,7 @@
   min-height: 0;
   min-width: 0;
   padding: 14px;
-  border-radius: 16px;
+  border-radius: var(--subtle-radius);
   background: var(--bg-panel);
   overflow-y: auto;
   overflow-wrap: anywhere;
@@ -38,7 +38,7 @@
   background:var(--bg-subtle);
   padding:8px 10px;
   min-width:0;
-  border-radius:9px;
+  border-radius:var(--subtle-radius);
   font-size:13px;
   outline:none;
   width:100%;
@@ -52,7 +52,7 @@
 .space button:disabled { opacity:.5;cursor:default; }
 .space select { max-width:100%; }
 .primary {
-  border-radius:10px;
+  border-radius:var(--subtle-radius);
   min-height:34px;
   display:inline-flex;
   justify-content:center;
@@ -71,7 +71,7 @@
   width:100%;
   min-width:0;
   gap:4px;
-  border-radius:12px;
+  border-radius:var(--subtle-radius);
   color:var(--ink-2);
 }
 .line:hover { background:var(--bg-subtle); }
@@ -90,7 +90,7 @@
 .body { display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.1fr);gap:16px; }
 .blank { margin:auto;display:grid;gap:18px;max-width:490px;padding:clamp(30px,9vh,110px) 12px; }
 .ill { display:flex;align-items:center;height:84px;padding-left:15px; }
-.ill svg { border-radius:18px;background:var(--bg-subtle);padding:15px;transform:rotate(-12deg);color:var(--optic); }
+.ill svg { border-radius:var(--card-radius);background:var(--bg-subtle);padding:15px;transform:rotate(-12deg);color:var(--optic); }
 .ill svg+svg { margin-left:-12px;transform:translateY(-6px) rotate(8deg);background:var(--control-selected); }
 @media (max-width:1260px) {
   .body { grid-template-columns:minmax(0,1fr); }

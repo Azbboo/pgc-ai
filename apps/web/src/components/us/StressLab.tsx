@@ -14,7 +14,7 @@ import { StressMatrix } from "./StressMatrix";
 
 type Inputs = ApiStressRequest;
 const base =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[5px] px-2.5 font-medium disabled:opacity-45";
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-subtle px-2.5 font-medium disabled:opacity-45";
 const muted = base + " bg-subtle text-ink2 hover:text-ink1";
 
 function download(a: Inputs) {
@@ -167,7 +167,7 @@ export function StressLab(props: ComparisonProps) {
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/60 backdrop-blur-sm" />
           {input && original && (
-            <Dialog.Content className="fixed left-1/2 top-1/2 z-[76] flex max-h-[92dvh] w-[96vw] max-w-[1260px] -translate-x-1/2 -translate-y-1/2 flex-col rounded-3xl bg-panel p-4 text-xs shadow-2xl md:p-5">
+            <Dialog.Content className="fixed left-1/2 top-1/2 z-[76] flex max-h-[92dvh] w-[96vw] max-w-[1260px] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card bg-panel p-4 text-xs shadow-2xl md:p-5">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                 <Dialog.Title className="flex items-center gap-2 text-base font-semibold">
                   <Columns3 size={17} className="text-optic" /> {input.underlying} · 压力测试
@@ -190,7 +190,7 @@ export function StressLab(props: ComparisonProps) {
                 <div className="min-w-0">
                   <div className="mb-4 space-y-1">
                     {input.candidates.map((c, i) => (
-                      <div className="flex items-start rounded-[6px] bg-rail px-2 py-1.5" key={c.name}>
+                      <div className="flex items-start rounded-subtle bg-rail px-2 py-1.5" key={c.name}>
                         <details className="min-w-0 flex-1">
                           <summary className="cursor-pointer py-1">
                             <b>{c.name}</b>
@@ -200,7 +200,7 @@ export function StressLab(props: ComparisonProps) {
                             )}
                           </summary>
                           {c.legs.map((l, j) => (
-                            <div key={j} className="font-mono-num my-1 break-all rounded-[6px] bg-panel p-2">
+                            <div key={j} className="font-mono-num my-1 break-all rounded-subtle bg-panel p-2">
                               <span className={l.side === "BUY" ? "text-up" : "text-down"}>
                                 {l.side === "BUY" ? "买" : "卖"} {l.contracts}
                               </span>{" "}
@@ -233,7 +233,7 @@ export function StressLab(props: ComparisonProps) {
                 ) : (
                   <div
                     role="status"
-                    className="flex min-h-36 items-center justify-center gap-3 rounded-[6px] bg-rail text-ink2"
+                    className="flex min-h-36 items-center justify-center gap-3 rounded-subtle bg-rail text-ink2"
                   >
                     {error || "正在计算，请确认所有输入已填完"}
                     {error && (

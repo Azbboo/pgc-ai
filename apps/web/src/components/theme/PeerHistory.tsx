@@ -109,7 +109,7 @@ function Overlay({ data, stocks, stamp }: Pick<Props, "stocks" | "stamp"> & { da
           return (
             <button
               type="button"
-              className="flex min-h-8 items-center gap-2 rounded-xl bg-panel px-2 text-xs aria-pressed:bg-optic/10"
+              className="flex min-h-8 items-center gap-2 rounded-subtle bg-panel px-2 text-xs aria-pressed:bg-optic/10"
               key={r.code}
               aria-pressed={focus === r.code}
               onClick={() => setFocus(r.code)}
@@ -149,7 +149,7 @@ function Overlay({ data, stocks, stamp }: Pick<Props, "stocks" | "stamp"> & { da
                 key={t}
                 type="button"
                 onClick={() => move(t)}
-                className="font-mono-num min-h-8 rounded-lg px-2 text-ink2 hover:bg-panel aria-pressed:bg-panel aria-pressed:text-ink1"
+                className="font-mono-num min-h-8 rounded-subtle px-2 text-ink2 hover:bg-panel aria-pressed:bg-panel aria-pressed:text-ink1"
                 aria-label={
                   t + (mark === "news" ? " 公开消息" : mark === "shift" ? " 核心变化" : " 公开消息和核心变化")
                 }
@@ -177,7 +177,7 @@ function Overlay({ data, stocks, stamp }: Pick<Props, "stocks" | "stamp"> & { da
                 <p className="text-ink2">截至当日收盘，所选个股暂无可核对的新增消息。</p>
               )}
               {active.bulletins?.map((story, i) => (
-                <article className="rounded-xl bg-panel p-2" key={i}>
+                <article className="rounded-card bg-panel p-2" key={i}>
                   <b className="text-gold">
                     {rows
                       .filter((r) => story.symbols.includes(r.code))
@@ -225,7 +225,7 @@ export function PeerHistory({ level, sector, day, stocks, horizon, stamp }: Prop
     retry: false,
   });
   return (
-    <section aria-label="对比走势与事件" className="mb-3 space-y-2 rounded-2xl bg-subtle/60 p-3">
+    <section aria-label="对比走势与事件" className="mb-3 space-y-2 rounded-card bg-subtle/60 p-3">
       <HorizonTabs value={horizon} onChange={(next) => setFilters({ horizon: next })} label="个股对比周期" />
       {data.isPending ? (
         <p className="p-3 text-xs text-ink2">正在对齐交易日和消息时间…</p>

@@ -1,20 +1,20 @@
 .profile {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding: 0 16px 18px;
+  gap: 12px;
+  padding: 0 16px 16px;
   line-height: 1.65;
   font-size: 12px;
   --quiet: color-mix(in srgb, var(--ink-2) 22%, transparent);
 }
 .profile button { transition: color .15s, background .15s; }
-.info, .patterns section {
-  border-radius: 14px;
-  background: var(--bg-subtle);
-  padding: 12px 14px;
+.patterns section {
+  border-radius: var(--subtle-radius);
+  padding: 12px;
   color: var(--ink-2);
+  background: color-mix(in srgb, var(--optic) 6%, var(--bg-panel));
 }
-.sceneList { display: grid; gap: 2px; }
+.sceneList { display: grid; gap: 4px; }
 .legend, .legend span, .meter {
   display: flex;
   align-items: center;
@@ -24,7 +24,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   margin-bottom: 4px;
-  padding-inline: 6px;
+  padding-inline: 8px;
   color: var(--ink-2);
   font-size: 11px;
 }
@@ -45,9 +45,9 @@
   grid-template-columns: minmax(115px, 1fr) minmax(50px,2fr) auto 14px;
   align-items: center;
   gap: 12px;
-  padding: 9px;
+  padding: 8px;
   width: 100%;
-  border-radius: 10px;
+  border-radius: var(--subtle-radius);
   text-align: left;
 }
 .scene > svg { color: var(--ink-2); }
@@ -58,7 +58,7 @@
 .meter {
   height: 8px;
   gap: 0;
-  border-radius: 8px;
+  border-radius: var(--subtle-radius);
   overflow: hidden;
 }
 .meter > span { height: 100%; }
@@ -66,9 +66,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0,1fr));
   gap: 8px;
-}
-.patterns section {
-  background: color-mix(in srgb, var(--optic) 6%, var(--bg-panel));
 }
 .patterns section:last-child {
   background: color-mix(in srgb, var(--gold, #f59e0b) 6%, var(--bg-panel));
@@ -83,7 +80,7 @@
   justify-content: space-between;
   width: 100%;
   align-items: center;
-  border-radius: 7px;
+  border-radius: var(--subtle-radius);
   min-height: 32px;
 }
 .patterns button span {
@@ -94,16 +91,16 @@
   display: grid;
   align-items: center;
   grid-template-columns: minmax(8rem,1.5fr) repeat(4, minmax(2.3rem,1fr));
-  gap: 4px 6px;
+  gap: 4px 8px;
   text-align: center;
 }
 .grid h3, .grid div > span { text-align: left; }
 .grid button, .chip {
   background: var(--bg-rail);
-  border-radius: 8px;
+  border-radius: var(--subtle-radius);
   min-height: 32px;
 }
-.chip { padding-inline: 9px; color: var(--ink-2); }
+.chip { padding-inline: 8px; color: var(--ink-2); }
 .grid button:disabled { opacity: .38; }
 .profile button[aria-pressed="true"] {
   background: rgb(var(--control-rgb) / .12);
@@ -111,8 +108,8 @@
 }
 .evidence { scroll-margin-top: 16px; outline: none; }
 @container (max-width: 520px) {
-  .profile { gap: 11px; padding-inline: 10px; }
-  .scene { grid-template-columns: 1fr auto; gap: 4px; padding: 6px; }
+  .profile { gap: 12px; padding-inline: 8px; }
+  .scene { grid-template-columns: 1fr auto; gap: 4px; padding: 8px; }
   .meter { grid-row: 2; grid-column: 1 / -1; }
   .scene > svg { display: none; }
   .patterns { grid-template-columns: 1fr; }

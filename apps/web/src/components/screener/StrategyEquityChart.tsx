@@ -371,7 +371,7 @@ export function StrategyEquityChart({
         </div>
 
         {isSingleFocus ? (
-          <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[10.5px]">
+          <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setSingleMode("raw_vs_disc")}
@@ -392,7 +392,7 @@ export function StrategyEquityChart({
             </button>
           </div>
         ) : activeStrategyTotal > 3 ? (
-          <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[10.5px]">
+          <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setShowAllRace(false)}

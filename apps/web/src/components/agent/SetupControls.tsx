@@ -20,7 +20,7 @@ export function SetupPills({ picks, value, onChange }: {
             aria-pressed={active}
             disabled={key !== "ALL" && !count}
             onClick={() => onChange(key)}
-            className={`inline-flex min-h-7 items-center gap-1 whitespace-nowrap rounded-[5px] border px-1.5 font-medium sm:px-2
+            className={`inline-flex min-h-7 items-center gap-1 whitespace-nowrap rounded-subtle border px-1.5 font-medium sm:px-2
               focus-visible:outline-optic enabled:hover:border-optic/60 disabled:border-dashed
               ${active ? badgeClass + " font-semibold" : "border-hairline bg-panel text-ink2"}`}
           >
@@ -34,7 +34,7 @@ export function SetupPills({ picks, value, onChange }: {
 
 export function SetupBadge({ setup }: { setup: ReturnType<typeof pickSetup> }) {
   return (
-    <span title={setup.reason} className={`shrink-0 rounded border px-1.5 py-px text-[11px] font-semibold ${setup.badgeClass}`}>
+    <span title={setup.reason} className={`shrink-0 rounded-subtle border px-1.5 py-px text-[11px] font-semibold ${setup.badgeClass}`}>
       {setup.label}
     </span>
   );
@@ -43,5 +43,5 @@ export function SetupBadge({ setup }: { setup: ReturnType<typeof pickSetup> }) {
 export function BoardBadge({ boards }: { boards: unknown }) {
   const count = safeNum(boards);
   if (!Number.isInteger(count) || count <= 0) return null;
-  return <span className="font-mono-num shrink-0 rounded border border-up/35 bg-up/10 px-1 py-px text-[11px] font-semibold text-up">{count}板</span>;
+  return <span className="font-mono-num shrink-0 rounded-subtle border border-up/35 bg-up/10 px-1 py-px text-[11px] font-semibold text-up">{count}板</span>;
 }

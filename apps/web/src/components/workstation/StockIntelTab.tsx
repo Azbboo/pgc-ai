@@ -126,7 +126,7 @@ export function StockIntelTab({
               {symbol ? dossier.popularity.trade_date : dossier.code}
             </span>
             {dossier.boards > 0 && (
-              <span className="font-mono-num rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
+              <span className="font-mono-num rounded bg-up/15 px-1 text-[11px] font-bold text-up">
                 {dossier.boards}板
               </span>
             )}
@@ -136,7 +136,7 @@ export function StockIntelTab({
               {dossier.popularity.entries.slice(0, 3).map((e) => (
                 <span
                   key={`${e.source}-${e.rank_num}`}
-                  className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink1"
+                  className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[11px] text-ink1"
                 >
                   {e.source_label} #{e.rank_num}
                   {(e.rank_change ?? 0) > 0 && <b className="ml-0.5 text-up">↑{e.rank_change}</b>}
@@ -311,7 +311,7 @@ export function StockIntelTab({
               {anom.mini_days.map((md) => (
                 <div
                   key={md.day_idx}
-                  className={`font-mono-num rounded border px-1 py-1 text-center text-[9.5px] ${
+                  className={`font-mono-num rounded border px-1 py-1 text-center text-[11px] ${
                     md.status === "LIMIT_UP"
                       ? "border-amber-500/80 bg-amber-400/85 font-bold text-amber-950"
                       : md.status === "PARTIAL"
@@ -319,7 +319,7 @@ export function StockIntelTab({
                         : "border-optic/20 bg-optic/10 text-ink2"
                   }`}
                 >
-                  <div className="text-[8.5px] opacity-80">{md.label}</div>
+                  <div className="text-[11px] opacity-80">{md.label}</div>
                   <div>
                     {md.pct_chg >= 0 ? "+" : ""}
                     {md.pct_chg.toFixed(1)}%
@@ -450,7 +450,7 @@ export function StockIntelTab({
                     {rc.source_platform} · {rc.author_name}
                   </span>
                   <span
-                    className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${crossGradeCls(rc.cross_grade)}`}
+                    className={`rounded border px-1 py-0.5 text-[11px] font-bold ${crossGradeCls(rc.cross_grade)}`}
                   >
                     {rc.cross_grade}
                   </span>

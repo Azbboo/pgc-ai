@@ -43,7 +43,7 @@
   width:100%;
   min-width:0;
   padding:10px 12px;
-  border-radius:14px;
+  border-radius:var(--subtle-radius);
   gap:10px;
   transition:background-color .15s;
 }
@@ -66,7 +66,7 @@
 .evidence {
   padding:clamp(14px,1.6vw,24px);
   background:radial-gradient(ellipse 65% 200px at 2% -40px,color-mix(in srgb,var(--accent) 9%,transparent),transparent),var(--panel-bg);
-  border-radius:20px;
+  border-radius:var(--card-radius);
   display:grid;
   grid-template-columns:minmax(0,1fr);
   gap:15px;
@@ -86,7 +86,7 @@
 .examples a,.listLinks a { color:var(--optic); gap:2px }
 .examples a:hover,.listLinks a:hover { text-decoration:underline; text-underline-offset:3px }
 .listLinks { column-gap:15px }
-.examples { padding:10px 14px; background:rgb(var(--ink-2-rgb)/.07); border-radius:14px }
+.examples { padding:10px 14px; background:rgb(var(--ink-2-rgb)/.07); border-radius:var(--subtle-radius) }
 .examples summary { cursor:pointer; color:var(--ink-2); font-size:12px }
 .examples ul { margin-top:9px; max-height:192px; overflow:auto; scrollbar-width:thin }
 .examples li { display:grid; grid-template-columns:minmax(92px,28%) 1fr; gap:8px; padding-block:4px }

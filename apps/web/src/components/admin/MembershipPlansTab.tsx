@@ -230,7 +230,7 @@ export function MembershipPlansTab() {
                     <div className="grid grid-cols-2 gap-2">
                       {Object.keys(plan.quotas).map((k) => (
                         <label key={k} className="space-y-0.5">
-                          <span className="block truncate text-[10.5px] text-ink2">
+                          <span className="block truncate text-[11px] text-ink2">
                             {QUOTA_KEY_LABELS[k] || k}
                           </span>
                           <input

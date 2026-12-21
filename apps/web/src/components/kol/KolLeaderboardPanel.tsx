@@ -1,5 +1,6 @@
 "use client";
 
+import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSheetField } from "@/hooks/useSheetField";
@@ -42,16 +43,13 @@ export function KolLeaderboardPanel({ onAskStock }: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs lg:overflow-hidden">
-      <nav aria-label="选手热议子视图"
-        className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-hairline bg-panel px-3 text-ink2">
-        {views.map(([id, label]) => (
-          <button type="button" key={id} aria-pressed={id === subMode} onClick={() => setSubMode(id)}
-            className={"h-full shrink-0 border-b-2 px-1 font-semibold " +
-              (id === subMode ? "border-optic text-ink1" : "border-transparent hover:text-ink1")}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <UnderlineTabs<SubMode>
+        size="sm"
+        ariaLabel="选手热议子视图"
+        items={views.map(([key, label]) => ({ key, label }))}
+        activeKey={subMode}
+        onChange={setSubMode}
+      />
       <div className="pgc-section-row flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
         {subMode === "rankings" ? (
           <KolHotRankingsPanel onInspectStock={inspectStock} onInspectAuthor={showAuthor} />

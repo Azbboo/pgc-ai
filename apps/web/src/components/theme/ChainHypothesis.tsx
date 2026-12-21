@@ -35,7 +35,7 @@ export function ChainHypothesis({ path }: { path: NonNullable<Relation["path"]> 
   const fromChild = path.stage === "DOWNSTREAM" ? scenario !== 2 : scenario === 2;
   const [start, end] = fromChild ? [path.child, path.parent] : [path.parent, path.child];
   return (
-    <details className="mt-2 rounded-xl bg-gold/[.06] px-3 py-2">
+    <details className="mt-2 rounded-subtle bg-gold/[.06] px-3 py-2">
       <summary className="cursor-pointer text-[11px] leading-5 text-gold">
         推测 · {path.child}可能属于{path.parent}的{path.tier}环节
       </summary>

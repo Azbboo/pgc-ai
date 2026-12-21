@@ -147,7 +147,7 @@ export function StrategyHistoryTable({
             <History className="h-3.5 w-3.5 text-optic" />
             实盘兑现账单
           </span>
-          <span className="font-mono-num tabular-nums text-[10.5px] text-ink2">
+          <span className="font-mono-num tabular-nums text-[11px] text-ink2">
             共 <b className="text-ink1">{stats.total}</b> 笔
             {stats.total > stats.shown && <span>（展示近 {stats.shown} 笔）</span>}
             {stats.verified > 0 && (
@@ -195,7 +195,7 @@ export function StrategyHistoryTable({
           )}
         </div>
 
-        <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[10.5px]">
+        <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[11px]">
           {OUTCOME_FILTERS.map((f) => (
             <button
               key={f.id}
@@ -263,14 +263,14 @@ export function StrategyHistoryTable({
                 >
                   <td className="font-mono-num tabular-nums whitespace-nowrap px-2.5 py-1.5">
                     <span className="text-ink1">{it.trade_date.slice(5)}</span>
-                    <span className="ml-1.5 rounded bg-subtle px-1 py-0.5 text-[9.5px] text-ink2">
+                    <span className="ml-1.5 rounded bg-subtle px-1 py-0.5 text-[11px] text-ink2">
                       {it.emotion_label}
                     </span>
                   </td>
                   {focusedStrategy === "ALL" && (
                     <td className={`${styles.strategy} whitespace-nowrap px-2.5 py-1.5`}>
                       <span className="font-semibold text-ink1">{it.strategy_name}</span>
-                      <span className="ml-1 rounded bg-gold/15 px-1 text-[9.5px] font-bold text-gold">
+                      <span className="ml-1 rounded bg-gold/15 px-1 text-[11px] font-bold text-gold">
                         {it.grade}
                       </span>
                     </td>
@@ -295,13 +295,13 @@ export function StrategyHistoryTable({
                     {(it.is_auction || it.entry_mode === "AUCTION_OPEN") && (
                       <span
                         title="按当日 09:25 集合竞价成交价计入成本"
-                        className="ml-1 rounded bg-optic/15 px-1 py-0.5 text-[9px] font-semibold text-optic"
+                        className="ml-1 rounded bg-optic/15 px-1 py-0.5 text-[11px] font-semibold text-optic"
                       >
                         竞价买
                       </span>
                     )}
                     {focusedStrategy !== "ALL" && (
-                      <span className="ml-1 rounded bg-gold/15 px-1 text-[9.5px] font-bold text-gold">
+                      <span className="ml-1 rounded bg-gold/15 px-1 text-[11px] font-bold text-gold">
                         {it.grade}
                       </span>
                     )}
@@ -349,7 +349,7 @@ export function StrategyHistoryTable({
                     {fmtOptPct(it, it.t5_close_pct)}
                   </td>
                   <td
-                    className={`${styles.reason} max-w-[240px] truncate px-2.5 py-1.5 text-[10.5px] text-ink2`}
+                    className={`${styles.reason} max-w-[240px] truncate px-2.5 py-1.5 text-[11px] text-ink2`}
                     title={it.reason_brief}
                   >
                     {it.reason_brief}

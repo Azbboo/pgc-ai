@@ -227,7 +227,7 @@ export function AlertInbox({ market }: { market: Market }) {
       ) : (
         <>
           {(policy.away_from || check) && (
-            <section className={check ? "" : "space-y-1 rounded-2xl bg-optic/10 px-3 py-2"}>
+            <section className={check ? "" : "space-y-1 rounded-card bg-optic/10 px-3 py-2"}>
               {policy.away_from && (
                 <>
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">

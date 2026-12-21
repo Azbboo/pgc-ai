@@ -163,7 +163,7 @@
   .summary > div { padding-inline: 6px }
   .summary span { font-size: 10px; white-space: normal }
   .metrics strong { font-size: 11px; padding-inline: 3px }
-  .metrics time { font-size: 9px }
+  .metrics time { font-size: 11px }
 }
 @container (max-width: 330px) {
   .row { grid-template-columns: 61px minmax(0, 1fr) 105px }

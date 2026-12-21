@@ -76,7 +76,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
           {header && m && (
             <section
               data-mood={header.stage_key}
-              className={`space-y-3 rounded-[var(--subtle-radius)] border border-l-[3px] border-line-strong bg-rail p-3.5 ${
+              className={`space-y-3 rounded-subtle border border-l-[3px] border-line-strong bg-rail p-3.5 ${
                 !header.stage_key || header.stage_key === "unknown" ? "border-l-gold" : "border-l-[rgb(var(--mood-rgb))]"
               }`}
             >
@@ -91,7 +91,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
                     <span className="font-mono-num text-down">跌 {amount(m.down_count)}</span>
                   </div>
                   {showRatio && (
-                    <div className="mt-1.5 flex h-1 overflow-hidden rounded-[2px]" aria-hidden>
+                    <div className="mt-1.5 flex h-1 overflow-hidden rounded-subtle" aria-hidden>
                       <div className="bg-up" style={{ flex: ratio }} />
                       <div className="bg-down" style={{ flex: 100 - ratio }} />
                     </div>
@@ -118,7 +118,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
                 </Link>
               </div>
               <p className="pb-1 text-[11px]">
-                {fromTheme ? "所列为当日板块样本，点击查看行情。" : "当日题材资料不足，按行业展示涨跌样本。"}
+                {fromTheme ? "当日板块样本" : "题材资料不足，展示当日行业涨跌样本。"}
               </p>
               {sectors.map((group) => {
                 const queue = {
@@ -128,7 +128,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
                 return (
                   <div
                     key={group.name}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[5px] border border-[color:color-mix(in_srgb,var(--line)_70%,transparent)] bg-subtle/45 px-3 py-2"
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-subtle border border-[color:color-mix(in_srgb,var(--line)_70%,transparent)] bg-subtle/45 px-3 py-2"
                   >
                     <div className="min-w-28 flex-1">
                       <div className="flex items-center gap-2">
@@ -152,7 +152,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
                           data-preview-symbol={stock.symbol}
                           data-stock-name={stock.name}
                           data-preview-target
-                          className="flex min-h-9 items-center gap-1.5 rounded-[5px] px-1.5 font-medium text-ink1 hover:bg-panel"
+                          className="flex min-h-9 items-center gap-1.5 rounded-subtle px-1.5 font-medium text-ink1 hover:bg-panel"
                           onClick={() => onInspect(stock.symbol, queue)}
                         >
                           {stock.name}
@@ -166,7 +166,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
             </section>
           )}
           {!report && (
-            <div className="rounded-[var(--subtle-radius)] border border-hairline bg-subtle p-3">
+            <div className="rounded-subtle border border-hairline bg-subtle p-3">
               {isError ? "同日复盘未能读取。" : "暂时没有可用的同日复盘，未推断板块强弱。"}
               {day && (
                 <button className="desk-button" onClick={() => void refetch()}>

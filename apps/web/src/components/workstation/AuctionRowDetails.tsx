@@ -19,7 +19,7 @@ export function auctionAction(item: AuctionCandidateItem) {
       type="button"
       aria-label="落入战术带"
       title={`锚定价 ${fmtPrice(levels.high)} · 防守 ${fmtPrice(levels.stop)} · 目标 ${fmtPrice(levels.target)}`}
-      className="inline-flex h-6 items-center gap-0.5 rounded px-1 text-[10.5px] text-optic hover:bg-optic/10 focus-visible:bg-optic/10"
+      className="inline-flex h-6 items-center gap-0.5 rounded px-1 text-[11px] text-optic hover:bg-optic/10 focus-visible:bg-optic/10"
       onClick={(event) => {
         event.stopPropagation();
         useTerminalStore.getState().openTacticalSeed({ symbol, sourceLabel: "竞价推演", ...levels, navigate: false });

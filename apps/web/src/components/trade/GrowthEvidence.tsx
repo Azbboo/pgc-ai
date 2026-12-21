@@ -9,7 +9,7 @@ import { TradeReplayLink } from "./TradeReplayLink";
 
 function Source({ row, review }: { row: Fill; review: (seq: number) => void }) {
   return (
-    <div className="space-y-1.5 rounded-xl bg-panel px-3 py-2">
+    <div className="space-y-1.5 rounded-subtle bg-panel px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-mono-num text-ink2">{row.at.replace("T", " ")}</span>
         <span>
@@ -45,7 +45,7 @@ export function GrowthEvidence({ rounds, review }: { rounds: Round[]; review: (s
   return (
     <div className="space-y-2">
       {rounds.slice(0, limit).map((r) => (
-        <details key={r.first.seq} className="group rounded-xl bg-rail px-3 pb-0.5 open:pb-3">
+        <details key={r.first.seq} className="group rounded-subtle bg-rail px-3 pb-0.5 open:pb-3">
           <summary className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
             <div className="min-w-[8rem]">
               <b>{r.first.name || r.first.symbol}</b>

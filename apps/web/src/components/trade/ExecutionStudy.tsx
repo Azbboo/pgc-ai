@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -66,11 +67,21 @@ function Comparison({ fill, journal }: { fill: Fill; journal: Journal }) {
   const delta =
     selected && !selected.issue && selected.close ? executionContrast(fill, selected.close, fee) : null;
   return (
-    <div className="mt-3 min-w-0 basis-full space-y-3 rounded-xl bg-rail p-3 leading-5">
-      <p className="font-semibold">如果推迟这笔{fill.side === "buy" ? "买入" : "卖出"}到收盘</p>
-      <p className="text-ink2">
-        只对照同样股数的单笔现金差额，不改账本。收盘价是事后参考，未核实当时能否成交，不计滑点。
-      </p>
+    <div className="mt-3 min-w-0 basis-full space-y-3 rounded-subtle bg-rail p-3 leading-5">
+      <div className="flex items-center gap-1">
+        <b>如果推迟这笔{fill.side === "buy" ? "买入" : "卖出"}到收盘</b>
+        <InfoTip
+          label="事后假设与盈亏口径"
+          content={[
+            "只对照同样股数的单笔现金差额，不改账本。收盘价是事后参考，未核实当时能否成交，不计滑点。",
+            delta && "负数表示少留现金。",
+            delta?.net === null && "两笔都填入有效费用才能比较净差额。",
+            "本轮仍有持仓时，按可用收盘价计算累计盈亏，含分批卖出。",
+            cycle.unknown_fees > 0 && `有 ${cycle.unknown_fees} 笔未填费用，暂按零估算。`,
+            "仅核对已确认的交易日，最多列出成交后的 120 个交易日。缺价时保留日期，行情可能经过后续修订。",
+          ].filter(Boolean).join("\n")}
+        />
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <b>原记录</b>
@@ -126,27 +137,18 @@ function Comparison({ fill, journal }: { fill: Fill; journal: Journal }) {
         </div>
       </div>
       {delta && (
-        <div className="rounded-lg bg-panel p-3">
+        <div className="rounded-subtle bg-panel p-3">
           <p>
             假设比实际{delta.net != null ? "多留现金（含费用）" : "多留现金（未计费用）"}　
             <strong className={"font-mono-num " + changeTone(delta.net ?? delta.gross)}>
               {amount(delta.net ?? delta.gross)} 元
             </strong>
           </p>
-          <p className="text-ink2">
-            负数表示少留现金。{delta.net === null && "两笔都填入有效费用才能比较净差额。"}
-          </p>
         </div>
       )}
-      <p className="text-ink2">
-        {through && (
-          <>
-            收盘资料截至 <time className="font-mono-num">{through}</time>。
-          </>
-        )}
-        本轮仍有持仓时，按可用收盘价计算累计盈亏，含分批卖出。共 {cycle.observations} 个有效收盘，另有{" "}
-        {cycle.missing} 个交易日资料不足。
-        {!!cycle.unknown_fees && "有 " + cycle.unknown_fees + " 笔未填费用，暂按零估算。"}
+      <p className="font-mono-num text-ink2">
+        {through && <>收盘资料截至 <time>{through}</time> · </>}
+        有效收盘 {cycle.observations} 个 · 资料不足 {cycle.missing} 天
       </p>
       {cycle.high && cycle.low && (
         <p className="font-mono-num">
@@ -154,9 +156,6 @@ function Comparison({ fill, journal }: { fill: Fill; journal: Journal }) {
           {cycle.low.day}）
         </p>
       )}
-      <p className="text-ink2">
-        仅核对已确认的交易日，最多列出成交后的 120 个交易日。缺价时保留日期，行情可能经过后续修订。
-      </p>
     </div>
   );
 }

@@ -21,7 +21,7 @@ export function ImportMapping({
       <p>
         共 {data.records.length} 笔 · 带星号的字段必填。日期与时间在同一列时只选成交时间。总费用请填各项合计。
       </p>
-      <div className="grid grid-cols-2 gap-2 rounded-xl bg-subtle p-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 rounded-subtle bg-subtle p-3 sm:grid-cols-3 lg:grid-cols-5">
         {fields.map((field) => (
           <label key={field} className={css.field}>
             {columns[field][0]}
@@ -69,7 +69,7 @@ export function ImportMapping({
                         aria-label={"第 " + (i + 1) + " 笔" + columns[k][0]}
                         value={value}
                         className={
-                          "font-mono-num rounded-md bg-rail p-2 text-right text-ink1 outline-none focus:ring-1 focus:ring-optic " +
+                          "font-mono-num rounded-subtle bg-rail p-2 text-right text-ink1 outline-none focus:ring-1 focus:ring-optic " +
                           (required ? "ring-1 ring-gold " : "") +
                           (k === "at"
                             ? "w-44"

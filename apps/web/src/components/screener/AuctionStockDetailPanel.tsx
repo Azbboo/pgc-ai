@@ -141,7 +141,7 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
                   量比 {item.auc_vol_ratio > 0 ? count(item.auc_vol_ratio, " 倍", 1) : "待核"}
                 </span>
               </div>
-              <div className="font-mono-num tabular-nums flex flex-wrap items-center gap-3 text-[10.5px] text-ink2">
+              <div className="font-mono-num tabular-nums flex flex-wrap items-center gap-3 text-[11px] text-ink2">
                 <span>十日涨幅 {fmtPct(brief.ret_10d)}</span>
                 <span>昨日连板 {count(brief.prev_boards, " 板")}</span>
                 <span>流通市值 {count(brief.circ_mv_yi, " 亿", 1)}</span>

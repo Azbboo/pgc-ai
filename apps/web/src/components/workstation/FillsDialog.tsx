@@ -13,7 +13,7 @@ export function FillsDialog({ day, fills, close }: { day: string; fills: Fill[];
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/40" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[121] max-h-[85dvh] w-[min(390px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-2xl bg-panel p-4 text-xs text-ink1 shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[121] max-h-[85dvh] w-[min(390px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-card bg-panel p-4 text-xs text-ink1 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">
             {fills[0]?.name} · {day}
           </Dialog.Title>

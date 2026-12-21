@@ -187,7 +187,7 @@ export function KolAdminPanel({
               type="button"
               onClick={() => void handleSync()}
               disabled={syncing}
-              className="inline-flex items-center gap-1 rounded border border-optic/40 bg-optic/10 px-2 py-1 text-[11px] font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-subtle border border-optic/40 bg-optic/10 px-2 py-1 text-[11px] font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
             >
               <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
               立即同步点评
@@ -196,7 +196,7 @@ export function KolAdminPanel({
               type="button"
               onClick={() => void handleBackfill()}
               disabled={backfilling}
-              className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-subtle border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
             >
               <Trophy className="h-3 w-3" />
               回填<span className="font-mono-num">30</span>日胜率
@@ -205,13 +205,13 @@ export function KolAdminPanel({
         </div>
 
         {/* Add form */}
-        <div className="space-y-2 rounded border border-hairline bg-subtle/40 p-2.5">
+        <div className="space-y-2 rounded-subtle border border-hairline bg-subtle/40 p-2.5">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="选手名称（如 炒股养家）"
-              className="rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
+              className="rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
             />
             <PrecisionSelect<"S" | "A" | "B"> aria-label="选手分级" value={tier} onChange={setTier}
               options={[["S", "S级一线"], ["A", "A级核心"], ["B", "B级观察"]]} />
@@ -219,7 +219,7 @@ export function KolAdminPanel({
               value={school}
               onChange={(e) => setSchool(e.target.value)}
               placeholder="流派标签"
-              className="rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
+              className="rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
             />
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -229,7 +229,7 @@ export function KolAdminPanel({
               value={handleValue}
               onChange={(e) => setHandleValue(e.target.value)}
               placeholder="平台账号或昵称"
-              className="rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic sm:col-span-2"
+              className="rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic sm:col-span-2"
             />
           </div>
           <div className="flex gap-2">
@@ -237,13 +237,13 @@ export function KolAdminPanel({
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="风格简介（纯中文实战说明）"
-              className="min-w-0 flex-1 rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
+              className="min-w-0 flex-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
             />
             <button
               type="button"
               onClick={() => void handleCreateAuthor()}
               disabled={savingAuthor}
-              className="inline-flex shrink-0 items-center gap-1 rounded bg-optic px-3 py-1 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 rounded-subtle bg-optic px-3 py-1 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               添加选手
@@ -256,7 +256,7 @@ export function KolAdminPanel({
           {authors.map((a) => (
             <div
               key={a.author_id}
-              className="flex items-center justify-between gap-2 rounded border border-hairline/80 bg-subtle/50 px-2.5 py-1.5"
+              className="flex items-center justify-between gap-2 rounded-subtle border border-hairline/80 bg-subtle/50 px-2.5 py-1.5"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -264,7 +264,7 @@ export function KolAdminPanel({
                     type="button"
                     onClick={() => void handleToggleTier(a)}
                     title="点击切换 S/A/B 分级"
-                    className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold hover:bg-gold/25"
+                    className="rounded-subtle border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold hover:bg-gold/25"
                   >
                     {a.tier}级
                   </button>
@@ -281,7 +281,7 @@ export function KolAdminPanel({
                 <button
                   type="button"
                   onClick={() => void handleToggleActive(a)}
-                  className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
+                  className={`rounded-subtle border px-2 py-0.5 text-[10px] font-semibold ${
                     a.is_active
                       ? "border-up/40 bg-up/15 text-up"
                       : "border-hairline bg-panel text-ink2"
@@ -293,7 +293,7 @@ export function KolAdminPanel({
                   type="button"
                   onClick={() => setConfirmDeleteAuthor(a)}
                   title="删除选手"
-                  className="rounded border border-down/30 p-1 text-down hover:bg-down/15"
+                  className="rounded-subtle border border-down/30 p-1 text-down hover:bg-down/15"
                 >
                   <Trash2 className="h-3 w-3" />
                 </button>
@@ -319,34 +319,34 @@ export function KolAdminPanel({
             value={clipAuthor}
             onChange={(e) => setClipAuthor(e.target.value)}
             placeholder="选手名称（必选）"
-            className="rounded border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
+            className="rounded-subtle border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
           />
         </div>
         <input
           value={clipTitle}
           onChange={(e) => setClipTitle(e.target.value)}
           placeholder="观点标题（选填）"
-          className="w-full rounded border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
+          className="w-full rounded-subtle border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
         />
         <textarea
           rows={6}
           value={clipText}
           onChange={(e) => setClipText(e.target.value)}
           placeholder="粘贴包含股票简称或 6 位代码的复盘正文，例如：明日继续看多华胜天成(600410)，回踩5日线可重点观察低吸承接..."
-          className="w-full rounded border border-hairline bg-panel p-2 text-ink1 outline-none focus:border-optic"
+          className="w-full rounded-subtle border border-hairline bg-panel p-2 text-ink1 outline-none focus:border-optic"
         />
         <div className="flex items-center gap-2">
           <input
             value={clipUrl}
             onChange={(e) => setClipUrl(e.target.value)}
             placeholder="原文链接（选填）"
-            className="min-w-0 flex-1 rounded border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
+            className="min-w-0 flex-1 rounded-subtle border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
           />
           <button
             type="button"
             onClick={() => void handlePublishClip()}
             disabled={publishing}
-            className="inline-flex shrink-0 items-center gap-1 rounded bg-gold px-3.5 py-1.5 font-bold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1 rounded-subtle bg-gold px-3.5 py-1.5 font-bold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" />
             {publishing ? "拆解入库中..." : "拆解并发布点评"}
@@ -365,7 +365,7 @@ export function KolAdminPanel({
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="fixed left-1/2 top-1/2 z-50 w-[min(360px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong bg-panel p-4 text-xs shadow-2xl outline-none"
+            className="fixed left-1/2 top-1/2 z-50 w-[min(360px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-card border border-line-strong bg-panel p-4 text-xs shadow-2xl outline-none"
           >
             <Dialog.Title className="text-sm font-bold text-ink1">确认移除该选手？</Dialog.Title>
             <p className="mt-2 leading-relaxed text-ink2">
@@ -375,14 +375,14 @@ export function KolAdminPanel({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteAuthor(null)}
-                className="rounded border border-hairline bg-subtle px-3 py-1.5 text-ink1 hover:bg-panel"
+                className="rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-ink1 hover:bg-panel"
               >
                 取消
               </button>
               <button
                 type="button"
                 onClick={() => void handleDeleteConfirm()}
-                className="rounded bg-down px-3 py-1.5 font-semibold text-white hover:opacity-90"
+                className="rounded-subtle bg-down px-3 py-1.5 font-semibold text-white hover:opacity-90"
               >
                 确认移除
               </button>

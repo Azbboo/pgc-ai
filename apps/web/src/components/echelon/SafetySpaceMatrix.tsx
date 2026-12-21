@@ -188,7 +188,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
           {!!data.missing?.index?.length && (
             <button
               type="button"
-              className="rounded-md bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
+              className="rounded-subtle bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
               onClick={() => setMode("SIMPLE")}
             >
               指数待补 {data.missing?.index?.length} 只 · 改用纯涨幅
@@ -209,7 +209,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
             ))}
         </div>
       )}
-      <div inert={isPlaceholderData} className="overflow-hidden rounded-md border border-hairline bg-panel">
+      <div inert={isPlaceholderData} className="overflow-hidden rounded-card border border-hairline bg-panel">
         {data?.requires_login && pool === "watchlist" ? (
           <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-xs text-ink2">
             <Lock className="h-6 w-6 text-optic" />
@@ -217,7 +217,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
             <button
               type="button"
               onClick={() => redirectToLogin("登录后查看个人自选股十日异动推演")}
-              className="rounded bg-optic px-3.5 py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90"
+              className="rounded-subtle bg-optic px-3.5 py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90"
             >
               立即登录
             </button>
@@ -297,7 +297,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                 <span className="truncate font-bold text-ink1">{row.name}</span>
                                 <span className="font-mono-num tabular-nums text-[10px] text-ink2">{row.code}</span>
                                 {row.boards > 0 && (
-                                  <span className="font-mono-num tabular-nums rounded bg-up/15 px-1 py-0.2 text-[9.5px] font-bold text-up">
+                                  <span className="font-mono-num tabular-nums rounded-subtle bg-up/15 px-1 py-0.2 text-[11px] font-bold text-up">
                                     {row.boards}板
                                   </span>
                                 )}
@@ -309,7 +309,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                       e.stopPropagation();
                                       unpin(row.symbol);
                                     }}
-                                    className="inline-flex items-center gap-0.5 rounded bg-optic/15 px-1 text-[9.5px] text-optic hover:bg-optic/30"
+                                    className="inline-flex items-center gap-0.5 rounded-subtle bg-optic/15 px-1 text-[11px] text-optic hover:bg-optic/30"
                                   >
                                     <Pin className="h-2.5 w-2.5" />
                                     <X className="h-2.5 w-2.5" />
@@ -347,7 +347,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                   e.stopPropagation();
                                   preview(row.symbol);
                                 }}
-                                className="rounded p-1 text-ink2 hover:bg-subtle hover:text-optic"
+                                className="rounded-subtle p-1 text-ink2 hover:bg-subtle hover:text-optic"
                               >
                                 <LineChart className="h-3.5 w-3.5" />
                               </button>
@@ -359,7 +359,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                   e.stopPropagation();
                                   toggle(row.symbol);
                                 }}
-                                className={`rounded p-1 ${
+                                className={`rounded-subtle p-1 ${
                                   isExpanded
                                     ? "bg-optic/20 text-optic"
                                     : "text-ink2 hover:bg-subtle hover:text-ink1"

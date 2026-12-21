@@ -88,7 +88,7 @@
   position: fixed; top: 50%; left: 50%; z-index: 141;
   transform: translate(-50%, -50%);
   width: min(470px, calc(100vw - 26px)); max-height: 88dvh; overflow-y: auto;
-  background: var(--paper); border: 1px solid var(--rule); border-radius: 17px;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: var(--subtle-radius);
   box-shadow: 0 20px 75px #0004; outline: none; overscroll-behavior: contain;
 }
 .modal .top { position: sticky; top: 0; padding: 13px 20px; background: var(--paper); border-bottom: 1px solid var(--rule); }

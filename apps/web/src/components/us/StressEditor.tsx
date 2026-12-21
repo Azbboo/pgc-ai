@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { cases } from "./stressPlan";
 
 const field =
-  "font-mono-num h-8 w-full min-w-0 rounded-lg bg-rail px-2 text-ink1 outline-none focus:ring-1 focus:ring-optic invalid:ring-1 invalid:ring-gold";
+  "font-mono-num h-8 w-full min-w-0 rounded-subtle bg-rail px-2 text-ink1 outline-none focus:ring-1 focus:ring-optic invalid:ring-1 invalid:ring-gold";
 const common = [
   ["spot", "标的价", 0.0001, 1_000_000],
   ["rate_pct", "年利率 %", -10, 50],
@@ -61,7 +61,7 @@ export function StressEditor({
           <button
             key={k}
             type="button"
-            className="rounded-lg bg-subtle px-2 py-1.5 text-ink2 hover:text-optic"
+            className="rounded-subtle bg-subtle px-2 py-1.5 text-ink2 hover:text-optic"
             title="替换下方情景"
             onClick={() => onChange({ ...a, shocks: v })}
           >
@@ -70,7 +70,7 @@ export function StressEditor({
         ))}
         <button
           type="button"
-          className="flex h-7 items-center gap-0.5 rounded-lg px-1 text-optic disabled:opacity-50"
+          className="flex h-7 items-center gap-0.5 rounded-subtle px-1 text-optic disabled:opacity-50"
           disabled={a.shocks.length >= 10}
           onClick={() =>
             onChange({

@@ -223,7 +223,7 @@
   inset: calc(73% - 19px) 14px auto;
   padding-block: 4px;
   color: var(--ink-2);
-  font-size: max(10px, calc(11.5px + var(--type-step)));
+  font-size: max(10px, calc(12px + var(--type-step)));
 }
 
 @container chart (min-width: 900px) {
@@ -258,7 +258,7 @@
   .industry { max-width: 6em; }
   .metrics { gap: 7px 9px; font-size: max(10px, calc(11px + var(--type-step))); }
   .metrics div { gap: 4px; }
-  .metrics dd { font-size: max(10px, calc(11.5px + var(--type-step))); }
+  .metrics dd { font-size: max(10px, calc(12px + var(--type-step))); }
   .price strong { font-size: 27px; }
   .toolbar, .tools { padding-inline: 9px; }
   .toolbar button, .tools button { padding-inline: 6px; gap: 4px; }
@@ -291,7 +291,7 @@
   .metrics dd { font-size: max(10px, calc(12px + var(--type-step))); }
   .toolbar, .tools { gap: 1px; padding-inline: 8px; }
   .toolbar button, .tools button { min-width: 26px; padding-inline: 4px; }
-  .toolbar button, .tools button { font-size: 11.5px; }
+  .toolbar button, .tools button { font-size: 12px; }
   .periods > button { min-width: 30px; }
   .legend { gap: 8px; padding-inline: 10px; }
   .readout { inset-inline: 10px; font-size: max(10px, calc(11px + var(--type-step))); }
@@ -304,7 +304,7 @@
   .periods, .mode { padding: 2px; }
 }
 @container chart (max-width: 409px) {
-  .legend { font-size: max(10px, calc(10.5px + var(--type-step))); padding-inline: 8px; gap: 6px; }
+  .legend { font-size: max(10px, calc(11px + var(--type-step))); padding-inline: 8px; gap: 6px; }
   .legend time:last-child { font-size: max(10px, calc(10px + var(--type-step))); }
   .legend[data-overlay="false"][data-hover="false"] .candleDate { display: none; }
   .toolbar, .tools { padding-inline: 5px; }
@@ -315,8 +315,8 @@
   .identity h1 { font-size: max(10px, calc(16px + var(--type-step))); }
   .actions button { min-width: 26px; padding-inline: 5px; }
   .actions button span { display: none; }
-  .metrics { font-size: max(10px, calc(10.5px + var(--type-step))); gap: 6px; }
-  .metrics dd { font-size: max(10px, calc(11.5px + var(--type-step))); }
+  .metrics { font-size: max(10px, calc(11px + var(--type-step))); gap: 6px; }
+  .metrics dd { font-size: max(10px, calc(12px + var(--type-step))); }
   .toolbar, .tools { gap: 0; padding-inline: 4px; }
   .toolbar button, .tools button { min-width: 24px; padding-inline: 3px; }
   .legend { padding-inline: 6px; gap: 5px; font-size: max(10px, calc(10px + var(--type-step))); }

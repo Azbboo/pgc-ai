@@ -13,7 +13,7 @@ import { condition, moveRule, rulePreview } from "./ruleForecast";
 type Market = ApiRuleRetention["market"];
 const path = "/monitor/retention";
 const button =
-  "grid size-8 shrink-0 place-items-center rounded-lg text-ink2 hover:bg-optic/15 hover:text-optic disabled:opacity-25";
+  "grid size-8 shrink-0 place-items-center rounded-subtle text-ink2 hover:bg-optic/15 hover:text-optic disabled:opacity-25";
 const labels: Record<Market, string> = { CN_A: "A 股", US: "美股" };
 
 function Controls({ owner, token }: { owner: string; token: string }) {
@@ -79,7 +79,7 @@ function Controls({ owner, token }: { owner: string; token: string }) {
               key={m}
               type="button"
               aria-pressed={m === market}
-              className="h-8 rounded-lg px-3 aria-pressed:bg-optic/15 aria-pressed:text-optic disabled:opacity-50"
+              className="h-8 rounded-subtle px-3 aria-pressed:bg-optic/15 aria-pressed:text-optic disabled:opacity-50"
               disabled={changed || busy}
               onClick={() => {
                 setMarket(m);
@@ -150,7 +150,7 @@ function Controls({ owner, token }: { owner: string; token: string }) {
                   return (
                     <li
                       key={row.rule_id}
-                      className="flex flex-wrap items-center gap-2 rounded-lg bg-subtle px-2 py-1.5"
+                      className="flex flex-wrap items-center gap-2 rounded-subtle bg-subtle px-2 py-1.5"
                     >
                       <span className="font-mono-num">{i + 1}</span>
                       <div className="min-w-24 flex-1">
@@ -225,7 +225,7 @@ function Controls({ owner, token }: { owner: string; token: string }) {
           </button>
           <button
             type="button"
-            className="h-9 rounded-[5px] bg-optic px-3 font-semibold text-[var(--control-ink)] disabled:opacity-50"
+            className="h-9 rounded-subtle bg-optic px-3 font-semibold text-[var(--control-ink)] disabled:opacity-50"
             disabled={busy || stale || query.isError}
             onClick={save}
           >

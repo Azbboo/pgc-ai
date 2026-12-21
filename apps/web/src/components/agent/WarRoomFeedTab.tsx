@@ -64,7 +64,7 @@ export function WarRoomFeedTab({
                 type="button"
                 aria-pressed={feedCat === f.id}
                 onClick={() => onChangeFeedCat(f.id)}
-                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                className={`rounded-subtle px-2.5 py-2 text-xs font-semibold transition-colors ${
                   feedCat === f.id
                     ? "border-optic/55 bg-optic/15 text-optic"
                     : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -84,7 +84,7 @@ export function WarRoomFeedTab({
               maxLength={80}
               aria-label="搜索快讯"
               placeholder="搜快讯关键词、题材或代码"
-              className="w-full rounded-xl bg-subtle py-2 pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
+              className="w-full rounded-subtle bg-subtle py-2 pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
             />
             {keyword && (
               <button
@@ -154,7 +154,7 @@ export function WarRoomFeedTab({
                 return (
                   <article
                     key={item.item_id}
-                    className="group flex gap-2.5 rounded-2xl bg-rail px-3 py-3 transition-colors hover:bg-subtle"
+                    className="group flex gap-2.5 rounded-subtle bg-rail px-3 py-3 transition-colors hover:bg-subtle"
                   >
                     <div className="font-mono-num w-12 shrink-0 pt-0.5 text-[11px] text-ink2">
                       <time title={dated ? "发布时间 · 北京时间" : "记录日期，发布时间待核"}>
@@ -166,7 +166,7 @@ export function WarRoomFeedTab({
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink2">
+                          <span className="rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink2">
                             {item.source_name}
                           </span>
                           {href && (
@@ -174,13 +174,13 @@ export function WarRoomFeedTab({
                               href={href}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs text-optic hover:bg-subtle"
+                              className="inline-flex min-h-7 items-center gap-1 rounded-subtle px-2 text-xs text-optic hover:bg-subtle"
                             >
                               原文 <ExternalLink size={12} />
                             </a>
                           )}
                           {isMajor && (
-                            <span className="rounded border border-up/45 bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
+                            <span className="rounded-subtle border border-up/45 bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
                               重磅催化
                             </span>
                           )}
@@ -188,7 +188,7 @@ export function WarRoomFeedTab({
                         <button
                           type="button"
                           onClick={() => onAskAboutFeedItem(item)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded border border-optic/40 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-subtle border border-optic/40 bg-optic/10 px-2 py-0.5 text-[11px] font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
                         >
                           <MessageSquare className="h-3 w-3" />
                           交给参谋核对
@@ -198,7 +198,7 @@ export function WarRoomFeedTab({
                       <h3 className="text-[13px] font-semibold leading-snug text-ink1">{item.title}</h3>
 
                       {item.summary && item.summary !== item.title && (
-                        <p className="line-clamp-2 text-[11.5px] leading-relaxed text-ink2">{item.summary}</p>
+                        <p className="line-clamp-2 text-[12px] leading-relaxed text-ink2">{item.summary}</p>
                       )}
 
                       {(item.themes.length > 0 ||
@@ -208,7 +208,7 @@ export function WarRoomFeedTab({
                           {item.themes.slice(0, 3).map((t) => (
                             <span
                               key={t}
-                              className="rounded bg-optic/10 px-1.5 py-0.5 text-[10px] text-optic"
+                              className="rounded-subtle bg-optic/10 px-1.5 py-0.5 text-[10px] text-optic"
                             >
                               {t}
                             </span>
@@ -223,7 +223,7 @@ export function WarRoomFeedTab({
                                   items: item.symbols.map((s) => ({ symbol: s, name: shortCode(s) })),
                                 })
                               }
-                              className="font-mono-num rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink1 hover:border-optic hover:text-optic"
+                              className="font-mono-num rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink1 hover:border-optic hover:text-optic"
                               title="点击原地查看个股K线与情报详情"
                             >
                               {shortCode(sym)}
@@ -232,7 +232,7 @@ export function WarRoomFeedTab({
                           {item.atlas_tracks[0] && (
                             <Link
                               href={`/atlas?track=${encodeURIComponent(item.atlas_tracks[0])}`}
-                              className="inline-flex items-center gap-0.5 rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:underline"
+                              className="inline-flex items-center gap-0.5 rounded-subtle bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:underline"
                             >
                               <Compass className="h-2.5 w-2.5" />
                               产业全景
@@ -279,15 +279,15 @@ export function WarRoomFeedTab({
               return (
                 <div
                   key={cat.catalyst_id}
-                  className="space-y-2 rounded-xl border border-hairline bg-panel p-3.5"
+                  className="space-y-2 rounded-subtle border border-hairline bg-panel p-3.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${sMeta.cls}`}>
+                      <span className={`rounded-subtle border px-1.5 py-0.5 text-[10px] font-bold ${sMeta.cls}`}>
                         {sMeta.label}
                       </span>
                       {cat.event_type && (
-                        <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+                        <span className="rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
                           {cat.event_type}
                         </span>
                       )}
@@ -295,7 +295,7 @@ export function WarRoomFeedTab({
                     <button
                       type="button"
                       onClick={() => onAskAboutCatalyst(cat)}
-                      className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                      className="inline-flex items-center gap-1 rounded-subtle border border-optic/45 bg-optic/10 px-2 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                     >
                       <MessageSquare className="h-3 w-3" />
                       筛受益股
@@ -303,12 +303,12 @@ export function WarRoomFeedTab({
                   </div>
 
                   <h4 className="text-[13px] font-bold leading-snug text-ink1">{cat.title}</h4>
-                  {cat.summary && <p className="text-[11.5px] leading-relaxed text-ink2">{cat.summary}</p>}
+                  {cat.summary && <p className="text-[12px] leading-relaxed text-ink2">{cat.summary}</p>}
 
                   {(cat.themes.length > 0 || cat.atlas_track_key) && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       {cat.themes.map((t) => (
-                        <span key={t} className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+                        <span key={t} className="rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
                           {t}
                         </span>
                       ))}
@@ -317,7 +317,7 @@ export function WarRoomFeedTab({
                           href={`/atlas?track=${encodeURIComponent(cat.atlas_track_key)}${
                             cat.atlas_part_id ? `&part=${encodeURIComponent(cat.atlas_part_id)}` : ""
                           }`}
-                          className="inline-flex items-center gap-1 rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:underline"
+                          className="inline-flex items-center gap-1 rounded-subtle bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:underline"
                         >
                           <Compass className="h-2.5 w-2.5" />
                           产业全景

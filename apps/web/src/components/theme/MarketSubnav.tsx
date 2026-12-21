@@ -55,7 +55,7 @@ export function MarketSubnav({ children }: { children?: ReactNode }) {
           <Layers3 size={13} className="min-[480px]:hidden" />
           <ChevronDown size={12} />
         </summary>
-        <div className="absolute left-0 top-full z-50 mt-1 grid w-36 rounded-md border border-line-strong bg-panel p-1 shadow-lg">
+        <div className="absolute left-0 top-full z-50 mt-1 grid w-36 rounded-subtle border border-line-strong bg-panel p-1 shadow-lg">
           {pages.map(({ href, label, Icon }) => (
             <Link
               key={href}
@@ -64,7 +64,7 @@ export function MarketSubnav({ children }: { children?: ReactNode }) {
               onClick={(e) => {
                 e.currentTarget.closest("details")?.removeAttribute("open");
               }}
-              className="inline-flex h-10 items-center gap-2 rounded px-3 text-xs text-ink2 hover:bg-subtle hover:text-ink1 aria-[current=page]:font-semibold aria-[current=page]:text-optic"
+              className="inline-flex h-10 items-center gap-2 rounded-subtle px-3 text-xs text-ink2 hover:bg-subtle hover:text-ink1 aria-[current=page]:font-semibold aria-[current=page]:text-optic"
             >
               <Icon size={13} />
               {label}

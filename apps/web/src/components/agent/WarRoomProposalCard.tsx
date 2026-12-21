@@ -40,7 +40,7 @@ const kinds = {
   },
 };
 const primary =
-  "inline-flex min-h-9 items-center justify-center gap-1 rounded-[5px] bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-45";
+  "inline-flex min-h-9 items-center justify-center gap-1 rounded-subtle bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-45";
 
 function StrategyTerms({ item }: { item: AgentProposalItem }) {
   const diffs = item.payload.diff_items;
@@ -54,7 +54,7 @@ function StrategyTerms({ item }: { item: AgentProposalItem }) {
           const readable = (v: unknown) => (typeof v === "number" ? amount(v, "") : prose(v));
           return (
             readable(field) && (
-              <div key={i} className="flex flex-wrap justify-between gap-1 rounded-lg bg-panel px-2 py-1">
+              <div key={i} className="flex flex-wrap justify-between gap-1 rounded-subtle bg-panel px-2 py-1">
                 <span>{readable(field)}</span>
                 <span className="font-mono-num">
                   {readable(old)} → {readable(updated)}
@@ -120,7 +120,7 @@ export function WarRoomProposalCard({
   const launch = tactical && <TacticalLaunch {...tactical} sourceLabel="提案点位" />;
   if (type === "RESEARCH_POOL_ADD" && tactical) {
     return (
-      <article className="flex flex-wrap items-center gap-2 rounded-lg bg-subtle p-3 text-xs text-ink1">
+      <article className="flex flex-wrap items-center gap-2 rounded-card bg-subtle p-3 text-xs text-ink1">
         <strong>{item.name || "待买预案建议"}</strong>
         <span className="font-mono-num text-ink2">{shortCode(tactical.symbol)}</span>
         {launch}
@@ -158,10 +158,10 @@ export function WarRoomProposalCard({
   return (
     <article
       aria-label={info.name + " · " + (item.name || shortCode(item.symbol))}
-      className="min-w-0 space-y-3 rounded-2xl bg-subtle/75 p-3 text-xs leading-5 text-ink1 sm:p-4"
+      className="min-w-0 space-y-3 rounded-subtle bg-subtle/75 p-3 text-xs leading-5 text-ink1 sm:p-4"
     >
       <header className="flex flex-wrap items-center gap-2">
-        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-optic/10 text-optic">
+        <span className="flex h-8 w-8 items-center justify-center rounded-subtle bg-optic/10 text-optic">
           <Icon size={17} />
         </span>
         <div className="min-w-0">
@@ -193,7 +193,7 @@ export function WarRoomProposalCard({
               <label
                 key={key}
                 className={
-                  "flex min-w-0 rounded-xl bg-panel/80 px-3 py-2 transition-shadow focus-within:ring-1 focus-within:ring-optic " +
+                  "flex min-w-0 rounded-subtle bg-panel/80 px-3 py-2 transition-shadow focus-within:ring-1 focus-within:ring-optic " +
                   (rule ? "flex-wrap items-center justify-between gap-2" : "flex-col")
                 }
               >
@@ -360,7 +360,7 @@ export function WarRoomProposalCard({
         </div>
       )}
       {failure && (
-        <p role="alert" className="rounded-lg bg-gold/10 px-3 py-2 text-gold">
+        <p role="alert" className="rounded-subtle bg-gold/10 px-3 py-2 text-gold">
           {failure}
         </p>
       )}

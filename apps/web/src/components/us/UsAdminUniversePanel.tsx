@@ -217,7 +217,7 @@ export function UsAdminUniversePanel() {
           type="button"
           disabled={loading}
           onClick={() => void refreshAll()}
-          className="inline-flex items-center gap-1 rounded border border-hairline bg-panel px-2 py-1 text-[11px] text-ink2 hover:border-optic hover:text-ink1"
+          className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-[11px] text-ink2 hover:border-optic hover:text-ink1"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
           刷新
@@ -233,14 +233,14 @@ export function UsAdminUniversePanel() {
             onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
             placeholder="代码如 AVGO"
             aria-label="新增标的代码"
-            className="font-mono-num rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+            className="font-mono-num rounded-subtle border border-hairline bg-panel px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
           />
           <input
             value={newNameCn}
             onChange={(e) => setNewNameCn(e.target.value)}
             placeholder="中文简称"
             aria-label="新增标的中文简称"
-            className="rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+            className="rounded-subtle border border-hairline bg-panel px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
           />
           <PrecisionSelect<typeof newAssetClass>
             variant="field"
@@ -256,7 +256,7 @@ export function UsAdminUniversePanel() {
             onChange={(e) => setNewSector(e.target.value)}
             placeholder="赛道标签"
             aria-label="新增标的赛道"
-            className="rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+            className="rounded-subtle border border-hairline bg-panel px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
           />
           <div className="flex items-center gap-1">
             <input
@@ -267,12 +267,12 @@ export function UsAdminUniversePanel() {
               onChange={(e) => setNewSortOrder(e.target.value)}
               placeholder="排序"
               aria-label="新增标的排序"
-              className="font-mono-num w-14 rounded border border-hairline bg-panel px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+              className="font-mono-num w-14 rounded-subtle border border-hairline bg-panel px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
             />
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-[5px] bg-optic px-2 py-1 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-subtle bg-optic px-2 py-1 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-3 w-3" />
               新增
@@ -282,7 +282,7 @@ export function UsAdminUniversePanel() {
       </form>
 
       {/* Universe Table */}
-      <div className="max-h-64 overflow-auto rounded-[6px] border border-hairline bg-subtle/40">
+      <div className="max-h-64 overflow-auto rounded-subtle border border-hairline bg-subtle/40">
         <table className="w-full border-collapse text-[11px]">
           <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-ink2">
             <tr>
@@ -307,7 +307,7 @@ export function UsAdminUniversePanel() {
                       <input
                         value={editNameCn}
                         onChange={(e) => setEditNameCn(e.target.value)}
-                        className="w-24 rounded border border-optic bg-panel px-1.5 py-0.5 text-ink1 outline-none"
+                        className="w-24 rounded-subtle border border-optic bg-panel px-1.5 py-0.5 text-ink1 outline-none"
                       />
                     ) : (
                       item.name_cn
@@ -332,7 +332,7 @@ export function UsAdminUniversePanel() {
                       <input
                         value={editSector}
                         onChange={(e) => setEditSector(e.target.value)}
-                        className="w-20 rounded border border-optic bg-panel px-1.5 py-0.5 text-ink1 outline-none"
+                        className="w-20 rounded-subtle border border-optic bg-panel px-1.5 py-0.5 text-ink1 outline-none"
                       />
                     ) : (
                       item.sector || "--"
@@ -346,7 +346,7 @@ export function UsAdminUniversePanel() {
                         max={9999}
                         value={editSortOrder}
                         onChange={(e) => setEditSortOrder(e.target.value)}
-                        className="font-mono-num w-12 rounded border border-optic bg-panel px-1 py-0.5 text-right text-ink1 outline-none"
+                        className="font-mono-num w-12 rounded-subtle border border-optic bg-panel px-1 py-0.5 text-right text-ink1 outline-none"
                       />
                     ) : (
                       item.sort_order ?? 100
@@ -357,7 +357,7 @@ export function UsAdminUniversePanel() {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleToggleEnabled(item)}
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-subtle border px-1.5 py-0.5 text-[10px] font-semibold ${
                         enabled
                           ? "border-statusSuccess/35 bg-statusSuccess/15 text-ink1"
                           : "border-hairline bg-subtle text-ink2"
@@ -375,7 +375,7 @@ export function UsAdminUniversePanel() {
                             disabled={busy}
                             onClick={() => void handleSaveEdit(item.symbol)}
                             title="保存修改"
-                            className="rounded border border-optic bg-optic/15 p-0.5 text-optic"
+                            className="rounded-subtle border border-optic bg-optic/15 p-0.5 text-optic"
                           >
                             <Check className="h-3 w-3" />
                           </button>
@@ -383,7 +383,7 @@ export function UsAdminUniversePanel() {
                             type="button"
                             onClick={() => setEditingSymbol(null)}
                             title="取消编辑"
-                            className="rounded border border-hairline bg-panel p-0.5 text-ink2"
+                            className="rounded-subtle border border-hairline bg-panel p-0.5 text-ink2"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -394,7 +394,7 @@ export function UsAdminUniversePanel() {
                             type="button"
                             onClick={() => handleStartEdit(item)}
                             title="编辑标的"
-                            className="rounded border border-hairline bg-panel p-0.5 text-ink2 hover:border-optic hover:text-optic"
+                            className="rounded-subtle border border-hairline bg-panel p-0.5 text-ink2 hover:border-optic hover:text-optic"
                           >
                             <Pencil className="h-3 w-3" />
                           </button>
@@ -402,7 +402,7 @@ export function UsAdminUniversePanel() {
                             type="button"
                             onClick={() => setDeleteTarget(item)}
                             title="删除标的"
-                            className="rounded border border-hairline bg-panel p-0.5 text-ink2 hover:border-up hover:text-up"
+                            className="rounded-subtle border border-hairline bg-panel p-0.5 text-ink2 hover:border-up hover:text-up"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
@@ -421,11 +421,11 @@ export function UsAdminUniversePanel() {
       <Dialog.Root open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-28 z-[60] w-[90vw] max-w-sm -translate-x-1/2 rounded-[6px] border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
+          <Dialog.Content className="fixed left-1/2 top-28 z-[60] w-[90vw] max-w-sm -translate-x-1/2 rounded-card border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
             <Dialog.Title className="text-sm font-bold text-ink1">
               确认移除美股精锐池标的
             </Dialog.Title>
-            <p className="mt-2 text-[11.5px] text-ink2">
+            <p className="mt-2 text-[12px] text-ink2">
               确定要从核心精锐池移除{" "}
               <b className="font-mono-num text-ink1">
                 {deleteTarget?.symbol} ({deleteTarget?.name_cn})
@@ -436,7 +436,7 @@ export function UsAdminUniversePanel() {
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="rounded border border-hairline bg-subtle px-3 py-1.5 text-ink2 hover:text-ink1"
+                className="rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-ink2 hover:text-ink1"
               >
                 取消
               </button>
@@ -444,7 +444,7 @@ export function UsAdminUniversePanel() {
                 type="button"
                 disabled={busy}
                 onClick={() => void handleConfirmDelete()}
-                className="rounded bg-up px-3 py-1.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                className="rounded-subtle bg-up px-3 py-1.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
               >
                 {busy ? "移除中..." : "确认删除"}
               </button>

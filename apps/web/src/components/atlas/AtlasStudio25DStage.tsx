@@ -106,7 +106,7 @@ export function AtlasStudio25DStage({
       onMouseMove={handlePointerMove}
       onMouseLeave={handlePointerLeave}
       style={{ perspective: "1200px" }}
-      className={`atlas-stage relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl border border-hairline select-none ${
+      className={`atlas-stage relative flex h-full w-full items-center justify-center overflow-hidden rounded-subtle border border-hairline select-none ${
         isDark ? "bg-[#09101D]" : "bg-[#E6ECF4]"
       }`}
     >
@@ -119,7 +119,7 @@ export function AtlasStudio25DStage({
             rawX.set(0);
             rawY.set(0);
           }}
-          className={`flex items-center gap-1 rounded-[5px] border px-2.5 py-1 text-[11px] font-bold backdrop-blur-md transition-all ${
+          className={`flex items-center gap-1 rounded-subtle border px-2.5 py-1 text-[11px] font-bold backdrop-blur-md transition-all ${
             zoomFocus
               ? "border-gold bg-gold text-[var(--gold-ink)] shadow-md"
               : "border-line-strong bg-panel/95 text-ink1 hover:border-optic"
@@ -138,7 +138,7 @@ export function AtlasStudio25DStage({
             rawX.set(0);
             rawY.set(0);
           }}
-          className={`flex items-center gap-1 rounded-[5px] border px-2 py-1 text-[11px] font-semibold backdrop-blur-md transition-colors ${
+          className={`flex items-center gap-1 rounded-subtle border px-2 py-1 text-[11px] font-semibold backdrop-blur-md transition-colors ${
             parallaxOn && !zoomFocus
               ? "border-optic bg-optic text-[var(--control-ink)]"
               : "border-line-strong bg-panel/95 text-ink2"
@@ -156,7 +156,7 @@ export function AtlasStudio25DStage({
               rawX.set(0);
               rawY.set(0);
             }}
-            className="flex items-center gap-1 rounded-[5px] border border-line-strong bg-panel/95 px-2 py-1 text-[11px] font-semibold text-ink1 backdrop-blur-md hover:border-optic"
+            className="flex items-center gap-1 rounded-subtle border border-line-strong bg-panel/95 px-2 py-1 text-[11px] font-semibold text-ink1 backdrop-blur-md hover:border-optic"
           >
             <RotateCcw className="h-3 w-3" />
             复位
@@ -341,7 +341,7 @@ export function AtlasStudio25DStage({
                   }`}
                 >
                   <span
-                    className={`truncate text-[11.5px] font-extrabold ${
+                    className={`truncate text-[12px] font-extrabold ${
                       isSel ? "text-optic" : ""
                     }`}
                   >
@@ -349,12 +349,12 @@ export function AtlasStudio25DStage({
                   </span>
                   <span
                     style={{ color: st.hex, backgroundColor: `${st.hex}1A` }}
-                    className="font-mono-num shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-extrabold"
+                    className="font-mono-num shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-extrabold"
                   >
                     {colorMode === "today_pct" ? fmtPct(part.pct_chg) : st.metricTag}
                   </span>
                   <span
-                    className={`font-mono-num hidden shrink-0 text-[9.5px] font-semibold 2xl:inline ${
+                    className={`font-mono-num hidden shrink-0 text-[11px] font-semibold 2xl:inline ${
                       isDark ? "text-slate-400" : "text-slate-500"
                     }`}
                   >
@@ -369,13 +369,11 @@ export function AtlasStudio25DStage({
 
       {/* Bottom-Right Subtle Studio Hint */}
       <div
-        className={`atlas-hint pointer-events-none absolute bottom-2.5 right-3 z-20 rounded-md px-2 py-0.5 text-[10px] backdrop-blur-sm ${
+        className={`atlas-hint pointer-events-none absolute bottom-2.5 right-3 z-20 rounded-subtle px-2 py-0.5 text-[10px] backdrop-blur-sm ${
           isDark ? "bg-black/45 text-slate-400" : "bg-white/75 text-slate-500"
         }`}
       >
-        {zoomFocus
-          ? "特写锁定中 · 点击「还原全景」恢复全局"
-          : `${track.unit_cost_ref} · 点击部位查看相关股票`}
+        {zoomFocus ? "部位特写" : track.unit_cost_ref}
       </div>
     </div>
   );

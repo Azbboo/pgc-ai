@@ -87,12 +87,12 @@ export function AtlasSidebarMenu({
 
   if (collapsed) {
     return (
-      <aside className="hidden w-[48px] shrink-0 flex-col items-center rounded-md border border-hairline bg-panel py-2 lg:flex">
+      <aside className="hidden w-[48px] shrink-0 flex-col items-center rounded-card border border-hairline bg-panel py-2 lg:flex">
         <button
           type="button"
           onClick={onToggleCollapse}
           title="展开赛道目录"
-          className="mb-1.5 flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-panel text-ink2 transition-colors hover:border-optic/60 hover:text-optic"
+          className="mb-1.5 flex h-7 w-7 items-center justify-center rounded-subtle border border-hairline bg-panel text-ink2 transition-colors hover:border-optic/60 hover:text-optic"
         >
           <PanelLeftOpen className="h-3.5 w-3.5" />
         </button>
@@ -101,7 +101,7 @@ export function AtlasSidebarMenu({
           type="button"
           onClick={() => onOpenFactory()}
           title="拆解新题材"
-          className="mb-2 flex h-7 w-7 items-center justify-center rounded-md border border-gold/50 bg-gold/15 text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)]"
+          className="mb-2 flex h-7 w-7 items-center justify-center rounded-subtle border border-gold/50 bg-gold/15 text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)]"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -116,7 +116,7 @@ export function AtlasSidebarMenu({
                 type="button"
                 title={`${t.name} · 当日 ${fmtPct(t.pct_chg)}${t.zt_count > 0 ? ` · ${t.zt_count}板` : ""}`}
                 onClick={() => onSelectTrack(t.track_key)}
-                className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-all ${
+                className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-subtle border transition-all ${
                   active
                     ? "border-optic/75 bg-optic/15 text-optic"
                     : "border-transparent text-ink2 hover:border-hairline hover:bg-panel hover:text-ink1"
@@ -135,7 +135,7 @@ export function AtlasSidebarMenu({
   }
 
   return (
-    <aside className="flex w-[min(224px,76vw)] min-h-0 shrink-0 flex-col rounded-md border border-hairline bg-panel text-xs">
+    <aside className="flex w-[min(224px,76vw)] min-h-0 shrink-0 flex-col rounded-card border border-hairline bg-panel text-xs">
       {/* Top Search Bar + Collapse + AI New Track Factory Trigger */}
       <div className="shrink-0 space-y-1.5 px-2.5 pt-2.5">
         <div className="flex items-center gap-1.5">
@@ -146,7 +146,7 @@ export function AtlasSidebarMenu({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={`搜赛道/题材（共${tracks.length}条）`}
-              className="w-full rounded-md border border-hairline bg-subtle/70 py-1 pl-6 pr-6 text-[11px] text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
+              className="w-full rounded-subtle border border-hairline bg-subtle/70 py-1 pl-6 pr-6 text-[11px] text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
             />
             {query && (
               <button
@@ -162,7 +162,7 @@ export function AtlasSidebarMenu({
             type="button"
             onClick={onToggleCollapse}
             title="收起赛道目录（超宽视角）"
-            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md border border-hairline bg-subtle/60 text-ink2 transition-colors hover:border-optic/60 hover:text-ink1 lg:flex"
+            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-subtle border border-hairline bg-subtle/60 text-ink2 transition-colors hover:border-optic/60 hover:text-ink1 lg:flex"
           >
             <PanelLeftClose className="h-3.5 w-3.5" />
           </button>
@@ -171,7 +171,7 @@ export function AtlasSidebarMenu({
         <button
           type="button"
           onClick={() => onOpenFactory()}
-          className="flex w-full items-center justify-center gap-1.5 rounded-[5px] bg-gold/10 px-2.5 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)]"
+          className="flex w-full items-center justify-center gap-1.5 rounded-subtle bg-gold/10 px-2.5 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)]"
         >
           <Sparkles className="h-3.5 w-3.5" />
           拆解题材 · 新建图谱
@@ -186,12 +186,12 @@ export function AtlasSidebarMenu({
               搜索命中（{filteredTracks.length}）
             </div>
             {filteredTracks.length === 0 ? (
-              <div className="space-y-2 rounded-md border border-dashed border-hairline px-3 py-5 text-center text-[11px] text-ink2">
+              <div className="space-y-2 rounded-subtle border border-dashed border-hairline px-3 py-5 text-center text-[11px] text-ink2">
                 <div>未收录「{query}」相关图谱</div>
                 <button
                   type="button"
                   onClick={() => onOpenFactory({ concept: query.trim() })}
-                  className="inline-flex items-center gap-1 rounded-md bg-gold/15 px-2.5 py-1 text-[10.5px] font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
+                  className="inline-flex items-center gap-1 rounded-subtle bg-gold/15 px-2.5 py-1 text-[11px] font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                 >
                   <Sparkles className="h-3 w-3" />
                   立即拆解「{query.trim().slice(0, 8)}」
@@ -218,7 +218,7 @@ export function AtlasSidebarMenu({
                     <Sparkles className="h-3 w-3" />
                     当日强势
                   </span>
-                  <span className="font-mono-num text-[9px] text-ink2">涨幅+涨停</span>
+                  <span className="font-mono-num text-[11px] text-ink2">涨幅+涨停</span>
                 </div>
                 <div className="space-y-0.5">
                   {topMovers.map((t, idx) => (
@@ -242,26 +242,26 @@ export function AtlasSidebarMenu({
                     <Radar className="h-3 w-3" />
                     待拆解题材
                   </span>
-                  <span className="text-[9px] text-ink2">点选建图</span>
+                  <span className="text-[11px] text-ink2">点选建图</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {emergingRadar.slice(0, 4).map((item) => (
                     <button
                       key={item.theme_name}
                       type="button"
-                      title={item.catalyst_note || `点击用 AI 一键拆解「${item.theme_name}」`}
+                      title={item.catalyst_note || `拆解「${item.theme_name}」`}
                       onClick={() =>
                         onOpenFactory({
                           concept: item.theme_name,
                           catalyst: item.catalyst_note,
                         })
                       }
-                      className="flex items-center gap-1 rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-ink1 transition-colors hover:border-gold hover:text-gold"
+                      className="flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-ink1 transition-colors hover:border-gold hover:text-gold"
                     >
                       <Plus className="h-2.5 w-2.5 text-gold" />
                       <span>{item.theme_name}</span>
                       <span
-                        className={`font-mono-num text-[9.5px] font-bold ${
+                        className={`font-mono-num text-[11px] font-bold ${
                           item.pct_chg == null || item.pct_chg === 0 ? "text-ink2" : item.pct_chg > 0 ? "text-up" : "text-down"
                         }`}
                       >
@@ -279,7 +279,7 @@ export function AtlasSidebarMenu({
                 <button
                   type="button"
                   onClick={() => toggleGroup("user")}
-                  className="flex w-full items-center justify-between rounded-md px-1.5 py-1 text-[10.5px] font-bold text-ink2 transition-colors hover:bg-subtle/70 hover:text-ink1"
+                  className="flex w-full items-center justify-between rounded-subtle px-1.5 py-1 text-[11px] font-bold text-ink2 transition-colors hover:bg-subtle/70 hover:text-ink1"
                 >
                   <span className="flex items-center gap-1.5">
                     {openGroups.user ? (
@@ -290,7 +290,7 @@ export function AtlasSidebarMenu({
                     <FolderHeart className="h-3 w-3 text-statusSuccess" />
                     <span>我的自建题材</span>
                   </span>
-                  <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[9.5px] font-semibold text-ink2">
+                  <span className="font-mono-num rounded-subtle bg-subtle px-1.5 py-0.5 text-[11px] font-semibold text-ink2">
                     {userTracks.length}
                   </span>
                 </button>
@@ -318,7 +318,7 @@ export function AtlasSidebarMenu({
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.kind)}
-                    className="flex w-full items-center justify-between rounded-md px-1.5 py-1 text-[10.5px] font-bold text-ink2 transition-colors hover:bg-subtle/70 hover:text-ink1"
+                    className="flex w-full items-center justify-between rounded-subtle px-1.5 py-1 text-[11px] font-bold text-ink2 transition-colors hover:bg-subtle/70 hover:text-ink1"
                   >
                     <span className="flex items-center gap-1.5">
                       {isOpen ? (
@@ -329,7 +329,7 @@ export function AtlasSidebarMenu({
                       <GroupIcon className={`h-3 w-3 ${group.accentClass}`} />
                       <span>{group.label}</span>
                     </span>
-                    <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[9.5px] font-semibold text-ink2">
+                    <span className="font-mono-num rounded-subtle bg-subtle px-1.5 py-0.5 text-[11px] font-semibold text-ink2">
                       {group.items.length}
                     </span>
                   </button>
@@ -388,7 +388,7 @@ function TrackMenuRow({
     >
       <div className="flex min-w-0 items-center gap-1.5">
         {rankBadge ? (
-          <span className="font-mono-num w-4 shrink-0 text-[9.5px] font-extrabold text-up">
+          <span className="font-mono-num w-4 shrink-0 text-[11px] font-extrabold text-up">
             {rankBadge}
           </span>
         ) : (
@@ -396,18 +396,18 @@ function TrackMenuRow({
         )}
         <span className="truncate text-[11px]">{track.short_name}</span>
         {track.source === "public" && (
-          <span className="shrink-0 rounded bg-gold/15 px-1 text-[8.5px] font-bold text-gold">新</span>
+          <span className="shrink-0 rounded-subtle bg-gold/15 px-1 text-[11px] font-bold text-gold">新</span>
         )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
         {track.zt_count > 0 && (
-          <span className="font-mono-num rounded bg-up/15 px-1 text-[9px] font-bold text-up">
+          <span className="font-mono-num rounded-subtle bg-up/15 px-1 text-[11px] font-bold text-up">
             {track.zt_count}板
           </span>
         )}
         <span
-          className={`font-mono-num w-[44px] text-right text-[10.5px] font-bold ${
+          className={`font-mono-num w-[44px] text-right text-[11px] font-bold ${
             track.pct_chg == null || track.pct_chg === 0 ? "text-ink2" : up ? "text-up" : "text-down"
           }`}
         >

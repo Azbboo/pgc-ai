@@ -66,7 +66,7 @@ export function AdminLlmProfileDialog({
     <Dialog.Root open onOpenChange={(open) => { if (!open) close(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[min(560px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-hairline bg-panel p-5 text-xs text-ink1 shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[min(560px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card border border-hairline bg-panel p-5 text-xs text-ink1 shadow-2xl">
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-base font-semibold">{editing ? "编辑模型" : "新增模型"}</Dialog.Title>
             <Dialog.Close aria-label="关闭" className="p-1"><X size={16} /></Dialog.Close>

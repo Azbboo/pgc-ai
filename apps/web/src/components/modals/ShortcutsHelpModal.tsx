@@ -79,7 +79,7 @@ export function ShortcutsHelpModal() {
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="glass-surface pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[min(560px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line-strong outline-none"
+          className="glass-surface pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[min(560px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card border border-line-strong outline-none"
         >
           <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
             <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">

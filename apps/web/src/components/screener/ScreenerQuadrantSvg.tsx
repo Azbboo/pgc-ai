@@ -211,7 +211,7 @@ export function ScreenerQuadrantSvg({
               fill={isLight ? "rgba(255,251,235,0.94)" : "rgba(10,15,24,0.88)"}
               stroke={pal.sweetStroke} strokeWidth="0.8"
             />
-            <text x={c.sx + 12} y={c.sy + 16} fill={pal.gold} fontSize="9.5" fontWeight="700">
+            <text x={c.sx + 12} y={c.sy + 16} fill={pal.gold} fontSize="11" fontWeight="700">
               {badgeText}
             </text>
           </g>
@@ -261,7 +261,7 @@ export function ScreenerQuadrantSvg({
       )}
 
       {/* Axis Titles */}
-      <text x={c.padL + c.innerW / 2} y={c.H - 5} textAnchor="middle" fill={pal.axis} fontSize="10.5" fontWeight="600">
+      <text x={c.padL + c.innerW / 2} y={c.H - 5} textAnchor="middle" fill={pal.axis} fontSize="11" fontWeight="600">
         {quadrant.x_label}
       </text>
       <text
@@ -269,7 +269,7 @@ export function ScreenerQuadrantSvg({
         y={c.padT + c.innerH / 2}
         textAnchor="middle"
         fill={pal.axis}
-        fontSize="10.5"
+        fontSize="11"
         fontWeight="600"
         transform={`rotate(-90 15 ${c.padT + c.innerH / 2})`}
       >
@@ -322,7 +322,7 @@ export function ScreenerQuadrantSvg({
               <tspan
                 dx={4}
                 fill={pctCol}
-                fontSize="9"
+                fontSize="11"
                 fontWeight="700"
                 fontFamily="'JetBrains Mono', monospace"
               >
@@ -455,7 +455,7 @@ export function ScreenerQuadrantSvg({
                 fontFamily="'Plus Jakarta Sans', 'PingFang SC', sans-serif"
               >
                 {nm}{" "}
-                <tspan fill="#94a3b8" fontSize="9.5" fontFamily="'JetBrains Mono', monospace">
+                <tspan fill="#94a3b8" fontSize="11" fontFamily="'JetBrains Mono', monospace">
                   {hovered.code}{" "}
                 </tspan>
                 <tspan fill={hovered.pct_chg >= 0 ? pal.upLight : pal.downLight} fontFamily="'JetBrains Mono', monospace">

@@ -9,9 +9,9 @@ import { draftKey, horizons, periods } from "./notebookModel";
 import { EventSource } from "./ThesisVersions";
 
 const field =
-  "mt-1 block w-full rounded-[4px] border border-hairline bg-rail px-2 py-1.5 text-xs leading-5 text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none";
+  "mt-1 block w-full rounded-subtle border border-hairline bg-rail px-2 py-1.5 text-xs leading-5 text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none";
 export const researchPrimary =
-  "inline-flex min-h-9 items-center justify-center gap-2 rounded-[5px] bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105 disabled:opacity-50";
+  "inline-flex min-h-9 items-center justify-center gap-2 rounded-subtle bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105 disabled:opacity-50";
 
 export function ResearchForm({
   symbol,
@@ -66,7 +66,7 @@ export function ResearchForm({
     update(key, { thesis });
     setLimitMessage("");
   };
-  const block = "space-y-2 rounded-md border border-hairline bg-panel p-3";
+  const block = "space-y-2 rounded-subtle border border-hairline bg-panel p-3";
   const cited = answer && "副驾驶观点 · " + answer.ts + "（待核验）\n" + answer.content;
   return (
     <form onFocusCapture={keepPeriod} onSubmit={onSubmit}>
@@ -97,7 +97,7 @@ export function ResearchForm({
               复核日期
               <input name="deadline" type="date" value={draft.deadline}
                 onChange={(e) => update(key, { deadline: e.target.value })}
-                className="font-mono-num min-w-0 rounded-[4px] border border-hairline bg-rail px-1 py-0.5 text-ink1" />
+                className="font-mono-num min-w-0 rounded-subtle border border-hairline bg-rail px-1 py-0.5 text-ink1" />
             </label>
           </header>
           <label className="block text-ink2">
@@ -119,7 +119,7 @@ export function ResearchForm({
               disabled={draft.evidence.includes(cited)} onClick={() => append(cited)}>引用最近回答</button>}
           </header>
           {sourceEvidence && (
-            <div className="flex items-start gap-2 rounded-[4px] bg-subtle p-2 text-ink2">
+            <div className="flex items-start gap-2 rounded-subtle bg-subtle p-2 text-ink2">
               <p className="min-w-0 flex-1 break-words leading-5">{sourceEvidence}</p>
               <button type="button" className="text-optic disabled:text-ink2" disabled={draft.evidence.includes(sourceEvidence)}
                 onClick={() => append(sourceEvidence)}>
@@ -128,7 +128,7 @@ export function ResearchForm({
             </div>
           )}
           {draft.sources?.map((s) => (
-            <details key={s.id} className="rounded-[4px] border border-hairline">
+            <details key={s.id} className="rounded-subtle border border-hairline">
               <summary className="cursor-pointer truncate px-2 py-1 text-optic" title={s.title}>{s.kind} · {s.title}</summary>
               <EventSource item={s} onRemove={() => update(key, { sources: draft.sources?.filter((v) => v.id !== s.id) })} />
             </details>
@@ -139,7 +139,7 @@ export function ResearchForm({
           {choosePeriod && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-ink2">研究周期</span>
-              <div role="group" aria-label="研究周期" className="flex rounded-[4px] border border-hairline">
+              <div role="group" aria-label="研究周期" className="flex rounded-subtle border border-hairline">
                 {horizons.map((h) => (
                   <button type="button" key={h} aria-pressed={h === horizon} onClick={() => choosePeriod(h)}
                     className="px-2 py-1 text-ink2 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">

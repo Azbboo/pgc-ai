@@ -39,7 +39,7 @@ function Observations({ note }: { note: ResearchNote }) {
       <p className="leading-5 text-ink2">按核验时间倒序。未复权日线，涨跌幅按原记录中的前收盘价计算。</p>
       {query.isPending && <p role="status">正在读取核验记录…</p>}
       {checks.map((row, i) => (
-        <section key={i} className="rounded-lg bg-panel px-3 py-2.5">
+        <section key={i} className="rounded-card bg-panel px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-2">
             <time className="font-mono-num font-semibold">{row.as_of}</time>
             {row.status === "archived" && <span className="text-ink2">早期记录</span>}
@@ -109,7 +109,7 @@ export function CheckHistory({ note }: { note: ResearchNote }) {
   const beforeNote = beforeDecision(note);
   const stale = task.status === "waiting" || !!attempt?.issue;
   return (
-    <div className="rounded-lg bg-subtle p-3 leading-5">
+    <div className="rounded-subtle bg-subtle p-3 leading-5">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <b className={task.status === "due" ? "text-gold" : "text-optic"}>
           {task.active && attempt?.issue

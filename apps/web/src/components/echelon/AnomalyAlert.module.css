@@ -25,7 +25,7 @@
 .options, .views {
   padding: 2px;
   gap: 2px;
-  border-radius: 18px;
+  border-radius: var(--card-radius);
   background: var(--control-track);
 }
 .options span { padding: 0 6px; color: var(--muted); }
@@ -33,7 +33,7 @@
 .views button, .options button, .export, .filters button, .actions button {
   padding: 5px 9px;
   min-height: 27px;
-  border-radius: 18px;
+  border-radius: var(--card-radius);
   color: var(--muted);
   white-space: nowrap;
   transition: color .14s, background-color .14s;
@@ -70,12 +70,12 @@
   text-align: center;
   color: color-mix(in srgb, var(--tone) 52%, var(--ink-1));
   background: color-mix(in srgb, var(--tone) 12%, transparent);
-  border-radius: 6px;
+  border-radius: var(--subtle-radius);
 }
 .export { color: var(--control-label); border: 1px solid var(--line-strong); gap: 4px; }
 .export:disabled { color: var(--muted); cursor: default; }
 .search { position: relative; width: clamp(185px,15vw,255px); }
-.search input { min-height: 30px; border-radius: 16px; }
+.search input { min-height: 30px; border-radius: var(--subtle-radius); }
 .search input:focus-visible { outline: none; border-color: var(--optic); box-shadow: 0 0 0 2px rgb(var(--control-rgb) / 16%); }
 .summary { gap: 4px 18px; border-top: 1px solid var(--line); padding-top: 7px; color: var(--muted); font-size: 11px; }
 .summary :is(b, time) { color: var(--ink-1); }
@@ -103,7 +103,7 @@
 .stock > div + div { margin-top: 4px; }
 .stock strong { font-size: 14px; }
 .stock span, .reading span, .reason p { font-size: 11px; color: var(--muted); }
-.boards { background: rgb(var(--up-rgb) / .1); color: var(--rise); padding: 0 4px; border-radius: 3px; }
+.boards { background: rgb(var(--up-rgb) / .1); color: var(--rise); padding: 0 4px; border-radius: var(--subtle-radius); }
 .up, .workspace :global(.text-up) { color: var(--rise); }
 .down, .workspace :global(.text-down) { color: var(--fall); }
 .workspace :global(.text-purpleWarn) { color: var(--violet); }
@@ -112,7 +112,7 @@
   display: inline-block;
   padding: 2px 8px;
   font-size: 11px;
-  border-radius: 10px;
+  border-radius: var(--subtle-radius);
   color: color-mix(in srgb, var(--tone) 58%, var(--ink-1));
   background: color-mix(in srgb, var(--tone) 12%, transparent);
 }
@@ -125,7 +125,7 @@
 .reading strong { display: block; font-size: 12px; }
 .reading[data-hot=true] strong { color: var(--amber); }
 .reading + .reading[data-hot=true] strong { color: var(--violet); }
-.track { width: 100%; margin: 4px 0; height: 3px; border-radius: 3px; background: var(--line); }
+.track { width: 100%; margin: 4px 0; height: 3px; border-radius: var(--subtle-radius); background: var(--line); }
 .track i { display: block; height: 100%; border-radius: inherit; }
 .actions { text-align: right; }
 .actions button {
@@ -145,7 +145,7 @@
 .tile {
   position: relative;
   padding: 7px 2px;
-  border-radius: 4px;
+  border-radius: var(--subtle-radius);
   border: 1px solid var(--line);
   background: rgb(var(--optic-rgb) / .08);
   color: var(--ink-1);

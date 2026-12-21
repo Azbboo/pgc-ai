@@ -34,7 +34,7 @@ export function RemoveObservation({
       {record && (
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[132] bg-black/60 backdrop-blur-sm" />
-          <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[133] grid max-h-[92dvh] w-[min(412px,94vw)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-3xl bg-panel p-5 text-xs leading-6 text-ink1 shadow-2xl">
+          <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[133] grid max-h-[92dvh] w-[min(412px,94vw)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-card bg-panel p-5 text-xs leading-6 text-ink1 shadow-2xl">
             <Dialog.Title className="text-base font-semibold">从待买预案移出 {record.name}？</Dialog.Title>
             <Dialog.Description className="text-ink2">
               这条观察的仓位设置、跟踪结果和防守记录会一并删除，无法恢复。已记成交、单独保存的预案、自选和盯盘提醒都会保留。

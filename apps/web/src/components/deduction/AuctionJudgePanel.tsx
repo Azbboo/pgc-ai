@@ -216,7 +216,7 @@ export function AuctionScenarioDialog({ day, anchors }: Props) {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/55" />
-        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] max-h-[93dvh] w-[min(510px,96vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-2xl bg-panel p-4 text-ink1 shadow-2xl">
+        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] max-h-[93dvh] w-[min(510px,96vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-card bg-panel p-4 text-ink1 shadow-2xl">
           <div className="flex items-center justify-between gap-1">
             <Dialog.Title className="text-sm font-bold">
               开盘情景 · <time className="font-mono-num">{day}</time>

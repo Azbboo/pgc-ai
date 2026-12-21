@@ -35,7 +35,7 @@ export function InfoTip({ content, label = "查看说明" }: { content: string; 
             }}
             sideOffset={4}
             collisionPadding={12}
-            className="z-[150] max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(20rem,calc(100vw-24px))] overflow-y-auto whitespace-pre-line break-words rounded-subtle border border-line-strong bg-panel px-3 py-2 text-xs leading-5 text-ink1 shadow-lg"
+            className="font-mono-num z-[150] max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(20rem,calc(100vw-24px))] overflow-y-auto whitespace-pre-line break-words rounded-subtle border border-line-strong bg-panel px-3 py-2 text-xs leading-5 text-ink1 shadow-lg"
           >
             {content}
           </Tooltip.Content>

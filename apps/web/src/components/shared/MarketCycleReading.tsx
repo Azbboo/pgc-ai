@@ -84,7 +84,7 @@ function CycleDetail({ day, stage, score, cap, source = "close", observation, ap
               。下方按最新复盘资料列示，保留原记录供比对。
             </p>
           )}
-          <dl className="grid grid-cols-3 gap-x-2 gap-y-3 rounded-2xl bg-rail p-4">
+          <dl className="grid grid-cols-3 gap-x-2 gap-y-3 rounded-subtle bg-rail p-4">
             {(
               [
                 ["上涨", metrics.up_count, "家"],
@@ -152,7 +152,7 @@ export function MarketCycleReading(props: Props) {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed inset-x-0 bottom-0 z-[121] mx-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-panel p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl outline-none sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-3xl">
+        <Dialog.Content className="fixed inset-x-0 bottom-0 z-[121] mx-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-card bg-panel p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl outline-none sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-card">
           <CycleDetail {...props} />
         </Dialog.Content>
       </Dialog.Portal>

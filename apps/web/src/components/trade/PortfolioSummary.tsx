@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { request } from "@/lib/httpClient";
@@ -14,7 +15,7 @@ function Totals({
   totals: { cost: number; realized: number; equity: number | null; closing_count: number };
 }) {
   return (
-    <section className="rounded-xl bg-rail px-4 py-3">
+    <section className="rounded-subtle bg-rail px-4 py-3">
       <h3 className="mb-2 font-semibold">{label}</h3>
       <dl className="grid grid-cols-3 gap-2 text-ink2">
         <div>
@@ -91,19 +92,21 @@ export function PortfolioSummary({ owner, token }: { owner: string; token: strin
           }}
         />
       )}
-      <p className="text-ink2">
-        {fx ? (
-          <>
-            按 <span className="font-mono">{fx.as_of}</span> 的汇率折算，1 美元兑{" "}
-            <span className="font-mono">{fx.cny_per_usd}</span> 元人民币（{fx.source}）。
-          </>
-        ) : (
-          "未登记汇率，两种币种分别显示。"
-        )}
-        净值只合并同日记录，折算还需匹配汇率日。期权按权利金绝对值计成本，空头另有履约风险。
-      </p>
+      <h3 className="flex items-center gap-1 font-semibold">
+        实盘组合
+        <InfoTip
+          label="汇率与持仓成本口径"
+          content={[
+            fx
+              ? `按 ${fx.as_of} 的汇率折算，1 美元兑 ${fx.cny_per_usd} 元人民币（${fx.source}）。`
+              : "未登记汇率，两种币种分别显示。",
+            "净值只合并同日记录，折算还需匹配汇率日。期权按权利金绝对值计成本，空头另有履约风险。",
+            "仅统计个人实盘记录。美股使用各腿可核对的最新报价，时间可能不同步。市值为绝对值，浮动盈亏按方向计算，缺价时整组留空。",
+          ].join("\n")}
+        />
+      </h3>
       {data.books.map((b) => (
-        <details key={b.market + b.book_id} className="group rounded-xl bg-subtle/60 px-3 py-2">
+        <details key={b.market + b.book_id} className="group rounded-subtle bg-subtle/60 px-3 py-2">
           <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
             <ChevronRight size={14} className="transition-transform group-open:rotate-90" />
             <span className="font-medium">{bookTitle(b)}</span>
@@ -149,7 +152,8 @@ export function PortfolioSummary({ owner, token }: { owner: string; token: strin
                   <span className="break-all">{p.name}</span>
                   {p.factor_day && (
                     <span className="font-mono-num text-gold">
-                      {p.factor_day} 复权因子变化，核对股数与分红
+                      {p.factor_day} 复权因子变化
+                      <InfoTip label="复权核对说明" content="请核对股数与分红。" />
                     </span>
                   )}
                   {p.gap ? (
@@ -175,9 +179,6 @@ export function PortfolioSummary({ owner, token }: { owner: string; token: strin
           {!b.open_count && <p className="my-2 text-ink2">该组合没有未结持仓</p>}
         </details>
       ))}
-      <p className="text-ink2">
-        仅统计个人实盘记录。美股使用各腿可核对的最新报价，时间可能不同步。市值为绝对值，浮动盈亏按方向计算，缺价时整组留空。
-      </p>
     </div>
   );
 }

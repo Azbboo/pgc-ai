@@ -228,7 +228,7 @@ export function AccountShell() {
         {header}
         <main className="mx-auto w-full max-w-lg flex-1 space-y-4 px-4 py-8 sm:py-16">
           <h2 className="text-lg font-bold">账号安全与登录设备</h2>
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-gold/45 bg-gold/10 p-3 text-sm leading-6 text-gold">
+          <div role="alert" className="flex items-start gap-2 rounded-subtle border border-gold/45 bg-gold/10 p-3 text-sm leading-6 text-gold">
             <ShieldAlert size={16} className="mt-1 shrink-0" aria-hidden />
             <span>
               {authUser.must_change_password && <strong className="mb-1 block">当前登录密码为临时密码</strong>}
@@ -256,7 +256,7 @@ export function AccountShell() {
             <h2 className="truncate text-lg font-semibold">{authUser.display_name}</h2>
             <p className="truncate text-xs text-ink2">@{authUser.username}</p>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-optic/10 px-2 py-1 text-xs font-semibold text-optic">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-subtle bg-optic/10 px-2 py-1 text-xs font-semibold text-optic">
             <Crown size={14} />
             {planName}
           </span>
@@ -309,9 +309,9 @@ export function AccountShell() {
                   aria-selected={active}
                   tabIndex={active ? 0 : -1}
                   onClick={() => switchTab(id)}
-                  className={`flex items-center justify-between gap-2 rounded-lg px-3 py-3 text-left text-[13px] transition-colors ${
+                  className={`flex items-center justify-between gap-2 rounded-subtle px-3 py-3 text-left text-[13px] transition-colors ${
                     active
-                      ? "bg-optic/15 font-semibold text-optic"
+                      ? "bg-[var(--control-selected)] font-semibold text-ink1"
                       : "text-ink2 hover:bg-subtle/60 hover:text-ink1"
                   }`}
                 >

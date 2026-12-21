@@ -227,7 +227,7 @@ export function ImportMaterial({
                 const doc = e.dataTransfer.files[0];
                 if (doc) void open(doc);
               }}
-              className="grid w-full place-items-center gap-1 rounded-2xl bg-subtle px-3 py-5 text-ink2 hover:text-optic"
+              className="grid w-full place-items-center gap-1 rounded-subtle bg-subtle px-3 py-5 text-ink2 hover:text-optic"
             >
               <UploadCloud size={24} className="mb-1 text-optic" />
               <b className="text-ink1">拖入或选取文本、笔记或表格文本</b>

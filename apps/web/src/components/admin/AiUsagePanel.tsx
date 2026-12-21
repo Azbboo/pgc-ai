@@ -263,7 +263,7 @@ export function AiUsagePanel() {
               >
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-ink1">{m.model_name}</div>
-                  <div className="font-mono-num text-[10.5px] text-ink2">
+                  <div className="font-mono-num text-[11px] text-ink2">
                     {fmtSafeInt(m.count)} 次 ({safeNum(m.share_pct, 0).toFixed(1)}%) · {fmtTokens(m.total_tokens)}
                   </div>
                 </div>

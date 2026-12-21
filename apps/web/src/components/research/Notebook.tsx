@@ -188,7 +188,7 @@ export function Notebook({
   return (
     <div className="text-xs">
       {error && (
-        <p role="alert" className="mb-3 rounded-lg bg-gold/10 p-3 leading-5 text-gold">
+        <p role="alert" className="mb-3 rounded-subtle bg-gold/10 p-3 leading-5 text-gold">
           {error}
         </p>
       )}
@@ -208,7 +208,7 @@ export function Notebook({
         ) : (
           <>
             {view === "circle" && (
-              <div role="group" aria-label="分享列表" className="mb-3 flex rounded-lg bg-app p-1">
+              <div role="group" aria-label="分享列表" className="mb-3 flex rounded-subtle bg-app p-1">
                 <button className="desk-button flex-1" aria-pressed={!mine} onClick={() => setMine(false)}>
                   圈内动态
                 </button>
@@ -236,7 +236,7 @@ export function Notebook({
                   </button>
                 </div>
                 {focus ? (
-                  <div className="mb-3 flex items-center gap-2 rounded-xl bg-optic/10 px-3 py-2">
+                  <div className="mb-3 flex items-center gap-2 rounded-subtle bg-optic/10 px-3 py-2">
                     <span>{view === "tasks" ? "消息中的判断" : "已定位到这份档案"}</span>
                     <Link
                       className="ml-auto text-optic"
@@ -249,7 +249,7 @@ export function Notebook({
                 ) : (
                   !!own.length && (
                     <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <div role="group" aria-label="筛选研究周期" className="inline-flex rounded-lg bg-app p-1">
+                      <div role="group" aria-label="筛选研究周期" className="inline-flex rounded-subtle bg-app p-1">
                         {(["all", ...horizons] as const).map((h) => (
                           <button
                             type="button"
@@ -289,7 +289,7 @@ export function Notebook({
                 )}
                 {book.isPending && <p className="text-ink2">正在读取研究档案…</p>}
                 {!book.isError && !book.isPending && !focus && firstNote && (
-                  <section className="mb-3 space-y-3 rounded-md border border-hairline bg-panel p-4">
+                  <section className="mb-3 space-y-3 rounded-card border border-hairline bg-panel p-4">
                     <h3 className="font-medium">还没有为 {stockName} 建立研究档案</h3>
                     <div className="flex flex-wrap items-center gap-2">
                       <button className="desk-button !text-optic" onClick={onStudy}>AI 一键深研</button>
@@ -334,7 +334,7 @@ export function Notebook({
                   <article
                     key={note.id}
                     data-research-symbols={note.symbol}
-                    className="mb-3 space-y-2 rounded-xl bg-app/60 p-3.5"
+                    className="mb-3 space-y-2 rounded-subtle bg-app/60 p-3.5"
                   >
                     <div className="flex flex-wrap items-center gap-2 text-ink2">
                       {note.current_name && (
@@ -350,7 +350,7 @@ export function Notebook({
                       >
                         {note.symbol.split(".")[0]} ↗
                       </button>
-                      <span className="rounded-md bg-subtle px-2 py-1">{periods[note.horizon ?? "general"]}</span>
+                      <span className="rounded-subtle bg-subtle px-2 py-1">{periods[note.horizon ?? "general"]}</span>
                       <span className="text-optic">{labels[note.state ?? "new"]}</span>
                       <time className="font-mono-num">{shanghaiDay(note.updated_at ?? note.created_at)}</time>
                       <span>第 {note.revision ?? 1} 版</span>

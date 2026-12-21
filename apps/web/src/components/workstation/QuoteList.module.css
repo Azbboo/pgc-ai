@@ -77,7 +77,7 @@
   gap: 6px;
   margin-top: 2px;
   color: var(--ink-2);
-  font-size: max(10px, calc(10.5px + var(--type-step)));
+  font-size: max(10px, calc(11px + var(--type-step)));
   line-height: 15px;
 }
 .row:has(+ [data-watchlist-remove]) .detail { padding-right: 22px; white-space: nowrap }
@@ -106,7 +106,7 @@
   }
 
   .heading {
-    font-size: max(10px, calc(10.5px + var(--type-step)));
+    font-size: max(10px, calc(11px + var(--type-step)));
   }
 
   .columns {

@@ -139,7 +139,7 @@ export function paintDrillEquityCanvas(
   ctx.setLineDash([]);
 
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "500 9px 'JetBrains Mono', monospace";
+  ctx.font = "500 11px 'JetBrains Mono', monospace";
   ctx.textAlign = "right";
   ctx.fillText(`${maxV.toFixed(0)}%`, padL - 4, padT + 4);
   ctx.fillText("0%", padL - 4, y0 + 3);

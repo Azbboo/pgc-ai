@@ -239,7 +239,7 @@ export function CommandPaletteModal() {
               if (!loading || !query.trim()) executeRow(flatRows[activeIdx]);
             }
           }}
-          className="glass-surface pgc-pop-in fixed left-1/2 top-[11vh] z-50 flex max-h-[76vh] w-[min(640px,94vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-line-strong outline-none"
+          className="glass-surface pgc-pop-in fixed left-1/2 top-[11vh] z-50 flex max-h-[76vh] w-[min(640px,94vw)] -translate-x-1/2 flex-col overflow-hidden rounded-card border border-line-strong outline-none"
         >
           <Dialog.Title className="sr-only">{isUs ? "美股与期权搜索" : "股票与功能搜索"}</Dialog.Title>
 

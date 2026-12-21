@@ -55,7 +55,7 @@ export function ReportText({ report: r }: { report: Report }) {
 
 export function ReportEvidence({ report }: { report: Report }) {
   return (
-    <details className="mb-3 rounded-lg bg-subtle p-2.5">
+    <details className="mb-3 rounded-subtle bg-subtle p-2.5">
       <summary className="cursor-pointer break-words text-optic">
         {labelFor(report)} · 第 {report.revision} 版 · {report.question}
       </summary>
@@ -80,7 +80,7 @@ export function ReportPicker({ symbol, select }: { symbol: string; select: (repo
         <BookOpenText size={15} /> {open ? "收起研究建议" : "用研究报告更新草稿"}
       </button>
       {open && (
-        <section className="mt-1 space-y-2 rounded-xl bg-subtle p-3">
+        <section className="mt-1 space-y-2 rounded-card bg-subtle p-3">
           {query.isError ? (
             <button className="text-gold" onClick={() => void query.refetch()}>
               读取失败，重试

@@ -328,7 +328,7 @@ export function ThemeTrendCapitalCharts({
         <button
           type="button"
           onClick={onToggleExpand}
-          className="hidden items-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-1 text-xs lg:inline-flex font-medium text-ink2 hover:border-optic/60 hover:text-ink1"
+          className="hidden items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2.5 py-1 text-xs lg:inline-flex font-medium text-ink2 hover:border-optic/60 hover:text-ink1"
         >
           {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           {expanded ? "恢复分栏" : "展开大图"}
@@ -346,7 +346,7 @@ export function ThemeTrendCapitalCharts({
       ) : (
         <>
           <div
-            className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[248px]" : "h-[188px]"}`}
+            className={`relative w-full rounded-subtle bg-subtle/40 p-2 ${expanded ? "h-[248px]" : "h-[188px]"}`}
           >
             {loading && !series.length ? (
               <div className="flex h-full items-center justify-center text-xs text-ink2">
@@ -363,7 +363,7 @@ export function ThemeTrendCapitalCharts({
 
           {/* Synced Capital & Crowding Sub-Chart */}
           <div
-            className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[156px]" : "h-[126px]"}`}
+            className={`relative w-full rounded-subtle bg-subtle/40 p-2 ${expanded ? "h-[156px]" : "h-[126px]"}`}
           >
             {series.length === 0 ? (
               <div className="flex h-full items-center justify-center text-xs text-ink2">

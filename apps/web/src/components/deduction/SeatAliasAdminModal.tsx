@@ -129,7 +129,7 @@ export function SeatAliasAdminModal({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="glass-surface pgc-pop-in fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(680px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-line-strong bg-panel text-xs shadow-2xl outline-none"
+          className="glass-surface pgc-pop-in fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(680px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-card border border-line-strong bg-panel text-xs shadow-2xl outline-none"
         >
           <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
             <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">
@@ -227,7 +227,7 @@ export function SeatAliasAdminModal({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[9.5px] font-bold text-gold">
+                        <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[11px] font-bold text-gold">
                           {a.tier}级
                         </span>
                         <span className="font-bold text-ink1">{a.trader_name}</span>

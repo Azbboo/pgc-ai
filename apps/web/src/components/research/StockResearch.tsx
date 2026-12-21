@@ -75,7 +75,7 @@ function Evidence({ data }: { data: UniversalKlineResponse }) {
         <time className="font-mono-num">{last?.iso?.slice(0, 10) ?? "暂无日线"}</time>
       </div>
       <dl
-        className={`relative grid grid-cols-2 gap-y-2 overflow-hidden divide-x divide-hairline rounded-[4px] border border-hairline bg-rail/80 py-2 pl-[3px] before:absolute before:inset-y-0 before:left-0 before:w-[3px] min-[360px]:grid-cols-4 max-[359px]:[&>div:nth-child(3)]:border-l-0 ${direction}`}
+        className={`relative grid grid-cols-2 gap-y-2 overflow-hidden divide-x divide-hairline rounded-subtle border border-hairline bg-rail/80 py-2 pl-[3px] before:absolute before:inset-y-0 before:left-0 before:w-[3px] min-[360px]:grid-cols-4 max-[359px]:[&>div:nth-child(3)]:border-l-0 ${direction}`}
       >
         {[
           ["最新日线价", bar && bar.c > 0 ? fmtPrice(bar.c) : "—"],
@@ -93,7 +93,7 @@ function Evidence({ data }: { data: UniversalKlineResponse }) {
           </div>
         ))}
       </dl>
-      {last && !bar && <p className="mt-1 text-xs text-gold">当日成交或价格待核，暂不引用。</p>}
+      {last && !bar && <p className="mt-1 text-xs text-gold">当日成交或价格待核。</p>}
     </section>
   );
 }
@@ -267,11 +267,11 @@ export function StockResearch({
           <Search size={13} className="hidden sm:block" />
           <b className="truncate">{data?.name}</b>
           <span className="font-mono-num text-ink2">{symbol.split(".")[0]}</span>
-          <kbd className="rounded border border-hairline px-1 text-[10px] text-ink2">⌘K</kbd>
+          <kbd className="rounded-subtle border border-hairline px-1 text-[10px] text-ink2">⌘K</kbd>
         </button>
         <div className="flex-1" />
         <button
-          className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-optic/40 bg-optic/[0.12] px-2.5 py-1 text-xs font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1 rounded-subtle border border-optic/40 bg-optic/[0.12] px-2.5 py-1 text-xs font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
           disabled={busy || (!inPool && !evidence)}
           onClick={() => void addPlan()}
         >
@@ -324,7 +324,7 @@ export function StockResearch({
             ) : (
               <>
                 {sourceEvidence && (
-                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[5px] bg-subtle px-3 py-2 text-xs">
+                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-subtle bg-subtle px-3 py-2 text-xs">
                     <span className="font-medium text-optic">带入线索</span>
                     <p className="min-w-0 flex-1 basis-44 break-words leading-5">{sourceEvidence}</p>
                     {selection?.compared?.length && (
@@ -357,24 +357,24 @@ export function StockResearch({
                     )}
                   </div>
                 )}
-                {loading && !data && <p className="py-6 text-xs text-ink2">正在读取日线记录…</p>}
+                {loading && !data && <p className="py-6 text-xs text-ink2">读取日线中…</p>}
                 {data && <Evidence data={data} />}
                 {(failed || (!loading && !data?.bars.length)) && (
                   <button className="desk-button" onClick={() => reload.current()}>
                     <RefreshCw size={14} />
-                    行情暂缺，重新加载
+                    重试加载行情
                   </button>
                 )}
                 <div className="flex flex-wrap gap-1.5 text-xs">
-                  <button className="inline-flex h-8 items-center gap-1 rounded-md border border-optic/40 bg-optic/10 px-2 font-semibold text-optic hover:bg-optic/15"
+                  <button className="inline-flex h-8 items-center gap-1 rounded-subtle border border-optic/40 bg-optic/10 px-2 font-semibold text-optic hover:bg-optic/15"
                     title="汇总行业、资金、事件与价格，标明依据和资料缺口" onClick={() => start(false)}>
                     <Sparkles size={14} />AI 一键深研
                   </button>
-                  <button className="inline-flex h-8 items-center gap-1 rounded-md border border-gold/40 bg-gold/5 px-2 text-gold hover:bg-gold/10"
+                  <button className="inline-flex h-8 items-center gap-1 rounded-subtle border border-gold/40 bg-gold/5 px-2 text-gold hover:bg-gold/10"
                     title="从反方寻找风险和可验证的失效条件" onClick={() => start(true)}>
                     <ShieldQuestion size={14} />挑战我的逻辑
                   </button>
-                  <Link className="replay-entry inline-flex h-8 items-center gap-1 rounded-md border border-hairline px-2 hover:bg-subtle"
+                  <Link className="replay-entry inline-flex h-8 items-center gap-1 rounded-subtle border border-hairline px-2 hover:bg-subtle"
                     href={"/replay?focus=" + encodeURIComponent(symbol)}>
                     <History size={14} />强弱回放
                   </Link>

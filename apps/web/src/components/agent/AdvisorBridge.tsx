@@ -38,7 +38,7 @@ export function AdvisorSymbol({ choose }: { choose: (symbol: string) => void }) 
       }}
     >
       <input
-        className="w-36 rounded-xl bg-subtle px-2.5 py-2 text-xs"
+        className="w-36 rounded-subtle bg-subtle px-2.5 py-2 text-xs"
         type="search"
         aria-label="锁定研究股票"
         placeholder="代码、名称或拼音"
@@ -51,7 +51,7 @@ export function AdvisorSymbol({ choose }: { choose: (symbol: string) => void }) 
         </button>
       )}
       {draft.trim() && (
-        <div className="absolute left-0 top-[110%] z-10 grid max-h-60 w-56 overflow-y-auto rounded-xl bg-panel p-2 shadow-xl">
+        <div className="absolute left-0 top-[110%] z-10 grid max-h-60 w-56 overflow-y-auto rounded-subtle bg-panel p-2 shadow-xl">
           {waiting ? (
             "正在查找…"
           ) : query.isError ? (
@@ -144,7 +144,7 @@ export function AdvisorBridge({
         </button>
       </div>
       {!!watch.length && (
-        <details className="mb-1 rounded-lg bg-subtle p-2">
+        <details className="mb-1 rounded-subtle bg-subtle p-2">
           <summary className="cursor-pointer text-ink2">这只股票的看盘对话 · {watch.length} 条</summary>
           <div className="grid max-h-40 gap-2 overflow-auto py-2">
             {watch.map((m) => (

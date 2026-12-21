@@ -67,7 +67,7 @@ function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }:
             <button
               type="button"
               title="填入参考价，请核对实际成交价"
-              className="ml-auto shrink-0 rounded bg-subtle px-2 py-1 hover:text-optic"
+              className="ml-auto shrink-0 rounded-subtle bg-subtle px-2 py-1 hover:text-optic"
               onClick={() => fillPrice(String(reference))}
             >
               {(mark || day) && <time className="mr-1">{mark?.stamp ?? day?.slice(5)}</time>}
@@ -102,7 +102,7 @@ function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }:
           <FetchingBar active={changing} />
           <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-rail">
             <Dialog.Title className="font-semibold">速记成交</Dialog.Title>
-            <div role="group" aria-label="记账账户" className="flex rounded-md border border-hairline p-0.5">
+            <div role="group" aria-label="记账账户" className="flex rounded-subtle border border-hairline p-0.5">
               {(["actual", "paper"] as const).map((key) => (
                 <button
                   key={key}

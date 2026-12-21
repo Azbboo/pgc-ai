@@ -151,7 +151,7 @@ export function TradeComposer({
             {confirming ? "核对成交" : "记一笔"}
           </h2>
           <span
-            className={`rounded-[4px] border px-1.5 py-0.5 text-[11px] font-medium ${
+            className={`rounded-subtle border px-1.5 py-0.5 text-[11px] font-medium ${
               account === "paper" ? "border-gold/40 bg-gold/10 text-gold" : "border-optic/35 bg-optic/10 text-optic"
             }`}
           >
@@ -164,7 +164,7 @@ export function TradeComposer({
       ) : (
         <>
           {confirming && seed ? (
-            <div className="space-y-3 rounded-[var(--subtle-radius)] border border-hairline bg-rail p-4">
+            <div className="space-y-3 rounded-subtle border border-hairline bg-rail p-4">
               <b className="text-sm">
                 {seed.name} · <span className={isBuy ? "text-up" : "text-down"}>{isBuy ? "买入" : "卖出"}</span>
               </b>
@@ -181,7 +181,7 @@ export function TradeComposer({
               </p>
               <p>关联预案　{selected ? formatPoolPatternLabel(selected.source) : plan ? "原预案已失效" : "未关联"}</p>
               {selected && (
-                <div className="rounded-md bg-subtle p-2 text-[11px] leading-5 text-ink2">
+                <div className="rounded-subtle bg-subtle p-2 text-[11px] leading-5 text-ink2">
                   <p className="break-words">{formatPoolText(selected.goal)}</p>
                   <p className="font-mono-num">
                     观察 {amount(selected.low)}

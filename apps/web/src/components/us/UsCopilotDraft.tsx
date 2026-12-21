@@ -19,13 +19,13 @@ export function UsCopilotDraft({ draft, load }: { draft: ApiOptionStrategyDraft;
           type="button"
           onClick={load}
           disabled={!draft.legs.length}
-          className="inline-flex min-h-8 items-center gap-1 rounded-[5px] bg-gold px-3 font-semibold text-[var(--gold-ink)] hover:brightness-105"
+          className="inline-flex min-h-8 items-center gap-1 rounded-subtle bg-gold px-3 font-semibold text-[var(--gold-ink)] hover:brightness-105"
         >
           <Play size={13} />
           载入盈亏沙盘
         </button>
       </div>
-      <dl className="flex flex-wrap gap-2 rounded-[6px] bg-subtle px-3 py-2 [&>div]:grow [&_dt]:text-[11px] [&_dt]:text-ink2 [&_dd]:mt-1">
+      <dl className="flex flex-wrap gap-2 rounded-subtle bg-subtle px-3 py-2 [&>div]:grow [&_dt]:text-[11px] [&_dt]:text-ink2 [&_dd]:mt-1">
         <div>
           <dt>标的参考价</dt>
           <dd className="font-mono-num">{fmtUsd(draft.spot_price)}</dd>
@@ -50,7 +50,7 @@ export function UsCopilotDraft({ draft, load }: { draft: ApiOptionStrategyDraft;
         {draft.legs.map((leg, i) => (
           <li
             key={leg.occ_symbol + "-" + i}
-            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-[6px] bg-rail/70 px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-subtle bg-rail/70 px-3 py-2"
           >
             <div>
               <span className={leg.side === "BUY" ? "text-up" : "text-down"}>

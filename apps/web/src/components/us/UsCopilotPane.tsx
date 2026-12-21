@@ -159,7 +159,7 @@ function Assistant({ underlying, status }: UsCopilotPaneProps) {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="font-mono-num text-sm">{underlying}</strong>
-                <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">{status || "行情待核"}</span>
+                <span className="rounded-subtle bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">{status || "行情待核"}</span>
               </div>
               <div className="mt-1 text-ink2">
                 期权结构 · <OptionTermTooltip term="GEX" /> · <OptionTermTooltip term="IVR" />
@@ -172,7 +172,7 @@ function Assistant({ underlying, status }: UsCopilotPaneProps) {
         </header>
         <div aria-live="polite" className="empty:hidden">
           {errorMsg && (
-            <p role="alert" className="rounded-md border border-gold/30 bg-gold/10 p-2.5 text-gold">
+            <p role="alert" className="rounded-subtle border border-gold/30 bg-gold/10 p-2.5 text-gold">
               {errorMsg}
             </p>
           )}
@@ -209,7 +209,7 @@ function Assistant({ underlying, status }: UsCopilotPaneProps) {
       {(analysis || draft) && !expanded && (
         <button
           type="button"
-          className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-[5px] bg-optic/10 px-3 text-left text-optic lg:hidden"
+          className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-subtle bg-optic/10 px-3 text-left text-optic lg:hidden"
           onClick={() => {
             setExpanded(true);
           }}
@@ -234,7 +234,7 @@ function Assistant({ underlying, status }: UsCopilotPaneProps) {
               setDraft(undefined);
               setMaxLossUsd(e.target.value);
             }}
-            className="font-mono-num h-8 w-24 rounded-[5px] border border-hairline bg-subtle px-2 text-right text-xs text-ink1 outline-none focus:border-optic"
+            className="font-mono-num h-8 w-24 rounded-subtle border border-hairline bg-subtle px-2 text-right text-xs text-ink1 outline-none focus:border-optic"
           />
         </label>
         <div className={styles.question}>
@@ -254,7 +254,7 @@ function Assistant({ underlying, status }: UsCopilotPaneProps) {
               type="button"
               disabled={busyMode !== null}
               onClick={() => void run(false)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-line-strong px-2.5 font-medium hover:border-optic disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-subtle border border-line-strong px-2.5 font-medium hover:border-optic disabled:opacity-50"
             >
               <Send size={13} />
               {busyMode === "analyze" ? "分析中…" : "深度分析"}
@@ -263,7 +263,7 @@ function Assistant({ underlying, status }: UsCopilotPaneProps) {
               type="button"
               disabled={busyMode !== null}
               onClick={() => void run(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[5px] bg-optic px-2.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-subtle bg-optic px-2.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Sparkles size={13} />
               {busyMode === "draft" ? "生成中…" : "生成策略草案"}

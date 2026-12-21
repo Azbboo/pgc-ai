@@ -46,7 +46,6 @@ export function KolDirectionRankings({
           <Flame className="h-4 w-4 text-up" />
           热议方向榜
         </div>
-        <span className="text-[10.5px] text-ink2">点击方向筛选个股</span>
       </div>
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
@@ -76,7 +75,7 @@ export function KolDirectionRankings({
                     );
                   }
                 }}
-                className={`w-full cursor-pointer rounded-lg border p-2.5 text-left transition-colors ${
+                className={`w-full cursor-pointer rounded-subtle border p-2.5 text-left transition-colors ${
                   active
                     ? "border-optic/60 bg-optic/10"
                     : "border-hairline bg-subtle/40 hover:border-hairline/80 hover:bg-subtle/80"
@@ -84,11 +83,11 @@ export function KolDirectionRankings({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="font-mono-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-panel text-[10.5px] font-bold text-ink1">
+                    <span className="font-mono-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-subtle bg-panel text-[11px] font-bold text-ink1">
                       {d.rank}
                     </span>
                     <span className="truncate font-bold text-ink1">{d.direction_name}</span>
-                    <span className="shrink-0 rounded border border-hairline bg-panel px-1 py-0.5 text-[9.5px] text-ink2">
+                    <span className="shrink-0 rounded-subtle border border-hairline bg-panel px-1 py-0.5 text-[11px] text-ink2">
                       {d.direction_source}
                     </span>
                   </div>
@@ -98,13 +97,13 @@ export function KolDirectionRankings({
                         {fmtPct(d.sector_gain_pct)}
                       </span>
                     )}
-                    <span className="rounded bg-gold/15 px-1.5 py-0.5 font-bold text-gold">
+                    <span className="rounded-subtle bg-gold/15 px-1.5 py-0.5 font-bold text-gold">
                       热 {fmtPrice(d.consensus_score, 1)}
                     </span>
                   </div>
                 </div>
 
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-ink2">
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink2">
                   <span className="font-mono-num">
                     {d.unique_authors} 位独立选手（S·A {d.sa_author_count}）· {d.stock_count} 只票 · {d.mention_count} 评
                   </span>
@@ -113,7 +112,7 @@ export function KolDirectionRankings({
                       {d.risk_flags.map((rf) => (
                         <span
                           key={rf}
-                          className="inline-flex items-center gap-0.5 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-1 py-0.5 text-[9.5px] font-semibold text-purpleWarn"
+                          className="inline-flex items-center gap-0.5 rounded-subtle border border-purpleWarn/50 bg-purpleWarn/15 px-1 py-0.5 text-[11px] font-semibold text-purpleWarn"
                         >
                           <AlertTriangle className="h-2.5 w-2.5" />
                           {rf}
@@ -143,8 +142,8 @@ export function KolDirectionRankings({
                             })),
                           });
                         }}
-                        title="点击查看个股K线与情报详情"
-                        className="font-mono-num rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink1 hover:border-optic hover:text-optic"
+                        title="个股走势与情报"
+                        className="font-mono-num rounded-subtle border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink1 hover:border-optic hover:text-optic"
                       >
                         {ls.stock_name}{" "}
                         <span className={ls.pct_chg >= 0 ? "text-up" : "text-down"}>

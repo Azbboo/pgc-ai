@@ -194,7 +194,7 @@ function ImportDialog({
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50" />
       <Dialog.Content
-        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(920px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl bg-panel text-xs leading-5 text-ink1 shadow-2xl"
+        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(920px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card bg-panel text-xs leading-5 text-ink1 shadow-2xl"
         onEscapeKeyDown={(e) => {
           if (busy) e.preventDefault();
         }}
@@ -249,12 +249,12 @@ function ImportDialog({
                 </div>
                 {undo ? (
                   !batches.length ? (
-                    <p className="rounded-xl bg-subtle p-4 text-ink2">当前账本没有可以撤销的批次。</p>
+                    <p className="rounded-subtle bg-subtle p-4 text-ink2">当前账本没有可以撤销的批次。</p>
                   ) : (
                     batches.map((b) => (
                       <div
                         key={b.batch}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-subtle p-3"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-subtle bg-subtle p-3"
                       >
                         <span>
                           <b>
@@ -282,7 +282,7 @@ function ImportDialog({
                   )
                 ) : (
                   <>
-                    <label className="flex cursor-pointer flex-wrap items-center justify-center gap-2 rounded-xl bg-subtle p-5 text-optic hover:bg-optic/10">
+                    <label className="flex cursor-pointer flex-wrap items-center justify-center gap-2 rounded-subtle bg-subtle p-5 text-optic hover:bg-optic/10">
                       {note ? <ScanLine size={18} /> : <FileUp size={18} />}
                       {note ? "选择成交截图，在本机识别" : "选择表格文件"}
                       <span className="text-ink2">

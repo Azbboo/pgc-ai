@@ -360,7 +360,7 @@ export function CapitalSankeyCanvas({
             .attr("y", midY + 10)
             .attr("fill", labelColors.amount)
             .attr("font-family", "'JetBrains Mono', monospace")
-            .attr("font-size", "9.5px")
+            .attr("font-size", "11px")
             .text(node.val.toFixed(0) + "亿");
         }
 
@@ -398,7 +398,7 @@ export function CapitalSankeyCanvas({
 
       {hover && (
         <div
-          className="pgc-chart-tooltip pointer-events-none absolute z-30 w-56 rounded-lg px-2.5 py-2 text-[11px]"
+          className="pgc-chart-tooltip pointer-events-none absolute z-30 w-56 rounded-subtle px-2.5 py-2 text-[11px]"
           style={{
             left: Math.max(8, Math.min((wrapRef.current?.clientWidth || 480) - 236, hover.x + 14)),
             top: Math.max(8, Math.min(height - 86, hover.y - 16)),

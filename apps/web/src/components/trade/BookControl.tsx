@@ -123,7 +123,7 @@ export function BookControl(props: Props) {
         disabled={disabled}
         aria-label="账户与组合"
         title={bookTitle(here)}
-        className="inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg bg-subtle px-2 text-xs hover:text-optic"
+        className="inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-subtle bg-subtle px-2 text-xs hover:text-optic"
       >
         <BriefcaseBusiness size={14} />
         <span className="hidden max-w-48 truncate sm:block">{bookTitle(here)}</span>
@@ -131,7 +131,7 @@ export function BookControl(props: Props) {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[126] bg-black/50" />
-        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[127] flex max-h-[92dvh] w-[min(690px,95vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl bg-panel p-4 text-xs leading-5 text-ink1 shadow-2xl sm:p-5">
+        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[127] flex max-h-[92dvh] w-[min(690px,95vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-card bg-panel p-4 text-xs leading-5 text-ink1 shadow-2xl sm:p-5">
           <div className="flex shrink-0 items-center justify-between">
             <Dialog.Title className="text-[15px] font-semibold">账户与组合</Dialog.Title>
             <Dialog.Close className="desk-button" aria-label="关闭账户与组合" disabled={saving}>
@@ -174,7 +174,7 @@ export function BookControl(props: Props) {
                       key={b.book_id}
                       onClick={() => choose(b.book_id)}
                       aria-pressed={value === b.book_id}
-                      className="flex w-full flex-wrap items-center gap-x-3 rounded-xl px-3 py-3 text-left hover:bg-subtle aria-pressed:bg-optic/10"
+                      className="flex w-full flex-wrap items-center gap-x-3 rounded-subtle px-3 py-3 text-left hover:bg-subtle aria-pressed:bg-optic/10"
                     >
                       <span className="break-all font-semibold">{bookTitle(b)}</span>
                       <span className="text-ink2">

@@ -80,7 +80,7 @@ export function paintChartOverlay(
         ctx.strokeRect(bandLeft, topY, bandW, botY - topY);
         const upPct = stats.gainPct;
         ctx.fillStyle = pal.up;
-        ctx.font = `600 10.5px ${mono}, monospace`;
+        ctx.font = `600 11px ${mono}, monospace`;
         ctx.textAlign = "right";
         ctx.fillText(`盈利区 +${upPct.toFixed(1)}%`, bandLeft + bandW - 6, Math.max(topY + 13, 18));
       }
@@ -97,7 +97,7 @@ export function paintChartOverlay(
         ctx.strokeRect(bandLeft, topY, bandW, botY - topY);
         const dnPct = -stats.lossPct;
         ctx.fillStyle = pal.down;
-        ctx.font = `600 10.5px ${mono}, monospace`;
+        ctx.font = `600 11px ${mono}, monospace`;
         ctx.textAlign = "right";
         ctx.fillText(`止损区 ${dnPct.toFixed(1)}%`, bandLeft + bandW - 6, Math.min(botY - 5, maxY - 4));
       }
@@ -106,7 +106,7 @@ export function paintChartOverlay(
     if (yEntry !== null && yEntry >= 12 && yEntry <= maxY) {
       const rr = stats.ratio;
       const rrBadge = `盈亏比 ${rr.toFixed(2)}:1`;
-      ctx.font = `700 10.5px ${mono}, monospace`;
+      ctx.font = `700 11px ${mono}, monospace`;
       const tw = ctx.measureText(rrBadge).width + 12;
       ctx.fillStyle = rr >= 2.2 ? pal.goldRgba(0.92) : pal.opticRgba(0.9);
       ctx.beginPath();

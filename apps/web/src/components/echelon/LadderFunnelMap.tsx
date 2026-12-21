@@ -62,7 +62,7 @@ function BrokenBoardRail({ data, onSelectStock, onContextMenuStock }: LadderActi
                 <span className="block truncate text-[10px] text-ink2">{theme_name} · {drv_label}</span>
               </span>
               <span className="font-mono-num flex shrink-0 flex-col items-end gap-0.5 text-[10px] text-ink2">
-                <span className="rounded-[3px] bg-down/10 px-1.5 py-0.5 text-down">
+                <span className="rounded-subtle bg-down/10 px-1.5 py-0.5 text-down">
                   {days.at(-1)?.status === "BROKEN" ? "炸板/断板" : "高标淘汰"}
                 </span>
                 {!!previous && <span>昨 {previous}板</span>}
@@ -84,14 +84,14 @@ export function LadderFunnelMap({ data, ...actions }: LadderActions & { data: Ec
     </div>
   );
   return (
-    <section className="overflow-hidden rounded-md border border-hairline bg-panel text-xs">
+    <section className="overflow-hidden rounded-card border border-hairline bg-panel text-xs">
       <header className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-rail/60 px-3 py-1.5">
         <h2 className="flex items-center gap-1.5 font-semibold text-ink1">
           <Layers3 size={14} className="text-optic" />连板晋级漏斗
         </h2>
         <span className="font-mono-num text-[11px] text-ink2">最高 {maxBoard} 板</span>
         {gaps.length > 0 && (
-          <span className="flex items-center gap-1 rounded-[4px] border border-down/40 bg-down/10 px-1.5 py-0.5 text-[10px] text-down">
+          <span className="flex items-center gap-1 rounded-subtle border border-down/40 bg-down/10 px-1.5 py-0.5 text-[10px] text-down">
             <AlertTriangle size={11} />梯队断层
             <span className="font-mono-num">{gaps.map(({ board }) => board + "板").join("、")}</span>
           </span>

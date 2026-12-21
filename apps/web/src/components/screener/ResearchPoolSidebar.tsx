@@ -94,7 +94,7 @@ export function ResearchPoolSidebar({
             disabled={auditingPool || active.length === 0}
             onClick={onAuditPool}
             title="按最新收盘价核对次日表现"
-            className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-40"
+            className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-40"
           >
             {auditingPool ? "验真中" : "次日验真"}
           </button>
@@ -102,7 +102,7 @@ export function ResearchPoolSidebar({
             type="button"
             disabled={reanalyzing || active.length === 0}
             onClick={onReanalyze}
-            className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[10.5px] text-ink1 hover:border-optic/60 disabled:opacity-40"
+            className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60 disabled:opacity-40"
           >
             <RefreshCw className={`h-3 w-3 ${reanalyzing ? "animate-spin" : ""}`} />
             重评

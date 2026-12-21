@@ -46,7 +46,7 @@ export function ChartToolSheet({ children }: { children?: ReactNode }) {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm" />
-        <Dialog.Content className="pgc-pop-in pgc-watch-sheet fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[86dvh] max-w-lg overflow-auto rounded-t-3xl bg-panel p-4 text-sm text-ink1 shadow-2xl">
+        <Dialog.Content className="pgc-pop-in pgc-watch-sheet fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[86dvh] max-w-lg overflow-auto rounded-t-card bg-panel p-4 text-sm text-ink1 shadow-2xl">
           <header className="flex items-center justify-between">
             <Dialog.Title className="font-semibold">图表工具</Dialog.Title>
             <Dialog.Close aria-label="关闭图表工具" className="desk-button !size-11">

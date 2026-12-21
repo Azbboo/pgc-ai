@@ -38,14 +38,14 @@ export function RotationTable({ data, matrix, openDay }: Props) {
           {shifts.map((row) => (
             <div
               key={row.day}
-              className="grid grid-cols-[42px_1fr_1fr] items-center gap-1 rounded-xl bg-subtle/60 p-1 text-[11px] sm:grid-cols-[88px_1fr_1fr]"
+              className="grid grid-cols-[42px_1fr_1fr] items-center gap-1 rounded-subtle bg-subtle/60 p-1 text-[11px] sm:grid-cols-[88px_1fr_1fr]"
             >
               <span className="font-mono-num text-center text-ink2">{row.day.slice(5)}</span>
               {[row.gained, row.lost].map((m) => (
                 <button
                   key={m.code}
                   type="button"
-                  className="flex flex-wrap items-center justify-between gap-1 rounded-xl px-2 py-1 text-left hover:bg-panel"
+                  className="flex flex-wrap items-center justify-between gap-1 rounded-subtle px-2 py-1 text-left hover:bg-panel"
                   onClick={() => openDay(row.day, m.code)}
                 >
                   <b className="inline-flex items-center gap-1">
@@ -152,7 +152,7 @@ export function RotationTable({ data, matrix, openDay }: Props) {
                         aria-label={desc}
                         title={desc}
                         onClick={() => openDay(day, m.sector_code)}
-                        className="font-mono-num block h-7 w-full rounded-md px-1 text-center hover:ring-1 hover:ring-inset hover:ring-optic"
+                        className="font-mono-num block h-7 w-full rounded-subtle px-1 text-center hover:ring-1 hover:ring-inset hover:ring-optic"
                         style={{
                           background: `color-mix(in srgb, ${tint} ${Math.round(9 + Math.min(1, Math.abs(heat)) * 40)}%, transparent)`,
                         }}

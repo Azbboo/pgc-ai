@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
@@ -54,7 +55,7 @@ export function ThemeConstituentsTable({
         <div className="shrink-0 space-y-1.5 border-b border-hairline bg-rail/80 px-3 py-2 text-[11px]">
           {(detail.catalysts?.length ?? 0) > 0 && (
             <div className="flex items-start gap-2">
-              <span className="mt-0.5 shrink-0 rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
+              <span className="mt-0.5 shrink-0 rounded-subtle bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
                 催化逻辑
               </span>
               <div className="min-w-0 flex-1 space-y-0.5">
@@ -91,7 +92,7 @@ export function ThemeConstituentsTable({
                     e.preventDefault();
                     onOpenContextMenu({ x: e.clientX, y: e.clientY, symbol: hs.symbol, name: hs.name });
                   }}
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors hover:border-optic ${
+                  className={`inline-flex items-center gap-1 rounded-subtle border px-1.5 py-0.5 text-[10px] font-medium transition-colors hover:border-optic ${
                     hs.signal_tone === "warn"
                       ? "border-purpleWarn/50 bg-purpleWarn/10 text-purpleWarn"
                       : hs.signal_tone === "up"
@@ -119,7 +120,7 @@ export function ThemeConstituentsTable({
           </span>
         </div>
 
-        <div className="flex-1 overflow-auto rounded-md border border-hairline bg-panel">
+        <div className="flex-1 overflow-auto rounded-subtle border border-hairline bg-panel">
           <table className="w-full min-w-[640px] text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-[11px] text-ink2">
               <tr>
@@ -185,8 +186,8 @@ export function ThemeConstituentsTable({
                 </tr>
               ) : !detail || sortedConstituents.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-ink2">
-                    点击左侧题材查看真实成分股
+                  <td colSpan={6}>
+                    <EmptyState title="暂无成分股" />
                   </td>
                 </tr>
               ) : (
@@ -209,7 +210,7 @@ export function ThemeConstituentsTable({
                       className="group transition-colors duration-150 hover:bg-subtle/60"
                     >
                       <td className="px-3 py-2">
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${roleBadgeStyle(c.roleGroup)}`}>
+                        <span className={`rounded-subtle border px-1.5 py-0.5 text-[10px] font-semibold ${roleBadgeStyle(c.roleGroup)}`}>
                           {c.roleGroup}
                         </span>
                       </td>
@@ -249,28 +250,28 @@ export function ThemeConstituentsTable({
                           <button
                             type="button"
                             onClick={() => onOpenDualCompare(c.symbol)}
-                            className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-optic/60 hover:text-optic group-hover:opacity-100"
+                            className="rounded-subtle border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-optic/60 hover:text-optic group-hover:opacity-100"
                           >
                             对比
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenDrill(c.symbol)}
-                            className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-gold/60 hover:text-gold group-hover:opacity-100"
+                            className="rounded-subtle border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-gold/60 hover:text-gold group-hover:opacity-100"
                           >
                             练盘
                           </button>
                           <button
                             type="button"
                             onClick={() => onSelectStock(c.symbol, true, constituentQueue)}
-                            className="rounded border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink1 hover:border-optic"
+                            className="rounded-subtle border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink1 hover:border-optic"
                           >
                             看K线
                           </button>
                           <button
                             type="button"
                             onClick={() => onQuickPool(c.symbol, c.name)}
-                            className="rounded bg-optic/15 px-2 py-0.5 text-[11px] text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                            className="rounded-subtle bg-optic/15 px-2 py-0.5 text-[11px] text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           >
                             +入池
                           </button>

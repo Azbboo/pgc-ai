@@ -134,13 +134,13 @@ export function ThemeMainlineCompareChart({
   return (
     <section aria-label="板块轮动对比" className="p-2 sm:p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1 rounded-md border border-hairline bg-rail p-1" role="group" aria-label="板块对比方式">
+        <div className="flex flex-wrap gap-1 rounded-subtle border border-hairline bg-rail p-1" role="group" aria-label="板块对比方式">
           {["走势", "强弱矩阵", "轮动线索"].map((key) => (
             <button
               type="button"
               key={key}
               aria-pressed={panel === key}
-              className="min-h-8 rounded-md px-2 text-xs text-ink2 aria-pressed:bg-panel aria-pressed:text-optic"
+              className="min-h-8 rounded-subtle px-2 text-xs text-ink2 aria-pressed:bg-panel aria-pressed:text-optic"
               onClick={() => setPanel(key)}
             >
               {key}
@@ -182,7 +182,7 @@ export function ThemeMainlineCompareChart({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onSelectSector(m.sector_code)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded border border-hairline px-2.5 py-1.5 text-xs transition-colors ${
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-subtle border border-hairline px-2.5 py-1.5 text-xs transition-colors ${
                       active
                         ? "bg-optic/15 font-semibold text-ink1"
                         : "bg-subtle/70 text-ink2 hover:bg-subtle hover:text-ink1"

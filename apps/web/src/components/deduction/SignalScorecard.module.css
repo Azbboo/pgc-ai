@@ -44,13 +44,13 @@
 .switcher, .group {
   gap: 2px;
   background: var(--control-track);
-  border-radius: 18px;
+  border-radius: var(--card-radius);
   padding: 2px;
 }
 .switcher { min-height: 38px; }
 .switcher button, .group button, .tools :is(button,a), .reset, .heading button, .more {
   padding: 5px 10px;
-  border-radius: 20px;
+  border-radius: var(--card-radius);
   color: var(--sub, var(--ink-1));
   white-space: nowrap;
 }

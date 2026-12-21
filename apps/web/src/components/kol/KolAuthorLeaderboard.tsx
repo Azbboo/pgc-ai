@@ -101,7 +101,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
               key={rf}
               type="button"
               onClick={() => setReliabilityFilter(rf)}
-              className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+              className={`rounded-subtle border px-2 py-0.5 text-[11px] font-semibold ${
                 reliabilityFilter === rf
                   ? "border-optic/50 bg-optic/15 text-optic"
                   : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -116,7 +116,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="搜选手或流派..."
-              className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
+              className="w-full rounded-subtle border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
             />
           </div>
           <PrecisionSelect<SortMode>
@@ -139,7 +139,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                   key={a.author_id}
                   type="button"
                   onClick={() => setSelectedId(a.author_id)}
-                  className={`w-full rounded border p-2.5 text-left transition-colors ${
+                  className={`w-full rounded-subtle border p-2.5 text-left transition-colors ${
                     active
                       ? "border-optic/60 bg-optic/10"
                       : "border-hairline/80 bg-subtle/50 hover:border-hairline hover:bg-subtle"
@@ -148,7 +148,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span
-                        className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${
+                        className={`rounded-subtle border px-1 py-0.5 text-[11px] font-bold ${
                           a.tier === "S"
                             ? "border-up/50 bg-up/15 text-up"
                             : "border-gold/50 bg-gold/15 text-gold"
@@ -162,7 +162,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                       )}
                     </div>
                     <span
-                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${reliabilityStyle(
+                      className={`shrink-0 rounded-subtle border px-1.5 py-0.5 text-[11px] font-bold ${reliabilityStyle(
                         sc?.reliability_tag || "样本积累中"
                       )}`}
                     >
@@ -170,7 +170,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                     </span>
                   </div>
 
-                  <div className="font-mono-num mt-1.5 flex items-center justify-between text-[10.5px] text-ink2">
+                  <div className="font-mono-num mt-1.5 flex items-center justify-between text-[11px] text-ink2">
                     <span>
                       30日胜率{" "}
                       <b className="text-ink1">
@@ -212,7 +212,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                 <div className="flex items-center gap-2">
                   <Award className="h-4 w-4 text-gold" />
                   <span className="text-sm font-bold text-ink1">{activeAuthor.display_name}</span>
-                  <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">
+                  <span className="rounded-subtle border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">
                     {activeAuthor.tier}级 · {activeAuthor.school_tag || "短线派"}
                   </span>
                 </div>
@@ -226,7 +226,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                     unfollowedLabel="关注选手"
                   />
                   <span
-                    className={`rounded border px-2 py-0.5 text-[10.5px] font-bold ${reliabilityStyle(
+                    className={`rounded-subtle border px-2 py-0.5 text-[11px] font-bold ${reliabilityStyle(
                       activeScorecard?.reliability_tag || "样本积累中"
                     )}`}
                   >
@@ -238,11 +238,11 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                 {activeAuthor.bio || "长期跟踪的高辨识度实战选手。"}
               </p>
               <div className="font-mono-num grid grid-cols-2 gap-2 pt-1 sm:grid-cols-4">
-                <div className="rounded bg-subtle px-2.5 py-1.5">
+                <div className="rounded-subtle bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">30日验真出手</div>
                   <div className="font-bold text-ink1">{activeScorecard?.verified_calls ?? 0} 次</div>
                 </div>
-                <div className="rounded bg-subtle px-2.5 py-1.5">
+                <div className="rounded-subtle bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">次日胜率</div>
                   <div className="font-bold text-ink1">
                     {activeScorecard && activeScorecard.verified_calls > 0
@@ -250,7 +250,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                       : "--"}
                   </div>
                 </div>
-                <div className="rounded bg-subtle px-2.5 py-1.5">
+                <div className="rounded-subtle bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">次日均益</div>
                   <div
                     className={`font-bold ${
@@ -262,7 +262,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                       : "--"}
                   </div>
                 </div>
-                <div className="rounded bg-subtle px-2.5 py-1.5">
+                <div className="rounded-subtle bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">大面率（≤-4%）</div>
                   <div className="font-bold text-purpleWarn">
                     {activeScorecard && activeScorecard.verified_calls > 0
@@ -283,7 +283,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
             {loadingDetail ? (
               <div className="py-8 text-center text-ink2">正在加载近期发言记录...</div>
             ) : !detail || detail.recent_reviews.length === 0 ? (
-              <div className="rounded border border-hairline/70 bg-subtle/40 py-8 text-center text-ink2">
+              <div className="rounded-subtle border border-hairline/70 bg-subtle/40 py-8 text-center text-ink2">
                 {detailError ? "选手点评暂时无法读取" : "暂未收录该选手近期公开点评"}
               </div>
             ) : (
@@ -294,7 +294,7 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                   return (
                     <div
                       key={rev.review_id}
-                      className="space-y-1 rounded border border-hairline/80 bg-subtle/45 p-2.5"
+                      className="space-y-1 rounded-subtle border border-hairline/80 bg-subtle/45 p-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1.5">
@@ -309,13 +309,13 @@ export function KolAuthorLeaderboard({ initialId, inspectStock }: {
                                 })),
                               })
                             }
-                            title="点击原地查看个股K线与情报详情"
+                            title="个股走势与情报"
                             className="font-bold text-optic hover:underline"
                           >
                             {rev.stock_name || rev.symbol}
                           </button>
                           <span className="font-mono-num text-[10px] text-ink2">{rev.symbol}</span>
-                          <span className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${sb.cls}`}>
+                          <span className={`rounded-subtle border px-1.5 py-0.5 text-[11px] font-bold ${sb.cls}`}>
                             {sb.label}
                           </span>
                         </div>

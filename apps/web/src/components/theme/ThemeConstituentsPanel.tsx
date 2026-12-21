@@ -136,7 +136,7 @@ export function ThemeConstituentsPanel({
       type="button"
       disabled={fetchingMore}
       onClick={onMore}
-      className="rounded bg-optic/10 px-2 py-1.5 text-[11px] text-optic"
+      className="rounded-subtle bg-optic/10 px-2 py-1.5 text-[11px] text-optic"
     >
       {fetchingMore ? "加载中…" : "加载更多成分股"}
     </button>
@@ -158,7 +158,7 @@ export function ThemeConstituentsPanel({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-8 w-40 rounded-md border border-hairline bg-subtle px-2 text-xs placeholder:text-ink2 focus:border-optic focus:outline-none"
+            className="h-8 w-40 rounded-subtle border border-hairline bg-subtle px-2 text-xs placeholder:text-ink2 focus:border-optic focus:outline-none"
             aria-label="搜索已载入成分股"
             placeholder="简称、代码或行业"
           />
@@ -241,7 +241,7 @@ export function ThemeConstituentsPanel({
         />
       )}
       {!!compared.length && (
-        <div className="mb-2 overflow-x-auto rounded-md border border-hairline bg-rail px-1 py-1">
+        <div className="mb-2 overflow-x-auto rounded-subtle border border-hairline bg-rail px-1 py-1">
           <table
             aria-label="同板块个股对比"
             className="font-mono-num w-full whitespace-nowrap text-right text-xs"
@@ -336,7 +336,7 @@ export function ThemeConstituentsPanel({
           )}
         </div>
       ) : (
-        <div className="max-h-[62dvh] overflow-auto rounded-md border border-hairline">
+        <div className="max-h-[62dvh] overflow-auto rounded-subtle border border-hairline">
           <table aria-label="成分股筛选结果" className="w-full whitespace-nowrap text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-[11px] text-ink2">
               <tr>
@@ -424,7 +424,7 @@ export function ThemeConstituentsPanel({
                             type="button"
                             onClick={() => onAddWatchlist(s.symbol, s.name)}
                             title="加入自选"
-                            className="inline-flex h-7 items-center gap-1 rounded bg-subtle px-1.5 text-[11px] text-ink2 hover:text-optic"
+                            className="inline-flex h-7 items-center gap-1 rounded-subtle bg-subtle px-1.5 text-[11px] text-ink2 hover:text-optic"
                           >
                             <Star size={12} />
                             自选
@@ -433,7 +433,7 @@ export function ThemeConstituentsPanel({
                             type="button"
                             onClick={() => onAddBattlePlan(s.symbol, s.name, selection(s.symbol))}
                             title="加入待买预案"
-                            className="inline-flex h-7 items-center gap-1 rounded bg-gold/10 px-1.5 text-[11px] text-gold hover:bg-gold/20"
+                            className="inline-flex h-7 items-center gap-1 rounded-subtle bg-gold/10 px-1.5 text-[11px] text-gold hover:bg-gold/20"
                           >
                             <Plus size={12} />
                             计划

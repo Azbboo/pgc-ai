@@ -279,7 +279,7 @@ function SectorTreemapCanvas({
 
       {hover && (
         <div
-          className="pgc-chart-tooltip pointer-events-none absolute z-30 w-56 rounded-lg px-2.5 py-2 text-[11px]"
+          className="pgc-chart-tooltip pointer-events-none absolute z-30 w-56 rounded-subtle px-2.5 py-2 text-[11px]"
           style={{
             left: Math.max(8, Math.min((wrapRef.current?.clientWidth || 420) - 236, hover.x + 14)),
             top: Math.max(8, Math.min(height - 96, hover.y - 16)),
@@ -343,15 +343,15 @@ export function SectorTreemapChart({ treemap, opticTheme, onSelectSymbol }: Prop
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink2">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-sm bg-up" />
+            <span className="h-2 w-2 rounded-subtle bg-up" />
             涨停/强攻
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-sm bg-down" />
+            <span className="h-2 w-2 rounded-subtle bg-down" />
             水下分歧
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-sm bg-purpleWarn" />
+            <span className="h-2 w-2 rounded-subtle bg-purpleWarn" />
             玄学热梗
           </span>
         </div>
@@ -359,7 +359,7 @@ export function SectorTreemapChart({ treemap, opticTheme, onSelectSymbol }: Prop
           <button
             type="button"
             onClick={() => handleExport(inlineSvgRef.current)}
-            className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle/60 px-1.5 py-0.5 text-[10px] text-ink2 transition-colors hover:border-optic/50 hover:text-ink1"
+            className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle/60 px-1.5 py-0.5 text-[10px] text-ink2 transition-colors hover:border-optic/50 hover:text-ink1"
             title="导出高清图片"
           >
             <Download className="h-3 w-3" />
@@ -368,7 +368,7 @@ export function SectorTreemapChart({ treemap, opticTheme, onSelectSymbol }: Prop
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle/60 px-1.5 py-0.5 text-[10px] text-ink2 transition-colors hover:border-optic/50 hover:text-ink1"
+            className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle/60 px-1.5 py-0.5 text-[10px] text-ink2 transition-colors hover:border-optic/50 hover:text-ink1"
             title="全屏放大查看"
           >
             <Maximize2 className="h-3 w-3" />
@@ -388,7 +388,7 @@ export function SectorTreemapChart({ treemap, opticTheme, onSelectSymbol }: Prop
       <Dialog.Root open={expanded} onOpenChange={setExpanded}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
-          <Dialog.Content className="pgc-pop-in glass-surface fixed left-1/2 top-1/2 z-50 w-[min(1080px,95vw)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong p-4 shadow-2xl">
+          <Dialog.Content className="pgc-pop-in glass-surface fixed left-1/2 top-1/2 z-50 w-[min(1080px,95vw)] -translate-x-1/2 -translate-y-1/2 rounded-card border border-line-strong p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-hairline pb-2.5">
               <div>
                 <Dialog.Title className="text-sm font-bold text-ink1">
@@ -402,7 +402,7 @@ export function SectorTreemapChart({ treemap, opticTheme, onSelectSymbol }: Prop
                 <button
                   type="button"
                   onClick={() => handleExport(modalSvgRef.current)}
-                  className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-1 text-xs text-ink1 hover:border-optic/60"
+                  className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2.5 py-1 text-xs text-ink1 hover:border-optic/60"
                 >
                   <Download className="h-3.5 w-3.5 text-optic" />
                   导出 2x 高清图
@@ -411,7 +411,7 @@ export function SectorTreemapChart({ treemap, opticTheme, onSelectSymbol }: Prop
                   <button
                     type="button"
                     aria-label="关闭放大视图"
-                    className="rounded-md p-1.5 text-ink2 hover:bg-subtle hover:text-ink1"
+                    className="rounded-subtle p-1.5 text-ink2 hover:bg-subtle hover:text-ink1"
                   >
                     <X className="h-4 w-4" />
                   </button>

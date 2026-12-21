@@ -8,7 +8,7 @@ import { tone } from "./themeDiscovery";
 function GateList({ title, items }: { title: string; items: Gate[] }) {
   const status = gateStatus(items);
   return (
-    <section className="rounded-2xl bg-subtle/65 px-3 py-3">
+    <section className="rounded-card bg-subtle/65 px-3 py-3">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="font-semibold">{title}</h3>
         <span className={status === "符合条件" ? "text-optic" : "text-ink2"}>{status}</span>
@@ -111,7 +111,7 @@ function CoreChanges({ data, trend = false }: { data: Assessment; trend?: boolea
             <Link
               key={s.symbol}
               href={replayHref(tickers, data.trade_date, s.symbol, 1) + "&cutoff=1"}
-              className="inline-flex h-8 items-center gap-2 rounded-lg bg-subtle px-2 hover:text-optic"
+              className="inline-flex h-8 items-center gap-2 rounded-subtle bg-subtle px-2 hover:text-optic"
               title={"回放所选日期 · " + (trend ? "五日涨跌幅" : "当日涨跌幅")}
             >
               {s.name}

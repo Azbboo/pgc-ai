@@ -152,13 +152,13 @@ export function KolRecentFeedList({
       {/* Compact Toolbar */}
       <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
+          <div className="flex items-center gap-1 rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
             {STANCE_FILTERS.map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setStance(f.id)}
-                className={`rounded px-2 py-0.5 font-semibold transition-colors ${
+                className={`rounded-subtle px-2 py-0.5 font-semibold transition-colors ${
                   stance === f.id ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -181,7 +181,7 @@ export function KolRecentFeedList({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="搜股票 / 代码 / 选手"
-              className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 outline-none focus:border-optic"
+              className="w-full rounded-subtle border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 outline-none focus:border-optic"
             />
             {search && (
               <button
@@ -200,7 +200,7 @@ export function KolRecentFeedList({
       {/* Left-Stock Right-Reviews Master-Detail Split */}
       {visibleGroups.length === 0 ? (
         <div className="panel-card py-12 text-center text-xs text-ink2">
-          没有符合当前筛选条件的个股点评，试试重置立场或搜索词。
+          暂无符合筛选条件的个股点评
         </div>
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-12">
@@ -219,7 +219,7 @@ export function KolRecentFeedList({
                     key={g.symbol}
                     type="button"
                     onClick={() => setSelectedSymbol(g.symbol)}
-                    className={`w-full rounded-xl border p-3 text-left transition-colors ${
+                    className={`w-full rounded-subtle border p-3 text-left transition-colors ${
                       active
                         ? "border-optic/70 bg-optic/10 shadow-sm"
                         : "border-hairline bg-subtle/40 hover:border-optic/40 hover:bg-subtle/80"
@@ -234,7 +234,7 @@ export function KolRecentFeedList({
                           {g.symbol.split(".")[0]}
                         </span>
                         {g.hasHotRankBadge && (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-up/40 bg-up/10 px-1.5 py-0.5 text-[11px] font-semibold text-up">
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-subtle border border-up/40 bg-up/10 px-1.5 py-0.5 text-[11px] font-semibold text-up">
                             <Flame className="h-2.5 w-2.5" />
                             人气上榜
                           </span>
@@ -276,19 +276,19 @@ export function KolRecentFeedList({
                         type="button"
                         data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
                         onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
-                        title="点击原地查看个股K线与情报详情"
+                        title="个股走势与情报"
                         className="text-base font-bold text-ink1 hover:text-optic hover:underline"
                       >
                         {activeGroup.stockName}
                       </button>
                       <span className="font-mono-num text-xs text-ink2">{activeGroup.symbol}</span>
-                      <span className="font-mono-num rounded bg-subtle px-2 py-0.5 text-[11px] text-ink1">
+                      <span className="font-mono-num rounded-subtle bg-subtle px-2 py-0.5 text-[11px] text-ink1">
                         {activeGroup.uniqueAuthors.length} 位真人选手 · {activeGroup.reviews.length} 条点评
                       </span>
                       {activeGroup.hasHotRankBadge && (
                         <span
                           title={activeGroup.hotRankNote || "命中实时人气热榜"}
-                          className="inline-flex items-center gap-1 rounded border border-up/45 bg-up/15 px-2 py-0.5 text-[11px] font-semibold text-up"
+                          className="inline-flex items-center gap-1 rounded-subtle border border-up/45 bg-up/15 px-2 py-0.5 text-[11px] font-semibold text-up"
                         >
                           <Flame className="h-3 w-3" />
                           人气上榜
@@ -301,7 +301,7 @@ export function KolRecentFeedList({
                         type="button"
                         data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
                         onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
-                        className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                        className="inline-flex items-center gap-1 rounded-subtle border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                         title="原地查看个股K线、筹码与情报"
                       >
                         <CandlestickChart className="h-3.5 w-3.5" />
@@ -317,7 +317,7 @@ export function KolRecentFeedList({
                         type="button"
                         data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
                         onClick={() => onSelectStock(activeGroup.symbol)}
-                        className="hidden items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink2 hover:border-optic hover:text-ink1 xl:inline-flex"
+                        className="hidden items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink2 hover:border-optic hover:text-ink1 xl:inline-flex"
                         title="跳转全屏实盘看盘"
                       >
                         看K线
@@ -328,7 +328,7 @@ export function KolRecentFeedList({
                         onClick={() =>
                           void handleAddWatchlist(activeGroup.symbol, activeGroup.stockName)
                         }
-                        className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold ${
+                        className={`inline-flex items-center gap-1 rounded-subtle border px-2.5 py-1 text-[11px] font-semibold ${
                           watchSet.has(activeGroup.symbol)
                             ? "border-gold/50 bg-gold/15 text-gold"
                             : "border-hairline bg-subtle text-ink1 hover:border-gold"
@@ -342,7 +342,7 @@ export function KolRecentFeedList({
                           type="button"
                           onClick={() => onAskStock(activeGroup.symbol, activeGroup.stockName, activeGroup.reviews.slice(0, 3)
                             .map((r) => [r.trade_date, r.author_name, r.summary_text].join(" ")).join("\n"))}
-                          className="inline-flex items-center gap-1 rounded bg-optic px-2.5 py-1 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
+                          className="inline-flex items-center gap-1 rounded-subtle bg-optic px-2.5 py-1 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
                         >
                           <MessageSquare className="h-3.5 w-3.5" />
                           问参谋
@@ -363,7 +363,7 @@ export function KolRecentFeedList({
                     return (
                       <article
                         key={rev.review_id}
-                        className="space-y-2 rounded-xl border border-hairline/80 bg-subtle/40 p-3"
+                        className="space-y-2 rounded-subtle border border-hairline/80 bg-subtle/40 p-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -372,7 +372,7 @@ export function KolRecentFeedList({
                                 type="button"
                                 onClick={() => onInspectAuthor(rev.author_id!)}
                                 className="text-[13px] font-bold text-optic hover:underline"
-                                title="点击查看该选手 30 日胜率档案"
+                                title="选手近 30 日胜率档案"
                               >
                                 {rev.author_name}
                               </button>
@@ -381,7 +381,7 @@ export function KolRecentFeedList({
                                 {rev.author_name}
                               </span>
                             )}
-                            <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${sb.cls}`}>
+                            <span className={`rounded-subtle border px-1.5 py-0.5 text-[10px] font-bold ${sb.cls}`}>
                               {sb.label}
                             </span>
                             <FollowToggleButton
@@ -393,7 +393,7 @@ export function KolRecentFeedList({
                             />
                             {sc && sc.verified_calls > 0 && (
                               <span
-                                className={`font-mono-num rounded border px-1.5 py-0.5 text-[10px] font-semibold ${reliabilityStyle(
+                                className={`font-mono-num rounded-subtle border px-1.5 py-0.5 text-[10px] font-semibold ${reliabilityStyle(
                                   relTag
                                 )}`}
                               >

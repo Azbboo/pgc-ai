@@ -244,9 +244,9 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
               onClick={() => setMenuOpen((o) => !o)}
               aria-expanded={menuOpen}
               aria-label="账户与设置"
-              className="group flex h-8 items-center gap-1.5 rounded-lg px-0.5 text-xs font-semibold transition-colors hover:bg-subtle aria-expanded:bg-subtle"
+              className="group flex h-8 items-center gap-1.5 rounded-subtle px-0.5 text-xs font-semibold transition-colors hover:bg-subtle aria-expanded:bg-subtle"
             >
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--control-selected)] text-optic">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--control-selected)] text-ink1">
                 {authUser && !hideIdentity ? (
                   (authUser.display_name || authUser.username).slice(0, 1)
                 ) : (

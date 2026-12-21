@@ -44,7 +44,7 @@
 }
 .trace { outline: none }
 .trace:focus-visible rect { stroke: var(--replay-accent); rx: 4px }
-.name { fill: var(--replay-muted); font-size: 13.5px; font-weight: 500 }
+.name { fill: var(--replay-muted); font-size: 14px; font-weight: 500 }
 .river { opacity: .31 }
 @media (prefers-reduced-motion: no-preference) {
   .river { transition: opacity .15s, stroke-width .2s }
@@ -76,7 +76,7 @@
   .name { font-size: 11px }
 }
 @container (max-width: 300px) {
-  .day text { font-size: 9px }
+  .day text { font-size: 11px }
 }
 .duo, .candles {
   display: grid;

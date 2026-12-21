@@ -96,7 +96,7 @@ export function ThemeRotationHeatmap({ dates, matrix, activeTradeDate }: Props) 
                 <th
                   key={d.iso}
                   className={`font-mono-num px-1 py-1 text-[10px] font-medium ${
-                    d.iso === activeTradeDate ? "rounded bg-optic/20 text-optic" : "text-ink2"
+                    d.iso === activeTradeDate ? "rounded-subtle bg-optic/20 text-optic" : "text-ink2"
                   }`}
                 >
                   {d.mmdd}
@@ -126,7 +126,7 @@ export function ThemeRotationHeatmap({ dates, matrix, activeTradeDate }: Props) 
                         }
                         onClick={() => jumpToDate(cell.trade_date, row.theme_id)}
                         title={`${row.theme_name} ${cell.trade_date} · ${tone.label}`}
-                        className={`font-mono-num flex h-7 w-full items-center justify-center rounded text-[10px] font-semibold transition-transform hover:scale-105 ${
+                        className={`font-mono-num flex h-7 w-full items-center justify-center rounded-subtle text-[10px] font-semibold transition-transform hover:scale-105 ${
                           tone.bg
                         } ${tone.txt} ${isSelected ? "ring-2 ring-optic" : ""}`}
                       >

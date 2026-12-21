@@ -25,12 +25,12 @@
 }
 .toolbar, .measurement, .warning { flex: none; }
 .toolbar { min-height: 38px; gap: 12px; padding: 3px 9px; white-space: nowrap; }
-.toolbar div { padding: 2px; border-radius: 16px; gap: 2px; background: var(--control-track); }
+.toolbar div { padding: 2px; border-radius: var(--subtle-radius); gap: 2px; background: var(--control-track); }
 .toolbar div button, .groups button, .pages button {
   min-height: 25px;
   color: var(--ink-2);
   padding: 3px 11px;
-  border-radius: 14px;
+  border-radius: var(--subtle-radius);
 }
 .toolbar div button[aria-pressed="true"] {
   background: rgb(var(--bg-panel-rgb));
@@ -236,7 +236,7 @@
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  .sources button { width: auto; flex: none; padding: 5px 10px; border-radius: 16px; border: 1px solid var(--line); }
+  .sources button { width: auto; flex: none; padding: 5px 10px; border-radius: var(--subtle-radius); border: 1px solid var(--line); }
   .sources button[aria-pressed=true] { box-shadow: none; border-color: var(--optic); }
   .sources small { display: inline; margin-left: 4px; }
   .toolbar { flex-wrap: wrap; gap: 5px; }

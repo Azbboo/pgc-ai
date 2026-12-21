@@ -325,16 +325,16 @@ function LabWorkspace() {
       />
 
       {restricted && (
-        <div role="status" className="flex items-center gap-3 rounded-xl bg-panel px-4 py-2 text-ink2">
+        <div role="status" className="flex items-center gap-3 rounded-subtle bg-panel px-4 py-2 text-ink2">
           {universe.isError ? (
             <>
-              暂时无法核对行情范围，按手填假设推演。
+              行情范围待核，仅按手填假设推演。
               <button className="text-optic" onClick={() => void universe.refetch()}>
                 重新核对
               </button>
             </>
           ) : (
-            <>{underlying} 不在当前核心池，仅按手填假设推演。</>
+            <>{underlying} 不在核心池，仅按手填假设推演。</>
           )}
         </div>
       )}
@@ -349,19 +349,19 @@ function LabWorkspace() {
         />
       )}
       {loading ? null : invalid ? (
-        <p role="status" className="shrink-0 rounded-lg bg-gold/10 px-4 py-2 text-gold">
+        <p role="status" className="shrink-0 rounded-subtle bg-gold/10 px-4 py-2 text-gold">
           {invalid}。补齐后再推演和记账。
         </p>
       ) : (
         legs.some((leg) => leg.assumed) && (
-          <p role="status" className="shrink-0 border-b border-gold/20 bg-gold/10 px-4 py-1.5 text-xs text-gold">
+          <p role="status" className="shrink-0 rounded-subtle bg-gold/10 px-4 py-1.5 text-xs text-gold">
             第 {legs.flatMap((leg, i) => (leg.assumed ? [i + 1] : [])).join("、")}{" "}
-            腿使用假设权利金或波动率。请在组合合约中核对，推演结果仅供模拟。
+            腿采用假设权利金或波动率，仅供模拟。请核对组合合约。
           </p>
         )
       )}
       <div className="grid flex-1 grid-cols-1 gap-[var(--desk-gap)] lg:min-h-[650px] lg:grid-cols-[minmax(0,1fr)_minmax(355px,34%)] lg:grid-rows-[minmax(0,1fr)_auto]">
-        <div className="flex min-w-0 flex-col rounded-[var(--desk-round)] bg-panel lg:row-span-2">
+        <div className="flex min-w-0 flex-col rounded-card bg-panel lg:row-span-2">
           <UsLabSlidersAndMetrics
             baseSpot={baseSpot}
             spotShiftPct={spotShiftPct}
@@ -394,7 +394,7 @@ function LabWorkspace() {
             )}
           </div>
         </div>
-        <div className="min-w-0 overflow-hidden rounded-[var(--desk-round)] bg-panel max-lg:order-first lg:col-start-2 lg:row-start-1">
+        <div className="min-w-0 overflow-hidden rounded-card bg-panel max-lg:order-first lg:col-start-2 lg:row-start-1">
           <UsLabLegBuilder
             today={day}
             legs={legs}
@@ -416,7 +416,7 @@ function LabWorkspace() {
           />
         </div>
 
-        <div className="h-[380px] min-w-0 overflow-hidden rounded-[var(--desk-round)] bg-panel lg:col-start-2 lg:row-start-2 lg:h-[clamp(300px,39vh,475px)]">
+        <div className="h-[380px] min-w-0 overflow-hidden rounded-card bg-panel lg:col-start-2 lg:row-start-2 lg:h-[clamp(300px,39vh,475px)]">
           <UsPositionLedgerPanel refreshSignal={order.refresh} />
         </div>
       </div>

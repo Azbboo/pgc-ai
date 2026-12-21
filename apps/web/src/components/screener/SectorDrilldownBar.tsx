@@ -51,10 +51,10 @@ export function SectorDrilldownBar({
           </span>
           {payload && (
             <>
-              <span className="font-mono-num tabular-nums rounded bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink2">
+              <span className="font-mono-num tabular-nums rounded bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
                 共 {payload.member_count} 只成分
               </span>
-              <span className="font-mono-num tabular-nums rounded bg-optic/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-optic">
+              <span className="font-mono-num tabular-nums rounded bg-optic/15 px-1.5 py-0.5 text-[11px] font-semibold text-optic">
                 当前策略命中 {strategyMatchCount} 只
               </span>
             </>
@@ -111,7 +111,7 @@ export function SectorDrilldownBar({
                       <span className="font-semibold text-ink1">{m.name}</span>
                       <span className="font-mono-num tabular-nums ml-1 text-[10px] text-ink2">{m.code}</span>
                       {m.boards > 0 && (
-                        <span className="font-mono-num tabular-nums ml-1 rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
+                        <span className="font-mono-num tabular-nums ml-1 rounded bg-up/15 px-1 text-[11px] font-bold text-up">
                           {m.boards}板
                         </span>
                       )}

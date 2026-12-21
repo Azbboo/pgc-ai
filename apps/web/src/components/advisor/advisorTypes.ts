@@ -1,3 +1,4 @@
+import { maskServiceNames } from "@/lib/displayText";
 import type { ChanChartAnchorItem, ChanMeta } from "@/lib/chanApi";
 
 export const lenses = {
@@ -88,12 +89,8 @@ const chanWord = new RegExp("\\b(" + Object.keys(chanTerms).join("|") + ")(?![a-
 
 export function readable(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value
+  return maskServiceNames(value)
     .replace(/\b(?:NaN|undefined|Infinity|null)\b|\[object Object\]/gi, "待核")
-    .replace(
-      /\b(?:DuckDB|Redis|PostgreSQL|FastAPI|WebSocket|MeoZ|Tavily|Bocha|OPRA|Polygon|Massive|API|JSON)\b/gi,
-      "资料"
-    )
     .replace(/ARB_0[1-5][A-Z_]*|Layer-1/gi, "风控纪律")
     .replace(/\bRolling\s*20D\b/gi, "近20日滚动")
     .replace(/\bStage\s*3\b/gi, "第三阶段")

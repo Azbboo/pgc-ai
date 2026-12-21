@@ -291,7 +291,7 @@ export function CommandPaletteUsView({
 
       {matchedSymbols.length > 0 && (
         <div className="mb-2">
-          <div className="flex items-center justify-between px-2.5 py-1 text-[10.5px] font-semibold text-ink2">
+          <div className="flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold text-ink2">
             <span>美股核心精锐池标的（回车切换期权链）</span>
             <span>支持代码 / 中文名称 / 板块</span>
           </div>
@@ -367,7 +367,7 @@ export function CommandPaletteUsView({
       )}
       {filteredCommands.length > 0 && (
         <div>
-          <div className="px-2.5 py-1 text-[10.5px] font-semibold text-ink2">美股快捷指令与视图直达</div>
+          <div className="px-2.5 py-1 text-[11px] font-semibold text-ink2">美股快捷指令与视图直达</div>
           <div className="space-y-0.5">
             {filteredCommands.map((cmd) => {
               const rowIdx = flatRows.findIndex((r) => r.key === `c-${cmd.id}`);
@@ -392,7 +392,7 @@ export function CommandPaletteUsView({
                     </div>
                     <div className="min-w-0">
                       <div className="truncate font-semibold">{cmd.title}</div>
-                      <div className="truncate text-[10.5px] text-ink2">{cmd.subtitle}</div>
+                      <div className="truncate text-[11px] text-ink2">{cmd.subtitle}</div>
                     </div>
                   </div>
                   {cmd.shortcut && <span className="pgc-kbd shrink-0">{cmd.shortcut}</span>}

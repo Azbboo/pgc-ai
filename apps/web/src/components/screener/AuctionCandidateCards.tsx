@@ -112,7 +112,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
         <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
           <table className="w-full min-w-[600px] xl:min-w-[780px] border-collapse text-left text-[11px]">
             <thead className="sticky top-0 z-10 bg-panel">
-              <tr className="text-[10.5px] text-ink2">
+              <tr className="text-[11px] text-ink2">
                 <th className="py-2 pr-2 font-medium">标的 / 策略 / 板块 / 封单</th>
                 {(
                   [
@@ -191,7 +191,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                                   {plans?.has(item.symbol.toUpperCase()) ? "计划内" : "计划外"}
                                 </span>
                               )}
-                              <span className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>{badge.label}</span>
+                              <span className={`rounded border px-1 py-0.5 text-[11px] font-bold ${badge.cls}`}>{badge.label}</span>
                               <button
                                 type="button"
                                 data-preview-target
@@ -204,22 +204,22 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                                 {stockName}
                               </button>
                               {stockName !== item.code && <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>}
-                              <span className={`font-mono-num tabular-nums rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${secMeta.badgeCls}`}>
+                              <span className={`font-mono-num tabular-nums rounded border px-1.5 py-0.5 text-[11px] font-semibold ${secMeta.badgeCls}`}>
                                 {item.sector_name || "A股"} · {secMeta.grade} {secScore100}分
                               </span>
                               {item.seal_state !== "none" && (
-                                <span className={`rounded px-1 py-0.5 text-[9.5px] font-semibold ${seal.cls}`}>{seal.label}</span>
+                                <span className={`rounded px-1 py-0.5 text-[11px] font-semibold ${seal.cls}`}>{seal.label}</span>
                               )}
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1">
                               {labels.slice(0, 2).map((lbl) => (
-                                <span key={lbl} className="rounded bg-optic/10 px-1 py-0.5 text-[9.5px] text-optic">
+                                <span key={lbl} className="rounded bg-optic/10 px-1 py-0.5 text-[11px] text-optic">
                                   {lbl}
                                 </span>
                               ))}
                               <AuctionTailBadge item={item} />
                               {risk && (
-                                <span className="inline-flex items-center gap-0.5 text-[9.5px] text-down">
+                                <span className="inline-flex items-center gap-0.5 text-[11px] text-down">
                                   <AlertTriangle className="h-3 w-3" />
                                   {risk}
                                 </span>
@@ -231,7 +231,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
 
                       <td className="font-mono-num tabular-nums px-2 py-2 text-right">
                         <div className="font-semibold text-ink1">{fmtPrice(item.m_price > 0 ? item.m_price : null)}</div>
-                        <div className={`text-[10.5px] font-bold ${item.auc_pct_chg >= 0 ? "text-up" : "text-down"}`}>
+                        <div className={`text-[11px] font-bold ${item.auc_pct_chg >= 0 ? "text-up" : "text-down"}`}>
                           {fmtPct(item.m_price > 0 ? item.auc_pct_chg : null)}
                         </div>
                       </td>
@@ -245,7 +245,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                             <span className="text-[10px] text-ink2">
                               {item.quote_status === "CLOSED" ? "收盘" : item.quote_time || "日内记录"}
                             </span>
-                            <div className={`text-[10.5px] font-bold ${curPct >= 0 ? "text-up" : "text-down"}`}>{fmtPct(curPct)}</div>
+                            <div className={`text-[11px] font-bold ${curPct >= 0 ? "text-up" : "text-down"}`}>{fmtPct(curPct)}</div>
                           </>
                         )}
                       </td>
@@ -263,7 +263,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                               {fmtPct(afterPct)}
                             </span>
                             {item.high_from_auc_pct != null && item.low_from_auc_pct != null && (
-                              <div className="mt-0.5 text-[9.5px] text-ink2">
+                              <div className="mt-0.5 text-[11px] text-ink2">
                                 高{fmtPct(item.high_from_auc_pct)} / 低{fmtPct(item.low_from_auc_pct)}
                               </div>
                             )}
@@ -288,7 +288,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         ) : (
                           <>
                             <div className="font-bold text-ink1">{fmtPrice(scoreVal, 0)}分</div>
-                            <div className="text-[9.5px] text-ink2">猎手 {fmtPrice(item.hunter_score, 0)}</div>
+                            <div className="text-[11px] text-ink2">猎手 {fmtPrice(item.hunter_score, 0)}</div>
                           </>
                         )}
                       </td>
@@ -313,7 +313,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                                 e.stopPropagation();
                                 onAddToPool(item.symbol, labels[0] || "早盘竞价精选");
                               }}
-                              className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90"
+                              className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90"
                             >
                               <Plus className="h-3 w-3" />
                               待买预案

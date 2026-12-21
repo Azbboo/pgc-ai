@@ -56,7 +56,7 @@ export function ThemeQuadrantSvg({
     <svg
       ref={svgRef}
       viewBox={`0 0 ${c.W} ${c.H}`}
-      className="h-full w-full select-none rounded-lg border border-hairline"
+      className="h-full w-full select-none rounded-subtle border border-hairline"
       onMouseLeave={() => onHover(null)}
     >
       <defs>
@@ -135,7 +135,7 @@ export function ThemeQuadrantSvg({
               y={c.padT + c.innerH + 12}
               textAnchor="middle"
               fill={pal.axis}
-              fontSize="9"
+              fontSize="11"
               fontFamily="'JetBrains Mono', monospace"
             >
               {fmtThemeTick(tv, "%")}
@@ -153,7 +153,7 @@ export function ThemeQuadrantSvg({
               y={y + 3}
               textAnchor="end"
               fill={pal.axis}
-              fontSize="9"
+              fontSize="11"
               fontFamily="'JetBrains Mono', monospace"
             >
               {fmtThemeTick(tv, yMetric === "net" ? "亿" : "%")}
@@ -200,7 +200,7 @@ export function ThemeQuadrantSvg({
           strokeOpacity="0.45"
           strokeWidth="0.8"
         />
-        <text x={c.padL + c.innerW - 51} y={c.padT + 16.5} textAnchor="middle" fill={pal.up} fontSize="9.5" fontWeight="700">
+        <text x={c.padL + c.innerW - 51} y={c.padT + 16.5} textAnchor="middle" fill={pal.up} fontSize="11" fontWeight="700">
           ★ 持续真主线 {c.qCounts.mainline}
         </text>
 
@@ -216,7 +216,7 @@ export function ThemeQuadrantSvg({
           strokeOpacity="0.4"
           strokeWidth="0.8"
         />
-        <text x={c.padL + 50} y={c.padT + 16.5} textAnchor="middle" fill={pal.optic} fontSize="9.5" fontWeight="700">
+        <text x={c.padL + 50} y={c.padT + 16.5} textAnchor="middle" fill={pal.optic} fontSize="11" fontWeight="700">
           ⚡ 新启动试错 {c.qCounts.start}
         </text>
 
@@ -232,7 +232,7 @@ export function ThemeQuadrantSvg({
           strokeOpacity="0.35"
           strokeWidth="0.7"
         />
-        <text x={c.padL + c.innerW - 51} y={c.padT + c.innerH - 11} textAnchor="middle" fill={pal.gold} fontSize="9" fontWeight="600">
+        <text x={c.padL + c.innerW - 51} y={c.padT + c.innerH - 11} textAnchor="middle" fill={pal.gold} fontSize="11" fontWeight="600">
           高位分歧 {c.qCounts.diverge}
         </text>
 
@@ -248,7 +248,7 @@ export function ThemeQuadrantSvg({
           strokeOpacity="0.35"
           strokeWidth="0.7"
         />
-        <text x={c.padL + 52} y={c.padT + c.innerH - 11} textAnchor="middle" fill={pal.down} fontSize="9" fontWeight="600">
+        <text x={c.padL + 52} y={c.padT + c.innerH - 11} textAnchor="middle" fill={pal.down} fontSize="11" fontWeight="600">
           一日游/反抽 {c.qCounts.weak}
         </text>
       </g>
@@ -276,7 +276,7 @@ export function ThemeQuadrantSvg({
         </g>
       )}
 
-      <text x={c.padL + c.innerW / 2} y={c.H - 4} textAnchor="middle" fill={pal.axis} fontSize="9.5" fontWeight="600">
+      <text x={c.padL + c.innerW / 2} y={c.H - 4} textAnchor="middle" fill={pal.axis} fontSize="11" fontWeight="600">
         近5日主线持续度（累计涨幅% · 虚线阈值 +3%）➔
       </text>
       <text
@@ -284,7 +284,7 @@ export function ThemeQuadrantSvg({
         y={c.padT + c.innerH / 2}
         textAnchor="middle"
         fill={pal.axis}
-        fontSize="9.5"
+        fontSize="11"
         fontWeight="600"
         transform={`rotate(-90 13 ${c.padT + c.innerH / 2})`}
       >
@@ -437,7 +437,7 @@ export function ThemeQuadrantSvg({
                 strokeWidth="1.2"
               />
               <rect x={bx} y={by + 6} width={3} height={bh - 12} rx={1.5} fill={accent} />
-              <text x={bx + 10} y={by + 16} fill="#f8fafc" fontSize="10.5" fontWeight="700">
+              <text x={bx + 10} y={by + 16} fill="#f8fafc" fontSize="11" fontWeight="700">
                 {hovered.theme_name}{" "}
                 <tspan fill={hovered.pct_chg == null ? "#cbd5e1" : hovered.pct_chg >= 0 ? pal.upLight : pal.downLight} fontFamily="'JetBrains Mono', monospace">
                   {fmtPct(hovered.pct_chg)}

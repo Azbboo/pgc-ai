@@ -118,7 +118,7 @@ export function UsGexProfileChart({ structure, located, locate }: Props) {
           role="group"
           aria-label="按行权价查看 GEX 分布"
           viewBox={`0 0 ${width} ${height}`}
-          className="font-mono-num block h-full w-full text-[10.5px]"
+          className="font-mono-num block h-full w-full text-[11px]"
         >
           <title>行权价从高到低排列，点击定位，方向键查看各档，回车固定</title>
           <text x={9} y={15} fill={palette.ink2}>

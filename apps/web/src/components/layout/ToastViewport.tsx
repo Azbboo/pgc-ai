@@ -78,7 +78,7 @@ function ToastItemCard({ toast, onDismiss }: { toast: ToastNotice; onDismiss: (i
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       data-paused={paused}
-      className={`pgc-toast-item glass-surface pointer-events-auto relative overflow-hidden rounded-2xl shadow-lg border ${toneConfig.border}`}
+      className={`pgc-toast-item glass-surface pointer-events-auto relative overflow-hidden rounded-card shadow-lg border ${toneConfig.border}`}
     >
       <div className="flex items-start gap-2.5 px-3 py-2.5">
         <span

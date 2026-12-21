@@ -42,7 +42,7 @@
   padding:10px;position:relative}
 .pick:hover {background:rgb(var(--ink-2-rgb)/.085)}
 .pick[aria-pressed=true] { background:var(--control-selected); color:var(--control-label) }
-.pick[aria-pressed=true]::before {content:"";position:absolute;inset:20% auto 20% 0;width:2px;background:currentColor;border-radius:2px}
+.pick[aria-pressed=true]::before {content:"";position:absolute;inset:20% auto 20% 0;width:2px;background:currentColor;border-radius:var(--subtle-radius)}
 .soft {background:rgb(var(--ink-2-rgb)/.068);border-radius:var(--desk-round);padding:14px}
 .periods {display:grid;gap:4px}
 .metric {font-size:clamp(15px,1.35vw,22px);font-weight:600}
@@ -72,7 +72,7 @@
   .body {display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain}
   .body>.surface,.body>.aside,.body>.rail,.body>.stack {flex:none;overflow:visible}
   .nav {justify-content:space-between;gap:0}
-  .nav a {font-size:11.5px;padding:5px clamp(4px,1.15vw,10px);min-height:36px;gap:3px}
+  .nav a {font-size:12px;padding:5px clamp(4px,1.15vw,10px);min-height:36px;gap:3px}
   .body .compact {max-height:43dvh;min-height:210px;overflow:hidden}
   .nav svg {display:none}
   .periods {display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none}

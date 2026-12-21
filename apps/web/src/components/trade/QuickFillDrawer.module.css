@@ -10,14 +10,14 @@
 }
 .drawer > header {
   border-left: 3px solid rgb(var(--book-color));
-  padding-inline: 10px 4px;
-  gap: 3px;
+  padding-inline: 8px 4px;
+  gap: 4px;
   white-space: nowrap;
 }
 .drawer > header [aria-pressed] {
-  padding-inline: 7px;
+  padding-inline: 8px;
   height: 26px;
-  border-radius: 4px;
+  border-radius: var(--subtle-radius);
   color: var(--ink-2);
 }
 .drawer > header [aria-pressed="true"] {
@@ -31,6 +31,6 @@
 }
 @keyframes enter { from { transform: translateX(100%); } }
 @media (max-width: 360px) {
-  .drawer > header { padding-inline: 5px 0; font-size: 11px; }
+  .drawer > header { padding-inline: 4px 0; font-size: 11px; }
   .drawer > header [aria-pressed] { padding-inline: 4px; }
 }

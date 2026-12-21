@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
 import { readable } from "@/components/advisor/advisorTypes";
 import { useState } from "react";
 import { ArrowLeft, MessageSquare } from "lucide-react";
@@ -31,7 +32,7 @@ function BriefStamp({ brief }: { brief: AgentDailyBriefItem }) {
         <span className={"size-1.5 rounded-full " + marker} />
         {formatBriefSlotLabel(brief.slot_kind)}
       </span>
-      <span className="rounded border border-hairline bg-subtle px-1.5 py-0.5">
+      <span className="rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5">
         {brief.engine_mode?.startsWith("大模型") ? "大模型研判" : "量化规则"}
       </span>
     </span>
@@ -59,23 +60,19 @@ export function AgentBriefsWorkspace({
 
   if (!brief)
     return (
-      <div
-        role="status"
-        className="flex flex-1 flex-col items-center justify-center gap-4 bg-panel p-8 text-center text-sm text-ink2"
-      >
-        {loading
-          ? "正在读取简报…"
-          : failed
-            ? "暂时无法读取简报。"
-            : "今日暂未生成盘前/盘后简报，开盘前与收盘后会自动更新"}
-        {!loading && (
-          <button
-            className="desk-button"
-            onClick={() => onAsk("请总结今日盘面，注明数据日期、市场情绪、主线与风险。")}
-          >
-            <MessageSquare size={14} /> 去问参谋总结今日盘面
-          </button>
-        )}
+      <div role="status" className="grid flex-1 place-items-center bg-panel">
+        <EmptyState
+          title={loading ? "正在读取简报…" : failed ? "暂时无法读取简报" : "暂无盘前/盘后简报"}
+          action={loading ? undefined : (
+            <button
+              type="button"
+              className="desk-button"
+              onClick={() => onAsk("请总结今日盘面，注明数据日期、市场情绪、主线与风险。")}
+            >
+              <MessageSquare size={14} /> 去问参谋总结今日盘面
+            </button>
+          )}
+        />
       </div>
     );
 

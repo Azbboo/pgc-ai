@@ -1,4 +1,5 @@
 "use client";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -117,6 +118,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
   const selected = selectedSector?.sector_code ?? "";
   const boardLoading = !board && (boardQuery.isPending || keyword !== searchQ.trim()) || (needsTarget && target.isPending);
   const targetMissing = !boardLoading && !boardQuery.isError && !!selectedCode && !selected;
+  const category = effectiveLevel === "CONCEPT" ? "实战题材" : effectiveLevel === "INDUSTRY" ? "标准行业" : "产业大类";
   const missing = missingSectorMessage(board?.coverage, targetMissing, target.isError);
 
   const jumpToSector = (code: string) => {
@@ -254,7 +256,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             aria-expanded={showCompare}
             aria-label="多主线轮动对比"
             disabled={!scope}
-            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-hairline bg-rail px-1.5 text-xs hover:text-optic aria-expanded:bg-optic/10 aria-expanded:text-optic disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-subtle border border-hairline bg-rail px-1.5 text-xs hover:text-optic aria-expanded:bg-optic/10 aria-expanded:text-optic disabled:opacity-50"
           >
             <span className="hidden sm:inline">多主线轮动对比</span>
             <span className="sm:hidden">对比</span>
@@ -266,7 +268,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             disabled={boardQuery.isFetching}
             aria-label="刷新题材数据"
             title="刷新题材数据"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded hover:bg-subtle hover:text-optic"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-subtle hover:bg-subtle hover:text-optic"
           >
             <RefreshCw size={14} className={boardQuery.isFetching ? "animate-spin text-optic" : ""} />
           </button>
@@ -289,7 +291,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
           />
         )}
         {showCompare && (
-          <div inert={comparison.isPlaceholderData} className="mt-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-md border border-hairline bg-panel sm:max-h-[53%]">
+          <div inert={comparison.isPlaceholderData} className="mt-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-card border border-hairline bg-panel sm:max-h-[53%]">
             <ThemeMainlineCompareChart
               data={comparison.data ?? null}
               loading={comparison.isFetching}
@@ -369,7 +371,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
                 {(stocks.isError || trend.isError || boardQuery.isRefetchError) && (
                   <div role="status" className="flex items-center justify-between gap-2 bg-gold/10 px-4 py-2 text-xs text-gold">
                     部分板块数据暂时无法读取
-                    <button type="button" onClick={refresh} className="rounded-md bg-gold/15 px-3 py-1.5">
+                    <button type="button" onClick={refresh} className="rounded-subtle bg-gold/15 px-3 py-1.5">
                       重新载入
                     </button>
                   </div>
@@ -431,12 +433,12 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
                 {boardLoading ? (
                   "正在加载板块走势和资金流向…"
                 ) : boardQuery.isError ? (
-                  <button type="button" onClick={refresh} className="rounded-md bg-optic/10 px-3 py-2 text-optic">
-                    {day ? "无法载入该日快照，点击重试" : "重新载入题材行情"}
+                  <button type="button" onClick={refresh} className="rounded-subtle bg-optic/10 px-3 py-2 text-optic">
+                    {day ? "重新载入当日快照" : "重新载入题材行情"}
                   </button>
                 ) : (
                   <>
-                    <p>{missing || (day ? "所选交易日没有匹配的板块快照" : "请选择实战题材或标准行业，查看走势、资金与成分股。")}</p>
+                    <EmptyState title={missing || (day ? "当日暂无匹配的板块快照" : `暂无${category}详情`)} />
                     {day && missing && (
                       <button type="button" className="desk-button text-optic" onClick={() => setFilters({ day: null })}>
                         返回最近交易日
@@ -445,7 +447,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
                     {(track !== "all" || searchQ || targetMissing) && (
                       <button
                         type="button"
-                        className="rounded bg-optic/10 px-3 py-2 text-optic"
+                        className="rounded-subtle bg-optic/10 px-3 py-2 text-optic"
                         onClick={() => {
                           changeSearch("");
                           setTrack("all");

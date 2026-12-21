@@ -48,7 +48,7 @@ function Stocks({ context, names, symbols }: ChipProps) {
     <div className="flex flex-wrap gap-1.5">
       {symbols.map((symbol) => (
         <Link
-          className="inline-flex min-h-8 items-center gap-1 rounded-xl bg-panel px-2 text-[11px] hover:text-optic"
+          className="inline-flex min-h-8 items-center gap-1 rounded-subtle bg-panel px-2 text-[11px] hover:text-optic"
           aria-label={"研究" + names[symbol]}
           key={symbol}
           href={research(context, symbol)}
@@ -78,7 +78,7 @@ function Related({
   const label = sectorLabels[item.level];
   const evidence = item.mentions.filter((m) => page.events[m.event]);
   return (
-    <article className="rounded-2xl bg-subtle/60 p-3">
+    <article className="rounded-card bg-subtle/60 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
@@ -156,7 +156,7 @@ function Browser({ focus, jump }: { focus: SectorRef; jump: (item: Relation) => 
   return (
     <div className="mt-3 space-y-3">
       {page && latest ? (
-        <details ref={events} className="rounded-2xl bg-optic/[.06] p-3">
+        <details ref={events} className="rounded-subtle bg-optic/[.06] p-3">
           <summary className="cursor-pointer leading-5 text-optic">
             收盘前 72 小时 · 关联消息 {page.events.length} 条
           </summary>
@@ -167,7 +167,7 @@ function Browser({ focus, jump }: { focus: SectorRef; jump: (item: Relation) => 
                 type="button"
                 aria-pressed={event === latest}
                 aria-label={"第" + (i + 1) + "条消息"}
-                className="font-mono-num min-h-8 min-w-8 rounded-lg text-ink2 aria-pressed:bg-panel aria-pressed:text-optic"
+                className="font-mono-num min-h-8 min-w-8 rounded-subtle text-ink2 aria-pressed:bg-panel aria-pressed:text-optic"
                 onClick={() => setActive(i)}
               >
                 {i + 1}
@@ -215,7 +215,7 @@ function Browser({ focus, jump }: { focus: SectorRef; jump: (item: Relation) => 
           </p>
         )
       )}
-      <div className="flex items-center gap-2 rounded-xl bg-subtle px-3 focus-within:ring-1 focus-within:ring-optic">
+      <div className="flex items-center gap-2 rounded-subtle bg-subtle px-3 focus-within:ring-1 focus-within:ring-optic">
         <Search aria-hidden size={14} className="shrink-0 text-ink2" />
         <input
           type="search"
@@ -242,7 +242,7 @@ function Browser({ focus, jump }: { focus: SectorRef; jump: (item: Relation) => 
           <button
             type="button"
             key={tab}
-            className="min-h-8 rounded-xl px-2 text-ink2 aria-pressed:bg-optic/10 aria-pressed:text-optic"
+            className="min-h-8 rounded-subtle px-2 text-ink2 aria-pressed:bg-optic/10 aria-pressed:text-optic"
             aria-pressed={category === tab}
             onClick={() => setCategory(tab)}
           >
@@ -289,7 +289,7 @@ function Browser({ focus, jump }: { focus: SectorRef; jump: (item: Relation) => 
             result.hasNextPage && (
               <button
                 type="button"
-                className="h-10 w-full rounded-xl bg-subtle text-optic"
+                className="h-10 w-full rounded-subtle bg-subtle text-optic"
                 disabled={result.isFetchingNextPage}
                 onClick={() => void result.fetchNextPage()}
               >

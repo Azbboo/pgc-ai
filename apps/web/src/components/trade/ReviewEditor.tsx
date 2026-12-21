@@ -59,7 +59,7 @@ export function ReviewEditor({ index, fill, save, pending, close, account, revis
   return (
     <fieldset disabled={pending} className="min-w-0 space-y-3 p-4 pt-1">
       {stale && (
-        <div role="alert" className="space-y-2 rounded-xl bg-gold/10 p-3">
+        <div role="alert" className="space-y-2 rounded-subtle bg-gold/10 p-3">
           <p className="text-gold">另一窗口已更新这笔复盘。上方是最新记录，草稿仍保留在下方。</p>
           <div className="flex flex-wrap gap-2">
             <button

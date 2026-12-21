@@ -26,7 +26,7 @@ export function AtlasStageControls({ mode, setMode, light, toggleLight, collapse
       <div
         role="group"
         aria-label="图谱着色"
-        className="ml-auto flex min-w-0 divide-x divide-hairline overflow-x-auto rounded-[4px] border border-hairline bg-rail text-[11px] [scrollbar-width:none]"
+        className="ml-auto flex min-w-0 divide-x divide-hairline overflow-x-auto rounded-subtle border border-hairline bg-rail text-[11px] [scrollbar-width:none]"
       >
         {ATLAS_COLOR_MODES.map(({ key, desc, shortLabel }) => (
           <button
@@ -61,7 +61,7 @@ export function AtlasStageControls({ mode, setMode, light, toggleLight, collapse
         aria-label={drawerLabel}
         title={drawerLabel}
         aria-expanded={!collapsed}
-        className="hidden h-7 shrink-0 items-center gap-1 rounded px-1.5 text-ink2 hover:bg-subtle hover:text-ink1 lg:flex"
+        className="hidden h-7 shrink-0 items-center gap-1 rounded-subtle px-1.5 text-ink2 hover:bg-subtle hover:text-ink1 lg:flex"
       >
         {collapsed ? <PanelRightOpen size={14} className="text-optic" /> : <PanelRightClose size={14} />}
         <span className="hidden xl:inline">{drawerLabel}</span>

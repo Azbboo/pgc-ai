@@ -2,7 +2,7 @@
   position:absolute; z-index:30; bottom:10px; left:10px;
   width:min(358px,calc(100% - 20px)); max-height:calc(100% - 20px);
   padding:12px 14px; overflow:auto; overscroll-behavior:contain;
-  border-radius:20px; color:var(--ink-1); font-size:12px; line-height:1.5;
+  border-radius:var(--card-radius); color:var(--ink-1); font-size:12px; line-height:1.5;
   background:color-mix(in srgb,var(--bg-panel) 96%,transparent);
   box-shadow:0 12px 40px #0004,0 2px 8px #0002, inset 0 0 0 1px rgb(var(--ink-2-rgb)/.12);
   backdrop-filter:blur(18px); container-type:inline-size;

@@ -24,14 +24,14 @@ export function UsLedgerConfirmation({ legs, today, busy, issue, onConfirm, onDi
     <Dialog.Root open onOpenChange={(open) => !open && !busy && onDismiss()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[94vw] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-3 overflow-auto rounded-[6px] bg-panel p-5 text-xs shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[94vw] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-3 overflow-auto rounded-card bg-panel p-5 text-xs shadow-2xl">
           <Dialog.Title className="text-base font-semibold">核对模拟开仓</Dialog.Title>
           <Dialog.Description className="leading-5 text-ink2">
             仅记录各腿入场价，不向券商下单。滑杆假设不改变入场价，按每张 {SIM_MULTIPLIER} 股模拟，未扣费用。
           </Dialog.Description>
           <ol className="font-mono-num space-y-2">
             {legs.map((leg) => (
-              <li key={leg.id} className="space-y-1.5 rounded-[6px] bg-subtle px-3 py-2.5">
+              <li key={leg.id} className="space-y-1.5 rounded-subtle bg-subtle px-3 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <b>
                     {leg.underlying} · {leg.strike} {leg.option_type === "call" ? "看涨" : "看跌"}
@@ -67,7 +67,7 @@ export function UsLedgerConfirmation({ legs, today, busy, issue, onConfirm, onDi
               onChange={(e) => setReason(e.target.value)}
               rows={2}
               placeholder="什么情况会改变这次判断？"
-              className="mt-1 w-full resize-none rounded-lg bg-subtle p-2 text-ink1"
+              className="mt-1 w-full resize-none rounded-subtle bg-subtle p-2 text-ink1"
             />
           </label>
           {issue && (
@@ -76,14 +76,14 @@ export function UsLedgerConfirmation({ legs, today, busy, issue, onConfirm, onDi
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Dialog.Close disabled={busy} className="rounded-lg px-3 py-2 text-ink2 hover:bg-subtle">
+            <Dialog.Close disabled={busy} className="rounded-subtle px-3 py-2 text-ink2 hover:bg-subtle">
               继续编辑
             </Dialog.Close>
             <button
               type="button"
               disabled={busy || !Number.isFinite(net)}
               onClick={() => onConfirm(reason)}
-              className="rounded-[5px] bg-optic px-3 py-2 font-semibold text-[var(--control-ink)] disabled:opacity-40"
+              className="rounded-subtle bg-optic px-3 py-2 font-semibold text-[var(--control-ink)] disabled:opacity-40"
             >
               {busy ? "正在记账…" : "确认模拟开仓"}
             </button>

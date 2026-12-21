@@ -40,7 +40,7 @@ export function PlanEvidence({ fill }: { fill: Fill }) {
   const difference = executionDifference(fill);
   const timing = planTiming(fill);
   return (
-    <div className="space-y-1.5 rounded-lg bg-subtle px-3 py-2.5 leading-5 text-ink2">
+    <div className="space-y-1.5 rounded-subtle bg-subtle px-3 py-2.5 leading-5 text-ink2">
       <div className="flex flex-wrap items-center gap-x-3">
         <b className="font-medium text-ink1">记账时计划 · {formatPoolPatternLabel(snap.source)}</b>
         {difference && <span className="font-mono-num text-optic">{difference}</span>}
@@ -119,7 +119,7 @@ export function RiskPanel({ journal, watch, review }: Props) {
           收盘参考　<time className="font-mono-num">{journal.as_of ?? "—"}</time>
         </span>
       </header>
-      <dl className="grid grid-cols-3 gap-2 rounded-xl bg-subtle p-3 text-ink2">
+      <dl className="grid grid-cols-3 gap-2 rounded-subtle bg-subtle p-3 text-ink2">
         {[
           ["最大单股成本占比", percent(share(ranked[0].cost))],
           ["行情覆盖", percent(coverage)],
@@ -132,7 +132,7 @@ export function RiskPanel({ journal, watch, review }: Props) {
         ))}
       </dl>
       {!!missing.length && (
-        <p className="break-words rounded-md bg-gold/10 p-3 leading-5 text-gold">
+        <p className="break-words rounded-subtle bg-gold/10 p-3 leading-5 text-gold">
           {missing.map((p) => p.name).join("、")} 缺少同一交易日的有效收盘参考，暂不汇总持仓市值和浮动盈亏。
         </p>
       )}
@@ -195,7 +195,7 @@ export function RiskPanel({ journal, watch, review }: Props) {
             <section
               key={c.symbol}
               className={
-                "space-y-2 rounded-2xl p-3 leading-5 " + (c === target ? "bg-optic/10" : "bg-subtle")
+                "space-y-2 rounded-card p-3 leading-5 " + (c === target ? "bg-optic/10" : "bg-subtle")
               }
             >
               <div className="flex flex-wrap items-center gap-x-2">
@@ -322,7 +322,7 @@ export function HistoryPanel({ journal, watch, review }: Props) {
           {separate
             .filter((a) => !symbol || a.symbol === symbol)
             .map((a) => (
-              <div key={a.seq} className="mt-2 rounded-xl bg-subtle p-2">
+              <div key={a.seq} className="mt-2 rounded-subtle bg-subtle p-2">
                 <PostingLine item={a} />
               </div>
             ))}
@@ -357,7 +357,7 @@ export function HistoryPanel({ journal, watch, review }: Props) {
                 review={review}
               >
                 {c.changes.map((item) => (
-                  <div key={item.seq} className="mt-2 rounded-xl bg-subtle p-2">
+                  <div key={item.seq} className="mt-2 rounded-subtle bg-subtle p-2">
                     <PostingLine item={item} />
                   </div>
                 ))}
@@ -376,7 +376,7 @@ export function HistoryPanel({ journal, watch, review }: Props) {
                     {f.case_ref && <CitedCase fill={f} index={index} />}
                     {f.note && <p className="break-words text-ink2">事后复盘　{f.note}</p>}
                     {!!f.review_history?.length && (
-                      <details className="rounded-xl bg-subtle px-3 py-2">
+                      <details className="rounded-subtle bg-subtle px-3 py-2">
                         <summary className="cursor-pointer text-optic">
                           历次复核 · {f.review_history.length}
                         </summary>

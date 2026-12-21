@@ -87,7 +87,7 @@ export function AbsenceArchive({ market, open, back }: Props) {
           )}
           {rows.map((row) => (
             <button
-              className="flex w-full items-center gap-2 rounded-2xl bg-subtle p-3 text-left hover:bg-optic/10"
+              className="flex w-full items-center gap-2 rounded-subtle bg-subtle p-3 text-left hover:bg-optic/10"
               key={row.revision}
               onClick={() => setSelected(row)}
             >
@@ -137,7 +137,7 @@ function PastWindow({ market, row, open }: Omit<Props, "back"> & { row: AbsenceW
   const proof = page?.coverage;
   return (
     <section aria-label="离席历史明细" className="space-y-3">
-      <div className="space-y-1 rounded-2xl bg-optic/10 p-3">
+      <div className="space-y-1 rounded-subtle bg-optic/10 p-3">
         <Period row={row} />
         {page && (
           <p className="text-optic">

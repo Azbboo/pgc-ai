@@ -161,7 +161,7 @@ export function SafetySpaceSandboxDrawer({
   };
 
   return (
-    <div className="rounded-md border border-hairline bg-rail/60 p-2.5 text-xs tabular-nums">
+    <div className="rounded-subtle border border-hairline bg-rail/60 p-2.5 text-xs tabular-nums">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -169,13 +169,13 @@ export function SafetySpaceSandboxDrawer({
           <span className="font-bold text-ink1">
             {row.name}（<span className="font-mono-num">{row.code}</span>）· 异动推演
           </span>
-          <span className="rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
+          <span className="rounded-subtle bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
             {row.board_label}
             {row.reference ? " · 参考" + row.reference : " · 纯涨幅"}
           </span>
           {row.ord_anomaly_count_10d > 0 && (
             <span
-              className={`font-mono-num tabular-nums rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+              className={`font-mono-num tabular-nums rounded-subtle border px-1.5 py-0.5 text-[10px] font-semibold ${
                 row.ord_anomaly_risk === "DANGER"
                   ? "border-purpleWarn/50 bg-purpleWarn/15 text-purpleWarn"
                   : "border-gold/40 bg-gold/10 text-gold"
@@ -190,7 +190,7 @@ export function SafetySpaceSandboxDrawer({
           <button
             type="button"
             onClick={() => onSelectKline(row.symbol)}
-            className="flex items-center gap-1 rounded border border-hairline bg-panel px-2 py-1 text-[11px] font-medium text-ink1 hover:border-optic"
+            className="flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-[11px] font-medium text-ink1 hover:border-optic"
           >
             <LineChart className="h-3 w-3 text-optic" />看 K 线
           </button>
@@ -199,7 +199,7 @@ export function SafetySpaceSandboxDrawer({
             onClick={handleMountAlert}
             disabled={!isLatestClose || busy || failed || !!saving || !activeRow.t1_trigger_price}
             title={isLatestClose ? "按所示参考价创建提醒" : "历史推演仅供回看"}
-            className="flex items-center gap-1 rounded border border-purpleWarn/40 bg-purpleWarn/10 px-2 py-1 text-[11px] font-medium text-purpleWarn hover:bg-purpleWarn/20"
+            className="flex items-center gap-1 rounded-subtle border border-purpleWarn/40 bg-purpleWarn/10 px-2 py-1 text-[11px] font-medium text-purpleWarn hover:bg-purpleWarn/20"
           >
             <BellPlus className="h-3 w-3" />
             {isLatestClose ? "设到价提醒" : "历史推演仅供回看"}
@@ -208,7 +208,7 @@ export function SafetySpaceSandboxDrawer({
             type="button"
             onClick={handleJoinPool}
             disabled={!!saving}
-            className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 text-[11px] font-medium text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+            className="flex items-center gap-1 rounded-subtle bg-optic/15 px-2 py-1 text-[11px] font-medium text-optic hover:bg-optic hover:text-[var(--control-ink)]"
           >
             <FolderPlus className="h-3 w-3" />
             入明日池
@@ -217,7 +217,7 @@ export function SafetySpaceSandboxDrawer({
             type="button"
             onClick={onClose}
             aria-label="关闭沙盘"
-            className="rounded p-1 text-ink2 hover:bg-panel hover:text-ink1"
+            className="rounded-subtle p-1 text-ink2 hover:bg-panel hover:text-ink1"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -226,14 +226,14 @@ export function SafetySpaceSandboxDrawer({
 
       {/* Metrics & Deviation Gauges */}
       <div className="mt-2.5 grid grid-cols-1 gap-2.5 lg:grid-cols-12">
-        <div className="space-y-2 rounded-md border border-hairline bg-panel/70 p-2.5 lg:col-span-4">
+        <div className="space-y-2 rounded-subtle border border-hairline bg-panel/70 p-2.5 lg:col-span-4">
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-ink2">当前 10 日累计偏离</span>
             <span className="font-mono-num tabular-nums font-bold text-ink1">{fmtPct(row.dev_10d_pct, 1, false)} / 100%</span>
           </div>
-          <div className="h-1 overflow-hidden rounded-[3px] bg-subtle">
+          <div className="h-1 overflow-hidden rounded-subtle bg-subtle">
             <div
-              className={`h-full rounded-[3px] ${
+              className={`h-full rounded-subtle ${
                 row.dev_10d_pct >= 85 ? "bg-purpleWarn" : row.dev_10d_pct >= 65 ? "bg-gold" : "bg-optic"
               }`}
               style={{ width: `${Math.min(100, Math.max(0, safeNum(row.dev_10d_pct)))}%` }}
@@ -244,23 +244,23 @@ export function SafetySpaceSandboxDrawer({
             <span className="text-ink2">当前 30 日累计偏离</span>
             <span className="font-mono-num tabular-nums font-bold text-ink1">{fmtPct(row.dev_30d_pct, 1, false)} / 200%</span>
           </div>
-          <div className="h-1 overflow-hidden rounded-[3px] bg-subtle">
+          <div className="h-1 overflow-hidden rounded-subtle bg-subtle">
             <div
-              className={`h-full rounded-[3px] ${
+              className={`h-full rounded-subtle ${
                 row.dev_30d_pct >= 175 ? "bg-purpleWarn" : row.dev_30d_pct >= 140 ? "bg-gold" : "bg-optic"
               }`}
               style={{ width: `${Math.min(100, Math.max(0, safeNum(row.dev_30d_pct) / 2))}%` }}
             />
           </div>
 
-          <div className="font-mono-num tabular-nums grid grid-cols-2 gap-1.5 pt-1 text-[10.5px]">
-            <div className="rounded bg-subtle px-2 py-1">
+          <div className="font-mono-num tabular-nums grid grid-cols-2 gap-1.5 pt-1 text-[11px]">
+            <div className="rounded-subtle bg-subtle px-2 py-1">
               <div className="text-ink2">次日模拟上限</div>
               <div className="font-bold text-gold">
                 {activeRow.t1_safe_cap_price > 0 ? `¥${activeRow.t1_safe_cap_price.toFixed(2)}` : "—"}
               </div>
             </div>
-            <div className="rounded bg-subtle px-2 py-1">
+            <div className="rounded-subtle bg-subtle px-2 py-1">
               <div className="text-ink2">次日模拟触线价</div>
               <div className="font-bold text-purpleWarn">
                 {activeRow.t1_trigger_price > 0
@@ -271,7 +271,7 @@ export function SafetySpaceSandboxDrawer({
           </div>
 
           {row.control_hint && (
-            <div className="flex items-start gap-1.5 rounded border border-gold/30 bg-gold/10 px-2 py-1.5 text-[10.5px] text-ink1">
+            <div className="flex items-start gap-1.5 rounded-subtle border border-gold/30 bg-gold/10 px-2 py-1.5 text-[11px] text-ink1">
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" />
               <span>{row.control_hint}</span>
             </div>
@@ -279,7 +279,7 @@ export function SafetySpaceSandboxDrawer({
         </div>
 
         {/* Interactive T+1..T+5 Overrides */}
-        <div className="space-y-2 rounded-md border border-hairline bg-panel/70 p-2.5 lg:col-span-8">
+        <div className="space-y-2 rounded-subtle border border-hairline bg-panel/70 p-2.5 lg:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-semibold text-ink1">
               调整前五日涨跌幅，比较十日模拟路径
@@ -293,14 +293,14 @@ export function SafetySpaceSandboxDrawer({
               <button
                 type="button"
                 onClick={() => setOverrides({ 1: -3.0 })}
-                className="rounded border border-hairline bg-subtle px-2 py-0.5 text-[10px] text-ink1 hover:border-optic"
+                className="rounded-subtle border border-hairline bg-subtle px-2 py-0.5 text-[10px] text-ink1 hover:border-optic"
               >
                 明日回踩 -3% 控异动
               </button>
               <button
                 type="button"
                 onClick={() => setOverrides({ 1: 0.0 })}
-                className="rounded border border-hairline bg-subtle px-2 py-0.5 text-[10px] text-ink1 hover:border-optic"
+                className="rounded-subtle border border-hairline bg-subtle px-2 py-0.5 text-[10px] text-ink1 hover:border-optic"
               >
                 明日平盘横盘 0%
               </button>
@@ -308,7 +308,7 @@ export function SafetySpaceSandboxDrawer({
                 <button
                   type="button"
                   onClick={() => setOverrides({})}
-                  className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-0.5 text-[10px] text-ink2 hover:text-ink1"
+                  className="flex items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-0.5 text-[10px] text-ink2 hover:text-ink1"
                 >
                   <RotateCcw className="h-2.5 w-2.5" />
                   恢复默认推演
@@ -324,7 +324,7 @@ export function SafetySpaceSandboxDrawer({
               return (
                 <div
                   key={cell.day_idx}
-                  className={`rounded border p-2 ${
+                  className={`rounded-subtle border p-2 ${
                     cell.would_trigger
                       ? "border-purpleWarn/60 bg-purpleWarn/10"
                       : isOverridden
@@ -367,7 +367,7 @@ export function SafetySpaceSandboxDrawer({
           </div>
 
           {/* Simulated 10-day Strip + Delta */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-subtle px-2.5 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-subtle bg-subtle px-2.5 py-1.5 text-[11px]">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-ink2">{busy ? "推演计算中..." : "当前路径十日空间："}</span>
               <span
@@ -377,7 +377,7 @@ export function SafetySpaceSandboxDrawer({
               </span>
               {hasOverrides && (
                 <span
-                  className={`font-mono-num tabular-nums rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  className={`font-mono-num tabular-nums rounded-subtle px-1.5 py-0.5 text-[10px] font-semibold ${
                     deltaCum > 0
                       ? "bg-up/15 text-up"
                       : deltaCum < 0
@@ -395,7 +395,7 @@ export function SafetySpaceSandboxDrawer({
                 <span
                   key={d.day_idx}
                   title={`${d.label || "待核"} (${d.mmdd || "—"}) · ${fmtSigned(d.pct_chg)}`}
-                  className={`font-mono-num tabular-nums rounded px-1.5 py-0.5 text-[10px] ${
+                  className={`font-mono-num tabular-nums rounded-subtle px-1.5 py-0.5 text-[10px] ${
                     d.status === "TRIGGERED"
                       ? "bg-purpleWarn/25 font-bold text-purpleWarn"
                       : d.status === "LIMIT_UP"

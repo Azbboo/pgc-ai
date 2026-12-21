@@ -5,17 +5,17 @@
 }
 .switcher, .tools {
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
 }
 .switcher > div {
-  padding: 3px;
-  border-radius: 10px;
+  padding: 4px;
+  border-radius: var(--subtle-radius);
   background: var(--bg-subtle);
 }
 .switcher button {
-  padding: 5px 12px;
+  padding: 4px 12px;
   color: var(--ink-2);
-  border-radius: 8px;
+  border-radius: var(--subtle-radius);
   min-height: 30px;
 }
 .switcher button[aria-pressed=true] {
@@ -25,17 +25,17 @@
 }
 .tools {
   color: var(--ink-2);
-  margin: 10px 0 4px;
+  margin: 8px 0 4px;
 }
 .tools label {
   cursor: pointer;
-  gap: 6px;
+  gap: 8px;
   min-height: 32px;
   accent-color: rgb(var(--book-color));
 }
 .link {
   min-height: 30px;
-  gap: 3px;
+  gap: 4px;
   margin-left: auto;
   color: rgb(var(--control-rgb));
 }
@@ -47,30 +47,30 @@
 }
 .date {
   display: inline-flex;
-  gap: 6px;
+  gap: 8px;
   font-weight: 500;
   color: var(--ink-2);
-  margin: 10px 0 6px;
+  margin: 8px 0 8px;
 }
 .row {
   display: grid;
   grid-template-columns: 68px 26px minmax(0,1fr);
   align-items: start;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: 13px;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--subtle-radius);
 }
 .row[data-linked=true] {
   background: linear-gradient(110deg,rgb(var(--book-color)/.075),rgb(var(--book-color)/.02));
-  margin-block: 3px;
+  margin-block: 4px;
 }
-.row > time { font-size: 12px; padding-top: 3px; }
+.row > time { font-size: 12px; padding-top: 4px; }
 .mark {
   display: grid;
   place-content: center;
   width: 26px;
   height: 26px;
-  border-radius: 9px;
+  border-radius: var(--subtle-radius);
   background: var(--bg-subtle);
   color: var(--ink-2);
 }
@@ -82,8 +82,8 @@
 @container (max-width: 460px) {
   .row {
     grid-template-columns: 26px 1fr;
-    gap: 2px 9px;
-    padding: 9px 7px;
+    gap: 4px 8px;
+    padding: 8px;
   }
   .mark { grid-area: 1 / 1 / 3 / 2; }
   .row > time { grid-column: 2; padding: 0; }

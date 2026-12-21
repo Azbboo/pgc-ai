@@ -47,7 +47,7 @@ export function AdvisorIdeas({ name, insert }: { name: string; insert: (text: st
               key={label}
               type="button"
               onClick={() => insert(question)}
-              className="group flex w-full items-center gap-3 rounded-2xl bg-subtle/60 p-3 text-left transition-colors hover:bg-subtle"
+              className="group flex w-full items-center gap-3 rounded-subtle bg-subtle/60 p-3 text-left transition-colors hover:bg-subtle"
             >
               <Icon size={18} className="shrink-0 text-optic" />
               <span className="grid flex-1 gap-1">
@@ -94,7 +94,7 @@ export function AdvisorComposer({
   const valid = length > 0 && length <= 800 && !streaming;
   if (!authenticated)
     return (
-      <div className="m-3 flex flex-wrap items-center gap-2 rounded-2xl bg-subtle px-3 py-3 text-xs">
+      <div className="m-3 flex flex-wrap items-center gap-2 rounded-subtle bg-subtle px-3 py-3 text-xs">
         <Lock size={14} className="text-optic" />
         登录后可继续提问，问题按股票保留。
         <button type="button" onClick={login} className="desk-button ml-auto !bg-optic !text-[var(--control-ink)] hover:brightness-105">
@@ -108,7 +108,7 @@ export function AdvisorComposer({
         e.preventDefault();
         if (valid) send();
       }}
-      className="m-3 mt-1 shrink-0 rounded-2xl bg-subtle px-3.5 py-3 focus-within:ring-1 focus-within:ring-optic/60"
+      className="m-3 mt-1 shrink-0 rounded-subtle bg-subtle px-3.5 py-3 focus-within:ring-1 focus-within:ring-optic/60"
     >
       {!!name && !streaming && !text.trim() && (
         <div className="mb-1.5 flex flex-wrap items-center gap-1">
@@ -120,7 +120,7 @@ export function AdvisorComposer({
             <button
               type="button"
               key={label}
-              className="desk-button !rounded-xl bg-panel/75 !text-[11px]"
+              className="desk-button !rounded-subtle bg-panel/75 !text-[11px]"
               onClick={() => {
                 change(question);
                 ref.current?.focus();
@@ -193,13 +193,13 @@ export function AdvisorPicks({
         const px = safeNum(p.quant_facts?.price);
         const pct = safeNum(p.quant_facts?.pct_chg, NaN);
         return (
-          <div key={p.pick_id} className="flex flex-wrap items-center gap-1.5 rounded-xl bg-subtle/70 p-2">
+          <div key={p.pick_id} className="flex flex-wrap items-center gap-1.5 rounded-subtle bg-subtle/70 p-2">
             <button
               type="button"
               onClick={() => inspect(p)}
-              className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-xl px-1 font-semibold text-ink1 hover:bg-panel"
+              className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-subtle px-1 font-semibold text-ink1 hover:bg-panel"
             >
-              <span className={"rounded-lg px-1.5 py-1 text-[11px] " + gradeCls(p.grade)}>
+              <span className={"rounded-subtle px-1.5 py-1 text-[11px] " + gradeCls(p.grade)}>
                 {gradeTitle(p.grade)}
               </span>
               {p.name} <span className="font-mono-num text-ink2">{shortCode(p.symbol)}</span>

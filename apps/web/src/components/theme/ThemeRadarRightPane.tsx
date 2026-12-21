@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
 import { FolderPlus, Newspaper, Radio, Zap } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
@@ -66,7 +67,7 @@ export function ThemeRadarRightPane({
       <div className="max-h-80 flex-1 divide-y divide-hairline overflow-y-auto lg:max-h-none">
         {rightTab === "timeline" ? (
           (board?.timeline ?? []).length === 0 ? (
-            <div className="py-12 text-center text-xs text-ink2">暂无盘中分钟级异动记录</div>
+            <EmptyState title="暂无盘中分钟级异动记录" />
           ) : (
             board!.timeline.map((ev) => (
               <button
@@ -79,7 +80,7 @@ export function ThemeRadarRightPane({
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono-num text-[10px] text-ink2">{ev.time}</span>
                     <span
-                      className={`rounded px-1 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-subtle px-1 py-0.5 text-[10px] font-semibold ${
                         ev.kind === "急拉点火"
                           ? "bg-up/15 text-up"
                           : ev.kind === "资金抽血"
@@ -100,7 +101,7 @@ export function ThemeRadarRightPane({
           )
         ) : rightTab === "leaders" ? (
           (board?.wind_leaders ?? []).length === 0 ? (
-            <div className="py-12 text-center text-xs text-ink2">暂无风口龙头数据</div>
+            <EmptyState title="暂无风口龙头数据" />
           ) : (
             board!.wind_leaders.map((wl) => (
               <div
@@ -152,14 +153,14 @@ export function ThemeRadarRightPane({
             ))
           )
         ) : (board?.catalyst_feed ?? []).length === 0 ? (
-          <div className="py-12 text-center text-xs text-ink2">暂无当日涨停逻辑与催化快讯</div>
+          <EmptyState title="暂无当日涨停逻辑与催化快讯" />
         ) : (
           board!.catalyst_feed!.map((nw) => (
             <div key={nw.news_id} className="space-y-1 px-3 py-2.5 text-xs hover:bg-subtle/50">
               <div className="flex items-center justify-between gap-1 text-[10px]">
                 <div className="flex items-center gap-1">
                   <span
-                    className={`rounded px-1 py-0.5 font-semibold ${
+                    className={`rounded-subtle px-1 py-0.5 font-semibold ${
                       nw.sentiment_tag === "风险提示"
                         ? "bg-purpleWarn/15 text-purpleWarn"
                         : "bg-optic/15 text-optic"
@@ -173,7 +174,7 @@ export function ThemeRadarRightPane({
               </div>
               <div className="font-semibold leading-snug text-ink1">{nw.title}</div>
               {nw.summary && nw.summary !== nw.title && (
-                <p className="line-clamp-2 text-[10.5px] leading-relaxed text-ink2">{nw.summary}</p>
+                <p className="line-clamp-2 text-[11px] leading-relaxed text-ink2">{nw.summary}</p>
               )}
               {(nw.symbols?.length ?? 0) > 0 && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
@@ -182,7 +183,7 @@ export function ThemeRadarRightPane({
                       key={sym}
                       type="button"
                       onClick={() => onSelectStock(sym, true)}
-                      className="font-mono-num rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-optic hover:border-optic"
+                      className="font-mono-num rounded-subtle border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-optic hover:border-optic"
                     >
                       {sym.split(".")[0]} ➔
                     </button>

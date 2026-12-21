@@ -44,7 +44,7 @@ export function HotmoneyHoldingDetails({
                     {activeStock.stock_name}
                   </button>
                   <span className="font-mono-num text-xs text-ink2">{activeStock.symbol}</span>
-                  <span className="rounded bg-subtle px-2 py-0.5 text-[10.5px] text-ink2">
+                  <span className="rounded bg-subtle px-2 py-0.5 text-[11px] text-ink2">
                     {activeStock.industry}
                   </span>
                   {activeStock.latest_close > 0 && (
@@ -137,10 +137,10 @@ export function HotmoneyHoldingDetails({
                         >
                           {h.holder_name}
                         </button>
-                        <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[9.5px] font-bold text-gold">
+                        <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[11px] font-bold text-gold">
                           {h.tier}级
                         </span>
-                        <span className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${sm.cls}`}>
+                        <span className={`rounded border px-1.5 py-0.5 text-[11px] font-bold ${sm.cls}`}>
                           {h.status_label}
                         </span>
                         <FollowToggleButton
@@ -166,7 +166,7 @@ export function HotmoneyHoldingDetails({
                       </div>
                     </div>
 
-                    <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-ink2">
+                    <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink2">
                       <span>
                         建仓 {h.first_buy_date.slice(5)} · 最近加仓 {h.last_buy_date.slice(5)} ·
                         买 {fmtYiWan(h.total_buy_yi)} / 卖 {fmtYiWan(h.total_sell_yi)}
@@ -261,11 +261,11 @@ export function HotmoneyHoldingDetails({
                       >
                         {pos.stock_name}
                       </button>
-                      <span className="font-mono-num text-[10.5px] text-ink2">{pos.symbol}</span>
+                      <span className="font-mono-num text-[11px] text-ink2">{pos.symbol}</span>
                       <span className="rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
                         {pos.industry}
                       </span>
-                      <span className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${sm.cls}`}>
+                      <span className={`rounded border px-1.5 py-0.5 text-[11px] font-bold ${sm.cls}`}>
                         {pos.status_label}
                       </span>
                     </div>
@@ -284,7 +284,7 @@ export function HotmoneyHoldingDetails({
                       <button
                         type="button"
                         onClick={() => onAddToPlan(pos.symbol, pos.stock_name)}
-                        className={`rounded border px-2 py-0.5 text-[10.5px] font-semibold ${
+                        className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
                           inPlan
                             ? "border-gold/50 bg-gold/15 text-gold"
                             : "border-hairline bg-panel text-ink1 hover:border-gold"
@@ -295,7 +295,7 @@ export function HotmoneyHoldingDetails({
                     </div>
                   </div>
 
-                  <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-ink2">
+                  <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink2">
                     <span>
                       建仓 {pos.first_buy_date.slice(5)} · 末次买入 {pos.last_buy_date.slice(5)} ·
                       买 {fmtYiWan(pos.total_buy_yi)} / 卖 {fmtYiWan(pos.total_sell_yi)}

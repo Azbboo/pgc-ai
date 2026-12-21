@@ -147,7 +147,7 @@ export function PlanEditor({ terms, update, locked, focus }: EditorProps) {
           </button>
         )}
       </div>
-      <div className="space-y-3 rounded-xl bg-subtle p-3">
+      <div className="space-y-3 rounded-subtle bg-subtle p-3">
         <div className="flex flex-wrap items-end gap-2">
           <label className={css.field + " grow"}>
             情景名称
@@ -255,7 +255,7 @@ export function TermsView({ terms }: { terms: Terms }) {
         {terms.invalidation}
       </p>
       {terms.scenarios.map((s, i) => (
-        <div className="space-y-2 rounded-xl bg-subtle p-3" key={i}>
+        <div className="space-y-2 rounded-subtle bg-subtle p-3" key={i}>
           <div className="flex items-center gap-3">
             <b>{s.label}</b>
             {terms.primary === i && <span className="text-optic">跟踪情景</span>}

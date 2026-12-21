@@ -120,7 +120,7 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
           <span className="font-mono-num text-ink2">{symbol.split(".")[0]}</span>
         )}
       </div>
-      <details className="rounded-2xl bg-subtle px-3 py-2.5 leading-5">
+      <details className="rounded-subtle bg-subtle px-3 py-2.5 leading-5">
         <summary className="cursor-pointer text-optic">用一句话设条件</summary>
         <div className="mt-2 flex items-center gap-1">
           <input
@@ -324,7 +324,7 @@ function RuleList({ symbol }: { symbol: string }) {
               event.preventDefault();
               openMenu({ x: event.clientX, y: event.clientY, symbol: rule.symbol, name: rule.name });
             }}
-            className="rounded-2xl bg-subtle/60 px-3 py-2.5 transition-colors hover:bg-subtle"
+            className="rounded-subtle bg-subtle/60 px-3 py-2.5 transition-colors hover:bg-subtle"
           >
             <div className="flex items-center gap-2">
               <button
@@ -447,7 +447,7 @@ export function CopilotRules({ name, symbol }: { name: string; symbol: string })
                 e.preventDefault();
                 openMenu({ x: e.clientX, y: e.clientY, symbol: alert.symbol, name: alert.name });
               }}
-              className="w-full rounded-2xl bg-subtle p-3 text-left hover:bg-optic/10"
+              className="w-full rounded-subtle bg-subtle p-3 text-left hover:bg-optic/10"
             >
               <span className="block text-ink1">{alert.message}</span>
               <span className="font-mono-num mt-1 block text-ink2">{alert.ts}</span>

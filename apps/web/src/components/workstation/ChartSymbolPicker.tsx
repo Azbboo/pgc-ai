@@ -95,7 +95,7 @@ export function ChartSymbolPicker({ onPick, label }: Props) {
             e.preventDefault();
             button.current?.focus({ preventScroll: true });
           }}
-          className="glass-surface fixed z-[118] flex max-h-[320px] w-[min(280px,calc(100vw-16px))] flex-col overflow-hidden rounded-2xl p-2 text-xs shadow-2xl"
+          className="glass-surface fixed z-[118] flex max-h-[320px] w-[min(280px,calc(100vw-16px))] flex-col overflow-hidden rounded-card p-2 text-xs shadow-2xl"
         >
           <Dialog.Title className="sr-only">{label}换股</Dialog.Title>
           <Dialog.Description className="sr-only">

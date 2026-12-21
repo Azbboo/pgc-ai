@@ -18,7 +18,7 @@ export type Countercheck = {
 
 export function CountercheckView({ value: v }: { value: Countercheck }) {
   return (
-    <section className="mt-3 space-y-2 rounded-xl bg-gold/[.07] p-3">
+    <section className="mt-3 space-y-2 rounded-card bg-gold/[.07] p-3">
       <div className="flex flex-wrap items-center gap-2">
         <BadgeHelp size={15} className="text-gold" />
         <b>反方核验</b>

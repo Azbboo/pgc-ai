@@ -27,7 +27,7 @@ export function CitedCase({ fill, index, chosen = fill.case_ref }: { chosen?: Ca
   if (!cited) return null;
   const { data: r, state } = cited;
   return (
-    <div className="space-y-1 rounded-xl bg-subtle p-3 leading-5 [overflow-wrap:anywhere]" data-no-study>
+    <div className="space-y-1 rounded-subtle bg-subtle p-3 leading-5 [overflow-wrap:anywhere]" data-no-study>
       <p className="flex flex-wrap items-center gap-x-1.5 text-ink2">
         <BookMarked size={14} />
         {state === "draft" ? "待引用" : "复盘时引用"}
@@ -90,7 +90,7 @@ export function CasePicker({ fill, index, chosen, choose }: Picker) {
         )}
       </div>
       {open && choices.length > 0 && (
-        <div className="space-y-2 rounded-xl bg-subtle p-3 leading-5">
+        <div className="space-y-2 rounded-subtle bg-subtle p-3 leading-5">
           <p className="text-ink2">只列本组合更早的成交。保存时保留所选版本，仅作复盘对照。</p>
           <label className={css.field}>
             <span className="sr-only">查找旧案例</span>
@@ -111,7 +111,7 @@ export function CasePicker({ fill, index, chosen, choose }: Picker) {
                 type="button"
                 key={f.seq}
                 aria-pressed={sameRef(chosen, ref)}
-                className="block w-full rounded-lg bg-rail p-2.5 text-left hover:bg-optic/10 aria-pressed:bg-optic/15"
+                className="block w-full rounded-subtle bg-rail p-2.5 text-left hover:bg-optic/10 aria-pressed:bg-optic/15"
                 onClick={() => {
                   choose(ref);
                   setOpen(false);

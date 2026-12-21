@@ -60,7 +60,7 @@ function Access({ owner, token }: { owner: string; token: string }) {
   return (
     <section
       aria-label="个人研究服务"
-      className="space-y-2 rounded-xl bg-subtle p-3 text-xs leading-5 text-ink2"
+      className="space-y-2 rounded-subtle bg-subtle p-3 text-xs leading-5 text-ink2"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-semibold text-ink1">个人研究服务</h3>
@@ -71,7 +71,7 @@ function Access({ owner, token }: { owner: string; token: string }) {
         <button
           type="button"
           aria-label="刷新服务状态"
-          className="ml-auto rounded-md p-1 hover:text-optic"
+          className="ml-auto rounded-subtle p-1 hover:text-optic"
           disabled={busy}
           onClick={() => {
             setMessage("");
@@ -112,7 +112,7 @@ function Access({ owner, token }: { owner: string; token: string }) {
                 </button>
                 <button
                   type="button"
-                  className="rounded-[5px] bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] disabled:opacity-50"
+                  className="rounded-subtle bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] disabled:opacity-50"
                   onClick={confirm}
                   disabled={stale || busy || query.isError}
                 >

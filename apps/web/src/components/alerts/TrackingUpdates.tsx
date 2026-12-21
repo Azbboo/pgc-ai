@@ -40,7 +40,7 @@ export function TrackingUpdates({ close }: { close: () => void }) {
               mark.mutate([note]);
               close();
             }}
-            className="block space-y-1 rounded-2xl bg-subtle p-3 transition-colors hover:bg-optic/10"
+            className="block space-y-1 rounded-subtle bg-subtle p-3 transition-colors hover:bg-optic/10"
           >
             <span className="flex items-center gap-2">
               {note.status === "due" && <span className="shrink-0 text-gold">到期</span>}

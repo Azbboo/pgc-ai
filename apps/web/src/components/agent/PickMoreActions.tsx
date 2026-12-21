@@ -63,7 +63,7 @@ export function PickMoreActions({ pick, actingKey, watch, inspect, ask, dismiss 
           id={id}
           role="group"
           aria-label="更多操作"
-          className="glass-surface pgc-pop-in absolute right-0 top-full z-30 mt-1 grid max-h-[50dvh] w-56 max-w-[78vw] gap-1 overflow-auto whitespace-normal rounded-[var(--card-radius)] p-1.5 text-xs text-ink1 [&>button]:h-9 [&>button]:w-full [&>button]:justify-start [&>button]:gap-2 [&>button]:px-3"
+          className="glass-surface pgc-pop-in absolute right-0 top-full z-30 mt-1 grid max-h-[50dvh] w-56 max-w-[78vw] gap-1 overflow-auto whitespace-normal rounded-card p-1.5 text-xs text-ink1 [&>button]:h-9 [&>button]:w-full [&>button]:justify-start [&>button]:gap-2 [&>button]:px-3"
         >
           <button type="button" className="desk-button" disabled={actingKey === pick.pick_id + ":ADD_WATCHLIST"}
             onClick={() => { close(); watch(); }}>
@@ -73,7 +73,7 @@ export function PickMoreActions({ pick, actingKey, watch, inspect, ask, dismiss 
             <LineChart size={14} /> 个股详情
           </button>
           <FollowToggleButton
-            className="!rounded-[5px]"
+            className="!rounded-subtle"
             targetType="STOCK"
             targetKey={pick.symbol}
             targetName={pick.name}

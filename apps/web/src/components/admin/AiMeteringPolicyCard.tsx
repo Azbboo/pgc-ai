@@ -102,7 +102,7 @@ export function AiMeteringPolicyCard({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="subtle-card block p-3 text-xs transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
           <span className="font-semibold text-ink1">全站每日成本熔断红线（人民币 ¥）</span>
-          <span className="mt-0.5 block text-[10.5px] text-ink2">设为 0 表示不设每日熔断上限；达 100% 自动切内置规则</span>
+          <span className="mt-0.5 block text-[11px] text-ink2">设为 0 表示不设每日熔断上限；达 100% 自动切内置规则</span>
           <input
             type="number"
             min={0}
@@ -115,7 +115,7 @@ export function AiMeteringPolicyCard({
 
         <label className="subtle-card block p-3 text-xs transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
           <span className="font-semibold text-ink1">免费版/访客降级预警线（%）</span>
-          <span className="mt-0.5 block text-[10.5px] text-ink2">达到该比例后优先将免费版与访客切换为内置规则，保留付费用户通道</span>
+          <span className="mt-0.5 block text-[11px] text-ink2">达到该比例后优先将免费版与访客切换为内置规则，保留付费用户通道</span>
           <input
             type="number"
             min={10}

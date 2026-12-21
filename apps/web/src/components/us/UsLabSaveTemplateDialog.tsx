@@ -37,12 +37,12 @@ export function UsLabSaveTemplateDialog({
     <Dialog.Root open={mode !== null} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-[6px] border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
+        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-card border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
           <div className="flex items-center justify-between border-b border-hairline pb-2.5">
             <Dialog.Title className="text-sm font-bold text-ink1">
               {mode === "save" ? "保存期权策略模板" : "确认删除策略模板"}
             </Dialog.Title>
-            <Dialog.Close className="rounded p-1 text-ink2 hover:text-ink1">
+            <Dialog.Close className="rounded-subtle p-1 text-ink2 hover:text-ink1">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
@@ -62,7 +62,7 @@ export function UsLabSaveTemplateDialog({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="例如：NVDA 牛市看涨价差"
-                  className="mt-1 w-full rounded border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
+                  className="mt-1 w-full rounded-subtle border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
                 />
               </div>
               <div>
@@ -72,21 +72,21 @@ export function UsLabSaveTemplateDialog({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="记录适用行情周期、波动率条件或风控边界..."
-                  className="mt-1 w-full resize-none rounded border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
+                  className="mt-1 w-full resize-none rounded-subtle border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded border border-hairline bg-subtle px-3 py-1.5 text-ink2 hover:text-ink1"
+                  className="rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-ink2 hover:text-ink1"
                 >
                   取消
                 </button>
                 <button
                   type="submit"
                   disabled={busy || !name.trim()}
-                  className="rounded-[5px] bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+                  className="rounded-subtle bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
                 >
                   {busy ? "保存中..." : "确认保存"}
                 </button>
@@ -94,14 +94,14 @@ export function UsLabSaveTemplateDialog({
             </form>
           ) : (
             <div className="mt-3 space-y-3">
-              <p className="text-[11.5px] text-ink2">
+              <p className="text-[12px] text-ink2">
                 确认删除已保存策略模板 <b className="text-ink1">{targetTemplateName || "--"}</b> 吗？
               </p>
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded border border-hairline bg-subtle px-3 py-1.5 text-ink2 hover:text-ink1"
+                  className="rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-ink2 hover:text-ink1"
                 >
                   取消
                 </button>
@@ -109,7 +109,7 @@ export function UsLabSaveTemplateDialog({
                   type="button"
                   disabled={busy}
                   onClick={() => void onDelete()}
-                  className="rounded bg-up px-3 py-1.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                  className="rounded-subtle bg-up px-3 py-1.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
                 >
                   {busy ? "删除中..." : "确认删除"}
                 </button>

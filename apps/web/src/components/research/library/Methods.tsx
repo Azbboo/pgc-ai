@@ -134,7 +134,7 @@ export function Methods({
               )}
             </div>
             {suspend && current && item.active && (
-              <div className="rounded-xl bg-subtle p-3">
+              <div className="rounded-subtle bg-subtle p-3">
                 保留已有报告和样本，后续任务将不能使用这一版。
                 <button
                   className="desk-button !text-gold"

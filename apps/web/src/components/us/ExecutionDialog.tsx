@@ -28,7 +28,7 @@ function Check({ before, next }: { before: Journal; next: Preview }) {
   const group = before.groups.find((g) => "group" in change && change.group === g.group);
   return (
     <section className="space-y-2" aria-label="核对记录">
-      <dl className="flex flex-wrap gap-x-4 gap-y-2 rounded-xl bg-optic/10 p-3 sm:gap-x-8">
+      <dl className="flex flex-wrap gap-x-4 gap-y-2 rounded-subtle bg-optic/10 p-3 sm:gap-x-8">
         <div>
           <dt className="text-ink2">未结仓位</dt>
           <dd className="font-mono-num mt-1 text-sm">
@@ -61,7 +61,7 @@ function Check({ before, next }: { before: Journal; next: Preview }) {
           {change.legs.map((item, i) => {
             const leg = "leg" in item ? group?.legs.find((l) => l.leg === item.leg) : item;
             return (
-              <div className="rounded-xl bg-subtle p-3" key={i}>
+              <div className="rounded-subtle bg-subtle p-3" key={i}>
                 <span className="font-mono-num break-all">{leg?.occ || "正股"}</span> ·{" "}
                 {leg?.side === "long" ? "多头" : "空头"}
                 {"outcome" in item && " · " + outcomes[item.outcome]}
@@ -83,7 +83,7 @@ function Check({ before, next }: { before: Journal; next: Preview }) {
           <p className="whitespace-pre-wrap break-words text-ink2">{change.note}</p>
         </>
       )}
-      <p className="rounded-lg bg-gold/10 p-3 text-gold">
+      <p className="rounded-subtle bg-gold/10 p-3 text-gold">
         请核对实际发生的记录。确认只会更新个人美元账本，无下单或结算指令。
       </p>
     </section>
@@ -168,7 +168,7 @@ export function ExecutionDialog({ owner, token, current, draft, close }: Props) 
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[128] bg-black/50" />
-        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[129] flex max-h-[94dvh] w-[min(720px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl bg-panel p-4 text-xs leading-5 text-ink1 shadow-2xl sm:p-5">
+        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[129] flex max-h-[94dvh] w-[min(720px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-card bg-panel p-4 text-xs leading-5 text-ink1 shadow-2xl sm:p-5">
           <header className="flex shrink-0 items-center gap-2">
             <Dialog.Title className="shrink-0 text-[15px] font-semibold">
               {preview ? "确认" + verbs[draft.kind] : verbs[draft.kind]}

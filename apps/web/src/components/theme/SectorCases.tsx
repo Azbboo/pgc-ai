@@ -21,12 +21,12 @@ import {
 import { SectorFacts } from "./SectorFacts";
 
 const field =
-  "min-h-9 rounded-xl bg-subtle px-3 py-2 text-ink1 focus:outline focus:outline-1 focus:outline-optic";
-const button = "desk-button min-h-8 rounded-xl bg-subtle px-3 text-ink1 disabled:opacity-50";
+  "min-h-9 rounded-subtle bg-subtle px-3 py-2 text-ink1 focus:outline focus:outline-1 focus:outline-optic";
+const button = "desk-button min-h-8 rounded-subtle bg-subtle px-3 text-ink1 disabled:opacity-50";
 
 function RecordCard({ item, jump }: { item: Entry; jump?: boolean }) {
   return (
-    <article className="space-y-2 rounded-2xl bg-subtle/50 p-3">
+    <article className="space-y-2 rounded-card bg-subtle/50 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <b>{item.snapshot.sector_name}</b>
         <span className="font-mono-num text-ink2">{item.trade_date}</span>
@@ -235,7 +235,7 @@ function Form({ data, initial, owner, token, refresh }: Props & { data: Assessme
       ) : (
         <button
           type="submit"
-          className="min-h-9 rounded-xl bg-optic/15 font-semibold text-optic disabled:opacity-50"
+          className="min-h-9 rounded-subtle bg-optic/15 font-semibold text-optic disabled:opacity-50"
           disabled={
             save.isPending ||
             (!!initial && initial.revision !== revision) ||

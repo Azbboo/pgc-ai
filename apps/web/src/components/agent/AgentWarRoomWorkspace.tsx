@@ -128,13 +128,13 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
         items={topTabs}
         activeKey={activeTab}
         onChange={setActiveTab}
-        className="rounded-t-[var(--desk-round)] border border-hairline bg-panel"
+        className="rounded-t-card border border-hairline bg-panel"
         rightSlot={
           <div className="ml-auto flex items-center gap-1.5 py-1">
             <button
               type="button"
               onClick={() => advisor.setAdvisorOpen(true)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[5px] bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
+              className="inline-flex h-7 items-center gap-1.5 rounded-subtle bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               问参谋
@@ -142,7 +142,7 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
                 <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--control-ink)]" />
               ) : (
                 advisor.turns.length > 0 && (
-                  <span className="font-mono-num rounded border border-current px-1 text-[10px]">
+                  <span className="font-mono-num rounded-subtle border border-current px-1 text-[10px]">
                     {Math.ceil(advisor.turns.length / 2)}
                   </span>
                 )
@@ -153,7 +153,7 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
               <button
                 type="button"
                 onClick={() => showDrawer("proposals")}
-                className={"inline-flex h-7 items-center gap-1 rounded-[5px] border px-2 text-[11px] font-semibold hover:border-optic " +
+                className={"inline-flex h-7 items-center gap-1 rounded-subtle border px-2 text-[11px] font-semibold hover:border-optic " +
                   (proposals.length ? "border-gold/40 bg-gold/10 text-gold" : "border-hairline bg-subtle text-ink1")}
               >
                 <ShieldCheck size={14} />

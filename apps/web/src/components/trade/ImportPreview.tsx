@@ -5,7 +5,7 @@ import css from "./TradeDesk.module.css";
 
 function Change({ before, after }: { before: Totals; after: Totals }) {
   return (
-    <dl className="grid grid-cols-2 gap-2 rounded-xl bg-subtle p-3 sm:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-2 rounded-subtle bg-subtle p-3 sm:grid-cols-4">
       {(
         [
           ["总笔数", "count"],

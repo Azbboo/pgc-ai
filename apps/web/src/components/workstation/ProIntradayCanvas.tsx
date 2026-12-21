@@ -88,7 +88,7 @@ export function ProIntradayCanvas({
       };
       const xOf = (i: number) => padL + (i / Math.max(1, effective.length - 1)) * plotW;
 
-      ctx.font = compact ? "500 9.5px 'JetBrains Mono', monospace" : "500 11px 'JetBrains Mono', monospace";
+      ctx.font = "500 11px 'JetBrains Mono', monospace";
       for (let step = 0; step <= 4; step++) {
         const frac = step / 4;
         const y = padT + frac * priceH;
@@ -210,7 +210,7 @@ export function ProIntradayCanvas({
         ctx.fillRect(2, cy - 8, padL - 4, 16);
         ctx.fillRect(w - padR + 2, cy - 8, padR - 4, 16);
         ctx.fillStyle = "#ffffff";
-        ctx.font = "600 9.5px 'JetBrains Mono', monospace";
+        ctx.font = "600 11px 'JetBrains Mono', monospace";
         ctx.textAlign = "right";
         ctx.fillText(pt.price.toFixed(2), padL - 5, cy + 3);
         ctx.textAlign = "left";

@@ -252,7 +252,7 @@ export function LayoutPresets({ onApply }: { onApply?: () => void }) {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
-        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[min(530px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-panel p-4 text-ink1 shadow-2xl sm:p-5">
+        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[min(530px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-card bg-panel p-4 text-ink1 shadow-2xl sm:p-5">
           <header className="mb-3 flex items-center justify-between">
             <Dialog.Title className="font-bold">看盘布局</Dialog.Title>
             <Dialog.Close className="desk-button" aria-label="关闭布局">

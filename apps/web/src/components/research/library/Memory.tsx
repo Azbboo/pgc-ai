@@ -58,7 +58,7 @@ export function MemoryDesk({ owner }: { owner: string }) {
     <div className={s.space}>
       <aside className={s.index}>
         {prefs ? (
-          <fieldset className="space-y-2 rounded-xl bg-subtle p-3" disabled={change.isPending}>
+          <fieldset className="space-y-2 rounded-subtle bg-subtle p-3" disabled={change.isPending}>
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -148,7 +148,7 @@ export function MemoryDesk({ owner }: { owner: string }) {
               placeholder="写清当时的前提、事实和判断"
             />
           </label>
-          <p className="text-ink2">保存后先待确认。更正已启用的内容会立即停用原文。待核实推测只供回看。</p>
+          <p className="text-ink2">保存后需确认。更正即停用已启用的原文。待核实推测仅供回看。</p>
           <div className={s.head}>
             <button
               className={s.primary}
@@ -187,7 +187,7 @@ export function MemoryDesk({ owner }: { owner: string }) {
             </p>
           )}
           {check && (
-            <div ref={actions} className="space-y-3 rounded-xl bg-subtle p-4">
+            <div ref={actions} className="space-y-3 rounded-subtle bg-subtle p-4">
               <p className="font-semibold">
                 {check.action === "confirm"
                   ? "核对这条原文及适用范围"
@@ -229,12 +229,12 @@ export function MemoryDesk({ owner }: { owner: string }) {
           ) : (
             !rows.length && (
               <p className="py-12 text-center text-ink2">
-                {memory.isLoading ? "正在读取…" : "暂无这类记录。浏览和搜索不会自动写入记忆。"}
+                {memory.isLoading ? "正在读取…" : "暂无记录。浏览和搜索不会写入记忆。"}
               </p>
             )
           )}
           {rows.map((m) => (
-            <article key={m.key} className="space-y-2 rounded-2xl bg-subtle p-4">
+            <article key={m.key} className="space-y-2 rounded-card bg-subtle p-4">
               <div className="flex flex-wrap items-center gap-2 text-ink2">
                 <b className="text-ink1">{layers[m.category]}</b>
                 {basis[m.evidence_kind]} · {m.symbol?.slice(0, 6) ?? "所有股票"}
@@ -315,7 +315,7 @@ export function Principles({ symbol }: { symbol: string }) {
   return (
     <div className="my-3 space-y-2">
       {reminders.map((m) => (
-        <p key={m.key} className="rounded-lg bg-gold/10 p-3 text-gold">
+        <p key={m.key} className="rounded-subtle bg-gold/10 p-3 text-gold">
           已确认纪律 · <time className="font-mono-num">{checkTime(m.confirmed_at)}</time>
           <button className="ml-2 text-ink2" onClick={() => setHidden([...hidden, m.key + "-" + m.revision])}>
             本次忽略

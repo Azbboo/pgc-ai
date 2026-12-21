@@ -47,7 +47,7 @@ export function AgentMoreMenu({ synced, loading, refresh, showDrawer }: Props) {
       </button>
       {open && (
         <div role="group" aria-label="精选更多操作"
-          className="glass-surface pgc-pop-in absolute right-0 top-full z-40 mt-1 grid w-52 gap-1 rounded-lg border border-hairline bg-panel p-1.5 shadow-xl [&>button]:h-9 [&>button]:justify-start [&>button]:gap-2">
+          className="glass-surface pgc-pop-in absolute right-0 top-full z-40 mt-1 grid w-52 gap-1 rounded-card border border-hairline bg-panel p-1.5 shadow-xl [&>button]:h-9 [&>button]:justify-start [&>button]:gap-2">
           <button className="desk-button" onClick={() => { close(); showDrawer("ledger"); }}>
             <Trophy size={14} /> 战绩复盘与兑现自检
           </button>

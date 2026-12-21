@@ -89,10 +89,10 @@ function Books({
     }
   }
   const record = () => setDraft({ kind: "open", symbol });
-  const control = "font-mono-num h-8 min-w-0 max-w-full rounded-[4px] border border-hairline bg-rail px-2 text-xs text-ink1";
+  const control = "font-mono-num h-8 min-w-0 max-w-full rounded-subtle border border-hairline bg-rail px-2 text-xs text-ink1";
   return (
     <section className="pgc-workspace-frame flex min-h-full w-full flex-col gap-[var(--desk-gap)] bg-app text-xs lg:h-full">
-      <header className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-hairline bg-panel px-3 py-2">
+      <header className="flex shrink-0 flex-wrap items-center gap-2 rounded-subtle border border-hairline bg-panel px-3 py-2">
         {tabs}
         <BookControl owner={owner} token={token} market="US" value={book} onChange={select} />
         <span className="hidden text-ink2 md:block">美元 · 美东时间</span>
@@ -128,7 +128,7 @@ function Books({
             <aside
               className={
                 (detail ? "hidden md:flex" : "flex") +
-                " min-h-0 min-w-0 flex-col gap-3 rounded-md border border-hairline bg-panel p-3 md:p-4"
+                " min-h-0 min-w-0 flex-col gap-3 rounded-subtle border border-hairline bg-panel p-3 md:p-4"
               }
             >
               <dl className="grid grid-cols-2 gap-3 [&_dd]:break-all [&_dd]:font-mono-num [&_dd]:text-lg [&_dt]:text-ink2">
@@ -163,7 +163,7 @@ function Books({
                   </button>
                 )}
               </div>
-              <label className="flex items-center gap-2 rounded-[4px] border border-hairline bg-rail px-2 text-ink2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
+              <label className="flex items-center gap-2 rounded-subtle border border-hairline bg-rail px-2 text-ink2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
                 <Search size={14} />
                 <input
                   type="search"
@@ -247,13 +247,13 @@ function Books({
                 key={active.group}
                 className={
                   (detail ? "block" : "hidden md:block") +
-                  " min-h-0 min-w-0 rounded-md border border-hairline bg-panel lg:overflow-y-auto"
+                  " min-h-0 min-w-0 rounded-subtle border border-hairline bg-panel lg:overflow-y-auto"
                 }
               >
                 <ExecutionDetail group={active} start={setDraft} back={() => setGroup(0)} />
               </div>
             ) : (
-              <div className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-md border border-hairline bg-panel p-5 text-center">
+              <div className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-subtle border border-hairline bg-panel p-5 text-center">
                 <h2 className="text-sm font-medium">
                   {data.groups.length ? "调整筛选后查看交易" : "从一笔已发生的成交开始"}
                 </h2>

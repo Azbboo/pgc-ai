@@ -2,7 +2,7 @@
   container: flow / inline-size;
   height: 100%;
   overflow: auto;
-  border-radius: 12px;
+  border-radius: var(--card-radius);
   background: radial-gradient(ellipse at top left, rgb(var(--optic-rgb) / .13), transparent 70%);
 }
 .paths {
@@ -31,7 +31,7 @@
   align-items: center;
   padding: 6px;
   text-align: left;
-  border-radius: 14px;
+  border-radius: var(--subtle-radius);
   transition: background-color .16s;
 }
 .branch::before {
@@ -50,7 +50,7 @@
 .branch:is([aria-pressed=true], :hover) {background: rgb(var(--optic-rgb) / .08)}
 .arrow {opacity: .7}
 .bridge {display: grid; gap: 3px; padding: 2px 6px}
-.part {min-width: 0; padding: 10px; border-radius: 11px}
+.part {min-width: 0; padding: 10px; border-radius: var(--subtle-radius)}
 @container flow (max-width: 650px) {
   .paths {grid-template-columns: minmax(0, 1fr); padding-left: 17px; gap: 4px;}
   .origin {padding: 8px 6px}

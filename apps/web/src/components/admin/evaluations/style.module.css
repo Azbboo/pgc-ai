@@ -40,7 +40,7 @@
 .twins { grid-template-columns:repeat(2,minmax(0,1fr)) }
 .flow,.exercise,.summary {
   background:var(--bg-panel);
-  border-radius:19px;
+  border-radius:var(--card-radius);
   padding:clamp(14px,1.6vw,24px);
   min-width:0;
   overflow-wrap:anywhere;
@@ -51,7 +51,7 @@
 .pick p { margin-top:6px }
 .pick b { display:block; margin-bottom:6px }
 .legend { display:grid; gap:6px; margin:14px 0 }
-.legend>div { border-radius:14px; background:var(--bg-subtle); padding:8px 12px }
+.legend>div { border-radius:var(--subtle-radius); background:var(--bg-subtle); padding:8px 12px }
 .legend strong { color:var(--optic); font-size:16px; margin-right:3px }
 .legend>div+div strong { color:var(--ink-2) }
 .scores>div {

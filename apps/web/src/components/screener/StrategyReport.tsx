@@ -155,7 +155,7 @@ export function StrategyReport({
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[122] bg-black/50" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-[123] flex w-full max-w-[580px] flex-col gap-3 bg-panel p-4 text-xs text-ink2 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-3xl sm:p-5">
+        <Dialog.Content className="fixed inset-y-0 right-0 z-[123] flex w-full max-w-[580px] flex-col gap-3 bg-panel p-4 text-xs text-ink2 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card sm:p-5">
           <div className="flex items-center justify-between">
             <div>
               <Dialog.Title className="text-base font-bold text-ink1">策略成绩单</Dialog.Title>

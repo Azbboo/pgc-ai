@@ -79,7 +79,7 @@ export function StrategyEvolutionSidebar({
       </div>
 
       <div className="space-y-1.5 border-b border-hairline px-2.5 py-2">
-        <div className="grid grid-cols-4 gap-1 rounded-md bg-subtle p-0.5 text-[10.5px]">
+        <div className="grid grid-cols-4 gap-1 rounded-md bg-subtle p-0.5 text-[11px]">
           {GROUP_TABS.map((g) => (
             <button
               key={g.id}
@@ -144,7 +144,7 @@ export function StrategyEvolutionSidebar({
               <div className={`text-[11px] font-bold ${pctTone(topLeader.portfolio_return_pct)}`}>
                 {fmtPct(topLeader.portfolio_return_pct)}
               </div>
-              <div className="text-[9.5px] text-ink2">领跑</div>
+              <div className="text-[11px] text-ink2">领跑</div>
             </div>
           )}
         </button>
@@ -185,18 +185,18 @@ export function StrategyEvolutionSidebar({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className={`font-mono-num tabular-nums flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9.5px] font-bold ${rankCls}`}
+                      className={`font-mono-num tabular-nums flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] font-bold ${rankCls}`}
                     >
                       {idx + 1}
                     </span>
-                    <span className="truncate text-[11.5px] font-semibold text-ink1">
+                    <span className="truncate text-[12px] font-semibold text-ink1">
                       {row.short_name || row.strategy_name}
                     </span>
-                    <span className="font-mono-num tabular-nums shrink-0 text-[9.5px] text-ink2">
+                    <span className="font-mono-num tabular-nums shrink-0 text-[11px] text-ink2">
                       {row.version_tag}
                     </span>
                     {row.status === "SHADOW" && (
-                      <span className="shrink-0 rounded bg-purpleWarn/15 px-1 py-0.5 text-[9px] font-semibold text-purpleWarn">
+                      <span className="shrink-0 rounded bg-purpleWarn/15 px-1 py-0.5 text-[11px] font-semibold text-purpleWarn">
                         影子
                       </span>
                     )}
@@ -214,10 +214,10 @@ export function StrategyEvolutionSidebar({
                 </div>
 
                 <div className="font-mono-num tabular-nums shrink-0 text-right">
-                  <div className={`text-[11.5px] font-bold ${pctTone(row.portfolio_return_pct)}`}>
+                  <div className={`text-[12px] font-bold ${pctTone(row.portfolio_return_pct)}`}>
                     {fmtPct(safeNum(row.portfolio_return_pct))}
                   </div>
-                  <div className="text-[9.5px] text-ink2">
+                  <div className="text-[11px] text-ink2">
                     撤{safeNum(row.portfolio_max_dd_pct).toFixed(1)}%
                   </div>
                 </div>

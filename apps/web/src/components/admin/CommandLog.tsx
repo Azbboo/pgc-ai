@@ -112,7 +112,7 @@ export function CommandLog({ strategy = false, refresh, onSettled }: Props) {
     : [...pending, ...rows.filter((r) => !active(r)).slice(0, Math.max(0, limit - pending.length))];
   if (strategy && !rows.length && !history.isError) return null;
   return (
-    <section className="min-w-0 rounded-2xl bg-panel/75 p-2 text-xs" aria-label="手动任务记录">
+    <section className="min-w-0 rounded-card bg-panel/75 p-2 text-xs" aria-label="手动任务记录">
       <header className="flex flex-wrap items-center gap-2 px-2 py-1">
         <span className="text-ink2">近 24 小时 · 手动任务</span>
         {!!pending.length && <span className="text-optic">{pending.length} 项未结束</span>}

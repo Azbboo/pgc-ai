@@ -83,7 +83,7 @@ function ClosingLine({ leg }: { leg: Leg }) {
   const [picked, setPicked] = useState(false);
   const [outcome, setOutcome] = useState("trade");
   return (
-    <section className="rounded-xl bg-subtle/70 p-3">
+    <section className="rounded-card bg-subtle/70 p-3">
       <label className="flex cursor-pointer flex-wrap items-center gap-2">
         <input
           type="checkbox"
@@ -133,7 +133,7 @@ export function ExecutionFields({ draft, lines, setLines }: Props) {
   const serial = useRef(1);
   if (draft.kind === "void")
     return (
-      <p className="rounded-xl bg-gold/10 p-4 text-gold">
+      <p className="rounded-subtle bg-gold/10 p-4 text-gold">
         即将撤销 {draft.label}。将重新计算关联持仓和盈亏，保留更正记录。
       </p>
     );
@@ -154,7 +154,7 @@ export function ExecutionFields({ draft, lines, setLines }: Props) {
             ]}
           />
         </label>
-        <p className="rounded-lg bg-subtle p-3 text-ink2">
+        <p className="rounded-subtle bg-subtle p-3 text-ink2">
           开仓事件 · {draft.group.event || "未记录"}
           <br />
           当时判断 · {draft.group.note || "未记录"}
@@ -210,7 +210,7 @@ export function ExecutionFields({ draft, lines, setLines }: Props) {
       {opening ? (
         <>
           {lines.map(({ key: k, option }, i) => (
-            <section key={k} className="space-y-2 rounded-xl bg-subtle/70 p-3">
+            <section key={k} className="space-y-2 rounded-card bg-subtle/70 p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-ink2">第 {i + 1} 腿</span>
                 <div className={css.segments + " !bg-rail"}>

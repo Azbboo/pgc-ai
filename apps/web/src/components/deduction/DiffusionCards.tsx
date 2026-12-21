@@ -165,7 +165,7 @@ export function DiffusionParentCard({
           </p>
         )}
 
-        <div className="mt-3 flex items-center justify-between border-t border-hairline pt-2.5 text-[10.5px] text-ink2">
+        <div className="mt-3 flex items-center justify-between border-t border-hairline pt-2.5 text-[11px] text-ink2">
           <span>当前视角匹配细分</span>
           <span className="font-mono-num font-bold text-optic">{branchCount} 条分支 ➔</span>
         </div>
@@ -192,7 +192,7 @@ export function DiffusionParentCard({
     >
       <div className="flex items-center justify-between gap-1">
         <span className="truncate text-[13px] font-bold text-ink1">{p.label}</span>
-        <span className="shrink-0 rounded bg-up/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-up">
+        <span className="shrink-0 rounded bg-up/15 px-1.5 py-0.5 text-[11px] font-semibold text-up">
           {p.tier_tag}
         </span>
       </div>
@@ -254,7 +254,7 @@ export function DiffusionBranchCard({
           {isLocked && <Lock className="h-3 w-3 shrink-0 text-gold" />}
           <span className="truncate text-[13px] font-bold text-ink1">{b.label}</span>
           {b.chain_tier_label && (
-            <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[9.5px] font-semibold text-ink2">
+            <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[11px] font-semibold text-ink2">
               {b.chain_tier_label}
             </span>
           )}
@@ -285,7 +285,7 @@ export function DiffusionBranchCard({
         {b.zt_count > 0 && <span className="font-bold text-gold">{b.zt_count}涨停</span>}
       </div>
 
-      <div className="mt-2 flex items-center justify-between gap-2 border-t border-hairline/70 pt-1.5 text-[10.5px]">
+      <div className="mt-2 flex items-center justify-between gap-2 border-t border-hairline/70 pt-1.5 text-[11px]">
         <span className="truncate text-ink2">{b.lens_badge || `重合 ${b.overlap_count} 股`}</span>
         <span className={`flex shrink-0 items-center gap-0.5 font-semibold ${isLocked ? "text-gold" : "text-optic"}`}>
           {isLocked ? "收起候选池" : `候选池 ${poolCount} 只`}
@@ -345,13 +345,13 @@ export function DiffusionStockCard({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${rs.pill}`}>
+          <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold ${rs.pill}`}>
             {stk.role}
           </span>
-          <span className="truncate text-[12.5px] font-bold text-ink1 hover:text-optic">{stk.name}</span>
+          <span className="truncate text-[13px] font-bold text-ink1 hover:text-optic">{stk.name}</span>
           <span className="font-mono-num shrink-0 text-[10px] text-ink2">{stk.code}</span>
           {stk.boards >= 1 && (
-            <span className="font-mono-num shrink-0 rounded bg-up/15 px-1 py-0.5 text-[9.5px] font-bold text-up">
+            <span className="font-mono-num shrink-0 rounded bg-up/15 px-1 py-0.5 text-[11px] font-bold text-up">
               {stk.boards}板
             </span>
           )}
@@ -374,7 +374,7 @@ export function DiffusionStockCard({
         </button>
       </div>
 
-      <div className="font-mono-num mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px]">
+      <div className="font-mono-num mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]">
         <span className={safeNum(stk.pct_chg) >= 0 ? "font-bold text-up" : "font-bold text-down"}>
           今 {fmtPct(stk.pct_chg)}
         </span>
@@ -396,7 +396,7 @@ export function DiffusionStockCard({
         <span className="text-ink2">额 {safeNum(stk.amount_yi).toFixed(1)}亿</span>
       </div>
 
-      <div title={stk.reason} className="mt-1 flex items-center gap-1 truncate text-[10.5px] text-ink2">
+      <div title={stk.reason} className="mt-1 flex items-center gap-1 truncate text-[11px] text-ink2">
         <TrendingUp className="h-3 w-3 shrink-0 text-ink2/70" />
         <span className="truncate">{stk.reason}</span>
       </div>

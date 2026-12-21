@@ -100,7 +100,7 @@ export function SettingsModal() {
         <Dialog.Overlay className="pgc-settings-overlay fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
         <Dialog.Content
           returnTo="[data-mobile-menu]"
-          className="pgc-settings pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto scroll-pt-[72px] rounded-2xl border border-line-strong bg-panel shadow-2xl outline-none"
+          className="pgc-settings pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto scroll-pt-[72px] rounded-card border border-line-strong bg-panel shadow-2xl outline-none"
         >
           <header className="sticky top-0 z-10 flex items-center justify-between bg-panel/95 px-5 py-4 backdrop-blur">
             <Dialog.Title className="flex items-center gap-2 text-base font-bold">

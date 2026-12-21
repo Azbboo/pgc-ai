@@ -40,7 +40,7 @@ export function AwayCoverage({
   if (legacy) return <p className="text-ink2">该次离席没有保存规则清单，仍可查看触发记录。</p>;
   return (
     <section
-      className={prepare ? "space-y-2 rounded-2xl bg-subtle/90 p-3 text-ink2" : "space-y-1 text-ink2"}
+      className={prepare ? "space-y-2 rounded-subtle bg-subtle/90 p-3 text-ink2" : "space-y-1 text-ink2"}
       aria-label={prepare ? "离席前核对" : "离席检查范围"}
     >
       {prepare && (

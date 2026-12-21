@@ -79,7 +79,7 @@ export function UsLabLegBuilder({
           <button
             type="button"
             onClick={onAddLeg}
-            className="inline-flex h-8 items-center gap-1 rounded-[5px] bg-optic/10 px-2 text-xs font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+            className="inline-flex h-8 items-center gap-1 rounded-subtle bg-optic/10 px-2 text-xs font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
           >
             <Plus className="h-3 w-3" />
             新增合约
@@ -99,7 +99,7 @@ export function UsLabLegBuilder({
                 aria-label={`删除第 ${idx + 1} 条合约`}
                 disabled={legs.length <= 1}
                 onClick={() => onRemoveLeg(leg.id)}
-                className="rounded-[5px] p-2 text-ink2 hover:bg-subtle hover:text-statusDanger disabled:opacity-30"
+                className="rounded-subtle p-2 text-ink2 hover:bg-subtle hover:text-statusDanger disabled:opacity-30"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -137,7 +137,7 @@ export function UsLabLegBuilder({
                 onChange={(e) =>
                   onUpdateLeg(leg.id, { expiration: e.target.value })
                 }
-                className="font-mono-num rounded-[5px] bg-subtle px-1 py-0.5 text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
+                className="font-mono-num rounded-subtle bg-subtle px-1 py-0.5 text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
               />
             </label>
             <label>
@@ -146,7 +146,7 @@ export function UsLabLegBuilder({
                 aria-label="行权价" min="0.5" step="0.001"
                 value={leg.strike}
                 onValue={strike => onUpdateLeg(leg.id, { strike })}
-                className="font-mono-num rounded-[5px] bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
+                className="font-mono-num rounded-subtle bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
               />
             </label>
             <label>
@@ -155,7 +155,7 @@ export function UsLabLegBuilder({
                 aria-label="张数" min="1" max="10000" step="1" inputMode="numeric"
                 value={leg.contracts}
                 onValue={contracts => onUpdateLeg(leg.id, { contracts })}
-                className="font-mono-num rounded-[5px] bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
+                className="font-mono-num rounded-subtle bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
               />
             </label>
             <label>
@@ -164,7 +164,7 @@ export function UsLabLegBuilder({
                 aria-label="入场价 ($)" min="0.01" step="0.01"
                 value={leg.entry_price}
                 onValue={entry_price => onUpdateLeg(leg.id, { entry_price })}
-                className="font-mono-num rounded-[5px] bg-subtle px-1 py-0.5 text-right text-gold outline-none focus-visible:ring-1 focus-visible:ring-optic"
+                className="font-mono-num rounded-subtle bg-subtle px-1 py-0.5 text-right text-gold outline-none focus-visible:ring-1 focus-visible:ring-optic"
               />
             </label>
             <label>
@@ -173,7 +173,7 @@ export function UsLabLegBuilder({
                 aria-label="IV (%)" min="1" max="500" step="0.01"
                 value={+(leg.iv * 100).toFixed(6)}
                 onValue={pct => onUpdateLeg(leg.id, { iv: pct / 100 })}
-                className="font-mono-num rounded-[5px] bg-subtle px-1 py-0.5 text-right text-optic outline-none focus-visible:ring-1 focus-visible:ring-optic"
+                className="font-mono-num rounded-subtle bg-subtle px-1 py-0.5 text-right text-optic outline-none focus-visible:ring-1 focus-visible:ring-optic"
               />
             </label>
           </fieldset>

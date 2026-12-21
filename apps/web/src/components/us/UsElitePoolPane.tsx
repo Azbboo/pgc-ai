@@ -88,7 +88,7 @@ export function UsElitePoolPane({
   };
 
   return (
-    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-hairline bg-panel text-xs">
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-subtle border border-hairline bg-panel text-xs">
       <div className="mb-2 flex h-9 shrink-0 items-center gap-2 border-b border-hairline bg-rail/60 px-3">
         <ListFilter size={16} className="text-optic" />
         <h2 className="text-sm font-semibold">核心标的</h2>
@@ -101,7 +101,7 @@ export function UsElitePoolPane({
         )}
       </div>
       <div className="shrink-0 space-y-1.5 px-2 pb-1.5">
-        <div className="flex h-9 items-center gap-2 rounded-md border border-hairline bg-subtle/70 px-2.5 text-ink2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
+        <div className="flex h-9 items-center gap-2 rounded-subtle border border-hairline bg-subtle/70 px-2.5 text-ink2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
           <Search size={15} className="shrink-0" />
           <input
             maxLength={80}
@@ -129,7 +129,7 @@ export function UsElitePoolPane({
               type="button"
               onClick={() => setFilterKind(f.id)}
               aria-pressed={filterKind === f.id}
-              className="h-7 flex-1 rounded-md font-medium text-ink2 transition-colors hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
+              className="h-7 flex-1 rounded-subtle font-medium text-ink2 transition-colors hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
             >
               {f.label}
             </button>

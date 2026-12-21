@@ -4,7 +4,7 @@
   bottom: max(10px, env(safe-area-inset-bottom));
   right: var(--inset-x);
   width: min(428px, calc(100vw - var(--inset-x) - 10px));
-  border-radius: 23px;
+  border-radius: var(--card-radius);
   overflow: hidden;
   isolation: isolate;
 }

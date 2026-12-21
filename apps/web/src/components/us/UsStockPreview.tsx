@@ -169,7 +169,7 @@ export function UsStockPreview() {
         </Dialog.Close>
       </PreviewHeading>
       <section
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl bg-panel"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-card bg-panel"
         onClickCapture={(e) => {
           if (e.target instanceof Element && e.target.closest('a[href^="/"]')) close();
         }}

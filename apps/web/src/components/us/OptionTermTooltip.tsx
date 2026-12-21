@@ -33,14 +33,14 @@ export function OptionTermTooltip({ term, className = "" }: OptionTermTooltipPro
         <Tooltip.Portal>
           <Tooltip.Content
             sideOffset={6}
-            className="glass-surface pgc-pop-in z-50 max-w-[240px] rounded-lg border border-line-strong px-2.5 py-2 text-[11px] leading-relaxed text-ink1 shadow-xl"
+            className="glass-surface pgc-pop-in z-50 max-w-[240px] rounded-card border border-line-strong px-2.5 py-2 text-[11px] leading-relaxed text-ink1 shadow-xl"
           >
             <div className="flex items-center gap-1.5 font-bold text-optic">
               <span className="font-mono-num">{entry.term}</span>
               <span>·</span>
               <span>{entry.cnTitle}</span>
             </div>
-            <p className="mt-1 text-[10.5px] text-ink2">{entry.summary}</p>
+            <p className="mt-1 text-[11px] text-ink2">{entry.summary}</p>
             <Tooltip.Arrow className="fill-panel" />
           </Tooltip.Content>
         </Tooltip.Portal>

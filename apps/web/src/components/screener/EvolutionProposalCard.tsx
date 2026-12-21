@@ -25,14 +25,14 @@ function MetricCompareRow({
 }) {
   const improved = lowerIsBetter ? delta <= 0 : delta >= 0;
   return (
-    <div className="font-mono-num tabular-nums flex items-center justify-between gap-2 rounded bg-app/70 px-2.5 py-1.5 text-[10.5px]">
+    <div className="font-mono-num tabular-nums flex items-center justify-between gap-2 rounded bg-app/70 px-2.5 py-1.5 text-[11px]">
       <span className="font-sans text-ink2">{label}</span>
       <div className="flex items-center gap-1.5">
         <span className="text-ink2/80">{formatVal(oldVal)}</span>
         <ArrowRight className="h-2.5 w-2.5 text-ink2/60" />
         <span className="font-bold text-ink1">{formatVal(newVal)}</span>
         <span
-          className={`min-w-[46px] rounded px-1 py-0.5 text-right text-[9.5px] font-bold ${
+          className={`min-w-[46px] rounded px-1 py-0.5 text-right text-[11px] font-bold ${
             improved ? "bg-up/15 text-up" : "bg-down/15 text-down"
           }`}
         >
@@ -93,21 +93,21 @@ export function EvolutionProposalCard({
                 <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">
                   {prop.strategy_name}
                 </span>
-                <span className="font-mono-num tabular-nums flex items-center gap-1 text-[10.5px] text-optic">
+                <span className="font-mono-num tabular-nums flex items-center gap-1 text-[11px] text-optic">
                   <span>{baseTag}</span>
                   <ArrowRight className="h-3 w-3" />
                   <b>{prop.proposed_version_tag}</b>
                 </span>
                 <span className="font-mono-num tabular-nums text-[10px] text-ink2">{prop.trade_date}</span>
               </div>
-              <span className="rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink2">
+              <span className="rounded bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
                 {prop.engine_mode}
               </span>
             </div>
 
             <h3 className="mt-1.5 text-xs font-bold text-ink1">{prop.title}</h3>
 
-            <div className="mt-2 space-y-1 rounded-md border border-hairline bg-rail/80 p-2 text-[10.5px]">
+            <div className="mt-2 space-y-1 rounded-md border border-hairline bg-rail/80 p-2 text-[11px]">
               <div className="text-[10px] font-semibold text-ink2">规则变动对照</div>
               {prop.diff_items.map((df, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-1.5">
@@ -131,7 +131,7 @@ export function EvolutionProposalCard({
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="mt-1 inline-flex items-center gap-0.5 text-[10.5px] font-medium text-optic hover:underline"
+                className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-medium text-optic hover:underline"
               >
                 {expanded ? "收起归因详情" : "展开完整归因"}
               </button>
@@ -209,7 +209,7 @@ export function EvolutionProposalCard({
                     样本外结果（后 30% · {oosNew.verified_picks}笔）
                   </span>
                   {pm.split_date && (
-                    <span className="font-mono-num tabular-nums text-[9.5px] text-ink2">切分 {pm.split_date}</span>
+                    <span className="font-mono-num tabular-nums text-[11px] text-ink2">切分 {pm.split_date}</span>
                   )}
                 </div>
                 <div className="font-mono-num tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2 text-ink1">
@@ -234,7 +234,7 @@ export function EvolutionProposalCard({
                   type="button"
                   disabled={busy}
                   onClick={() => onProposalAction(prop.proposal_id, "adopt")}
-                  className="flex items-center gap-1 rounded bg-up px-2.5 py-1 text-[10.5px] font-bold text-white hover:opacity-90 disabled:opacity-40"
+                  className="flex items-center gap-1 rounded bg-up px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 disabled:opacity-40"
                 >
                   <CheckCircle2 className="h-3 w-3" />
                   预览采纳
@@ -243,7 +243,7 @@ export function EvolutionProposalCard({
                   type="button"
                   disabled={busy}
                   onClick={() => onProposalAction(prop.proposal_id, "shadow")}
-                  className="flex items-center gap-1 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-2 py-1 text-[10.5px] font-semibold text-purpleWarn hover:bg-purpleWarn hover:text-[var(--control-ink)] disabled:opacity-40"
+                  className="flex items-center gap-1 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-2 py-1 text-[11px] font-semibold text-purpleWarn hover:bg-purpleWarn hover:text-[var(--control-ink)] disabled:opacity-40"
                 >
                   <FlaskConical className="h-3 w-3" />
                   影子跟测
@@ -253,7 +253,7 @@ export function EvolutionProposalCard({
                 type="button"
                 disabled={busy}
                 onClick={() => onProposalAction(prop.proposal_id, "dismiss")}
-                className="flex items-center gap-0.5 rounded px-2 py-1 text-[10.5px] text-ink2 hover:bg-subtle hover:text-ink1"
+                className="flex items-center gap-0.5 rounded px-2 py-1 text-[11px] text-ink2 hover:bg-subtle hover:text-ink1"
               >
                 <X className="h-3 w-3" />
                 忽略

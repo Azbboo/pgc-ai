@@ -30,7 +30,7 @@ export function FirstBoardLiveStrip({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-2 text-[10.5px]">
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <span
           className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-medium ${
             liveStatus.is_live
@@ -83,7 +83,7 @@ export function FirstBoardLiveStrip({
       </div>
 
       {showBreakAlertStrip && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded border border-down/35 bg-down/8 px-2.5 py-1.5 text-[10.5px]">
+        <div className="flex flex-wrap items-center gap-1.5 rounded border border-down/35 bg-down/8 px-2.5 py-1.5 text-[11px]">
           <span className="flex shrink-0 items-center gap-1 font-bold text-down">
             <AlertTriangle className="h-3.5 w-3.5" />
             今日已炸板首板 ({brokenAlerts.length})：

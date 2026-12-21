@@ -131,14 +131,14 @@ export function ThemeSectorSidebar({
           <div
             role="group"
             aria-label="板块分类"
-            className="flex flex-1 items-center justify-between rounded-md border border-hairline bg-rail p-0.5 text-xs"
+            className="flex flex-1 items-center justify-between rounded-subtle border border-hairline bg-rail p-0.5 text-xs"
           >
             {dimensions.map(([key, label]) => (
               <button
                 type="button"
                 key={key}
                 aria-pressed={dimension === key}
-                className="min-h-8 flex-1 whitespace-nowrap rounded-[4px] px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
+                className="min-h-8 flex-1 whitespace-nowrap rounded-subtle px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
                 onClick={() => onChangeDimension(key)}
               >
                 {label}
@@ -162,7 +162,7 @@ export function ThemeSectorSidebar({
             onChange={(e) => onChangeSearchQ(e.target.value)}
             aria-label="搜索板块"
             placeholder="搜索题材或行业"
-            className="h-9 w-full rounded-md border border-hairline bg-rail py-1.5 pl-8 pr-9 text-xs text-ink1 placeholder:text-ink2/75 focus:outline-none focus:ring-1 focus:ring-optic"
+            className="h-9 w-full rounded-subtle border border-hairline bg-rail py-1.5 pl-8 pr-9 text-xs text-ink1 placeholder:text-ink2 focus:outline-none focus:ring-1 focus:ring-optic"
           />
           {searchQ && (
             <button
@@ -184,7 +184,7 @@ export function ThemeSectorSidebar({
               aria-pressed={track === id}
               title={description}
               disabled={!loading && !counts && id !== "all"}
-              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded border border-hairline disabled:opacity-50 bg-subtle text-xs text-ink2 hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic"
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-subtle border border-hairline disabled:opacity-50 bg-subtle text-xs text-ink2 hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic"
               onClick={() => onTrack(id)}
             >
               {label}
@@ -200,7 +200,7 @@ export function ThemeSectorSidebar({
               aria-pressed={track === id}
               title={description}
               disabled={!loading && !counts && id !== "all"}
-              className="flex h-8 flex-1 items-center justify-center gap-1 rounded text-xs text-ink2 hover:bg-subtle hover:text-ink1 disabled:opacity-50 aria-pressed:bg-optic/10 aria-pressed:text-optic"
+              className="flex h-8 flex-1 items-center justify-center gap-1 rounded-subtle text-xs text-ink2 hover:bg-subtle hover:text-ink1 disabled:opacity-50 aria-pressed:bg-optic/10 aria-pressed:text-optic"
               onClick={() => onTrack(track === id ? "all" : id)}
             >
               {label}
@@ -251,7 +251,7 @@ export function ThemeSectorSidebar({
             <button
               type="button"
               onClick={error || !filtered ? onRetry : reset}
-              className="mx-auto mt-3 block rounded-md bg-optic/10 px-3 py-2 text-optic"
+              className="mx-auto mt-3 block rounded-subtle bg-optic/10 px-3 py-2 text-optic"
             >
               {error || !filtered ? "重新载入" : "查看全部"}
             </button>
@@ -278,7 +278,7 @@ export function ThemeSectorSidebar({
                       {sec.sector_name}
                     </span>
                     <span
-                      className={`shrink-0 rounded border px-1 text-[10px] ${themeStageBadgeCls(shortHistory ? undefined : sec.lifecycle_stage)}`}
+                      className={`shrink-0 rounded-subtle border px-1 text-[10px] ${themeStageBadgeCls(shortHistory ? undefined : sec.lifecycle_stage)}`}
                     >
                       {stageName(sec)}
                     </span>

@@ -111,7 +111,7 @@ export function UsOptionsWorkbench() {
     && !bundle?.bars?.length && !chain?.contracts?.length;
   const change = quote?.pct_chg;
   const dividerControl =
-    "grid size-7 place-items-center rounded-md text-ink2 hover:bg-subtle hover:text-ink1";
+    "grid size-7 place-items-center rounded-subtle text-ink2 hover:bg-subtle hover:text-ink1";
 
   return (
     <div className="pgc-workspace-frame flex h-[calc(100dvh-100px)] min-h-[380px] w-full flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full lg:min-h-0 lg:flex-row lg:gap-[var(--desk-gap)]">
@@ -160,10 +160,10 @@ export function UsOptionsWorkbench() {
 
       <section
         aria-label="标的行情和期权链"
-        className={`${styles.quotes} ${mobilePane === "quotes" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto rounded-md bg-app lg:flex`}
+        className={`${styles.quotes} ${mobilePane === "quotes" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto rounded-card bg-app lg:flex`}
       >
         {!allowed && !universe.isPending ? (
-          <div className="flex min-h-60 flex-1 flex-col items-center justify-center gap-3 rounded-md border border-hairline bg-panel text-ink2">
+          <div className="flex min-h-60 flex-1 flex-col items-center justify-center gap-3 rounded-card border border-hairline bg-panel text-ink2">
             <p className="text-sm text-ink1">{unavailable}</p>
             {universe.isError ? (
               <button onClick={() => void universe.refetch()} className="desk-button">
@@ -189,7 +189,7 @@ export function UsOptionsWorkbench() {
           </div>
         ) : (
           <>
-            <div className="shrink-0 rounded-md border border-hairline bg-panel">
+            <div className="shrink-0 rounded-card border border-hairline bg-panel">
               <div
                 className={
                   styles.identity + " flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-2.5 py-1"
@@ -237,7 +237,7 @@ export function UsOptionsWorkbench() {
                   {symbol && (
                     <Link
                       href={"/us/review?account=actual&symbol=" + encodeURIComponent(symbol)}
-                      className="inline-flex h-8 items-center rounded-md px-2 text-xs text-optic hover:bg-optic/10"
+                      className="inline-flex h-8 items-center rounded-subtle px-2 text-xs text-optic hover:bg-optic/10"
                     >
                       个人成交
                     </Link>
@@ -269,14 +269,14 @@ export function UsOptionsWorkbench() {
                   " flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-rail/50 px-2 py-1 text-xs"
                 }
               >
-                <div className="flex rounded-[5px] border border-hairline bg-rail p-0.5" role="group" aria-label="期权布局">
+                <div className="flex rounded-subtle border border-hairline bg-rail p-0.5" role="group" aria-label="期权布局">
                   {(Object.keys(chainViews) as (keyof typeof chainViews)[]).map((key) => (
                     <button
                       key={key}
                       type="button"
                       onClick={() => patch({ usChainView: key })}
                       aria-pressed={view === key}
-                      className="h-7 rounded-[3px] px-2.5 text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
+                      className="h-7 rounded-subtle px-2.5 text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
                     >
                       {chainViews[key]}
                     </button>
@@ -291,7 +291,7 @@ export function UsOptionsWorkbench() {
                           type="button"
                           onClick={() => setPeriod(p.id)}
                           aria-pressed={period === p.id}
-                          className="h-7 rounded-md px-2.5 font-medium text-ink2 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
+                          className="h-7 rounded-subtle px-2.5 font-medium text-ink2 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
                         >
                           {p.label}
                         </button>
@@ -336,7 +336,7 @@ export function UsOptionsWorkbench() {
                                 aria-label={"定位" + name + " " + price}
                                 aria-pressed={located === price}
                                 onClick={() => locate(price)}
-                                className="ml-0.5 h-6 rounded-md px-1 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
+                                className="ml-0.5 h-6 rounded-subtle px-1 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
                               >
                                 {price}
                               </button>
@@ -357,7 +357,7 @@ export function UsOptionsWorkbench() {
               <div className="grid min-h-64 flex-1 place-items-center p-3">
                 <section
                   aria-label="行情指引"
-                  className="w-full max-w-md rounded-[var(--card-radius)] border border-hairline bg-panel px-5 py-7 text-center shadow-sm"
+                  className="w-full max-w-md rounded-card border border-hairline bg-panel px-5 py-7 text-center shadow-sm"
                 >
                   <p className="font-mono-num text-sm font-semibold text-optic">{symbol} {name}</p>
                   <h2 className="mt-2 text-base font-semibold text-ink1">暂未取得标的走势与期权报价</h2>
@@ -368,7 +368,7 @@ export function UsOptionsWorkbench() {
                     <button
                       type="button"
                       onClick={() => open("us_lab")}
-                      className="rounded-[var(--subtle-radius)] bg-optic px-3 py-2 text-xs font-semibold text-[var(--control-ink)]"
+                      className="rounded-subtle bg-optic px-3 py-2 text-xs font-semibold text-[var(--control-ink)]"
                     >
                       进入策略沙盘 →
                     </button>
@@ -391,7 +391,7 @@ export function UsOptionsWorkbench() {
                   structure?.has_gex ? styles.withProfile : "",
                 ].join(" ")}
               >
-                <div className="min-h-0 min-w-0 overflow-hidden rounded-md border border-hairline bg-panel">
+                <div className="min-h-0 min-w-0 overflow-hidden rounded-card border border-hairline bg-panel">
                   <UsUnderlyingKlineChart
                     area="options"
                     located={located}
@@ -408,7 +408,7 @@ export function UsOptionsWorkbench() {
                 {structure?.has_gex && (
                   <div
                     className={
-                      styles.profile + " min-h-0 min-w-0 overflow-hidden rounded-md border border-hairline bg-panel"
+                      styles.profile + " min-h-0 min-w-0 overflow-hidden rounded-card border border-hairline bg-panel"
                     }
                   >
                     <UsGexProfileChart key={symbol + chain?.expiration} {...{ structure, located, locate }} />
@@ -455,7 +455,7 @@ export function UsOptionsWorkbench() {
       )}
       <aside
         style={{ "--pane-w": `${rightPaneWidth}px` } as CSSProperties}
-        className={`${mobilePane === "tools" ? "flex" : "hidden"} ${rightPaneCollapsed ? "lg:hidden" : "lg:flex"} min-h-0 w-full flex-1 flex-col overflow-hidden rounded-md border border-hairline bg-panel lg:h-full lg:w-[var(--pane-w)] lg:max-w-[32%] lg:flex-none`}
+        className={`${mobilePane === "tools" ? "flex" : "hidden"} ${rightPaneCollapsed ? "lg:hidden" : "lg:flex"} min-h-0 w-full flex-1 flex-col overflow-hidden rounded-card border border-hairline bg-panel lg:h-full lg:w-[var(--pane-w)] lg:max-w-[32%] lg:flex-none`}
       >
         <div
           role="group"

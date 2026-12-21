@@ -59,7 +59,7 @@ export function NotificationsTab({
   return (
     <div className="space-y-4">
       {membership?.is_expiring_soon && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gold/50 bg-gold/10 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-subtle border border-gold/50 bg-gold/10 px-4 py-3 text-xs">
           <div className="flex items-start gap-2.5">
             <Crown className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
             <div>
@@ -76,7 +76,7 @@ export function NotificationsTab({
           <button
             type="button"
             onClick={onGoMembership}
-            className="rounded-[5px] bg-gold px-3 py-1.5 font-bold text-[var(--gold-ink)] hover:brightness-105"
+            className="rounded-subtle bg-gold px-3 py-1.5 font-bold text-[var(--gold-ink)] hover:brightness-105"
           >
             前往续费/兑换
           </button>
@@ -100,7 +100,7 @@ export function NotificationsTab({
             正在读取通知列表...
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-hairline bg-subtle/40 py-10 text-center text-xs text-ink2">
+          <div className="rounded-subtle border border-dashed border-hairline bg-subtle/40 py-10 text-center text-xs text-ink2">
             当前暂无有效站内通知
           </div>
         ) : (
@@ -118,7 +118,7 @@ export function NotificationsTab({
               return (
                 <div
                   key={item.announcement_id}
-                  className={`rounded-lg border p-3.5 transition-colors ${
+                  className={`rounded-subtle border p-3.5 transition-colors ${
                     item.is_read
                       ? "border-hairline bg-subtle/40"
                       : "border-optic/45 bg-panel shadow-sm"
@@ -131,15 +131,15 @@ export function NotificationsTab({
                       ) : (
                         <Megaphone className="h-3.5 w-3.5 text-optic" />
                       )}
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${sevBadge}`}>
+                      <span className={`rounded-subtle px-1.5 py-0.5 text-[10px] font-bold ${sevBadge}`}>
                         {sevText}
                       </span>
-                      <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+                      <span className="rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
                         {item.kind === "BANNER" ? "顶栏公告" : "站内通知"}
                       </span>
                       <span className="text-xs font-bold text-ink1">{item.title}</span>
                       {!item.is_read && (
-                        <span className="rounded-full bg-up px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                        <span className="rounded-full bg-up px-1.5 py-0.5 text-[11px] font-bold text-white">
                           未读
                         </span>
                       )}
@@ -149,7 +149,7 @@ export function NotificationsTab({
                       <button
                         type="button"
                         onClick={() => void handleMarkRead(item.announcement_id)}
-                        className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                        className="inline-flex items-center gap-1 rounded-subtle border border-optic/50 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                       >
                         <Check className="h-3 w-3" />
                         标记已读
@@ -162,7 +162,7 @@ export function NotificationsTab({
                   <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-ink1">
                     {item.content}
                   </p>
-                  <div className="font-mono-num mt-2 text-[10.5px] text-ink2">
+                  <div className="font-mono-num mt-2 text-[11px] text-ink2">
                     发布时间：{fmtDateTime(item.created_at)}
                   </div>
                 </div>

@@ -97,14 +97,14 @@ function Editor({ source, previous, done, cancel, days }: Props & { days: string
       </p>
       <details>
         <summary className="cursor-pointer text-optic">核对原文</summary>
-        <p className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-subtle p-3">
+        <p className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-subtle bg-subtle p-3">
           {source.body}
         </p>
       </details>
       <div className="flex flex-wrap gap-1.5">
         {found.map((p, i) => (
           <button
-            className="max-w-full break-words rounded-xl bg-subtle px-3 py-2 text-left hover:text-optic"
+            className="max-w-full break-words rounded-subtle bg-subtle px-3 py-2 text-left hover:text-optic"
             key={i}
             disabled={busy}
             onClick={() => {
@@ -162,7 +162,7 @@ function Editor({ source, previous, done, cancel, days }: Props & { days: string
         <div ref={results} className="min-w-0 scroll-mt-14">
           {check.data ? (
             <div className="space-y-3">
-              <p className="rounded-xl bg-subtle p-3">{describe(check.data.study.groups)}</p>
+              <p className="rounded-subtle bg-subtle p-3">{describe(check.data.study.groups)}</p>
               {check.data.summary.samples ? (
                 <div className="space-y-3">
                   <label className="flex items-start gap-2 leading-5">
@@ -193,7 +193,7 @@ function Editor({ source, previous, done, cancel, days }: Props & { days: string
               <StudyResults result={check.data} />
             </div>
           ) : (
-            <p className="rounded-xl bg-subtle p-4 leading-6 text-ink2">
+            <p className="rounded-subtle bg-subtle p-4 leading-6 text-ink2">
               先确认条件和观察窗口，再逐个收盘日验证。缺少价格、停牌或尚未走完观察期的样本分开列出。验证完成前仅保留为草稿。
             </p>
           )}

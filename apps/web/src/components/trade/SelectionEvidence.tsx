@@ -15,7 +15,7 @@ export function SelectionEvidence({ plan }: { plan: Pick<Plan, "symbol" | "book"
   const date = choice.analysis_day;
   const count = peers.length;
   return (
-    <details className="group rounded-xl bg-optic/[0.065] px-3 leading-5">
+    <details className="group rounded-subtle bg-optic/[0.065] px-3 leading-5">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 py-2.5">
         <ChevronRight size={13} className="text-optic transition-transform group-open:rotate-90" />
         <span className="font-medium text-optic">入选依据</span>
@@ -39,7 +39,7 @@ export function SelectionEvidence({ plan }: { plan: Pick<Plan, "symbol" | "book"
               <div
                 key={row.symbol}
                 className={
-                  "flex flex-wrap items-center gap-x-2 rounded-lg px-2 py-1.5 " +
+                  "flex flex-wrap items-center gap-x-2 rounded-subtle px-2 py-1.5 " +
                   (row === focus ? "bg-panel/80" : "")
                 }
               >

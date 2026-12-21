@@ -125,7 +125,7 @@ export function UnifiedNotificationDrawer() {
 
           <div
             className={
-              "mx-3 grid gap-1 rounded-2xl bg-rail/60 p-1 text-xs " + (isUs ? "grid-cols-2" : "grid-cols-3")
+              "mx-3 grid gap-1 rounded-subtle bg-rail/60 p-1 text-xs " + (isUs ? "grid-cols-2" : "grid-cols-3")
             }
           >
             {[
@@ -198,7 +198,7 @@ export function UnifiedNotificationDrawer() {
                           <span>{title}</span>
                           <span className="font-mono-num text-[10px] font-normal text-ink2">{ts}</span>
                         </div>
-                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink2">{msg}</p>
+                        <p className="mt-1 text-[12px] leading-relaxed text-ink2">{msg}</p>
                       </button>
                     );
                   })
@@ -257,13 +257,13 @@ export function UnifiedNotificationDrawer() {
                             <button
                               type="button"
                               onClick={() => void handleMarkAnnRead(ann.announcement_id)}
-                              className="shrink-0 text-[10.5px] text-optic hover:underline"
+                              className="shrink-0 text-[11px] text-optic hover:underline"
                             >
                               标为已读
                             </button>
                           )}
                         </div>
-                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink2">{ann.content}</p>
+                        <p className="mt-1 text-[12px] leading-relaxed text-ink2">{ann.content}</p>
                       </div>
                     ))}
                     <Link

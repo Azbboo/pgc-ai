@@ -83,14 +83,14 @@ export function AtlasDraftEditor({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-2 rounded-[var(--desk-round)] border border-hairline bg-subtle/40 p-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 rounded-card border border-hairline bg-subtle/40 p-3 sm:grid-cols-3">
         <div>
           <label className="mb-0.5 block text-[10px] font-semibold text-ink2">图谱全称</label>
           <input
             type="text"
             value={draft.name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-            className="w-full rounded border border-hairline bg-panel px-2 py-1 text-[11px] font-bold text-ink1 focus:border-optic focus:outline-none"
+            className="w-full rounded-subtle border border-hairline bg-panel px-2 py-1 text-[11px] font-bold text-ink1 focus:border-optic focus:outline-none"
           />
         </div>
         <div>
@@ -99,16 +99,16 @@ export function AtlasDraftEditor({
             type="text"
             value={draft.short_name}
             onChange={(e) => setDraft({ ...draft, short_name: e.target.value })}
-            className="w-full rounded border border-hairline bg-panel px-2 py-1 text-[11px] font-bold text-ink1 focus:border-optic focus:outline-none"
+            className="w-full rounded-subtle border border-hairline bg-panel px-2 py-1 text-[11px] font-bold text-ink1 focus:border-optic focus:outline-none"
           />
         </div>
         <div>
           <label className="mb-0.5 block text-[10px] font-semibold text-ink2">展示引擎</label>
-          <div className="grid grid-cols-2 gap-1 rounded border border-hairline bg-panel p-0.5 text-[10.5px]">
+          <div className="grid grid-cols-2 gap-1 rounded-subtle border border-hairline bg-panel p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setDraft({ ...draft, kind: "macro_flow" })}
-              className={`flex items-center justify-center gap-1 rounded py-0.5 font-semibold ${
+              className={`flex items-center justify-center gap-1 rounded-subtle py-0.5 font-semibold ${
                 draft.kind === "macro_flow" ? "bg-optic/15 text-optic" : "text-ink2"
               }`}
             >
@@ -118,7 +118,7 @@ export function AtlasDraftEditor({
             <button
               type="button"
               onClick={() => setDraft({ ...draft, kind: "geo_map" })}
-              className={`flex items-center justify-center gap-1 rounded py-0.5 font-semibold ${
+              className={`flex items-center justify-center gap-1 rounded-subtle py-0.5 font-semibold ${
                 draft.kind === "geo_map" ? "bg-gold/15 text-gold" : "text-ink2"
               }`}
             >
@@ -133,7 +133,7 @@ export function AtlasDraftEditor({
             type="text"
             value={draft.causal_root}
             onChange={(e) => setDraft({ ...draft, causal_root: e.target.value })}
-            className="w-full rounded border border-hairline bg-panel px-2 py-1 text-[11px] text-ink1 focus:border-optic focus:outline-none"
+            className="w-full rounded-subtle border border-hairline bg-panel px-2 py-1 text-[11px] text-ink1 focus:border-optic focus:outline-none"
           />
         </div>
       </div>
@@ -147,7 +147,7 @@ export function AtlasDraftEditor({
           <button
             type="button"
             onClick={addBlankPart}
-            className="flex items-center gap-1 rounded-md border border-optic/50 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic/20"
+            className="flex items-center gap-1 rounded-subtle border border-optic/50 bg-optic/10 px-2 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic/20"
           >
             <Plus className="h-3 w-3" />
             新增细分环节
@@ -159,24 +159,24 @@ export function AtlasDraftEditor({
         {draft.parts.map((part, idx) => (
           <div
             key={part.part_id}
-            className="rounded-[var(--desk-round)] border border-hairline bg-app/50 p-2.5"
+            className="rounded-card border border-hairline bg-app/50 p-2.5"
           >
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="font-mono-num rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-extrabold text-optic">
+              <span className="font-mono-num rounded-subtle bg-optic/15 px-1.5 py-0.5 text-[10px] font-extrabold text-optic">
                 0{idx + 1}
               </span>
               <input
                 type="text"
                 value={part.name}
                 onChange={(e) => updatePart(idx, { name: e.target.value })}
-                className="min-w-[140px] flex-1 rounded border border-hairline bg-panel px-2 py-0.5 text-[11.5px] font-bold text-ink1 focus:border-optic focus:outline-none"
+                className="min-w-[140px] flex-1 rounded-subtle border border-hairline bg-panel px-2 py-0.5 text-[12px] font-bold text-ink1 focus:border-optic focus:outline-none"
               />
               <input
                 type="text"
                 value={part.barrier_tag}
                 onChange={(e) => updatePart(idx, { barrier_tag: e.target.value })}
                 placeholder="核心看点"
-                className="w-28 rounded border border-hairline bg-panel px-2 py-0.5 text-[10.5px] text-ink2 focus:border-optic focus:outline-none"
+                className="w-28 rounded-subtle border border-hairline bg-panel px-2 py-0.5 text-[11px] text-ink2 focus:border-optic focus:outline-none"
               />
               <div className="flex items-center gap-1 text-[10px] text-ink2">
                 权重
@@ -188,7 +188,7 @@ export function AtlasDraftEditor({
                   onChange={(e) =>
                     updatePart(idx, { cost_share_pct: Number(e.target.value) || 20 })
                   }
-                  className="font-mono-num w-12 rounded border border-hairline bg-panel px-1.5 py-0.5 text-center text-[10.5px] font-bold text-ink1"
+                  className="font-mono-num w-12 rounded-subtle border border-hairline bg-panel px-1.5 py-0.5 text-center text-[11px] font-bold text-ink1"
                 />
                 %
               </div>
@@ -203,7 +203,7 @@ export function AtlasDraftEditor({
                         : prev
                     )
                   }
-                  className="rounded p-1 text-ink2 hover:bg-down/15 hover:text-down"
+                  className="rounded-subtle p-1 text-ink2 hover:bg-down/15 hover:text-down"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -215,10 +215,10 @@ export function AtlasDraftEditor({
               {part.stocks.map((st) => (
                 <span
                   key={st.symbol}
-                  className="inline-flex items-center gap-1 rounded-md border border-hairline bg-panel px-2 py-0.5 text-[10.5px] text-ink1"
+                  className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-0.5 text-[11px] text-ink1"
                 >
                   <span className="font-bold">{st.name}</span>
-                  <span className="font-mono-num text-[9.5px] text-ink2">
+                  <span className="font-mono-num text-[11px] text-ink2">
                     {st.symbol.split(".")[0]}
                   </span>
                   <button
@@ -233,7 +233,7 @@ export function AtlasDraftEditor({
 
               {searchingPartIdx === idx ? (
                 <div className="relative">
-                  <div className="flex items-center rounded-md border border-optic bg-panel px-1.5 transition-[border-color,box-shadow] focus-within:ring-2 focus-within:ring-optic/15">
+                  <div className="flex items-center rounded-subtle border border-optic bg-panel px-1.5 transition-[border-color,box-shadow] focus-within:ring-2 focus-within:ring-optic/15">
                     <Search className="h-3 w-3 text-optic" />
                     <input
                       type="text"
@@ -241,7 +241,7 @@ export function AtlasDraftEditor({
                       value={stockQuery}
                       onChange={(e) => setStockQuery(e.target.value)}
                       placeholder="代码/简称秒搜…"
-                      className="w-28 bg-transparent px-1.5 py-0.5 text-[10.5px] text-ink1 focus:outline-none"
+                      className="w-28 bg-transparent px-1.5 py-0.5 text-[11px] text-ink1 focus:outline-none"
                     />
                     <button
                       type="button"
@@ -255,16 +255,16 @@ export function AtlasDraftEditor({
                     </button>
                   </div>
                   {stockHits.length > 0 && (
-                    <div className="absolute left-0 top-full z-50 mt-1 w-56 rounded-[var(--subtle-radius)] border border-hairline bg-panel p-1 shadow-2xl">
+                    <div className="absolute left-0 top-full z-50 mt-1 w-56 rounded-subtle border border-hairline bg-panel p-1 shadow-2xl">
                       {stockHits.map((h) => (
                         <button
                           key={h.symbol}
                           type="button"
                           onClick={() => addStockToPart(idx, h)}
-                          className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-[10.5px] hover:bg-subtle"
+                          className="flex w-full items-center justify-between rounded-subtle px-2 py-1 text-left text-[11px] hover:bg-subtle"
                         >
                           <span className="font-bold text-ink1">{h.name}</span>
-                          <span className="font-mono-num text-[9.5px] text-ink2">
+                          <span className="font-mono-num text-[11px] text-ink2">
                             {h.symbol}
                           </span>
                         </button>
@@ -279,7 +279,7 @@ export function AtlasDraftEditor({
                     setSearchingPartIdx(idx);
                     setStockQuery("");
                   }}
-                  className="inline-flex items-center gap-0.5 rounded-md border border-dashed border-optic/55 px-2 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic/10"
+                  className="inline-flex items-center gap-0.5 rounded-subtle border border-dashed border-optic/55 px-2 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic/10"
                 >
                   <Plus className="h-3 w-3" />
                   加标的

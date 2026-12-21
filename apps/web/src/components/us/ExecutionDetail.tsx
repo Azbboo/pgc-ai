@@ -78,7 +78,7 @@ export function ExecutionDetail({ group, start, back }: Props) {
     </button>
   );
   return (
-    <article className="min-w-0 space-y-4 break-words rounded-[var(--desk-round)] bg-panel p-4 text-xs leading-5 md:p-5">
+    <article className="min-w-0 space-y-4 break-words rounded-card bg-panel p-4 text-xs leading-5 md:p-5">
       <div className="flex flex-wrap items-center gap-2">
         <button className="inline-flex items-center gap-1 text-optic md:hidden" onClick={back}>
           <ArrowLeft size={14} />
@@ -103,7 +103,7 @@ export function ExecutionDetail({ group, start, back }: Props) {
           )}
         </div>
       </div>
-      <section className="space-y-1 rounded-xl bg-rail p-3">
+      <section className="space-y-1 rounded-card bg-rail p-3">
         <div className="flex flex-wrap gap-x-3 text-ink2">
           <span className="font-mono-num">美东 {clock(group.at)}</span>
           {group.spot && (
@@ -144,7 +144,7 @@ export function ExecutionDetail({ group, start, back }: Props) {
         </section>
       )}
       {group.legs.map((leg) => (
-        <section key={leg.leg} className="space-y-2 rounded-xl bg-subtle/70 p-3">
+        <section key={leg.leg} className="space-y-2 rounded-card bg-subtle/70 p-3">
           <h3 className="flex flex-wrap items-center gap-x-2">
             <b>{leg.side === "long" ? "多头" : "空头"}</b>
             <span className="font-mono-num break-all">{leg.occ || "正股"}</span>
@@ -184,7 +184,7 @@ export function ExecutionDetail({ group, start, back }: Props) {
             </div>
           )}
           {leg.exits.map((exit) => (
-            <details key={exit.seq} className="rounded-lg bg-panel px-3 py-2" open>
+            <details key={exit.seq} className="rounded-subtle bg-panel px-3 py-2" open>
               <summary className="cursor-pointer">
                 <span className="font-mono-num">
                   {clock(exit.at)} · {outcomes[exit.outcome]} {exit.quantity} × {exit.price}
@@ -215,7 +215,7 @@ export function ExecutionDetail({ group, start, back }: Props) {
         </details>
       )}
       {[...group.reviews].reverse().map((r) => (
-        <section className="space-y-1 rounded-xl bg-optic/5 p-3" key={r.seq}>
+        <section className="space-y-1 rounded-card bg-optic/5 p-3" key={r.seq}>
           <h3 className="font-medium">复盘 · {resultLabels[r.result]}</h3>
           {r.event_impact && <p className="whitespace-pre-wrap text-optic">事件影响 · {r.event_impact}</p>}
           <p className="whitespace-pre-wrap">{r.note}</p>

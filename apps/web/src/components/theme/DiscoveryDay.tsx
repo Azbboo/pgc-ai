@@ -24,7 +24,7 @@ export function DiscoveryDay({
     <div className="flex shrink-0 items-center gap-0.5">
       <label
         className={
-          "relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] hover:bg-subtle " +
+          "relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-subtle px-1.5 text-[11px] hover:bg-subtle " +
           (day ? "bg-gold/10 text-gold" : "text-ink2")
         }
       >

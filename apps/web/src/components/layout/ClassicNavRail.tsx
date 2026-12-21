@@ -141,7 +141,7 @@ export function ClassicDesktopRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivE
                 aria-current={active ? "page" : undefined}
                 aria-keyshortcuts={item.keyHint}
                 className={`relative flex items-center rounded-md transition-colors ${
-                  expanded ? "gap-2.5 px-2.5 py-2 text-[13px]" : "flex-col gap-1 px-1 py-2.5 text-[11.5px] leading-tight"
+                  expanded ? "gap-2.5 px-2.5 py-2 text-[13px]" : "flex-col gap-1 px-1 py-2.5 text-[12px] leading-tight"
                 } ${
                   active
                     ? "bg-[var(--control-selected)] font-semibold text-optic"

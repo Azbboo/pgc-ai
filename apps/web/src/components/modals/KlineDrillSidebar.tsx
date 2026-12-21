@@ -76,7 +76,7 @@ export function KlineDrillSidebar({
               <span>
                 {pack.name} <span className="font-mono-num text-[11px] text-ink2">{pack.code}</span>
               </span>
-              <span className="text-[10.5px] text-optic">{pack.industry}</span>
+              <span className="text-[11px] text-optic">{pack.industry}</span>
             </div>
             <div className="font-mono-num mt-1 text-[10px] text-ink2">
               真实区间：{pack.date_span}（期间 {pack.zt_in_drill} 次涨停）
@@ -143,7 +143,7 @@ export function KlineDrillSidebar({
         </div>
         <div className="flex items-center justify-between">
           <span className="text-ink2">T+1 可卖 / 今买锁定</span>
-          <span className="font-mono-num text-[10.5px]">
+          <span className="font-mono-num text-[11px]">
             <b className="text-optic">{sharesSellable}</b> /{" "}
             <b className="text-gold">{sharesBoughtToday}</b>
           </span>
@@ -159,9 +159,9 @@ export function KlineDrillSidebar({
       </div>
 
       <div className="panel-card mt-2.5 p-2.5">
-        <div className="mb-1 flex items-center justify-between text-[10.5px]">
+        <div className="mb-1 flex items-center justify-between text-[11px]">
           <span className="font-bold text-ink1">净值曲线 vs 死拿收益</span>
-          <span className="flex items-center gap-2 text-[9.5px] text-ink2">
+          <span className="flex items-center gap-2 text-[11px] text-ink2">
             <span className="text-up">━ 我</span>
             <span className="text-optic">┄ 死拿</span>
           </span>
@@ -180,19 +180,19 @@ export function KlineDrillSidebar({
         </div>
         <div className="panel-card min-h-[90px] flex-1 space-y-1 overflow-y-auto p-2">
           {trades.length === 0 ? (
-            <div className="py-6 text-center text-[10.5px] text-ink2">
+            <div className="py-6 text-center text-[11px] text-ink2">
               按 <span className="pgc-kbd">空格</span> 推进日期，看准形态果断买阴低吸或打板！
             </div>
           ) : (
             [...trades].reverse().map((t, i) => (
               <div
                 key={`${t.idx}-${t.side}-${i}`}
-                className="font-mono-num flex items-center justify-between rounded bg-subtle/60 px-2 py-1 text-[10.5px]"
+                className="font-mono-num flex items-center justify-between rounded bg-subtle/60 px-2 py-1 text-[11px]"
               >
                 <div className="flex items-center gap-1.5">
                   <span className="text-ink2">{t.dayLabel}</span>
                   <span
-                    className={`inline-flex items-center gap-0.5 rounded px-1 font-sans text-[9.5px] font-bold ${
+                    className={`inline-flex items-center gap-0.5 rounded px-1 font-sans text-[11px] font-bold ${
                       t.side === "BUY" ? "bg-up/15 text-up" : "bg-down/15 text-down"
                     }`}
                   >

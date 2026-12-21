@@ -22,7 +22,7 @@ export function AuctionAiBadge({ status, label, compact = false }: {
     : status === "pending" || status === "degraded" ? "bg-gold/10 text-gold" : "bg-subtle text-ink2";
   return (
     <span role="status" title={full}
-      className={`inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10.5px] font-medium max-lg:order-3 ${tone}`}>
+      className={`inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium max-lg:order-3 ${tone}`}>
       {status === "pending" && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-gold motion-safe:animate-pulse" />}
       {text}
     </span>

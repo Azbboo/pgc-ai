@@ -203,7 +203,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
               if (pwdError) setPwdError(null);
             }}
             placeholder="请输入当前密码"
-            className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
+            className="h-9 w-full rounded-subtle border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
           />
         </div>
         <div>
@@ -218,11 +218,11 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
               if (pwdError) setPwdError(null);
             }}
             placeholder="请输入新密码"
-            className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
+            className="h-9 w-full rounded-subtle border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
           />
         </div>
         {pwdError && (
-          <div className="flex items-center gap-1.5 rounded border border-up/40 bg-up/10 px-2.5 py-1.5 text-up">
+          <div className="flex items-center gap-1.5 rounded-subtle border border-up/40 bg-up/10 px-2.5 py-1.5 text-up">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>{pwdError}</span>
           </div>
@@ -233,7 +233,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
         <button
           type="submit"
           disabled={pwdBusy}
-          className="inline-flex h-9 items-center gap-1.5 rounded-[5px] border border-gold/60 bg-gold/15 px-4 font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-subtle border border-gold/60 bg-gold/15 px-4 font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
         >
           {pwdBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           更新密码
@@ -250,7 +250,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
       {mustChangePwd && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-up/50 bg-up/10 px-4 py-3 text-xs text-up"
+          className="flex items-start gap-2.5 rounded-subtle border border-up/50 bg-up/10 px-4 py-3 text-xs text-up"
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
@@ -275,7 +275,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
               <input
                 disabled
                 value={profileQuery.data?.username ?? authUser?.username ?? ""}
-                className="font-mono-num h-9 w-full rounded-lg border border-hairline bg-subtle/60 px-3 text-ink2"
+                className="font-mono-num h-9 w-full rounded-subtle border border-hairline bg-subtle/60 px-3 text-ink2"
               />
             </div>
             <div>
@@ -285,7 +285,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
                 onChange={(e) => setDisplayName(e.target.value)}
                 maxLength={32}
                 placeholder="请输入交易昵称"
-                className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
+                className="h-9 w-full rounded-subtle border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
               />
             </div>
             <div>
@@ -295,7 +295,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
-                className="font-mono-num h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none focus:border-optic"
+                className="font-mono-num h-9 w-full rounded-subtle border border-hairline bg-subtle px-3 text-ink1 outline-none focus:border-optic"
               />
             </div>
             <div>
@@ -304,13 +304,13 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="请输入手机号"
-                className="font-mono-num h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none focus:border-optic"
+                className="font-mono-num h-9 w-full rounded-subtle border border-hairline bg-subtle px-3 text-ink1 outline-none focus:border-optic"
               />
             </div>
             <button
               type="submit"
               disabled={profileBusy}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[5px] bg-optic px-4 font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-subtle bg-optic px-4 font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               {profileBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               保存资料
@@ -343,13 +343,13 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
             {sessions.map((s) => (
               <div
                 key={s.session_id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-subtle/60 px-3 py-2.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-subtle border border-hairline bg-subtle/60 px-3 py-2.5 text-xs"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-ink1">{s.device_label || "未知设备"}</span>
                     {s.is_current && (
-                      <span className="inline-flex items-center gap-1 rounded bg-down/15 px-1.5 py-0.5 text-[10px] font-bold text-down">
+                      <span className="inline-flex items-center gap-1 rounded-subtle bg-down/15 px-1.5 py-0.5 text-[10px] font-bold text-down">
                         <CheckCircle2 className="h-3 w-3" />
                         当前设备
                       </span>
@@ -366,7 +366,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
                   <button
                     type="button"
                     onClick={() => setKickTarget(s)}
-                    className="inline-flex items-center gap-1 rounded border border-up/40 bg-up/10 px-2.5 py-1 text-[11px] font-semibold text-up hover:bg-up hover:text-white"
+                    className="inline-flex items-center gap-1 rounded-subtle border border-up/40 bg-up/10 px-2.5 py-1 text-[11px] font-semibold text-up hover:bg-up hover:text-white"
                   >
                     <LogOut className="h-3 w-3" />
                     下线此设备
@@ -382,20 +382,20 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
       <Dialog.Root open={Boolean(kickTarget)} onOpenChange={(o) => !o && setKickTarget(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-1/3 z-50 w-[90vw] max-w-md -translate-x-1/2 rounded-xl border border-hairline bg-panel p-5 shadow-2xl outline-none">
+          <Dialog.Content className="fixed left-1/2 top-1/3 z-50 w-[90vw] max-w-md -translate-x-1/2 rounded-card border border-hairline bg-panel p-5 shadow-2xl outline-none">
             <Dialog.Title className="text-sm font-bold text-ink1">确认下线该设备？</Dialog.Title>
             <Dialog.Description className="mt-2 text-xs leading-relaxed text-ink2">
               设备「{kickTarget?.device_label || "未知设备"}」（{kickTarget?.ip_address || "--"}）上的登录状态将立即失效，若对方正在看盘也会同步断开。
             </Dialog.Description>
             <div className="mt-4 flex justify-end gap-2 text-xs">
-              <Dialog.Close className="rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-ink1 hover:border-optic">
+              <Dialog.Close className="rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-ink1 hover:border-optic">
                 取消
               </Dialog.Close>
               <button
                 type="button"
                 disabled={kickBusy}
                 onClick={() => void handleConfirmKick()}
-                className="inline-flex items-center gap-1 rounded-lg bg-up px-3.5 py-1.5 font-bold text-white hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-subtle bg-up px-3.5 py-1.5 font-bold text-white hover:opacity-90 disabled:opacity-50"
               >
                 {kickBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 确认下线

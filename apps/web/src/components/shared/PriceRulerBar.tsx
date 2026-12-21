@@ -84,7 +84,7 @@ export function PriceRulerBar({
                 "%");
   const pricesText = (n?: number) => (valid(n) ? fmtPrice(n) : "—");
   return (
-    <div className={compact ? "space-y-1" : "space-y-1.5 rounded-2xl bg-rail/70 px-3 py-2.5"}>
+    <div className={compact ? "space-y-1" : "space-y-1.5 rounded-subtle bg-rail/70 px-3 py-2.5"}>
       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
         <button
           type="button"

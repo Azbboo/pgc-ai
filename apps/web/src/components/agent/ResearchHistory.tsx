@@ -115,7 +115,7 @@ export function ResearchHistory({ reading }: { reading: Reading }) {
   };
   const label = index < last || closed ? "收" : "快照";
   return (
-    <section className="mt-3 rounded-2xl bg-rail px-3 pt-2">
+    <section className="mt-3 rounded-card bg-rail px-3 pt-2">
       <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-ink2">
         <span className="font-mono-num">{row.iso.slice(5)}</span>
         <span>

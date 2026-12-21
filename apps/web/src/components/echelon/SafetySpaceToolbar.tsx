@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
 import { Download, LayoutGrid, Radar, Search, X } from "lucide-react";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import type { MarketSearchHit } from "@/types/market";
@@ -148,7 +149,7 @@ export function SafetySpaceToolbar({
             onChange={(e) => onSearchQChange(e.target.value)}
             aria-label="搜索股票置顶对比"
             placeholder="搜代码、简称或拼音置顶对比"
-            className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 placeholder:text-ink2 outline-none focus:border-optic"
+            className="w-full rounded-subtle border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 placeholder:text-ink2 outline-none focus:border-optic"
           />
           {searchQ && (
             <button
@@ -161,13 +162,13 @@ export function SafetySpaceToolbar({
             </button>
           )}
           {searchHits.length > 0 && (
-            <div className="absolute right-0 top-full z-40 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-line-strong bg-panel p-1 shadow-lg">
+            <div className="absolute right-0 top-full z-40 mt-1 max-h-60 w-full overflow-y-auto rounded-subtle border border-line-strong bg-panel p-1 shadow-lg">
               {searchHits.map((hit) => (
                 <button
                   key={hit.symbol}
                   type="button"
                   onClick={() => onPinStock(hit)}
-                  className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] hover:bg-subtle"
+                  className="flex w-full items-center justify-between rounded-subtle px-2 py-1.5 text-left text-[11px] hover:bg-subtle"
                 >
                   <span>
                     <b className="text-ink1">{hit.name}</b>
@@ -185,7 +186,7 @@ export function SafetySpaceToolbar({
       </div>
       <div className={css.summary}>
         <span>基准日 <time>{data?.trade_date || tradeDate || "—"}</time></span>
-        <span>计数为本次返回的 <b>{summary?.total_count ?? "—"}</b> 只，含置顶对比</span>
+        <span>共 <b>{summary?.total_count ?? "—"}</b> 只，含置顶对比</span>
         {matrix && (
           <>
             <span>十日平均模拟涨幅 <b>{fmtPct(summary?.avg_cum_10d_pct)}</b></span>
@@ -199,7 +200,7 @@ export function SafetySpaceToolbar({
             {" · "}{bottleneckLabel(hoveredCell.cell.bottleneck)}
             {hoveredCell.cell.window_released && " · 旧低价滚出释放空间"}
           </span>
-        ) : <span>点击行展开沙盘 · 悬停色块查看模拟上限</span>}
+        ) : <InfoTip label="异动推演操作" content="选择个股行展开沙盘，悬停色块查看模拟上限。" />}
       </div>
     </div>
   );

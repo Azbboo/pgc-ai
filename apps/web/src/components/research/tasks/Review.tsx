@@ -234,10 +234,10 @@ export function Review({
         <p className="text-ink2">
           截至 <time className="font-mono-num">{checkTime(e.cutoff)}</time>，匹配{" "}
           <span className="font-mono-num">{e.events}</span>{" "}
-          条公开资料。按未复权日线核验，盘中细节和其他周期只作提问背景。
+          条公开资料。按未复权日线核验，分时与其他周期仅作背景。
           {q.basis === "current" && !q.to_day ? "执行时会更新证据，实际以每份报告的截止时间为准。" : ""}
         </p>
-        {!!e.issues.length && <p>部分资料未能读取，结果将标出缺项。</p>}
+        {!!e.issues.length && <p>报告将标出缺失资料。</p>}
       </div>
       {(!!e.materials.length || !!e.memories.length || e.method) && (
         <div className="grid gap-2">
@@ -260,7 +260,7 @@ export function Review({
         </div>
       )}
       {e.reuse && (
-        <div className={s.head + " rounded-xl bg-subtle p-3"}>
+        <div className={s.head + " rounded-subtle bg-subtle p-3"}>
           <span>{checkTime(e.reuse.at)} 有同一范围与资料的报告</span>
           <button className="desk-button !text-optic" disabled={busy} onClick={() => reuse(e.reuse!)}>
             直接查看，不启动任务

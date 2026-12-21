@@ -64,7 +64,7 @@ function Selection({
   const changed = !sameEntries(picked, book.entries ?? []);
   return (
     <>
-      <div className="my-3 space-y-1 rounded-xl bg-optic/10 p-3">
+      <div className="my-3 space-y-1 rounded-subtle bg-optic/10 p-3">
         <div className="flex flex-wrap justify-between gap-1 text-optic">
           <b>共用后跟随这份预案</b>
           <span className="font-mono-num">
@@ -89,7 +89,7 @@ function Selection({
             <label
               key={item.id}
               className={
-                "flex gap-2.5 rounded-xl p-3 " +
+                "flex gap-2.5 rounded-subtle p-3 " +
                 (busy ? "opacity-70" : selected ? "cursor-pointer bg-optic/10" : "cursor-pointer bg-subtle")
               }
             >
@@ -197,7 +197,7 @@ function EntryPicker({
           <legend>选择已有预案</legend>
           {!books.length && <p className="pb-4 text-ink2">还没有这只股票的预案。返回入口后可直接制定。</p>}
           {books.map((p) => (
-            <label key={p.id} className="flex cursor-pointer items-start gap-2 rounded-xl bg-subtle p-3">
+            <label key={p.id} className="flex cursor-pointer items-start gap-2 rounded-subtle bg-subtle p-3">
               <input
                 type="radio"
                 name="shared-plan"
@@ -252,7 +252,7 @@ export function PlanEntries({ plan }: { plan: Plan }) {
       {visible && (
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50" />
-          <Dialog.Content className="pgc-pop-in desk-scroll fixed left-1/2 top-1/2 z-[121] max-h-[92dvh] w-[min(500px,96vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-panel px-4 pt-4 text-xs leading-5 text-ink1 shadow-2xl">
+          <Dialog.Content className="pgc-pop-in desk-scroll fixed left-1/2 top-1/2 z-[121] max-h-[92dvh] w-[min(500px,96vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card bg-panel px-4 pt-4 text-xs leading-5 text-ink1 shadow-2xl">
             <div className="flex items-center justify-between">
               <Dialog.Title className="text-sm font-semibold">共用预案　{start.plan.name}</Dialog.Title>
               <Dialog.Close aria-label="关闭共用入口" className="desk-button">
@@ -326,7 +326,7 @@ export function PlanEntryStrip({
       className={
         "flex w-full flex-wrap items-center gap-1.5 text-[11px] " +
         "max-sm:[&>button]:min-h-10 max-sm:[&>a]:min-h-10 " +
-        (item.book ? "rounded-xl bg-optic/[0.07] p-2.5" : "")
+        (item.book ? "rounded-subtle bg-optic/[0.07] p-2.5" : "")
       }
     >
       {item.book ? (

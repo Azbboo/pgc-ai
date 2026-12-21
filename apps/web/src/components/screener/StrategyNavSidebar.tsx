@@ -142,7 +142,7 @@ function StrategyList({
             {st.suitability !== "历史待验" && (
               <span
                 className={
-                  "shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] " + suitabilityPillClass(st.suit_tone)
+                  "shrink-0 rounded-md px-1.5 py-0.5 text-[11px] " + suitabilityPillClass(st.suit_tone)
                 }
               >
                 {st.suitability}

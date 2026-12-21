@@ -37,7 +37,7 @@ export function TaskDesk() {
   if (hide) return null;
   if (!user)
     return (
-      <div className="grid min-h-72 place-items-center rounded-xl bg-panel text-xs">
+      <div className="grid min-h-72 place-items-center rounded-subtle bg-panel text-xs">
         <button className="desk-button !text-optic" onClick={() => gate("登录后创建研究任务")}>
           登录后创建研究任务
         </button>

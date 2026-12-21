@@ -43,16 +43,16 @@ export function ThemeRadarListPane({
             value={searchQ}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="筛选题材名称..."
-            className="h-7 w-full rounded border border-hairline bg-panel pl-8 pr-2 text-xs text-ink1 outline-none focus:border-optic"
+            className="h-7 w-full rounded-subtle border border-hairline bg-panel pl-8 pr-2 text-xs text-ink1 outline-none focus:border-optic"
           />
         </div>
-        <div className="grid grid-cols-4 gap-1 rounded bg-subtle p-0.5 text-[11px]">
+        <div className="grid grid-cols-4 gap-1 rounded-subtle bg-subtle p-0.5 text-[11px]">
           {SORT_OPTIONS.map((opt) => (
             <button
               key={opt.id}
               type="button"
               onClick={() => onSortChange(opt.id)}
-              className={`rounded py-1 font-medium transition-colors ${
+              className={`rounded-subtle py-1 font-medium transition-colors ${
                 sortBy === opt.id ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
               }`}
             >
@@ -78,7 +78,7 @@ export function ThemeRadarListPane({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span
-                    className={`font-mono-num flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
+                    className={`font-mono-num flex h-4 w-4 shrink-0 items-center justify-center rounded-subtle text-[10px] font-bold ${
                       idx < 3 ? "bg-up/20 text-up" : "bg-subtle text-ink2"
                     }`}
                   >
@@ -94,7 +94,7 @@ export function ThemeRadarListPane({
               <div className="font-mono-num flex items-center justify-between text-[10px] text-ink2">
                 <div className="flex items-center gap-1.5">
                   {(t.zt_count ?? 0) > 0 && (
-                    <span className="rounded bg-up/15 px-1 text-up">{t.zt_count}涨停</span>
+                    <span className="rounded-subtle bg-up/15 px-1 text-up">{t.zt_count}涨停</span>
                   )}
                   <span>
                     净流 {t.main_net_yi == null ? "—" : (t.main_net_yi > 0 ? "+" : "") + t.main_net_yi.toFixed(1) + "亿"}

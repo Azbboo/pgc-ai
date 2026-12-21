@@ -46,7 +46,7 @@ function Group({ label, facts, total }: { label: string; facts: ApiRecapFact[]; 
         </span>
       )}
       {facts.map((f, i) => (
-        <article key={i} className="break-words rounded-xl bg-panel px-3 py-2">
+        <article key={i} className="break-words rounded-card bg-panel px-3 py-2">
           <div className="flex flex-wrap items-center gap-x-2">
             <time dateTime={f.at}>{times(f.at)}</time>
             <span className="text-ink1">{f.label}</span>

@@ -144,13 +144,13 @@ export function KolHotRankingsPanel({
       {isError && <p role="status">热议数据读取失败，请刷新重试。</p>}
       <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
+          <div className="flex items-center gap-1 rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
             {([1, 3, 7] as const).map((w) => (
               <button
                 key={w}
                 type="button"
                 onClick={() => setDays(w)}
-                className={`font-mono-num rounded px-2 py-0.5 font-semibold ${
+                className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
                   days === w ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -162,7 +162,7 @@ export function KolHotRankingsPanel({
           <button
             type="button"
             onClick={() => setHideHighRisk((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-subtle border px-2 py-1 text-[11px] font-semibold ${
               hideHighRisk
                 ? "border-purpleWarn/60 bg-purpleWarn/15 text-purpleWarn"
                 : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -176,7 +176,7 @@ export function KolHotRankingsPanel({
             <button
               type="button"
               onClick={() => setSelectedDirection(null)}
-              className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/15 px-2 py-0.5 text-[11px] font-semibold text-optic"
+              className="inline-flex items-center gap-1 rounded-subtle border border-optic/50 bg-optic/15 px-2 py-0.5 text-[11px] font-semibold text-optic"
             >
               当前方向：{selectedDirection}
               <X className="h-3 w-3" />
@@ -195,7 +195,7 @@ export function KolHotRankingsPanel({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="搜方向 / 代码 / 选手"
-              className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
+              className="w-full rounded-subtle border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
             />
           </div>
         </div>
@@ -233,19 +233,19 @@ export function KolHotRankingsPanel({
                 return (
                   <div
                     key={st.symbol}
-                    className="rounded-lg border border-hairline bg-subtle/35 p-2.5"
+                    className="rounded-subtle border border-hairline bg-subtle/35 p-2.5"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono-num inline-flex h-5 w-5 items-center justify-center rounded bg-panel text-[11px] font-bold text-ink1">
+                          <span className="font-mono-num inline-flex h-5 w-5 items-center justify-center rounded-subtle bg-panel text-[11px] font-bold text-ink1">
                             {st.rank}
                           </span>
                           <button
                             type="button"
                             data-preview-symbol={st.symbol}
                             onClick={() => inspectStock(st.symbol, stocksQueue)}
-                            title="点击原地查看个股K线与情报详情"
+                            title="个股走势与情报"
                             className="text-[13px] font-bold text-ink1 hover:text-optic hover:underline"
                           >
                             {st.stock_name}
@@ -260,11 +260,11 @@ export function KolHotRankingsPanel({
                             </span>
                           )}
                           {st.consec_boards >= 2 && (
-                            <span className="font-mono-num rounded border border-up/50 bg-up/15 px-1 py-0.5 text-[11px] font-bold text-up">
+                            <span className="font-mono-num rounded-subtle border border-up/50 bg-up/15 px-1 py-0.5 text-[11px] font-bold text-up">
                               {st.consec_boards}板
                             </span>
                           )}
-                          <span className="rounded border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[10px] text-optic">
+                          <span className="rounded-subtle border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[10px] text-optic">
                             {st.primary_direction}
                           </span>
                         </div>
@@ -280,7 +280,7 @@ export function KolHotRankingsPanel({
                           {st.risk_flags.map((rf) => (
                             <span
                               key={rf}
-                              className="inline-flex items-center gap-0.5 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-1.5 py-0.5 text-[11px] font-semibold text-purpleWarn"
+                              className="inline-flex items-center gap-0.5 rounded-subtle border border-purpleWarn/50 bg-purpleWarn/15 px-1.5 py-0.5 text-[11px] font-semibold text-purpleWarn"
                             >
                               <AlertTriangle className="h-2.5 w-2.5" />
                               {rf}
@@ -294,7 +294,7 @@ export function KolHotRankingsPanel({
                           type="button"
                           data-preview-symbol={st.symbol}
                           onClick={() => inspectStock(st.symbol, stocksQueue)}
-                          className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2 py-1 font-semibold text-optic hover:bg-optic/20"
+                          className="inline-flex items-center gap-1 rounded-subtle border border-optic/50 bg-optic/10 px-2 py-1 font-semibold text-optic hover:bg-optic/20"
                           title="查看K线与个股详情（支持一键切全屏看盘）"
                         >
                           <CandlestickChart className="h-3 w-3" />
@@ -309,7 +309,7 @@ export function KolHotRankingsPanel({
                         <button
                           type="button"
                           onClick={() => handleOpenWatch(st.symbol)}
-                          className="hidden items-center gap-1 rounded border border-hairline bg-panel px-2 py-1 text-ink2 hover:border-optic/60 hover:text-ink1 xl:inline-flex"
+                          className="hidden items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink2 hover:border-optic/60 hover:text-ink1 xl:inline-flex"
                           title="跳转全屏实盘看盘"
                         >
                           看盘
@@ -319,7 +319,7 @@ export function KolHotRankingsPanel({
                           onClick={() =>
                             setExpandedSymbol((prev) => (prev === st.symbol ? null : st.symbol))
                           }
-                          className="inline-flex items-center gap-1 rounded border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
+                          className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
                         >
                           原评 <span className="font-mono-num">({st.reviews.length})</span>
                           {isExpanded ? (
@@ -332,7 +332,7 @@ export function KolHotRankingsPanel({
                           type="button"
                           disabled={addingSymbol === st.symbol}
                           onClick={() => void handleAddWatchlist(st.symbol, st.stock_name)}
-                          className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-semibold ${
+                          className={`inline-flex items-center gap-1 rounded-subtle border px-2 py-1 font-semibold ${
                             inWatch
                               ? "border-gold/50 bg-gold/15 text-gold"
                               : "border-hairline bg-panel text-ink1 hover:border-gold/60 hover:text-gold"
@@ -364,14 +364,14 @@ export function KolHotRankingsPanel({
                               type="button"
                               disabled={!a.author_id}
                               onClick={() => a.author_id && onInspectAuthor(a.author_id)}
-                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] ${tierBadgeClass(
+                              className={`inline-flex items-center gap-1 rounded-subtle border px-1.5 py-0.5 text-[10px] ${tierBadgeClass(
                                 a.tier
                               )} ${a.author_id ? "cursor-pointer hover:opacity-85" : "cursor-default"}`}
-                              title={a.author_id ? "点击查看该选手战绩与点评明细" : a.author_name}
+                              title={a.author_id ? "选手战绩与点评" : a.author_name}
                             >
                               <span className="font-mono-num font-bold">{a.tier}</span>
                               <span>{a.author_name}</span>
-                              <span className={`rounded px-1 text-[11px] ${sm.cls}`}>{sm.label}</span>
+                              <span className={`rounded-subtle px-1 text-[11px] ${sm.cls}`}>{sm.label}</span>
                               {a.reliability_tag === "反向明灯" && (
                                 <span className="text-purpleWarn">·明灯</span>
                               )}
@@ -391,17 +391,17 @@ export function KolHotRankingsPanel({
                           return (
                             <div
                               key={rv.review_id}
-                              className="rounded border border-hairline/70 bg-panel/70 p-2 text-[11px]"
+                              className="rounded-subtle border border-hairline/70 bg-panel/70 p-2 text-[11px]"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <div className="flex items-center gap-1.5">
-                                  <span className={`rounded border px-1 py-0.5 text-[11px] font-bold ${sm.cls}`}>
+                                  <span className={`rounded-subtle border px-1 py-0.5 text-[11px] font-bold ${sm.cls}`}>
                                     {sm.label}
                                   </span>
                                   <span className="font-semibold text-ink1">
                                     {rv.author_tier} · {rv.author_name}
                                   </span>
-                                  <span className="rounded bg-subtle px-1 py-0.5 text-[11px] text-ink2">
+                                  <span className="rounded-subtle bg-subtle px-1 py-0.5 text-[11px] text-ink2">
                                     {rv.source_platform}
                                   </span>
                                 </div>

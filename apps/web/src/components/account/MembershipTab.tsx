@@ -86,8 +86,8 @@ export function MembershipTab({
               />
               <span className="text-sm font-bold text-ink1">当前套餐：{planName}</span>
               <span
-                className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                  active ? "bg-down/15 text-down" : "bg-subtle text-ink2"
+                className={`rounded-subtle px-2 py-0.5 text-[11px] font-semibold ${
+                  active ? "bg-statusSuccess/15 text-ink1" : "bg-subtle text-ink2"
                 }`}
               >
                 {membership?.is_admin_bypass ? "管理员全权限" : active ? "生效中" : "基础状态"}
@@ -111,7 +111,7 @@ export function MembershipTab({
           </div>
 
           {membership?.is_expiring_soon && !membership.scheduled_plans?.length && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs text-gold">
+            <div className="flex items-center gap-1.5 rounded-subtle border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs text-gold">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>会员即将到期，建议提前使用兑换码续期</span>
             </div>
@@ -122,7 +122,7 @@ export function MembershipTab({
             {membership.scheduled_plans.map((plan, i) => (
               <li
                 key={plan.starts_at}
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-optic/5 px-3 py-2 text-xs text-ink2"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-subtle bg-optic/5 px-3 py-2 text-xs text-ink2"
               >
                 <span className="font-semibold text-optic">
                   {i + 1} · 接续{plan.plan_name}
@@ -206,7 +206,7 @@ export function MembershipTab({
       {/* Membership Ledger */}
       <section className="panel-card p-4">
         <h3 className="mb-3 text-sm font-bold text-ink1">权益变动记录</h3>
-        <div className="overflow-x-auto rounded border border-hairline">
+        <div className="overflow-x-auto rounded-subtle border border-hairline">
           <table className="w-full min-w-[600px] text-left text-xs">
             <thead className="border-b border-hairline bg-subtle text-[11px] text-ink2">
               <tr>

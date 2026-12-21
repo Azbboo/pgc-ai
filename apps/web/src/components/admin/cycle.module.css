@@ -20,7 +20,7 @@
 }
 .hero {
   background:radial-gradient(ellipse at top left,rgb(var(--optic-rgb)/.12),transparent 73%),var(--bg-panel);
-  border-radius:22px;
+  border-radius:var(--card-radius);
   padding:18px clamp(16px,2vw,32px);
   display:grid;
   grid-template-columns:minmax(215px, .38fr) minmax(0,1fr);
@@ -49,13 +49,13 @@
   display:flex;
   width:min(48%,24px);
   align-items:flex-end;
-  border-radius:14px;
+  border-radius:var(--subtle-radius);
   background:rgb(var(--optic-rgb)/.07);
 }
 .bars i {
   display:block;
   width:100%;
-  border-radius:14px;
+  border-radius:var(--subtle-radius);
   background:rgb(var(--optic-rgb)/.52);
 }
 .bars button:hover { background:var(--bg-subtle) }
@@ -63,7 +63,7 @@
 .bars button[aria-pressed=true] i { background:var(--optic) }
 .bars button[aria-pressed=true] strong { color:var(--optic) }
 .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px }
-.grid section { background:var(--bg-panel); border-radius:18px; padding:16px clamp(14px,1.6vw,26px) }
+.grid section { background:var(--bg-panel); border-radius:var(--card-radius); padding:16px clamp(14px,1.6vw,26px) }
 .grid h2 { font-size:14px; font-weight:630; margin-bottom:13px }
 .grid h2 svg { color:var(--optic) }
 .grid dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; color:var(--ink-2); overflow-wrap:anywhere }

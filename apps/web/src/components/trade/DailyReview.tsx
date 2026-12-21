@@ -234,7 +234,7 @@ function DailyForm({
     >
       <fieldset disabled={pending} className="min-w-0 space-y-3">
         {(server || book) && (
-          <div role="alert" className="space-y-2 rounded-xl bg-gold/10 p-3">
+          <div role="alert" className="space-y-2 rounded-subtle bg-gold/10 p-3">
             <strong className="text-gold">
               {server ? "另一个窗口已更新当日复盘" : "当日记录有变化，请再核对"}
             </strong>

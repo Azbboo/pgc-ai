@@ -319,7 +319,7 @@ export function UsUnderlyingKlineChart({
         type="button"
         aria-label="还原行情图缩放"
         title="还原行情图缩放"
-        className="absolute left-2 top-1.5 z-10 grid size-7 place-items-center rounded-lg bg-panel/90 text-ink2 shadow-sm transition-opacity hover:text-optic sm:opacity-0 sm:group-hover/chart:opacity-100 sm:focus-visible:opacity-100"
+        className="absolute left-2 top-1.5 z-10 grid size-7 place-items-center rounded-subtle bg-panel/90 text-ink2 shadow-sm transition-opacity hover:text-optic sm:opacity-0 sm:group-hover/chart:opacity-100 sm:focus-visible:opacity-100"
         onClick={() => {
           clearReading();
           chartRef.current?.timeScale().fitContent();

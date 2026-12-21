@@ -48,7 +48,7 @@ export function ReminderAssessment({
   if (!selected && !value) return null;
   if (value && !options.some((o) => o.rule_id === value.rule_id && o.field === value.field)) {
     return (
-      <div className="rounded-xl bg-gold/10 p-3 text-gold" role="alert">
+      <div className="rounded-subtle bg-gold/10 p-3 text-gold" role="alert">
         这条提醒已变动。
         <button className="desk-button" onClick={() => onChange()}>
           清除反馈
@@ -57,7 +57,7 @@ export function ReminderAssessment({
     );
   }
   return (
-    <fieldset className="min-w-0 space-y-2 rounded-xl bg-subtle p-3">
+    <fieldset className="min-w-0 space-y-2 rounded-subtle bg-subtle p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 font-semibold">
           <BellRing size={14} />

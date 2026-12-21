@@ -87,7 +87,7 @@ export function AuctionSectorBoard({
               </button>
             ))}
           </div>
-          <span className="text-[9.5px] text-ink2">0~100分制</span>
+          <span className="text-[11px] text-ink2">0~100分制</span>
         </div>
 
         <button
@@ -147,15 +147,15 @@ export function AuctionSectorBoard({
                       {idx + 1}
                     </span>
                     <span
-                      className={`font-mono-num tabular-nums shrink-0 rounded border px-1 py-0 text-[9.5px] font-bold leading-tight ${meta.badgeCls}`}
+                      className={`font-mono-num tabular-nums shrink-0 rounded border px-1 py-0 text-[11px] font-bold leading-tight ${meta.badgeCls}`}
                     >
                       {meta.grade}
                     </span>
-                    <span className="truncate text-[11.5px] font-semibold text-ink1">
+                    <span className="truncate text-[12px] font-semibold text-ink1">
                       {sec.theme_name}
                     </span>
                   </div>
-                  <span className={`font-mono-num tabular-nums shrink-0 text-[11.5px] font-bold ${meta.textCls}`}>
+                  <span className={`font-mono-num tabular-nums shrink-0 text-[12px] font-bold ${meta.textCls}`}>
                     {score}分
                   </span>
                 </div>
@@ -189,7 +189,7 @@ export function AuctionSectorBoard({
                   sec.is_burst_anomaly ||
                   sec.is_emerging_small ||
                   sec.is_fake_strong) && (
-                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px]">
+                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
                     {prem !== null && (
                       <span
                         className={`font-mono-num tabular-nums rounded px-1 py-0 font-semibold ${

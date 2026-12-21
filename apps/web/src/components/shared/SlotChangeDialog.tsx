@@ -36,7 +36,7 @@ export function SlotChangeDialog({ slots, next, saving, stale, comparison, onCan
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[140] bg-black/55 backdrop-blur-sm" />
-        <Dialog.Content className="glass-surface pgc-pop-in fixed left-1/2 top-1/2 z-[141] max-h-[90dvh] w-[min(390px,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-3xl p-5 text-sm text-ink1 shadow-2xl">
+        <Dialog.Content className="glass-surface pgc-pop-in fixed left-1/2 top-1/2 z-[141] max-h-[90dvh] w-[min(390px,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-card p-5 text-sm text-ink1 shadow-2xl">
           <Dialog.Title className="font-semibold">
             {slots.length > 1 ? "五格已满，选择要替换的计划" : action + "盯盘计划"}
           </Dialog.Title>
@@ -56,7 +56,7 @@ export function SlotChangeDialog({ slots, next, saving, stale, comparison, onCan
                   type="button"
                   aria-pressed={selected}
                   className={
-                    "flex w-full items-center gap-2 rounded-2xl p-3 text-left " +
+                    "flex w-full items-center gap-2 rounded-subtle p-3 text-left " +
                     (selected ? "bg-optic/15 text-optic" : "bg-subtle hover:bg-optic/10")
                   }
                   onClick={() => {
@@ -96,7 +96,7 @@ export function SlotChangeDialog({ slots, next, saving, stale, comparison, onCan
             )}
           </div>
           {stale ? (
-            <p role="alert" className="mb-4 rounded-2xl bg-gold/10 p-3 text-xs leading-5 text-gold">
+            <p role="alert" className="mb-4 rounded-subtle bg-gold/10 p-3 text-xs leading-5 text-gold">
               价位、计划或个人设置已变化，请取消后重新核对。
             </p>
           ) : (
@@ -112,7 +112,7 @@ export function SlotChangeDialog({ slots, next, saving, stale, comparison, onCan
                   )}
                 </p>
                 {compare.warning && (
-                  <label className="flex items-start gap-2 rounded-2xl bg-gold/10 p-3 text-ink1">
+                  <label className="flex items-start gap-2 rounded-subtle bg-gold/10 p-3 text-ink1">
                     <input
                       type="checkbox"
                       checked={accepted}

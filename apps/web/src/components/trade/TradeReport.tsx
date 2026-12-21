@@ -127,7 +127,7 @@ function PeriodicReport({
         {labels[journal.account]} · 截至 {r.through} ·
         仅依据当前账本与最新自评，按成交日期归集。无完整出入金记录，暂不计算收益率。
       </p>
-      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-subtle p-3 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 rounded-subtle bg-subtle p-3 sm:grid-cols-4">
         <div>
           <dt className="text-ink2">已实现盈亏</dt>
           <dd className={"font-mono-num mt-1 text-[16px] " + changeTone(r.realized)}>{amount(r.realized)}</dd>
@@ -156,7 +156,7 @@ function PeriodicReport({
       )}
       {!n && <p className="text-ink2">期间未记录成交。可切换到有记录的日期查看。</p>}
       {!!r.unknownFee && (
-        <p className="rounded-xl bg-gold/10 px-3 py-2 text-gold">
+        <p className="rounded-subtle bg-gold/10 px-3 py-2 text-gold">
           涉及的买卖轮次中有 {r.unknownFee} 笔费用未填，包含以前买入的持仓。相关盈亏按缺失费用为零估算。
         </p>
       )}
@@ -214,7 +214,7 @@ function PeriodicReport({
             <p className="text-ink2">
               按每笔成交保留的版本和保存时间归类。未评价的记录不视为偏离，卖出盈亏不能单独证明某类计划有效。
             </p>
-            <p className="rounded-lg bg-subtle p-3 text-ink2">
+            <p className="rounded-subtle bg-subtle p-3 text-ink2">
               {r.completed < 10
                 ? "本期结束的持仓少于 10 轮，样本有限，只回看具体行为。"
                 : "同一轮买卖可能包含多笔成交，以下按笔计数。"}
@@ -227,7 +227,7 @@ function PeriodicReport({
             </p>
           </section>
           {!!r.changes.length && (
-            <details className="rounded-xl bg-subtle p-3">
+            <details className="rounded-subtle bg-subtle p-3">
               <summary className="cursor-pointer">依据新信息调整的 {r.changes.length} 笔</summary>
               {r.changes.map((f) => (
                 <button key={f.seq} onClick={() => review(f.seq)} className="mt-3 block text-left">
@@ -241,7 +241,7 @@ function PeriodicReport({
             <section className="space-y-2">
               <h3 className="font-semibold">案例与错题</h3>
               {r.cases.map((f) => (
-                <article key={f.seq} className="space-y-1.5 rounded-xl bg-subtle p-3">
+                <article key={f.seq} className="space-y-1.5 rounded-card bg-subtle p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <b>{f.name}</b>
                     <span className="font-mono-num">{f.at.slice(0, 10)}</span>
@@ -268,7 +268,7 @@ function PeriodicReport({
         <section className="space-y-2">
           <h3 className="font-semibold">每日复盘 · {r.daily.length} 天</h3>
           {r.daily.map((d) => (
-            <article key={d.day} className="space-y-1 break-words rounded-xl bg-subtle p-3">
+            <article key={d.day} className="space-y-1 break-words rounded-card bg-subtle p-3">
               <p className="font-mono-num">
                 {d.day}　{d.complete ? "已核对" : "待补记"}　{d.unplanned ? "有计划外决定" : "无计划外决定"}
               </p>

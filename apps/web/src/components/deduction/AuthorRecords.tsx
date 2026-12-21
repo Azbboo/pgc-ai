@@ -27,7 +27,7 @@ export function AuthorRecords({ records }: { records: IntelAuthorScorecardItem[]
       {records.map((sc) => (
         <article
           key={sc.platforms.join() + "|" + sc.author_name}
-          className="space-y-3 rounded-2xl bg-subtle/60 p-3"
+          className="space-y-3 rounded-subtle bg-subtle/60 p-3"
         >
           <header className="flex flex-wrap items-baseline gap-2">
             <b className="max-w-full break-words text-sm">{sc.author_name}</b>

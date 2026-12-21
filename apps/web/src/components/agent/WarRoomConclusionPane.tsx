@@ -66,7 +66,7 @@ export function WarRoomConclusionPane({
       />
     ) : (
       <section className="pgc-surface grid place-items-center p-6 text-xs text-ink2 lg:col-span-7">
-        从列表选择一只股票，查看研判依据。
+        暂无个股研判依据。
       </section>
     );
 
@@ -113,19 +113,19 @@ export function WarRoomConclusionPane({
     <section className="flex min-h-0 min-w-0 flex-col lg:col-span-7">
       <div className="min-h-0 flex-1 space-y-[var(--desk-gap)] lg:overflow-y-auto">
         {/* 1. Hero Header + Conclusion + Action Bar */}
-        <div className="rounded-[var(--desk-round)] border border-hairline bg-panel p-4">
+        <div className="pgc-surface p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`rounded border px-2 py-0.5 text-[11px] font-bold ${gradeCls(effectivePick.grade)}`}
+                  className={`rounded-subtle border px-2 py-0.5 text-[11px] font-bold ${gradeCls(effectivePick.grade)}`}
                 >
                   {gradeTitle(effectivePick.grade)}
                 </span>
                 <button
                   type="button"
                   onClick={() => onInspectStock(effectivePick.symbol, picksQueue)}
-                  title="点击查看K线、筹码与多空情报详情"
+                  title="个股走势、筹码与多空情报"
                   className="text-base font-bold text-ink1 hover:text-optic hover:underline"
                 >
                   {effectivePick.name}
@@ -137,7 +137,7 @@ export function WarRoomConclusionPane({
                 >
                   {shortCode(effectivePick.symbol)}
                 </button>
-                <span className="rounded bg-subtle px-2 py-0.5 text-[11px] text-ink2">
+                <span className="rounded-subtle bg-subtle px-2 py-0.5 text-[11px] text-ink2">
                   {effectivePick.industry || "A股"}
                 </span>
                 <time className="font-mono-num text-xs text-ink2">{effectivePick.trade_date} 入选</time>
@@ -173,7 +173,7 @@ export function WarRoomConclusionPane({
                 <div
                   key={label}
                   className={
-                    "min-w-0 rounded-lg border bg-subtle px-3 py-2 " +
+                    "min-w-0 rounded-subtle border bg-subtle px-3 py-2 " +
                     (label === labels.fatal_counterpoint ? "border-gold" : "border-hairline")
                   }
                 >
@@ -196,7 +196,7 @@ export function WarRoomConclusionPane({
               type="button"
               disabled={actingKey === `${effectivePick.pick_id}:ADD_RESEARCH_POOL`}
               onClick={() => onPickAction(effectivePick, "ADD_RESEARCH_POOL")}
-              className="inline-flex items-center gap-1.5 rounded-[5px] bg-optic px-3 py-1.5 text-xs font-bold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-subtle bg-optic px-3 py-1.5 text-xs font-bold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <FolderPlus className="h-3.5 w-3.5" />
               加入待买预案
@@ -216,7 +216,7 @@ export function WarRoomConclusionPane({
             <button
               type="button"
               onClick={() => onJumpWatchChart(effectivePick.symbol)}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 transition-colors hover:border-optic"
+              className="inline-flex items-center gap-1.5 rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 transition-colors hover:border-optic"
             >
               <ExternalLink className="h-3.5 w-3.5 text-optic" />
               全屏看盘
@@ -234,7 +234,7 @@ export function WarRoomConclusionPane({
         </div>
 
         {/* 2. Price Ruler + Compact Metric Strip + Context Links */}
-        <div className="space-y-3 rounded-[var(--desk-round)] border border-hairline bg-panel p-4">
+        <div className="space-y-3 pgc-surface p-4">
           <PickObservations key={effectivePick.pick_id} pick={effectivePick} verdict={stockVerdict} />
           {complete && price > 0 ? (
             <PriceRulerBar
@@ -257,7 +257,7 @@ export function WarRoomConclusionPane({
           {metrics.length > 0 && (
             <dl
               aria-label="入选指标"
-              className="font-mono-num flex divide-x divide-hairline overflow-x-auto rounded-[var(--subtle-radius)] border border-hairline bg-rail/60 py-1.5 text-xs"
+              className="font-mono-num flex divide-x divide-hairline overflow-x-auto rounded-subtle border border-hairline bg-rail/60 py-1.5 text-xs"
             >
               {metrics.map(({ label, value, tone }) => (
                 <div key={label} className="flex-1 whitespace-nowrap px-2 text-center">
@@ -285,7 +285,7 @@ export function WarRoomConclusionPane({
                     href={`/atlas?track=${encodeURIComponent(effectivePick.atlas_track_key)}${
                       effectivePick.atlas_part_id ? `&part=${encodeURIComponent(effectivePick.atlas_part_id)}` : ""
                     }`}
-                    className="inline-flex items-center gap-1 rounded-[5px] border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
+                    className="inline-flex items-center gap-1 rounded-subtle border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                   >
                     <Compass className="h-3 w-3" />
                     产业全景
@@ -293,7 +293,7 @@ export function WarRoomConclusionPane({
                 )}
                 <Link
                   href="/theme"
-                  className="inline-flex items-center gap-1 rounded-[5px] border border-hairline bg-subtle px-2 py-0.5 font-semibold text-ink1 hover:border-optic"
+                  className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-0.5 font-semibold text-ink1 hover:border-optic"
                 >
                   <ExternalLink className="h-3 w-3" />
                   题材异动
@@ -305,7 +305,7 @@ export function WarRoomConclusionPane({
 
         {/* 3. Side-by-Side Bullish vs Risk Counterpoints */}
         <div className="grid grid-cols-1 gap-[var(--desk-gap)] md:grid-cols-2">
-          <div className="rounded-[var(--desk-round)] border border-hairline bg-panel p-4">
+          <div className="pgc-surface p-4">
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-up">
               <CheckCircle2 className="h-4 w-4" />
               看好理由
@@ -317,7 +317,7 @@ export function WarRoomConclusionPane({
                 {effectivePick.bull_points.map((bp, idx) => (
                   <li key={idx} className="space-y-1">
                     <div className="font-semibold text-ink1">{bp.label}</div>
-                    <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink2">
+                    <div className="mt-0.5 text-[12px] leading-relaxed text-ink2">
                       {formatIntelText(bp.detail)}
                     </div>
                   </li>
@@ -326,7 +326,7 @@ export function WarRoomConclusionPane({
             )}
           </div>
 
-          <div className="rounded-[var(--desk-round)] border border-hairline bg-purpleWarn/10 p-4">
+          <div className="rounded-card border border-hairline bg-purpleWarn/10 p-4">
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-purpleWarn">
               <AlertTriangle className="h-4 w-4" />
               风险提示

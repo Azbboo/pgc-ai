@@ -92,7 +92,7 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[124] bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[125] max-h-[90dvh] w-[min(450px,94vw)] -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-3xl bg-panel p-5 text-xs leading-5 text-ink2 shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[125] max-h-[90dvh] w-[min(450px,94vw)] -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-card bg-panel p-5 text-xs leading-5 text-ink2 shadow-2xl">
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-base font-semibold text-ink1">选股偏好</Dialog.Title>
             <Dialog.Close aria-label="关闭选股偏好" className="desk-button bg-subtle">

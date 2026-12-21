@@ -112,7 +112,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
           <button
             type="button"
             onClick={() => open("us_review")}
-            className="ml-auto rounded-[5px] bg-optic/10 px-2 py-1.5 text-optic hover:bg-optic/20"
+            className="ml-auto rounded-subtle bg-optic/10 px-2 py-1.5 text-optic hover:bg-optic/20"
           >
             组合复盘
           </button>
@@ -123,7 +123,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
             disabled={loading}
             onClick={() => void loadLedger()}
             title="刷新持仓与组合风控敞口"
-            className="rounded border border-hairline bg-subtle p-1 text-ink2 hover:border-optic hover:text-ink1 disabled:opacity-50"
+            className="rounded-subtle border border-hairline bg-subtle p-1 text-ink2 hover:border-optic hover:text-ink1 disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -206,7 +206,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
           <button
             type="button"
             onClick={() => redirectToLogin("登录后可开启个人美股期权模拟账本与持仓复盘")}
-            className="mt-4 rounded-[5px] bg-optic/10 px-4 py-2 text-xs font-semibold text-optic hover:bg-optic/20"
+            className="mt-4 rounded-subtle bg-optic/10 px-4 py-2 text-xs font-semibold text-optic hover:bg-optic/20"
           >
             登录账户
           </button>
@@ -214,11 +214,11 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
       ) : (
         <>
           {/* OPEN / CLOSED Tabs */}
-          <div className="mt-2 flex shrink-0 items-center gap-1 rounded border border-hairline bg-subtle/60 p-0.5 text-[11px]">
+          <div className="mt-2 flex shrink-0 items-center gap-1 rounded-subtle border border-hairline bg-subtle/60 p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setStatusTab("OPEN")}
-              className={`flex-1 rounded py-1 font-semibold transition-colors ${
+              className={`flex-1 rounded-subtle py-1 font-semibold transition-colors ${
                 statusTab === "OPEN" ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
               }`}
             >
@@ -227,7 +227,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
             <button
               type="button"
               onClick={() => setStatusTab("CLOSED")}
-              className={`flex-1 rounded py-1 font-semibold transition-colors ${
+              className={`flex-1 rounded-subtle py-1 font-semibold transition-colors ${
                 statusTab === "CLOSED" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
               }`}
             >
@@ -244,9 +244,9 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
                 ))}
               </div>
             ) : visiblePositions.length === 0 ? (
-              <div className="rounded-[6px] border border-dashed border-hairline py-8 text-center text-[11px] text-ink2">
+              <div className="rounded-subtle border border-dashed border-hairline py-8 text-center text-[11px] text-ink2">
                 {statusTab === "OPEN"
-                  ? "暂无持仓中记录，点击上方「记入模拟账本」即可保存当前策略腿"
+                  ? "暂无持仓中记录"
                   : "暂无已完结复盘记录"}
               </div>
             ) : (
@@ -266,12 +266,12 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
                 return (
                   <div
                     key={pos.position_id}
-                    className="rounded-[6px] border border-hairline bg-subtle/40 px-2.5 py-2 text-[11px]"
+                    className="rounded-subtle border border-hairline bg-subtle/40 px-2.5 py-2 text-[11px]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-subtle px-1.5 py-0.5 text-[10px] font-bold ${
                             pos.side === "BUY" ? "bg-up/15 text-up" : "bg-down/15 text-down"
                           }`}
                         >
@@ -316,7 +316,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
                               setActivePosition(pos);
                               setDialogMode("close");
                             }}
-                            className="rounded-[5px] border border-optic/50 bg-optic/10 px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                            className="rounded-subtle border border-optic/50 bg-optic/10 px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           >
                             {overdue ? "填写结算价" : "平仓"}
                           </button>
@@ -328,7 +328,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
                             setDialogMode("review");
                           }}
                           title="编辑复盘备注"
-                          className="inline-flex items-center gap-0.5 rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink2 hover:border-gold hover:text-gold"
+                          className="inline-flex items-center gap-0.5 rounded-subtle border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink2 hover:border-gold hover:text-gold"
                         >
                           <MessageSquareText className="h-2.5 w-2.5" />
                           复盘
@@ -340,7 +340,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
                             setDialogMode("delete");
                           }}
                           title="删除记录"
-                          className="rounded border border-hairline bg-panel p-0.5 text-ink2 hover:border-up hover:text-up"
+                          className="rounded-subtle border border-hairline bg-panel p-0.5 text-ink2 hover:border-up hover:text-up"
                         >
                           <Trash2 className="h-2.5 w-2.5" />
                         </button>
@@ -362,7 +362,7 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
                       </p>
                     )}
                     {pos.review_note && pos.review_note !== pos.entry_note && (
-                      <div className="mt-1 break-words rounded-[6px] bg-panel/70 px-2 py-1 text-[11px] text-ink2">
+                      <div className="mt-1 break-words rounded-subtle bg-panel/70 px-2 py-1 text-[11px] text-ink2">
                         复盘 · {pos.review_note}
                       </div>
                     )}

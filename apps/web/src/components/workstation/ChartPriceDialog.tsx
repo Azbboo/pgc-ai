@@ -109,7 +109,7 @@ export function ChartPriceDialog({ pick, close, onMarked }: {
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/40" />
-        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] w-[min(370px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-panel p-4 text-xs text-ink1 shadow-2xl">
+        <Dialog.Content className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] w-[min(370px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-card bg-panel p-4 text-xs text-ink1 shadow-2xl">
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-sm font-semibold">
               {name} · {title}

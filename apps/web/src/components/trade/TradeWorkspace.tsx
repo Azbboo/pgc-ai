@@ -342,12 +342,12 @@ export function TradeWorkspace() {
   const params = useSearchParams();
   if (!token || !userId)
     return (
-      <section className="m-auto max-w-sm rounded-[var(--desk-round)] border border-line-strong bg-panel p-8 text-center text-sm">
+      <section className="m-auto max-w-sm rounded-card border border-line-strong bg-panel p-8 text-center text-sm">
         <LockKeyhole className="mx-auto mb-3 text-ink2" size={26} />
         <h1 className="mb-2 font-semibold">我的交易</h1>
         <p className="mb-5 text-xs text-ink2">登录后可管理预案、记成交和复盘。</p>
         <Link
-          className="inline-flex items-center rounded-[5px] bg-optic px-4 py-2 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
+          className="inline-flex items-center rounded-subtle bg-optic px-4 py-2 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
           href="/login?next=/trade"
         >
           登录查看

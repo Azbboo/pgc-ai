@@ -95,7 +95,7 @@ function MultiChartTile({
       <div className="flex shrink-0 items-center justify-between gap-1.5 px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className={`shrink-0 rounded px-1 py-0.5 text-[9.5px] font-bold ${
+            className={`shrink-0 rounded px-1 py-0.5 text-[11px] font-bold ${
               isActive ? "bg-optic/20 text-optic" : "bg-subtle text-ink2"
             }`}
           >
@@ -107,7 +107,7 @@ function MultiChartTile({
           </span>
           {statusBadge && (
             <span
-              className={`hidden rounded border px-1 py-0.5 text-[9px] font-medium xl:inline ${
+              className={`hidden rounded border px-1 py-0.5 text-[11px] font-medium xl:inline ${
                 statusBadge.tone === "live"
                   ? "border-optic/40 bg-optic/10 text-optic"
                   : statusBadge.tone === "warn"

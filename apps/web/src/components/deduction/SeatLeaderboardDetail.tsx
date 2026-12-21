@@ -48,7 +48,7 @@ export function SeatLeaderboardDetail({ selectedKey, days, verifiedOnly, inspect
                   {detail.style_tag}
                 </span>
               </div>
-              <p className="mt-0.5 text-[10.5px] text-ink2">{detail.style_verdict}</p>
+              <p className="mt-0.5 text-[11px] text-ink2">{detail.style_verdict}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <FollowToggleButton
@@ -62,7 +62,7 @@ export function SeatLeaderboardDetail({ selectedKey, days, verifiedOnly, inspect
               <button
                 type="button"
                 onClick={() => openSeatDossier(detail.trader_name)}
-                className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
+                className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold hover:bg-gold/20"
               >
                 弹出完整档案
               </button>
@@ -72,7 +72,7 @@ export function SeatLeaderboardDetail({ selectedKey, days, verifiedOnly, inspect
           {/* Metrics Grid */}
           <div className="font-mono-num grid grid-cols-2 gap-2 sm:grid-cols-5">
             <div className="rounded bg-subtle px-2 py-1.5">
-              <div className="text-[9.5px] text-ink2">次日胜率</div>
+              <div className="text-[11px] text-ink2">次日胜率</div>
               <div className="font-bold text-ink1">
                 {detail.stats.next_win_rate_pct !== null
                   ? fmtPct(detail.stats.next_win_rate_pct, 0, false)
@@ -80,19 +80,19 @@ export function SeatLeaderboardDetail({ selectedKey, days, verifiedOnly, inspect
               </div>
             </div>
             <div className="rounded bg-subtle px-2 py-1.5">
-              <div className="text-[9.5px] text-ink2">次日开盘</div>
+              <div className="text-[11px] text-ink2">次日开盘</div>
               <div className={(detail.stats.next_open_avg_pct ?? 0) >= 0 ? "font-bold text-up" : "font-bold text-down"}>
                 {detail.stats.next_open_avg_pct !== null ? fmtPct(detail.stats.next_open_avg_pct) : "--"}
               </div>
             </div>
             <div className="rounded bg-subtle px-2 py-1.5">
-              <div className="text-[9.5px] text-ink2">次日均收</div>
+              <div className="text-[11px] text-ink2">次日均收</div>
               <div className={(detail.stats.next_close_avg_pct ?? 0) >= 0 ? "font-bold text-up" : "font-bold text-down"}>
                 {detail.stats.next_close_avg_pct !== null ? fmtPct(detail.stats.next_close_avg_pct) : "--"}
               </div>
             </div>
             <div className="rounded bg-subtle px-2 py-1.5">
-              <div className="text-[9.5px] text-ink2">3日均益</div>
+              <div className="text-[11px] text-ink2">3日均益</div>
               <div className={(detail.stats.t3_close_avg_pct ?? 0) >= 0 ? "font-bold text-up" : "font-bold text-down"}>
                 {detail.stats.t3_close_avg_pct != null
                   ? fmtPct(detail.stats.t3_close_avg_pct)
@@ -100,7 +100,7 @@ export function SeatLeaderboardDetail({ selectedKey, days, verifiedOnly, inspect
               </div>
             </div>
             <div className="rounded bg-subtle px-2 py-1.5">
-              <div className="text-[9.5px] text-ink2">大面率</div>
+              <div className="text-[11px] text-ink2">大面率</div>
               <div className="font-bold text-purpleWarn">
                 {detail.stats.noodle_rate_pct != null
                   ? fmtPct(detail.stats.noodle_rate_pct, 0, false)
@@ -131,7 +131,7 @@ export function SeatLeaderboardDetail({ selectedKey, days, verifiedOnly, inspect
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="font-mono-num text-[10px] text-ink2">{tr.trade_date.slice(5)}</span>
                   <span
-                    className={`rounded px-1 py-0.5 text-[9.5px] font-bold ${
+                    className={`rounded px-1 py-0.5 text-[11px] font-bold ${
                       tr.side === "BUY" ? "bg-up/15 text-up" : "bg-down/15 text-down"
                     }`}
                   >
@@ -155,12 +155,12 @@ export function SeatLeaderboardDetail({ selectedKey, days, verifiedOnly, inspect
                     {tr.name}
                     <LineChart className="h-3 w-3 text-optic" />
                   </button>
-                  <span className="rounded bg-subtle px-1 text-[9.5px] text-ink2">{tr.auth_label}</span>
+                  <span className="rounded bg-subtle px-1 text-[11px] text-ink2">{tr.auth_label}</span>
                   <button type="button" className="text-ink2 hover:text-ink1" onClick={() => onSelectStock(tr.symbol)}>
                     看盘
                   </button>
                 </div>
-                <div className="font-mono-num flex items-center gap-2.5 text-[10.5px]">
+                <div className="font-mono-num flex items-center gap-2.5 text-[11px]">
                   <span className={tr.net_wan >= 0 ? "font-bold text-up" : "font-bold text-down"}>
                     {fmtWan(tr.net_wan)}
                   </span>

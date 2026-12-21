@@ -15,7 +15,7 @@ export function BarInspection({ bar, right }: { bar: NormalizedChartBar; right: 
       role="status"
       aria-label="美股图表读数"
       className={
-        "pointer-events-none absolute top-1.5 z-10 w-40 max-w-[65%] rounded-xl bg-panel/95 px-3 py-2 text-[11px] leading-4 text-ink2 shadow-lg backdrop-blur-sm " +
+        "pointer-events-none absolute top-1.5 z-10 w-40 max-w-[65%] rounded-subtle bg-panel/95 px-3 py-2 text-[11px] leading-4 text-ink2 shadow-lg backdrop-blur-sm " +
         (right ? "right-10" : "left-2")
       }
     >

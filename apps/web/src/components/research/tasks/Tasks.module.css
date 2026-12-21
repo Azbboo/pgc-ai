@@ -14,7 +14,7 @@
 }
 .prompt {
   background:var(--bg-subtle);
-  border-radius:17px;
+  border-radius:var(--subtle-radius);
   padding:14px;
   display:grid;
   gap:10px;
@@ -38,7 +38,7 @@
   gap:5px;
   color:var(--optic);
   background:var(--control-selected);
-  border-radius:9px;
+  border-radius:var(--subtle-radius);
   padding:5px 9px;
   min-height:28px;
 }
@@ -54,7 +54,7 @@
   align-items:flex-start;
   text-align:left;
   padding:9px;
-  border-radius:10px;
+  border-radius:var(--subtle-radius);
   gap:8px;
   width:100%;
 }
@@ -63,7 +63,7 @@
 .details {
   padding:11px 14px;
   background:color-mix(in srgb,var(--bg-subtle) 65%,transparent);
-  border-radius:13px;
+  border-radius:var(--subtle-radius);
 }
 .details summary { cursor:pointer; }
 .details summary::marker { color:var(--ink-2); font-size:10px; }
@@ -80,7 +80,7 @@
 .footer > p:first-child { margin-right:auto; }
 .rail {
   background:var(--bg-panel);
-  border-radius:16px;
+  border-radius:var(--subtle-radius);
   padding:12px clamp(14px,2vw,28px);
   margin-top:6px;
 }
@@ -91,11 +91,11 @@
 .reading ol,.reading ul { display:grid;gap:6px; }
 .reading ol>li { margin-left:1.4em;list-style:decimal; }
 .reading ol>li::marker { color:var(--ink-2);font-variant-numeric:tabular-nums; }
-.reading blockquote { background:var(--control-selected);border-radius:5px 18px 18px;padding:13px 15px;line-height:1.8; }
+.reading blockquote { background:var(--control-selected);border-radius:var(--subtle-radius) 18px 18px;padding:13px 15px;line-height:1.8; }
 .reader { display:none; }
 .pair { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px; }
 .track { display:grid;gap:1px; }
-.track > li { display:flex;align-items:center;gap:7px;flex-wrap:wrap;border-radius:8px;padding:6px; }
+.track > li { display:flex;align-items:center;gap:7px;flex-wrap:wrap;border-radius:var(--subtle-radius);padding:6px; }
 .track > li:hover { background:var(--bg-subtle); }
 .quotes { display:grid;grid-template-columns:auto repeat(4,minmax(60px,1fr));text-align:right;overflow:auto;gap:4px 7px;font-size:12px;align-items:center; }
 .quotes > :nth-child(5n + 1) { text-align:left;white-space:nowrap; }
@@ -110,14 +110,14 @@
   .reader {
     display:flex;
     padding:3px;
-    border-radius:12px;
+    border-radius:var(--subtle-radius);
     background:var(--bg-subtle);
   }
   .reader button {
     flex:1;
     padding:8px;
     min-height:40px;
-    border-radius:10px;
+    border-radius:var(--subtle-radius);
     color:var(--ink-2);
   }
   .reader button[aria-pressed=true] {
@@ -183,7 +183,7 @@
   vertical-align:middle;
   background:color-mix(in srgb,var(--optic) 12%,transparent);
   color:var(--optic);
-  border-radius:8px;
+  border-radius:var(--subtle-radius);
   font-size:12px;
   line-height:1.35;
   transition:background-color 140ms ease;
@@ -195,7 +195,7 @@
   margin-block:8px;
   background:var(--bg-panel);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--optic) 18%,transparent);
-  border-radius:14px;
+  border-radius:var(--subtle-radius);
   padding:12px;
   font-size:13px;
   line-height:1.75;
@@ -220,7 +220,7 @@
   gap:5px;
   padding:6px 10px;
   min-height:32px;
-  border-radius:10px;
+  border-radius:var(--subtle-radius);
   background:var(--bg-subtle);
   color:var(--ink-2);
   transition:background-color 140ms ease;
@@ -247,7 +247,7 @@
   color:var(--ink-2);
   min-height:32px;
   padding:4px 10px;
-  border-radius:10px;
+  border-radius:var(--subtle-radius);
 }
 .cross [role=group] button:hover { background:var(--bg-subtle); }
 .cross [role=group] button[aria-pressed=true] { color:var(--optic); background:var(--control-selected); }

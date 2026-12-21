@@ -8,7 +8,7 @@ import { researchNotesApi, type ShareDraft, type ShareScope } from "@/lib/resear
 import { checkTime } from "./notebookModel";
 
 const field =
-  "w-full rounded-lg border border-line-strong bg-panel p-2.5 text-[13px] outline-none focus:border-optic";
+  "w-full rounded-subtle border border-line-strong bg-panel p-2.5 text-[13px] outline-none focus:border-optic";
 const primary = "desk-button !bg-[var(--control-selected)] !text-optic disabled:opacity-50";
 
 export function parseHandles(raw: string): string[] | null {
@@ -50,7 +50,7 @@ export function ShareEditor({
     setPreview(true);
   };
   return (
-    <section className="space-y-3 rounded-xl bg-subtle p-3">
+    <section className="space-y-3 rounded-card bg-subtle p-3">
       <div className="flex items-center justify-between">
         <b>{preview ? "核对分享内容" : "撰写独立摘要"}</b>
         <button className="desk-button" type="button" disabled={busy} onClick={cancel} aria-label="取消分享">
@@ -62,7 +62,7 @@ export function ShareEditor({
           <p className="break-words leading-5 text-ink2">
             分享给 <b className="text-optic">{target}</b>
           </p>
-          <article className="space-y-1 rounded-lg bg-panel p-3">
+          <article className="space-y-1 rounded-card bg-panel p-3">
             <h4 className="break-words text-sm font-semibold">{title.trim()}</h4>
             <p className="whitespace-pre-wrap break-words text-[13px] leading-6">{summary.trim()}</p>
           </article>
@@ -87,7 +87,7 @@ export function ShareEditor({
         </>
       ) : (
         <form className="space-y-3" onSubmit={submit}>
-          <div role="group" aria-label="分享范围" className="flex rounded-lg bg-app p-1">
+          <div role="group" aria-label="分享范围" className="flex rounded-subtle bg-app p-1">
             <button
               className="desk-button flex-1"
               type="button"
@@ -198,7 +198,7 @@ export function MyShares({
       )}
       {query.isSuccess &&
         query.data.items.map((receipt) => (
-          <article data-no-study key={receipt.id} className="space-y-2 rounded-xl bg-app/60 p-3.5">
+          <article data-no-study key={receipt.id} className="space-y-2 rounded-card bg-app/60 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={receipt.revoked_at ? "text-ink2" : "text-optic"}>
                 {receipt.revoked_at ? "已撤回" : "分享中"}

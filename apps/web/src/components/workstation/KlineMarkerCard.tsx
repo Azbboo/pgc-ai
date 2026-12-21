@@ -47,7 +47,7 @@ export function KlineMarkerCard({
       {/* Slim DNA Ribbon anchored cleanly at top-left of chart */}
       <div className={inline
         ? "flex h-9 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-hairline bg-panel px-3 text-[11px] [scrollbar-width:thin]"
-        : "pointer-events-auto absolute left-2.5 top-2 z-20 flex max-w-[calc(100%-86px)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg border border-hairline bg-panel/90 px-2 py-1 text-[10.5px] shadow-md backdrop-blur-sm"}>
+        : "pointer-events-auto absolute left-2.5 top-2 z-20 flex max-w-[calc(100%-86px)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg border border-hairline bg-panel/90 px-2 py-1 text-[11px] shadow-md backdrop-blur-sm"}>
         <span className="flex items-center gap-1 font-bold text-ink1">
           <Dna className="h-3 w-3 text-gold" />
           游资基因
@@ -100,7 +100,7 @@ export function KlineMarkerCard({
                 </span>
               </div>
               <div className="mt-1 font-semibold text-ink1">{selectedMarker.title}</div>
-              <p className="mt-0.5 text-[10.5px] leading-snug text-ink2">{selectedMarker.detail}</p>
+              <p className="mt-0.5 text-[11px] leading-snug text-ink2">{selectedMarker.detail}</p>
             </div>
             <button
               type="button"
@@ -124,12 +124,12 @@ export function KlineMarkerCard({
                 {selectedMarker.seats.map((s, idx) => (
                   <div
                     key={`${s.seat_name}-${s.side}-${idx}`}
-                    className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-subtle/60 px-2 py-1 text-[10.5px]"
+                    className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-subtle/60 px-2 py-1 text-[11px]"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
                         <span
-                          className={`rounded px-1 text-[9px] font-bold ${
+                          className={`rounded px-1 text-[11px] font-bold ${
                             s.side === "BUY" ? "bg-up/15 text-up" : "bg-down/15 text-down"
                           }`}
                         >
@@ -143,7 +143,7 @@ export function KlineMarkerCard({
                           {s.trader_name}
                         </button>
                         <span
-                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 text-[9px] font-semibold ${
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 text-[11px] font-semibold ${
                             s.auth_grade === "HIGH"
                               ? "bg-optic/15 text-optic"
                               : s.auth_grade === "LASA"
@@ -155,7 +155,7 @@ export function KlineMarkerCard({
                           {s.auth_label}
                         </span>
                       </div>
-                      <div className="truncate text-[9.5px] text-ink2">{s.seat_name}</div>
+                      <div className="truncate text-[11px] text-ink2">{s.seat_name}</div>
                     </div>
                     <span
                       className={`font-mono-num shrink-0 font-bold ${

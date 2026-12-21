@@ -43,7 +43,7 @@ export function FindArchive({
 }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      <label className="flex min-w-0 flex-1 basis-36 items-center gap-2 rounded-lg bg-app px-2 text-ink2 focus-within:ring-1 focus-within:ring-optic">
+      <label className="flex min-w-0 flex-1 basis-36 items-center gap-2 rounded-subtle bg-app px-2 text-ink2 focus-within:ring-1 focus-within:ring-optic">
         <Search size={14} className="shrink-0" />
         <input
           type="search"

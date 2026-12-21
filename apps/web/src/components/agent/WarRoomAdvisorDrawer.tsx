@@ -29,7 +29,7 @@ export function WarRoomAdvisorDrawer({
             field.focus();
             field.setSelectionRange(field.value.length, field.value.length);
           }}
-          className="glass-surface pgc-pop-in fixed bottom-3 right-3 top-3 z-50 flex w-[min(540px,calc(100vw-24px))] flex-col overflow-hidden rounded-3xl bg-rail shadow-2xl outline-none max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:pb-[env(safe-area-inset-bottom)]"
+          className="glass-surface pgc-pop-in fixed bottom-3 right-3 top-3 z-50 flex w-[min(540px,calc(100vw-24px))] flex-col overflow-hidden rounded-card bg-rail shadow-2xl outline-none max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:pb-[env(safe-area-inset-bottom)]"
         >
           <div className="flex shrink-0 items-center justify-between bg-panel px-4 pt-3">
             <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">
@@ -38,7 +38,7 @@ export function WarRoomAdvisorDrawer({
             </Dialog.Title>
             <Dialog.Close
               aria-label="关闭参谋抽屉"
-              className="rounded-xl bg-subtle p-2 text-ink2 transition-colors hover:bg-subtle hover:text-ink1"
+              className="rounded-subtle bg-subtle p-2 text-ink2 transition-colors hover:bg-subtle hover:text-ink1"
             >
               <X className="h-4 w-4" />
             </Dialog.Close>

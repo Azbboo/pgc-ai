@@ -48,7 +48,7 @@ export function UsLabSlidersAndMetrics({
             setIvShiftPct(0);
             setDteOffset(0);
           }}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-optic enabled:hover:bg-optic/10 disabled:text-ink2"
+          className="inline-flex h-7 items-center gap-1.5 rounded-subtle px-2 text-optic enabled:hover:bg-optic/10 disabled:text-ink2"
         >
           <RotateCcw size={13} /> 还原假设
         </button>
@@ -117,7 +117,7 @@ export function UsLabSlidersAndMetrics({
         </label>
       </div>
 
-      <div className="grid grid-cols-3 gap-x-3 gap-y-2 rounded-xl bg-rail p-2 text-xs min-[1320px]:grid-cols-6 [&_.font-mono-num]:mt-1 [&_.font-mono-num]:text-[13px] [&_.font-mono-num]:break-words">
+      <div className="grid grid-cols-3 gap-x-3 gap-y-2 rounded-subtle bg-rail p-2 text-xs min-[1320px]:grid-cols-6 [&_.font-mono-num]:mt-1 [&_.font-mono-num]:text-[13px] [&_.font-mono-num]:break-words">
         <div>
           <div className="text-ink2">盈亏平衡点</div>
           <div className="font-mono-num font-bold text-purpleWarn">

@@ -85,7 +85,7 @@ export function AuctionFilters({
             type="button"
             onClick={onClearSector}
             title="点击清除板块筛选"
-            className="flex items-center gap-1 rounded-md border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:border-gold"
+            className="flex items-center gap-1 rounded-md border border-gold/45 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold hover:border-gold"
           >
             <span>{selectedSectorName} · 清除筛选</span>
             <X className="h-3 w-3" />

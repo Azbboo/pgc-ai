@@ -77,7 +77,7 @@ function MarketIntel() {
         ]}
         activeKey={tab}
         onChange={switchTab}
-        className="rounded-t-[var(--desk-round)] border border-hairline bg-panel"
+        className="rounded-t-card border border-hairline bg-panel"
         rightSlot={
           <div className="flex items-center gap-1.5 py-1">
             <button className="desk-button" onClick={() => advisor.setAdvisorOpen(true)}>

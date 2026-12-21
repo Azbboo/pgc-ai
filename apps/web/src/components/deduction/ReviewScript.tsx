@@ -23,15 +23,15 @@ export function ReviewScript({ tradeDate, playScript, onAdd }: {
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
         <div className="border-l-2 border-up/50 bg-up/5 p-2">
-          <div className="text-[10.5px] font-bold text-up">先手 / 持仓应对</div>
+          <div className="text-[11px] font-bold text-up">先手 / 持仓应对</div>
           <p className="mt-0.5 text-[11px] leading-relaxed text-ink1">{playScript.first_hand_plan}</p>
         </div>
         <div className="border-l-2 border-optic/50 bg-optic/5 p-2">
-          <div className="text-[10.5px] font-bold text-optic">后手 / 空仓打法</div>
+          <div className="text-[11px] font-bold text-optic">后手 / 空仓打法</div>
           <p className="mt-0.5 text-[11px] leading-relaxed text-ink1">{playScript.second_hand_plan}</p>
         </div>
         <div className="border-l-2 border-down/50 bg-down/5 p-2">
-          <div className="flex items-center gap-1 text-[10.5px] font-bold text-down">
+          <div className="flex items-center gap-1 text-[11px] font-bold text-down">
             <ShieldAlert className="h-3 w-3" />
             明日避坑红线
           </div>
@@ -41,7 +41,7 @@ export function ReviewScript({ tradeDate, playScript, onAdd }: {
 
       {playScript.anchors.length > 0 && (
         <div className="border-t border-hairline pt-2">
-          <div className="mb-1.5 flex items-center gap-1 text-[10.5px] font-bold text-ink1">
+          <div className="mb-1.5 flex items-center gap-1 text-[11px] font-bold text-ink1">
             <Compass className="h-3 w-3 text-gold" />
             明早 09:25 情绪风向标（看盘锚定 · 不作追高买点）
           </div>
@@ -52,7 +52,7 @@ export function ReviewScript({ tradeDate, playScript, onAdd }: {
                 <div key={anc.symbol} className="border-t border-hairline py-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="shrink-0 rounded bg-gold/15 px-1 py-0.5 text-[9.5px] font-bold text-gold">
+                      <span className="shrink-0 rounded bg-gold/15 px-1 py-0.5 text-[11px] font-bold text-gold">
                         {anc.role}
                       </span>
                       <button
@@ -66,14 +66,14 @@ export function ReviewScript({ tradeDate, playScript, onAdd }: {
                       </button>
                       <span className="font-mono-num text-[10px] text-ink2">{anc.code}</span>
                       {anc.boards > 0 && (
-                        <span className="font-mono-num rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
+                        <span className="font-mono-num rounded bg-up/15 px-1 text-[11px] font-bold text-up">
                           {anc.boards}板
                         </span>
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span
-                        className={`font-mono-num text-[10.5px] font-bold ${
+                        className={`font-mono-num text-[11px] font-bold ${
                           anc.pct_chg > 0 ? "text-up" : anc.pct_chg < 0 ? "text-down" : "text-ink2"
                         }`}
                       >
@@ -82,7 +82,7 @@ export function ReviewScript({ tradeDate, playScript, onAdd }: {
                       <button
                         type="button"
                         onClick={() => onAdd(anc.symbol, anc.name)}
-                        className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                        className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
                           inPlan
                             ? "bg-gold/15 text-gold"
                             : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
@@ -93,7 +93,7 @@ export function ReviewScript({ tradeDate, playScript, onAdd }: {
                       </button>
                     </div>
                   </div>
-                  <p className="mt-1 text-[10.5px] leading-snug text-ink2">{anc.watch_point}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-ink2">{anc.watch_point}</p>
                 </div>
               );
             })}

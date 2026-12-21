@@ -233,14 +233,14 @@ export function AtlasTrackFactoryModal({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[88vh] w-[720px] max-w-[94vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--desk-round)] border border-hairline bg-panel text-xs shadow-2xl outline-none">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[88vh] w-[720px] max-w-[94vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-card border border-hairline bg-panel text-xs shadow-2xl outline-none">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-hairline bg-rail px-4 py-3">
             <Dialog.Title className="flex items-center gap-2 text-sm font-extrabold text-ink1">
               <Sparkles className="h-4 w-4 text-gold" />
               {editingTrack ? `编辑动态图谱 · ${editingTrack.name}` : "AI 动态新题材图谱工厂"}
             </Dialog.Title>
-            <Dialog.Close className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1">
+            <Dialog.Close className="rounded-subtle p-1 text-ink2 hover:bg-subtle hover:text-ink1">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
@@ -249,10 +249,10 @@ export function AtlasTrackFactoryModal({
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {/* Step 1: Prompt Form (hidden when editing existing saved track) */}
             {!editingTrack && (
-              <div className="space-y-2.5 rounded-[var(--desk-round)] border border-hairline bg-app/60 p-3">
+              <div className="space-y-2.5 rounded-card border border-hairline bg-app/60 p-3">
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.2fr_1fr]">
                   <div>
-                    <label className="mb-1 block text-[10.5px] font-bold text-ink2">
+                    <label className="mb-1 block text-[11px] font-bold text-ink2">
                       新概念 / 突发题材名称
                     </label>
                     <input
@@ -260,12 +260,12 @@ export function AtlasTrackFactoryModal({
                       value={conceptInput}
                       onChange={(e) => setConceptInput(e.target.value)}
                       placeholder="例如：深海科技、宠物经济、谷子经济、商业航天回收…"
-                      className="w-full rounded-[var(--subtle-radius)] border border-hairline bg-panel px-3 py-1.5 text-xs text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
+                      className="w-full rounded-subtle border border-hairline bg-panel px-3 py-1.5 text-xs text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10.5px] font-bold text-ink2">图谱视觉引擎</label>
-                    <div className="grid grid-cols-3 gap-1 rounded-[var(--subtle-radius)] border border-hairline bg-panel p-0.5 text-[10.5px]">
+                    <label className="mb-1 block text-[11px] font-bold text-ink2">图谱视觉引擎</label>
+                    <div className="grid grid-cols-3 gap-1 rounded-subtle border border-hairline bg-panel p-0.5 text-[11px]">
                       {(
                         [
                           { id: "auto", label: "智能匹配" },
@@ -277,7 +277,7 @@ export function AtlasTrackFactoryModal({
                           key={opt.id}
                           type="button"
                           onClick={() => setPreferredKind(opt.id)}
-                          className={`rounded-md py-1 font-semibold transition-colors ${
+                          className={`rounded-subtle py-1 font-semibold transition-colors ${
                             preferredKind === opt.id
                               ? "bg-optic/15 text-optic"
                               : "text-ink2 hover:text-ink1"
@@ -291,7 +291,7 @@ export function AtlasTrackFactoryModal({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-bold text-ink2">
+                  <label className="mb-1 block text-[11px] font-bold text-ink2">
                     催化新闻或逻辑摘要（选填，粘贴消息原文拆解更精准）
                   </label>
                   <textarea
@@ -299,20 +299,20 @@ export function AtlasTrackFactoryModal({
                     value={catalystInput}
                     onChange={(e) => setCatalystInput(e.target.value)}
                     placeholder="可选：粘贴最新催化快讯、会议政策要点或你关心的细分方向…"
-                    className="w-full resize-none rounded-[var(--subtle-radius)] border border-hairline bg-panel px-3 py-1.5 text-[11px] text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
+                    className="w-full resize-none rounded-subtle border border-hairline bg-panel px-3 py-1.5 text-[11px] text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
                   />
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1 text-[10.5px] text-ink2">
+                  <span className="flex items-center gap-1 text-[11px] text-ink2">
                     <ShieldCheck className="h-3.5 w-3.5 text-statusSuccess" />
-                    所有标的自动反查 A 股实盘字典，剔除幻觉代码；未配大模型自动走本地量化兜底
+                    自动核对 A 股代码与行情，剔除无效标的
                   </span>
                   <button
                     type="button"
                     disabled={generating}
                     onClick={() => void handleGenerate()}
-                    className="flex shrink-0 items-center gap-1.5 rounded-[5px] border border-gold/60 bg-gold px-3.5 py-1.5 text-[11.5px] font-extrabold text-[var(--gold-ink)] transition-[filter] hover:brightness-105 disabled:opacity-50"
+                    className="flex shrink-0 items-center gap-1.5 rounded-subtle border border-gold/60 bg-gold px-3.5 py-1.5 text-[12px] font-extrabold text-[var(--gold-ink)] transition-[filter] hover:brightness-105 disabled:opacity-50"
                   >
                     {generating ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -327,7 +327,7 @@ export function AtlasTrackFactoryModal({
 
             {/* Verification Banner */}
             {verifyMeta && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--subtle-radius)] border border-statusSuccess/35 bg-statusSuccess/10 px-3 py-2 text-[11px] text-ink1">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-subtle border border-statusSuccess/35 bg-statusSuccess/10 px-3 py-2 text-[11px] text-ink1">
                 <span className="flex items-center gap-1.5 font-semibold">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   由「{verifyMeta.engine}」生成 · 实盘验真 {verifyMeta.verified} 只真实 A 股
@@ -366,14 +366,14 @@ export function AtlasTrackFactoryModal({
                       type="button"
                       disabled={saving}
                       onClick={() => void handleDelete()}
-                      className="rounded-md bg-down px-2.5 py-1 text-[11px] font-bold text-white"
+                      className="rounded-subtle bg-down px-2.5 py-1 text-[11px] font-bold text-white"
                     >
                       确认删除
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="rounded-md border border-hairline px-2 py-1 text-[11px] text-ink2"
+                      className="rounded-subtle border border-hairline px-2 py-1 text-[11px] text-ink2"
                     >
                       取消
                     </button>
@@ -382,7 +382,7 @@ export function AtlasTrackFactoryModal({
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(true)}
-                    className="flex items-center gap-1 rounded-md border border-down/40 bg-down/10 px-2.5 py-1 text-[11px] font-semibold text-down hover:bg-down/20"
+                    className="flex items-center gap-1 rounded-subtle border border-down/40 bg-down/10 px-2.5 py-1 text-[11px] font-semibold text-down hover:bg-down/20"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     删除图谱
@@ -395,7 +395,7 @@ export function AtlasTrackFactoryModal({
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
-                className="rounded-[var(--subtle-radius)] border border-hairline bg-panel px-3 py-1.5 text-[11px] font-semibold text-ink2 hover:text-ink1"
+                className="rounded-subtle border border-hairline bg-panel px-3 py-1.5 text-[11px] font-semibold text-ink2 hover:text-ink1"
               >
                 取消
               </button>
@@ -406,7 +406,7 @@ export function AtlasTrackFactoryModal({
                     type="button"
                     disabled={saving}
                     onClick={() => void handleSave(false)}
-                    className="flex items-center gap-1.5 rounded-[5px] border border-optic/70 bg-optic px-3.5 py-1.5 text-[11.5px] font-extrabold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-subtle border border-optic/70 bg-optic px-3.5 py-1.5 text-[12px] font-extrabold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     保存到「我的自建题材」
@@ -417,7 +417,7 @@ export function AtlasTrackFactoryModal({
                       type="button"
                       disabled={saving}
                       onClick={() => void handleSave(true)}
-                      className="flex items-center gap-1.5 rounded-[5px] border border-gold/70 bg-gold/15 px-3 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
+                      className="flex items-center gap-1.5 rounded-subtle border border-gold/70 bg-gold/15 px-3 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
                     >
                       <UploadCloud className="h-3.5 w-3.5" />
                       升格全站公共

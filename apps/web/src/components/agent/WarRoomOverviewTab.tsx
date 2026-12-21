@@ -143,7 +143,7 @@ export function WarRoomOverviewTab({
   return (
     <div data-pick-overview="" className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
       <div
-        className={`flex shrink-0 items-center justify-between gap-1 rounded-b-[var(--desk-round)] border border-l-[3px] border-t-0 border-hairline bg-rail/70 px-3 py-1.5 text-xs ${direction}`}
+        className={`flex shrink-0 items-center justify-between gap-1 rounded-b-card border border-l-[3px] border-t-0 border-hairline bg-rail/70 px-3 py-1.5 text-xs ${direction}`}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {gate ? (
@@ -171,7 +171,7 @@ export function WarRoomOverviewTab({
               {gate.market_known === false ? (
                 <span className="text-gold">暂不判断仓位</span>
               ) : (
-                <span className="font-mono-num shrink-0 rounded-[5px] border border-hairline bg-panel px-2 py-1 text-[11px] text-ink2">
+                <span className="font-mono-num shrink-0 rounded-subtle border border-hairline bg-panel px-2 py-1 text-[11px] text-ink2">
                   <span className="max-sm:hidden">研究</span>上限{" "}
                   <strong className="text-ink1">{capLabel(gate.position_cap_pct)}</strong> · 单只{" "}
                   {capLabel(gate.single_pos_cap_pct)}
@@ -181,14 +181,14 @@ export function WarRoomOverviewTab({
                 <span className="shrink-0 text-gold">暂停新增</span>
               )}
               <span
-                className="hidden max-w-[360px] truncate text-[11.5px] text-ink2 xl:inline"
+                className="hidden max-w-[360px] truncate text-[12px] text-ink2 xl:inline"
                 title={formatIntelText(gate.arbitration_decision)}
               >
                 {indexLabel(gate.index_regime)}
               </span>
             </>
           ) : (
-            <span className="text-[11.5px] text-ink2">
+            <span className="text-[12px] text-ink2">
               {loading ? "正在读取市场情绪…" : "暂无当日情绪数据"}
             </span>
           )}
@@ -214,7 +214,7 @@ export function WarRoomOverviewTab({
                   type="button"
                   aria-pressed={!activeCatalyst}
                   onClick={() => changeFilters(undefined, setup)}
-                  className={`rounded-[5px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`rounded-subtle border px-2.5 py-1 text-xs font-semibold transition-colors ${
                     !activeCatalyst
                       ? "border-optic/60 bg-optic/15 text-optic"
                       : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -231,7 +231,7 @@ export function WarRoomOverviewTab({
                       type="button"
                       aria-pressed={active}
                       onClick={() => changeFilters(active ? undefined : group, setup)}
-                      className={`max-w-[200px] truncate rounded-[5px] border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      className={`max-w-[200px] truncate rounded-subtle border px-2.5 py-1 text-xs font-medium transition-colors ${
                         active
                           ? "border-gold/60 bg-gold/15 font-semibold text-gold"
                           : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -245,7 +245,7 @@ export function WarRoomOverviewTab({
               </div>
 
               {activeCatalyst && (
-                <div className="flex items-center justify-between gap-2 rounded-[5px] bg-subtle/80 px-2.5 py-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2 rounded-subtle bg-subtle/80 px-2.5 py-1.5 text-[11px]">
                   <span className="min-w-0 truncate text-ink2" title={activeCatalyst.summary}>
                     <strong className="text-ink1">{activeCatalyst.title}</strong>
                     {activeCatalyst.summary ? ` · ${activeCatalyst.summary}` : ""}
@@ -257,7 +257,7 @@ export function WarRoomOverviewTab({
                         `核对 ${activeCatalyst.trade_date} 主线「${activeCatalyst.title}」的关联股票和反证，资料不足请标明。`
                       )
                     }
-                    className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-subtle border border-optic/45 bg-optic/10 px-2 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                   >
                     <MessageSquare className="h-3 w-3" />
                     问参谋

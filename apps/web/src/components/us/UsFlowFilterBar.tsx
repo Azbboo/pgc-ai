@@ -61,7 +61,7 @@ export function UsFlowFilterBar({
   setFlowTag,
 }: UsFlowFilterBarProps) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1.5 [&_input]:h-8">
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-subtle border border-hairline bg-panel px-2.5 py-1.5 [&_input]:h-8">
       <label className="flex items-center gap-1.5 text-ink2">
         <span className="sr-only">标的</span>
         <PrecisionSelect
@@ -110,7 +110,7 @@ export function UsFlowFilterBar({
           onChange={(e) => setMinDteInput(e.target.value)}
           placeholder="最小"
           aria-label="最小剩余天数"
-          className="font-mono-num w-14 rounded-[4px] border border-hairline bg-rail px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num w-14 rounded-subtle border border-hairline bg-rail px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
         <span>-</span>
         <input
@@ -121,7 +121,7 @@ export function UsFlowFilterBar({
           onChange={(e) => setMaxDteInput(e.target.value)}
           placeholder="最大"
           aria-label="最大剩余天数"
-          className="font-mono-num w-14 rounded-[4px] border border-hairline bg-rail px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num w-14 rounded-subtle border border-hairline bg-rail px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
         {[
           { min: "", max: "", label: "不限" },
@@ -136,7 +136,7 @@ export function UsFlowFilterBar({
               setMinDteInput(min);
               setMaxDteInput(max);
             }}
-            className="h-8 rounded-md px-1.5 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:text-optic"
+            className="h-8 rounded-subtle px-1.5 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:text-optic"
           >
             {label === "0DTE" ? <OptionTermTooltip term="0DTE" /> : label}
           </button>
@@ -147,7 +147,7 @@ export function UsFlowFilterBar({
         type="button"
         aria-pressed={volGtOiOnly}
         onClick={() => setVolGtOiOnly((v) => !v)}
-        className={`h-8 rounded-md border px-2 font-semibold transition-colors ${
+        className={`h-8 rounded-subtle border px-2 font-semibold transition-colors ${
           volGtOiOnly
             ? "border-gold/60 bg-gold/15 text-gold"
             : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -163,7 +163,7 @@ export function UsFlowFilterBar({
             type="button"
             aria-pressed={flowTag === tag.id}
             onClick={() => setFlowTag(tag.id)}
-            className={`h-8 rounded-md px-2 font-medium transition-colors ${
+            className={`h-8 rounded-subtle px-2 font-medium transition-colors ${
               flowTag === tag.id
                 ? "bg-optic/15 font-semibold text-optic"
                 : "text-ink2 hover:text-ink1"
@@ -174,7 +174,7 @@ export function UsFlowFilterBar({
         ))}
       </div>
       <button type="button" disabled={!filtered} onClick={reset}
-        className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-optic hover:bg-optic/10 disabled:text-ink2 disabled:opacity-50">
+        className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-subtle px-2 text-optic hover:bg-optic/10 disabled:text-ink2 disabled:opacity-50">
         <RotateCcw size={14} /> 重置
       </button>
     </div>

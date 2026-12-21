@@ -2,7 +2,7 @@
 .log time { font-family:var(--font-mono),"JetBrains Mono",monospace; font-variant-numeric:tabular-nums; }
 .tools,.filters { display:flex; flex-shrink:0; align-items:center; gap:2px; }
 .tools { padding:3px 12px; gap:6px; justify-content:space-between; }
-.tools button { display:flex; min-height:32px; padding:5px 9px; align-items:center; justify-content:center; gap:5px; border-radius:11px; color:var(--ink-2); transition:background-color .14s ease,color .14s ease; }
+.tools button { display:flex; min-height:32px; padding:5px 9px; align-items:center; justify-content:center; gap:5px; border-radius:var(--subtle-radius); color:var(--ink-2); transition:background-color .14s ease,color .14s ease; }
 .filters { flex-shrink:1; overflow:auto; white-space:nowrap; scrollbar-width:none; }
 .filters span { font-size:11px; }
 .tools button[aria-pressed="true"] { color:var(--optic); background:var(--control-selected); font-weight:600; }
@@ -11,13 +11,13 @@
 .hint { padding:clamp(22px,5vh,52px) 16px; text-align:center; color:var(--ink-2); font-size:12px; }
 .day { margin-bottom:14px; }
 .day>time { font-weight:600; font-size:12px; display:inline-block; margin:5px 0 4px 7px; }
-.row { --color:var(--optic); border-radius:15px; transition:background-color .16s; }
+.row { --color:var(--optic); border-radius:var(--subtle-radius); transition:background-color .16s; }
 .row[data-kind="monitor"] { --color:var(--gold); }
 .row[data-kind="thesis"],.row[data-kind="review"] { --color:var(--purple); }
 .row[data-kind="execution"] { --color:var(--ink-1); }
 .row[data-open="true"] { background:var(--bg-subtle); }
 .head { display:flex; align-items:flex-start; gap:11px; padding:10px; width:100%; text-align:left; border-radius:inherit; }
-.icon { flex:none; display:grid; place-items:center; margin-top:2px; width:30px; height:30px; border-radius:11px; color:var(--color); background:color-mix(in srgb,var(--color) 11%,transparent); }
+.icon { flex:none; display:grid; place-items:center; margin-top:2px; width:30px; height:30px; border-radius:var(--subtle-radius); color:var(--color); background:color-mix(in srgb,var(--color) 11%,transparent); }
 .copy { min-width:0; flex:1; }
 .meta { display:flex; flex-wrap:wrap; align-items:baseline; color:var(--ink-2); column-gap:8px; font-size:11px; }
 .meta b { font-size:12px; color:var(--ink-1); font-weight:600; }

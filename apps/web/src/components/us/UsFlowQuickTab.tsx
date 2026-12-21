@@ -68,12 +68,12 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
           ))}
         </div>
       ) : merged.length === 0 ? (
-        <div className="rounded-[6px] border border-dashed border-hairline py-8 text-center text-[11px] text-ink2">
+        <div className="rounded-subtle border border-dashed border-hairline py-8 text-center text-[11px] text-ink2">
           {unavailable ? "暂时无法读取异动行情" : `暂无 ${underlying} 大额异动记录`}
           <button
             type="button"
             onClick={() => void flow.refetch()}
-            className="mx-auto mt-3 block rounded-md px-3 py-1.5 text-optic hover:bg-subtle"
+            className="mx-auto mt-3 block rounded-subtle px-3 py-1.5 text-optic hover:bg-subtle"
           >
             重新载入
           </button>
@@ -89,13 +89,13 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
                   ? "bg-down/15 text-down"
                   : "bg-subtle text-ink1";
             return (
-              <div key={ev.event_id} className="space-y-1 rounded-[6px] bg-rail px-2.5 py-2">
+              <div key={ev.event_id} className="space-y-1 rounded-subtle bg-rail px-2.5 py-2">
                 <time className="font-mono-num text-[11px] text-ink2">
                   {easternStamp(ev.ts) || "事件时间待核"} 美东
                 </time>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${tone}`}>
+                    <span className={`rounded-subtle px-1.5 py-0.5 text-[11px] font-bold ${tone}`}>
                       {ev.option_type === "call" ? "Call" : "Put"} · {ev.strike}
                     </span>
                     <span className="font-mono-num text-[11px] text-ink2">{ev.expiration}</span>
@@ -125,7 +125,7 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
                             strategyName: `${ev.underlying} · ${flowEvidence(ev)} · 异动推演`,
                           });
                       }}
-                      className="inline-flex items-center gap-0.5 rounded-[5px] border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                      className="inline-flex items-center gap-0.5 rounded-subtle border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                     >
                       <Play className="h-2.5 w-2.5" />
                       {block || "沙盘"}

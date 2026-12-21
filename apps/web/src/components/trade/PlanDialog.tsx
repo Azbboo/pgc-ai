@@ -110,7 +110,7 @@ function History({ book, restore }: { book: PlanRecord; restore: (r: PlanRecord)
         </button>
       )}
       {records.map((r) => (
-        <details key={r.revision} className="rounded-xl bg-subtle p-3" open={r.revision === book.revision}>
+        <details key={r.revision} className="rounded-subtle bg-subtle p-3" open={r.revision === book.revision}>
           <summary className="cursor-pointer text-[13px]">
             第 {r.revision} 条　{actions[r.action]}
             {r.restored_from ? "自第 " + r.restored_from + " 条" : ""}
@@ -247,7 +247,7 @@ export function PlanDialog({
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/55" />
       <Dialog.Content
-        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(600px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl bg-panel text-xs leading-5 text-ink1 shadow-2xl"
+        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(600px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card bg-panel text-xs leading-5 text-ink1 shadow-2xl"
         onPointerDownOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => {
           if (commit.isPending) e.preventDefault();
@@ -274,7 +274,7 @@ export function PlanDialog({
                     : "确认前仅为草稿。保存预案不会下单、记账或自动开启提醒。"}
           </Dialog.Description>
           {changeLabel && (
-            <p className="font-mono-num mt-2 rounded-lg bg-gold/10 px-3 py-1.5 text-gold">
+            <p className="font-mono-num mt-2 rounded-subtle bg-gold/10 px-3 py-1.5 text-gold">
               图上调整　{changeLabel}
               {error ? " · " + error : ""}
             </p>
@@ -346,7 +346,7 @@ export function PlanDialog({
                 </p>
               )}
               {sc.conditions.map((condition, i) => (
-                <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-subtle p-3">
+                <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-subtle bg-subtle p-3">
                   <p className="min-w-0 flex-1 basis-44 break-words">{condition}</p>
                   <div className={css.segments}>
                     {(["unknown", "yes", "no"] as const).map((k) => (
@@ -378,7 +378,7 @@ export function PlanDialog({
           ) : preview || intent === "archive" ? (
             <>
               {preview && plan && !book && (
-                <p className="mb-3 rounded-xl bg-optic/10 p-2 text-optic">
+                <p className="mb-3 rounded-subtle bg-optic/10 p-2 text-optic">
                   {shareOrigin
                     ? "与" + plan.source + "共用，修改预案时同步显示。原始价位与提醒保留。"
                     : "将另存为独立预案，原入口不变。"}
@@ -402,7 +402,7 @@ export function PlanDialog({
             <>
               {note && <p className="mb-3 text-ink2">来自 {note.title}，独立保存，不修改原记录。</p>}
               {plan && !book && (
-                <label className="mb-3 flex cursor-pointer gap-2 rounded-xl bg-optic/10 p-2.5">
+                <label className="mb-3 flex cursor-pointer gap-2 rounded-subtle bg-optic/10 p-2.5">
                   <input
                     type="checkbox"
                     className="mt-1 self-start"

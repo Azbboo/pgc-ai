@@ -211,16 +211,16 @@ export function MiniTickerDock({ host }: { host: HTMLDivElement | null }) {
               } ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
             >
               {it.isPlan && (
-                <span className="rounded bg-gold/20 px-1 text-[9px] font-bold text-gold">计</span>
+                <span className="rounded bg-gold/20 px-1 text-[11px] font-bold text-gold">计</span>
               )}
               <span className="font-semibold text-ink1 group-hover:text-optic">{it.name}</span>
               {it.mark.current && <MiniSparkline points={pts} isUp={isUp} />}
               <span className="font-mono-num text-[10px] text-ink2">{it.mark.stamp}</span>
               {it.price !== null && (
-                <span className="font-mono-num text-[10.5px] text-ink2">{fmtPrice(it.price)}</span>
+                <span className="font-mono-num text-[11px] text-ink2">{fmtPrice(it.price)}</span>
               )}
               <span
-                className={`font-mono-num text-[10.5px] font-bold ${!it.pct ? "text-ink2" : isUp ? "text-up" : "text-down"}`}
+                className={`font-mono-num text-[11px] font-bold ${!it.pct ? "text-ink2" : isUp ? "text-up" : "text-down"}`}
               >
                 {fmtPct(it.pct)}
               </span>

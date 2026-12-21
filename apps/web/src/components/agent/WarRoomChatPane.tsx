@@ -172,13 +172,13 @@ export function WarRoomChatPane({
           )}
 
           {focusedSymbol ? (
-            <span className="inline-flex items-center gap-2 rounded-xl bg-optic/10 px-2.5 py-1.5 text-xs font-semibold text-optic">
+            <span className="inline-flex items-center gap-2 rounded-subtle bg-optic/10 px-2.5 py-1.5 text-xs font-semibold text-optic">
               <span className="font-mono-num">{focusLabel}</span>
               <button
                 type="button"
                 onClick={onClearFocusedSymbol}
                 title="取消锁定个股，改为全市场视角"
-                className="rounded p-1 hover:bg-optic/20"
+                className="rounded-subtle p-1 hover:bg-optic/20"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -194,7 +194,7 @@ export function WarRoomChatPane({
               type="button"
               onClick={() => setClear(true)}
               title="清空本地对话"
-              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-ink2 hover:bg-subtle hover:text-ink1"
+              className="inline-flex items-center gap-0.5 rounded-subtle px-1.5 py-0.5 text-[11px] text-ink2 hover:bg-subtle hover:text-ink1"
             >
               <RotateCcw className="h-3 w-3" />
               清空
@@ -255,7 +255,7 @@ export function WarRoomChatPane({
             if (turn.role === "user") {
               return (
                 <div key={turn.id} className="flex justify-end">
-                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-optic/15 px-4 py-3 text-[13px] leading-relaxed text-ink1">
+                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-subtle bg-optic/15 px-4 py-3 text-[13px] leading-relaxed text-ink1">
                     {turn.text}
                   </div>
                 </div>
@@ -267,7 +267,7 @@ export function WarRoomChatPane({
               <div
                 key={turn.id}
                 data-no-study={!usable ? "" : undefined}
-                className="space-y-2 rounded-2xl bg-panel p-3"
+                className="space-y-2 rounded-subtle bg-panel p-3"
               >
                 <AdvisorThinkingBlock
                   state={{ ...turn, toolSteps: turn.toolSteps ?? turn.tools }}
@@ -310,7 +310,7 @@ export function WarRoomChatPane({
                 {!turn.degraded && !turn.isStreaming && !turn.stopped && !turn.interrupted && turn.text && (
                   <div className="flex items-center justify-between pt-1.5 text-[10px] text-ink2">
                     <span
-                      className={`rounded px-1.5 py-0.5 font-medium ${
+                      className={`rounded-subtle px-1.5 py-0.5 font-medium ${
                         answerKind(turn.engineMode) === "model" ? "bg-optic/10 text-optic" : "bg-subtle text-ink2"
                       }`}
                     >
@@ -324,7 +324,7 @@ export function WarRoomChatPane({
                     <button
                       type="button"
                       onClick={() => onCopyText(readable(turn.text))}
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-subtle hover:text-ink1"
+                      className="inline-flex items-center gap-1 rounded-subtle px-1.5 py-0.5 hover:bg-subtle hover:text-ink1"
                     >
                       <Copy className="h-3 w-3" />
                       复制结论

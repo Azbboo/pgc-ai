@@ -20,12 +20,12 @@ export function PostingLine({ item }: { item: Posting }) {
 export function StatementReview({ value, reversing }: { value: Preview; reversing: boolean }) {
   return (
     <div className="space-y-3">
-      <div className="rounded-xl bg-optic/10 p-3">
+      <div className="rounded-subtle bg-optic/10 p-3">
         <p className="mb-1 text-ink2">{reversing ? "本次撤销" : "本次记录"}</p>
         <PostingLine item={value.item} />
       </div>
       <p>按时间重算这只股票截至目前的记录</p>
-      <div className="space-y-1 rounded-xl bg-subtle p-3 leading-6">
+      <div className="space-y-1 rounded-subtle bg-subtle p-3 leading-6">
         <div className="grid grid-cols-[1fr_1.2fr_1.2fr] text-right text-ink2">
           <span />
           <span>原记录</span>

@@ -85,7 +85,7 @@ function FeedPage({
             </div>
           )}
           {data.items.map((item) => (
-            <article data-no-study className="mb-3 space-y-2 rounded-2xl bg-subtle p-4" key={item.id}>
+            <article data-no-study className="mb-3 space-y-2 rounded-card bg-subtle p-4" key={item.id}>
               <div className="flex flex-wrap items-center justify-between gap-2 text-ink2">
                 <span className={item.direct ? "text-optic" : ""}>
                   {item.mine ? "我分享的 · " : ""}

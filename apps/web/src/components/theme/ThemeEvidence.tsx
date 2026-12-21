@@ -34,7 +34,7 @@ export function ThemeHeading({ row }: Pick<EvidenceProps, "row">) {
         <h1 className="text-lg font-semibold leading-tight">{row.sector_name}</h1>
         <b className={`font-mono-num text-lg ${tone(row.avg_pct)}`}>{fmtPct(row.avg_pct)}</b>
         <span
-          className={`rounded border px-1.5 py-0.5 text-[11px] ${themeStageBadgeCls(short ? undefined : row.lifecycle_stage)}`}
+          className={`rounded-subtle border px-1.5 py-0.5 text-[11px] ${themeStageBadgeCls(short ? undefined : row.lifecycle_stage)}`}
         >
           {stageName(row)}
         </span>
@@ -59,7 +59,7 @@ export function ThemeHeading({ row }: Pick<EvidenceProps, "row">) {
         )}
         <button
           type="button"
-          className="inline-flex h-7 items-center gap-0.5 rounded bg-optic/10 px-2 text-optic hover:bg-optic/20"
+          className="inline-flex h-7 items-center gap-0.5 rounded-subtle bg-optic/10 px-2 text-optic hover:bg-optic/20"
           onClick={() => document.getElementById("theme-stocks")?.scrollIntoView({ block: "start" })}
         >
           成分股 {row.member_total ?? row.member_count}
@@ -75,7 +75,7 @@ function StageHistory({ row }: Pick<EvidenceProps, "row">) {
   const series = row.stage_history || [];
   const selected = series.find((d) => d.trade_date === selectedDate) ?? series.at(-1);
   return (
-    <div className="rounded-xl bg-subtle/55 px-2.5 py-2">
+    <div className="rounded-subtle bg-subtle/55 px-2.5 py-2">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">阶段变化</h3>
         {selected && (
@@ -180,14 +180,14 @@ export function ThemeEvidence({
       <StageHistory key={row.sector_code} row={row} />
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">核心阵容</h3>
-        <div className="flex rounded-md bg-subtle p-0.5" role="group" aria-label="核心阵容视角">
+        <div className="flex rounded-subtle bg-subtle p-0.5" role="group" aria-label="核心阵容视角">
           {[false, true].map((trend) => (
             <button
               key={String(trend)}
               type="button"
               aria-pressed={trendView === trend}
               onClick={() => setTrendView(trend)}
-              className="h-7 rounded-lg px-2 text-[11px] text-ink2 aria-pressed:bg-optic/15 aria-pressed:text-optic"
+              className="h-7 rounded-subtle px-2 text-[11px] text-ink2 aria-pressed:bg-optic/15 aria-pressed:text-optic"
             >
               {trend ? "趋势" : "短线"}
             </button>
@@ -302,7 +302,7 @@ export function ThemeCapital({
                     data-stock-name={s.name}
                     type="button"
                     onClick={() => openStock(s.symbol)}
-                    className="rounded bg-subtle px-2 py-1 hover:text-optic"
+                    className="rounded-subtle bg-subtle px-2 py-1 hover:text-optic"
                   >
                     {s.name} <span className={`font-mono-num ${tone(s.net_yi)}`}>{signedFlow(s.net_yi)}</span>{" "}
                     {s.tags[0]}

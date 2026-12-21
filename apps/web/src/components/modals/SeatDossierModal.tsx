@@ -130,7 +130,7 @@ export function SeatDossierModal() {
                 </Dialog.Title>
                 {data && (
                   <span
-                    className={`rounded-md border px-2 py-0.5 text-[10.5px] font-bold ${styleBadgeClass(
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${styleBadgeClass(
                       data.style_tone
                     )}`}
                   >
@@ -196,11 +196,11 @@ export function SeatDossierModal() {
                   <div className="flex items-start gap-2">
                     <Flame className="mt-0.5 h-4 w-4 shrink-0 text-up" />
                     <div className="space-y-1">
-                      <div className="text-[11.5px] font-semibold leading-relaxed text-ink1">
+                      <div className="text-[12px] font-semibold leading-relaxed text-ink1">
                         {data.style_verdict}
                       </div>
                       {data.shared_branch_risk && (
-                        <div className="flex items-center gap-1 text-[10.5px] text-gold">
+                        <div className="flex items-center gap-1 text-[11px] text-gold">
                           <AlertTriangle className="h-3 w-3 shrink-0" />
                           提示：该席位所属营业部存在多路资金/量化混居可能，单笔小额或双边对倒时勿轻信为本人重仓。
                         </div>
@@ -336,7 +336,7 @@ export function SeatDossierModal() {
                         >
                           <div className="min-w-0">
                             <div className="truncate font-bold text-ink1">{pos.stock_name}</div>
-                            <div className="font-mono-num text-[9.5px] text-ink2">
+                            <div className="font-mono-num text-[11px] text-ink2">
                               {pos.last_buy_date.slice(5)} · {pos.status_label}
                             </div>
                           </div>
@@ -363,7 +363,7 @@ export function SeatDossierModal() {
                 {/* Recent Trades with Real Next-Day Follow-Through */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11.5px] font-bold text-ink1">
+                    <span className="text-[12px] font-bold text-ink1">
                       近期真实上榜与次日兑现明细（点标的连翻看图）
                     </span>
                     <span className="font-mono-num text-[10px] text-ink2">
@@ -393,11 +393,11 @@ export function SeatDossierModal() {
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <span className="font-mono-num text-[10.5px] text-ink2">
+                              <span className="font-mono-num text-[11px] text-ink2">
                                 {tr.trade_date.slice(5)}
                               </span>
                               <span
-                                className={`rounded px-1 py-0.5 text-[9.5px] font-bold ${
+                                className={`rounded px-1 py-0.5 text-[11px] font-bold ${
                                   tr.side === "BUY"
                                     ? "bg-up/15 text-up"
                                     : "bg-down/15 text-down"
@@ -418,7 +418,7 @@ export function SeatDossierModal() {
                               </button>
                               <span className="font-mono-num text-[10px] text-ink2">{tr.code}</span>
                               <span
-                                className={`inline-flex items-center gap-0.5 rounded border px-1 py-0.5 text-[9.5px] font-semibold ${authPillClass(
+                                className={`inline-flex items-center gap-0.5 rounded border px-1 py-0.5 text-[11px] font-semibold ${authPillClass(
                                   tr.auth_grade
                                 )}`}
                               >
@@ -436,7 +436,7 @@ export function SeatDossierModal() {
                             </span>
                           </div>
 
-                          <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                          <div className="font-mono-num flex flex-wrap items-center justify-between gap-2 text-[11px]">
                             <span className="truncate font-sans text-[10px] text-ink2">
                               {tr.industry} · {tr.seat_name}
                             </span>
@@ -470,7 +470,7 @@ export function SeatDossierModal() {
                                   </b>
                                 </span>
                               )}
-                              <span className="font-sans rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink2">
+                              <span className="font-sans rounded bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
                                 {tr.next_verdict}
                               </span>
                             </div>

@@ -40,7 +40,7 @@ export function AtlasMetrics({ track, day, onSelect, onEdit }: Props) {
         {track.total_amount_yi != null && <span>成交 <b className="text-ink1">{track.total_amount_yi.toFixed(1)} 亿</b></span>}
       </div>
       {lagging && lag != null && lag > 0 && (
-        <button type="button" className="inline-flex min-h-6 items-center gap-1 rounded-[4px] border border-hairline bg-rail px-2 text-optic hover:bg-optic/20"
+        <button type="button" className="inline-flex min-h-6 items-center gap-1 rounded-subtle border border-hairline bg-rail px-2 text-optic hover:bg-optic/20"
           onClick={() => onSelect(lagging.part_id)}>
           <Radar size={13} />
           {lagging.name} · 5日落后 {lag.toFixed(1)} 个百分点

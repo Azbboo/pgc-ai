@@ -45,17 +45,17 @@
   position: sticky;
   z-index: 4;
   top: 0;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-panel);
 }
 .filters > div { width: fit-content; max-width: 100%; flex-wrap: wrap; }
-.pills { display: flex; gap: 6px; }
+.pills { display: flex; gap: 8px; }
 .pills button {
-  padding: 3px 9px;
+  padding: 4px 8px;
   min-height: 28px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--subtle-radius);
   color: var(--ink-2);
 }
 .pills button:hover { background: var(--bg-subtle); }
@@ -82,26 +82,26 @@
 }
 .body > aside:last-child { container-type: inline-size; }
 @media (max-width: 1023px) {
-  .desk { padding: 0 6px 6px; gap: 6px; }
+  .desk { padding: 0 8px 8px; gap: 8px; }
 }
 .segments {
   display: flex;
-  padding: 2px;
+  padding: 4px;
   background: var(--bg-subtle);
-  gap: 2px;
+  gap: 4px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--subtle-radius);
 }
 .segments button {
   font-size: calc(12px + var(--type-step, 0px));
   min-height: 26px;
-  padding-inline: 10px;
+  padding-inline: 8px;
   color: var(--ink-2);
-  border-radius: 4px;
+  border-radius: var(--subtle-radius);
 }
 .segments button[aria-pressed="true"] {
   background: rgb(var(--book-color, var(--control-rgb)) / .10);
-  color: color-mix(in srgb, rgb(var(--book-color, var(--control-rgb))) var(--control-tone), var(--ink-1));
+  color: color-mix(in srgb, rgb(var(--book-color, var(--control-rgb))) 80%, var(--ink-1));
   font-weight: 600;
   box-shadow: 0 1px 3px #0001;
 }
@@ -110,11 +110,11 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
+  border-radius: var(--subtle-radius);
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   justify-content: center;
 }
 .secondary:is(:hover, [aria-pressed="true"]) {
@@ -141,7 +141,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 6px;
+  gap: 8px;
   color: var(--ink-2);
 }
 .field :is(input, select, textarea) {
@@ -150,9 +150,9 @@
   height: 36px;
   color: var(--ink-1);
   background: var(--bg-rail);
-  border-radius: 7px;
+  border-radius: var(--subtle-radius);
   border: 1px solid var(--line-strong);
-  padding: 6px 9px;
+  padding: 8px;
 }
 .field textarea {
   height: auto;
@@ -177,7 +177,7 @@
   font-variant-numeric: tabular-nums;
 }
 .table :is(th, td) {
-  padding: 10px;
+  padding: 8px;
 }
 .table :is(th, td):first-child {
   text-align: left;
@@ -194,7 +194,7 @@
 }
 .table small {
   display: block;
-  margin-top: 2px;
+  margin-top: 4px;
   color: var(--ink-2);
   font-size: calc(11px + var(--type-step, 0px));
 }
@@ -224,13 +224,13 @@
     padding: 4px;
     flex-wrap: wrap;
   }
-  .bar > [data-size] { flex-basis: 100%; }
-  .bar .tools { flex: 1; gap: 2px; justify-content: space-between; }
-  .tools > button { min-height: 34px; padding-inline: 6px; }
-  .filters { padding-inline: 6px; }
-  .pills button { min-height: 34px; padding-inline: 6px; }
+  .desk .bar > [data-size] { flex: 0 0 100%; height: 38px; }
+  .bar .tools { flex: 1; gap: 4px; justify-content: space-between; }
+  .tools > button { min-height: 34px; padding-inline: 8px; }
+  .filters { padding-inline: 8px; }
+  .pills button { min-height: 34px; padding-inline: 8px; }
   .segments button {
-    padding-inline: 6px;
+    padding-inline: 8px;
   }
   .field :is(input, select, textarea) {
     font-size: max(16px, calc(16px + var(--type-step, 0px)));
@@ -249,26 +249,26 @@
   .table tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-radius: 9px;
-    margin: 5px;
+    border-radius: var(--card-radius);
+    margin: 4px;
     align-items: center;
-    padding: 6px 12px 12px;
+    padding: 8px 12px 12px;
   }
   .table table td {
     border: 0;
-    padding: 6px 4px;
+    padding: 8px 4px;
     white-space: normal;
     overflow-wrap: anywhere;
   }
   .table table td:first-child {
     grid-column:1/-1;
-    padding: 5px 44px 5px 4px;
+    padding: 4px 44px 4px 4px;
   }
   .table td:first-child button {
     display: flex;
     flex-wrap:wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
   .table td:nth-child(2),
   .table td:nth-child(4) {
@@ -301,7 +301,7 @@
     display: block;
     color: var(--ink-2);
     font-size: calc(11px + var(--type-step, 0px));
-    margin-bottom: 2px;
+    margin-bottom: 4px;
   }
   .secondary,
   .segments button {
@@ -309,9 +309,9 @@
   }
 }
 .cycle {
-  border-radius: 10px;
+  border-radius: var(--card-radius);
   background: var(--bg-rail);
-  padding: 0 14px;
+  padding: 0 12px;
 }
 .cycle summary {
   list-style: none;
@@ -319,14 +319,14 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 12px;
-  padding: 14px 0;
+  padding: 12px 0;
   cursor: pointer;
 }
 .cycle summary::-webkit-details-marker { display: none }
 .cycle[open] summary svg { transform: rotate(180deg) }
 .cycle > article {
   position: relative;
-  padding-left: 17px;
+  padding-left: 16px;
 }
 .cycle > article::before {
   content: "";
@@ -341,24 +341,24 @@
 }
 
 @media (max-width: 359px) {
-  .desk { padding-inline: 3px; }
+  .desk { padding-inline: 4px; }
   .tools { gap: 0; }
   .bar .segments button { padding-inline: 4px; }
-  .bar .segments { padding-inline: 2px; }
-  .tools button { min-width: 29px; padding-inline: 5px; }
+  .bar .segments { padding-inline: 4px; }
+  .tools button { min-width: 29px; padding-inline: 4px; }
 }
 
 .composer {
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: clamp(11px, 1.7vh, 16px);
+  gap: 16px;
   padding: 16px;
 }
 .fillDetails { display: flex; flex-direction: column; min-width: 0; flex-shrink: 0; gap: inherit; }
 .fillDetails:disabled :is(input,select,textarea) { cursor: not-allowed; opacity: .54; }
 .composer .field :is(input,select,textarea) {
-  border-radius: 5px;
+  border-radius: var(--subtle-radius);
   background: var(--bg-app);
 }
 :global([data-tone="light"]) .composer .field :is(input,select,textarea) {
@@ -369,7 +369,7 @@
   outline: none;
   box-shadow: 0 0 0 2px rgb(var(--book-color) / 18%);
 }
-.composer .segments { padding: 3px; background: var(--bg-rail); }
+.composer .segments { padding: 4px; background: var(--bg-rail); }
 .composer .segments button { min-height: 30px; border: 1px solid transparent; }
 .composer .segments[data-side="buy"] { --direction: var(--up-rgb); }
 .composer .segments[data-side="sell"] { --direction: var(--down-rgb); }
@@ -378,6 +378,7 @@
   border-color: rgb(var(--direction) / .45);
   background: rgb(var(--direction) / .14);
 }
+.field :is(input,textarea)::placeholder { color: var(--ink-2); }
 .stockField { position: relative; }
 .stockField[data-selected=true] input::placeholder { color: var(--ink-1); font-weight: 550; }
 .stockField svg { position: absolute; right: 10px; bottom: 10px; color: var(--ink-2); pointer-events: none; }
@@ -389,7 +390,7 @@
   max-height: min(220px, 42dvh);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 5px;
+  padding: 4px;
   border-radius: var(--subtle-radius);
   border: 1px solid var(--line-strong);
   background: var(--bg-panel);
@@ -400,8 +401,8 @@
   width: 100%;
   align-items: center;
   justify-content: space-between;
-  padding-inline: 10px;
-  border-radius: 6px;
+  padding-inline: 8px;
+  border-radius: var(--subtle-radius);
   min-height: 35px;
 }
 .results button:hover { background: var(--bg-subtle); }
@@ -412,9 +413,9 @@
   justify-content: space-between;
   gap: 4px;
   min-height: 36px;
-  padding: 7px 11px;
+  padding: 8px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
+  border-radius: var(--subtle-radius);
   background: var(--bg-subtle);
   color: var(--ink-2);
 }
@@ -422,14 +423,14 @@
 .estimate span { flex: none; }
 .composer .primary { min-height: 39px; }
 @media (max-height: 770px) and (min-width: 768px) {
-  .composer { gap: 9px; padding-block: 12px; }
+  .composer { gap: 8px; padding-block: 12px; }
   .composer .field { gap: 4px; }
   .composer .field :is(input,select) { min-height: 33px; height: auto; }
-  .composer .estimate { min-height: 32px; padding-block: 5px; }
+  .composer .estimate { min-height: 32px; padding-block: 4px; }
   .composer .primary { min-height: 35px; }
 }
 @media (max-width: 767px) {
-  .composer { gap: 14px; padding-inline: 14px; }
+  .composer { gap: 12px; padding-inline: 12px; }
   .composer .field input, .composer .field select { height: 40px; }
   .stockField svg { bottom: 12px; }
   .results button, .composer .primary { min-height: 42px; }

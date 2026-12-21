@@ -1,38 +1,38 @@
-.panel { display: grid; gap: 14px; padding: 14px 16px 18px; }
+.panel { display: grid; gap: 12px; padding: 12px 16px 16px; }
 .tools, .date, .figures, .decision, .decision > div {
   display: flex;
   align-items: center;
 }
-.tools, .figures, .decision { flex-wrap: wrap; gap: 6px 10px; }
-.date, .decision > div { background: var(--bg-rail); border-radius: 12px; }
+.tools, .figures, .decision { flex-wrap: wrap; gap: 8px; }
+.date, .decision > div { background: var(--bg-rail); border-radius: var(--subtle-radius); }
 .tools [aria-haspopup="listbox"] { width: 94px; }
 .date:focus-within { box-shadow: inset 0 0 0 1px var(--optic), 0 0 0 2px rgb(var(--control-rgb) / 16%); }
 .date input:focus-visible { outline: none; box-shadow: none; }
-.date input { appearance: none; background: transparent; padding-inline: 3px; max-width: 147px; min-width: 0; }
-.date button { display:grid; place-items:center; height:34px; width:32px; color:var(--ink-2); border-radius:12px; }
+.date input { appearance: none; background: transparent; padding-inline: 4px; max-width: 147px; min-width: 0; }
+.date button { display:grid; place-items:center; height:34px; width:32px; color:var(--ink-2); border-radius:var(--subtle-radius); }
 .date button:disabled { opacity:.4; }
 .date button:enabled:hover { background:var(--control-selected); color:var(--optic); }
-.context, .versions article { border-radius: 16px; background:var(--bg-subtle); padding:10px 14px; }
+.context, .versions article { border-radius: var(--subtle-radius); background:var(--bg-subtle); padding:8px 12px; }
 .context { display:grid; gap:4px; line-height:1.6; }
 .figures { color:var(--ink-2); }
 .figures strong, .figures b { color:var(--ink-1); }
-.notes { display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.notes { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .notes textarea { min-height:64px; }
 .decision { justify-content: space-between; }
-.decision > div { padding:3px; gap:2px; }
-.decision button { min-width:86px; height:31px; border-radius:9px; color:var(--ink-2); transition: background-color .14s,color .14s; }
+.decision > div { padding:4px; gap:4px; }
+.decision button { min-width:86px; height:31px; border-radius:var(--subtle-radius); color:var(--ink-2); transition: background-color .14s,color .14s; }
 .decision button:hover { color:var(--ink-1); }
 .decision button[aria-pressed="true"] { color:var(--optic); background:var(--control-selected); font-weight:600; }
-.versions summary { cursor:pointer; color:var(--optic); padding-block:6px; }
-.versions article { margin-top:6px; }
+.versions summary { cursor:pointer; color:var(--optic); padding-block:8px; }
+.versions article { margin-top:8px; }
 @container (max-width:520px) {
   .panel { padding-inline:12px; }
   .notes { grid-template-columns: minmax(0,1fr); }
-  .tools { gap:5px; }
+  .tools { gap:4px; }
   .tools [aria-haspopup="listbox"] { width:86px; }
   .decision button { min-width:72px; min-height:36px; }
   .date button, .tools [aria-haspopup="listbox"] { min-height:36px; }
-  .context { padding-inline:11px; }
+  .context { padding-inline:12px; }
 }
 @container (max-width:306px) {
   .decision > div { width:100%; }

@@ -24,7 +24,7 @@ export function MinuteStrip({
   const index = stamps.indexOf(cursor);
   if (index < 0) return null;
   const style =
-    "grid size-8 shrink-0 place-items-center rounded-xl text-ink2 hover:bg-subtle disabled:opacity-35";
+    "grid size-8 shrink-0 place-items-center rounded-subtle text-ink2 hover:bg-subtle disabled:opacity-35";
   return (
     <div
       className="flex min-w-0 flex-1 items-center gap-1"
@@ -161,7 +161,7 @@ export function MinuteMatrix({ rows, stamps, cursor, onMove, open }: Props) {
                         title={desc}
                         aria-label={desc}
                         onClick={() => open(time, row.code)}
-                        className="font-mono-num h-8 w-full rounded-lg px-1 hover:ring-1 hover:ring-inset hover:ring-optic"
+                        className="font-mono-num h-8 w-full rounded-subtle px-1 hover:ring-1 hover:ring-inset hover:ring-optic"
                         style={{
                           background:
                             "color-mix(in srgb, " +
@@ -197,7 +197,7 @@ export function MinuteShifts({ rows, stamps, open, onMove }: Props) {
         {shifts.map(({ time, gained, lost }) => (
           <div
             key={time}
-            className="grid grid-cols-[46px_1fr_1fr] items-center gap-1 rounded-xl bg-subtle/60 p-1 text-[11px] sm:grid-cols-[76px_1fr_1fr]"
+            className="grid grid-cols-[46px_1fr_1fr] items-center gap-1 rounded-subtle bg-subtle/60 p-1 text-[11px] sm:grid-cols-[76px_1fr_1fr]"
           >
             <button className="font-mono-num min-h-8 text-optic" onClick={() => onMove(time)} type="button">
               {time}
@@ -206,7 +206,7 @@ export function MinuteShifts({ rows, stamps, open, onMove }: Props) {
               <button
                 key={m.code}
                 type="button"
-                className="flex flex-wrap items-center justify-between gap-1 rounded-xl px-2 py-1 text-left hover:bg-panel"
+                className="flex flex-wrap items-center justify-between gap-1 rounded-subtle px-2 py-1 text-left hover:bg-panel"
                 onClick={() => open(time, m.code)}
               >
                 <b className="inline-flex items-center gap-1">

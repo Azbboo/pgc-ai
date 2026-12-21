@@ -54,7 +54,7 @@ function fromNote(n: ResearchNote): ResearchNoteDraft {
 
 export function EventSource({ item, onRemove }: { item: ResearchEvent; onRemove?: () => void }) {
   return (
-    <div className="rounded-lg bg-subtle p-2 text-xs leading-5">
+    <div className="rounded-subtle bg-subtle p-2 text-xs leading-5">
       <p className="flex flex-wrap items-center gap-x-2 text-ink2">
         {item.kind} · {item.source} <time className="font-mono-num">{checkTime(item.first_seen)}</time>
         {onRemove && (
@@ -100,7 +100,7 @@ function Compare({
       </p>
       {keys.map((k) =>
         old[k] === next[k] ? null : (
-          <section className="rounded-lg bg-app/70 p-3" key={k}>
+          <section className="rounded-card bg-app/70 p-3" key={k}>
             <b>{fields[k]}</b>
             <p className="mt-1 whitespace-pre-wrap break-words text-ink2">原　{old[k] || "未填"}</p>
             <p className="mt-1 whitespace-pre-wrap break-words">新　{next[k] || "清空"}</p>
@@ -205,7 +205,7 @@ function MoreSources({ symbol, sources, add }: { symbol: string; sources: Resear
                 <button
                   key={e.id}
                   type="button"
-                  className="rounded-lg bg-subtle p-2 text-left disabled:opacity-50"
+                  className="rounded-subtle bg-subtle p-2 text-left disabled:opacity-50"
                   disabled={sources.length >= 12}
                   onClick={() => add(e)}
                 >
@@ -274,7 +274,7 @@ function Versions({ note, close }: { note: ResearchNote; close: () => void }) {
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50" />
       <Dialog.Content
-        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(680px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl bg-panel text-xs leading-5 text-ink1 shadow-2xl"
+        className="pgc-pop-in fixed left-1/2 top-1/2 z-[121] flex max-h-[94dvh] w-[min(680px,96vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-card bg-panel text-xs leading-5 text-ink1 shadow-2xl"
         onInteractOutside={(e) => {
           if (mode !== "history" || save.isPending) e.preventDefault();
         }}
@@ -327,7 +327,7 @@ function Versions({ note, close }: { note: ResearchNote; close: () => void }) {
                       </button>
                     )}
                   </div>
-                  <div className="rounded-xl bg-subtle p-3">
+                  <div className="rounded-subtle bg-subtle p-3">
                     <p className="mb-1 flex flex-wrap gap-x-3 text-ink2">
                       <b className="text-optic">{labels[item.state]}</b>第 {item.revision} 版{" "}
                       <time className="font-mono-num">{checkTime(item.recorded_at)}</time>
@@ -463,7 +463,7 @@ function Versions({ note, close }: { note: ResearchNote; close: () => void }) {
               <p className="break-words">修订原因　{compose.reason}</p>
               <Compare old={fromNote(note)} next={draft} mark={note.state ?? "new"} after={compose.state} />
               <SourceChanges previous={note.sources ?? []} current={sources} />
-              <p className="rounded-lg bg-subtle p-3 text-ink2">原文和核验记录完整保留。既有交易预案和已分享的摘要保持原样。</p>
+              <p className="rounded-subtle bg-subtle p-3 text-ink2">原文和核验记录完整保留。既有交易预案和已分享的摘要保持原样。</p>
               {save.isError && !stale && (
                 <p role="alert" className="text-gold">
                   未能保存，请检查内容后重试。

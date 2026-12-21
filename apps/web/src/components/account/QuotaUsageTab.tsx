@@ -1,9 +1,10 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
 import { ResearchStatement } from "./ResearchStatement";
 import { RuleRetention } from "./RuleRetention";
 import type { ApiAccountMembershipResponse } from "@pgc-ai/api-contract";
-import { Gauge, Info, Loader2, Sparkles } from "lucide-react";
+import { Gauge, Loader2, Sparkles } from "lucide-react";
 
 const QUOTA_LABELS: Record<string, string> = {
   ai_calls_per_hour: "每小时 AI 算力点",
@@ -85,7 +86,7 @@ export function QuotaUsageTab({
   return (
     <div className="space-y-4">
       {isBypass && (
-        <div className="flex items-center gap-2 rounded-lg border border-optic/40 bg-optic/10 px-4 py-2.5 text-xs text-optic">
+        <div className="flex items-center gap-2 rounded-subtle border border-optic/40 bg-optic/10 px-4 py-2.5 text-xs text-optic">
           <Sparkles className="h-4 w-4 shrink-0" />
           <span>管理员不受套餐额度限制。</span>
         </div>
@@ -99,6 +100,10 @@ export function QuotaUsageTab({
           <div className="flex items-center gap-2">
             <Gauge className="h-4 w-4 text-optic" />
             <h3 className="text-sm font-bold text-ink1">个人工具用量</h3>
+            <InfoTip
+              label="额度与续费说明"
+              content="研究额度用完后，智能分析暂停。看盘、记账、价格提醒、个人笔记、已保存的报告和数据导出仍可用。会员到期后保留自选、账本和提醒记录。可调整盯盘顺序，预览续费后运行的规则。"
+            />
           </div>
           <span className="text-[11px] text-ink2">
             盯盘名额按市场分别计算。
@@ -151,7 +156,7 @@ export function QuotaUsageTab({
               return (
                 <div
                   key={`${qk}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-subtle px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-subtle border border-hairline bg-subtle px-3 py-2 text-xs"
                 >
                   <div>
                     <span className="font-semibold text-ink1">{QUOTA_LABELS[qk] || qk}</span>
@@ -167,17 +172,6 @@ export function QuotaUsageTab({
           </div>
         </section>
       )}
-
-      <section className="panel-card p-4">
-        <div className="flex items-start gap-2.5 text-xs text-ink2">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-optic" />
-          <div className="space-y-1 leading-relaxed">
-            <div className="font-semibold text-ink1">额度用完后还能做什么</div>
-            <p>研究额度用完时，依赖平台模型的分析会暂停。看盘、记账、价格提醒、个人笔记、已保存的报告与数据导出仍可使用。</p>
-            <p>会员到期后自选、账本和提醒记录全部保留。可在上方调整盯盘顺序，预览接续套餐的运行清单。</p>
-          </div>
-        </div>
-      </section>
     </div>
   );
 }

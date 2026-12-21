@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
+import { InfoTip } from "@/components/shared/InfoTip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { afterJournalCheck } from "@/components/alerts/checkJournal";
@@ -39,7 +41,7 @@ function Limits({ journal }: { journal: Journal }) {
   });
 
   return (
-    <section className="space-y-2 rounded-xl bg-subtle p-3">
+    <section className="space-y-2 rounded-subtle bg-subtle p-3">
       <header className="flex flex-wrap items-center gap-1">
         <b className="mr-auto">个人纪律 · 全部真实组合</b>
         <button className="desk-button !text-optic" onClick={() => inbox("alerts")}>
@@ -133,13 +135,19 @@ export function HoldingOverlap({ journal, watch }: { journal: Journal; watch: (s
         <>
           <section className="space-y-2 leading-5">
             <div className="flex flex-wrap justify-between gap-2">
-              <h3 className="font-semibold">共同题材</h3>
+              <h3 className="flex items-center gap-1 font-semibold">
+                共同题材
+                <InfoTip
+                  label="共同题材成本占比"
+                  content="按各题材所涉股票的成本合计，占全部持仓成本的比例。同一股票可涉及多个题材，各项不能相加。"
+                />
+              </h3>
               <span className="font-mono-num text-ink2">
                 {data.as_of ?? "日期待核"}　成本覆盖 {data.coverage == null ? "—" : data.coverage + "%"}
               </span>
             </div>
             {data.overlaps.map((item) => (
-              <div key={item.name} className="rounded-xl bg-subtle p-3">
+              <div key={item.name} className="rounded-subtle bg-subtle p-3">
                 <div className="flex items-center justify-between">
                   <b>{item.name}</b>
                   <span className="font-mono-num">{item.cost_pct == null ? "—" : item.cost_pct + "%"}</span>
@@ -155,17 +163,20 @@ export function HoldingOverlap({ journal, watch }: { journal: Journal; watch: (s
             {!!data.unmatched.length && (
               <div className="flex flex-wrap gap-x-2 text-ink2">未覆盖　{stocks(data.unmatched)}</div>
             )}
-            <p className="text-ink2">
-              按各题材所涉股票的成本合计，占全部持仓成本的比例。同一股票可涉及多个题材，各项不能相加。
-            </p>
           </section>
           <section className="space-y-2 leading-5">
             <div className="flex flex-wrap items-center justify-between">
-              <h3 className="font-semibold">相关公开信息 · 近七天</h3>
+              <h3 className="flex items-center gap-1 font-semibold">
+                相关公开信息 · 近七天
+                <InfoTip
+                  label="公开信息核对说明"
+                  content="仅列有发布及收录时间的公开信息，最多展示二十条。请结合原文核对关联，并留意未收录的持仓事件。"
+                />
+              </h3>
               <time className="font-mono-num text-ink2">{localTime(data.through)}</time>
             </div>
             {data.events.map((e, i) => (
-              <article key={i} className="space-y-1 rounded-xl bg-subtle p-3">
+              <article key={i} className="space-y-1 rounded-subtle bg-subtle p-3">
                 <p className="break-words">
                   {e.url ? (
                     <a target="_blank" rel="noreferrer" className="hover:text-optic" href={e.url}>
@@ -184,11 +195,7 @@ export function HoldingOverlap({ journal, watch }: { journal: Journal; watch: (s
                 {stocks(e.symbols)}
               </article>
             ))}
-            <p className="text-ink2">
-              {data.events.length
-                ? "仅列有发布及收录时间的公开信息，最多展示二十条。请结合原文核对关联。"
-                : "暂无可核实的匹配记录，仍需留意未收录的持仓事件。"}
-            </p>
+            {!data.events.length && <EmptyState title="暂无可核实的匹配记录" />}
           </section>
         </>
       )}

@@ -1,3 +1,4 @@
+import { auctionDisplayText } from "@/lib/displayText";
 import { fmtPct } from "@/lib/formatters";
 import type {
   AuctionCandidateItem,
@@ -49,17 +50,7 @@ const tailBadges = {
 
 export const TAIL_BLOCK_NOTE = "已拦截核心抢筹与S级";
 
-// Discard internal codes in snapshot text without hiding market terms such as ETF.
-const internalTokens = new Set([
-  "severe_dump", "mild_fade", "tail_surge", "steady", "nan", "undefined", "infinity",
-  "duckdb", "redis", "meoz", "api", "json", "object",
-]);
-
-export function auctionDisplayText(value?: string): string {
-  if (typeof value !== "string") return "";
-  const tokens = value.toLowerCase().match(/[a-z_]+/g);
-  return tokens?.some((token) => internalTokens.has(token)) ? "" : value.trim();
-}
+export { auctionDisplayText };
 
 export function displayStockName(item: { name?: string | null; code?: string | null; symbol: string }): string {
   return item.name?.trim() || item.code?.trim() || item.symbol;

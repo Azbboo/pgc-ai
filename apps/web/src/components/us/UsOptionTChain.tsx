@@ -220,7 +220,7 @@ export function UsOptionTChain({
     ));
   };
   return (
-    <div className="flex min-h-[260px] flex-[1_0_auto] flex-col overflow-hidden rounded-md border border-hairline bg-panel">
+    <div className="flex min-h-[260px] flex-[1_0_auto] flex-col overflow-hidden rounded-card border border-hairline bg-panel">
       {manual && chain && manual.underlying === symbol && manual.expiration === chain.expiration && (
         <UsManualAssumptions
           contract={manual}
@@ -230,7 +230,7 @@ export function UsOptionTChain({
       )}
       <ChainFilters {...{ expirations, chain, loading }} />
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-hairline bg-rail/50 px-2 py-1 text-xs">
-        <div role="group" aria-label="期权方向" className="flex items-center divide-x divide-hairline overflow-hidden rounded-[4px] border border-hairline bg-panel">
+        <div role="group" aria-label="期权方向" className="flex items-center divide-x divide-hairline overflow-hidden rounded-subtle border border-hairline bg-panel">
           {(["call", "both", "put"] as const).map((mode) => (
             <button
               key={mode}
@@ -261,7 +261,7 @@ export function UsOptionTChain({
               type="button"
               onClick={() => locate(null)}
               aria-label={"取消定位行权价 " + located}
-              className="font-mono-num h-7 rounded-md bg-optic/15 px-2 text-optic"
+              className="font-mono-num h-7 rounded-subtle bg-optic/15 px-2 text-optic"
             >
               {extended && "临时展开 · "}
               {located} ×
@@ -270,7 +270,7 @@ export function UsOptionTChain({
           {filled && (
             <button
               type="button"
-              className="inline-flex h-8 items-center gap-1 rounded-md px-1 text-ink2 hover:text-optic disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded-subtle px-1 text-ink2 hover:text-optic disabled:opacity-50"
               disabled={!(spotPrice > 0)}
               onClick={() => {
                 reveal();
@@ -336,7 +336,7 @@ export function UsOptionTChain({
             <button
               type="button"
               onClick={() => setActiveView("us_lab")}
-              className="mt-2 inline-flex h-8 items-center gap-2 rounded-md bg-optic/10 px-3 font-semibold text-optic hover:bg-optic/20"
+              className="mt-2 inline-flex h-8 items-center gap-2 rounded-subtle bg-optic/10 px-3 font-semibold text-optic hover:bg-optic/20"
             >
               进入策略沙盘 <ArrowRight size={14} />
             </button>
@@ -371,7 +371,7 @@ export function UsOptionTChain({
                   >
                     {row.strike}
                     {row.isAtm && (
-                      <span className="ml-1 rounded bg-gold px-1 text-[9px] text-[var(--gold-ink)]">ATM</span>
+                      <span className="ml-1 rounded-subtle bg-gold px-1 text-[11px] text-[var(--gold-ink)]">ATM</span>
                     )}
                   </td>
                   {side === "call" ? renderCells(row.call, "call") : renderCells(row.put, "put")}
