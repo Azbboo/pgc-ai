@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -108,8 +109,23 @@ def _latest_at(versions, day: date, end: datetime):
     return latest, by_title
 
 
-def _summary(row: Row) -> str:
-    return (row["summary"] or "").strip()[:1000]
+def _norm_text(raw: Any) -> str:
+    return re.sub(r"\s+", " ", str(raw or "")).strip()
+
+
+def _same_body(public_row: Row, local_row: Row) -> bool:
+    pub = _norm_text(public_row.get("summary"))
+    raw = str(local_row.get("summary") or "")
+    loc = _norm_text(raw)
+    # Intraday sync truncates at 1000 characters before whitespace normalization.
+    return pub == loc or (len(raw) >= 1000 and bool(loc) and pub.startswith(loc))
+
+
+def _supersedes_local(current: Row, row: Row, release: datetime) -> bool:
+    # A reused headline alone cannot link an older event to a fresh local report.
+    return current["released_at"] >= release - timedelta(minutes=5) and (
+        not current["materiality_passed"] or not _same_body(current, row)
+    )
 
 
 def _local_clock(row: Row):
@@ -152,23 +168,15 @@ def available_news(db: DuckDBClient, dates: list[str]) -> dict[str, list[Row]]:
             by_title[title].add(title_hashes[title])
             if news_id.startswith("ag_") and news_id[3:] in owners:
                 by_title[title].add(owners[news_id[3:]][1])
-        seen = {
-            title
-            for title, keys in by_title.items()
-            if any(key in latest and not latest[key]["materiality_passed"] for key in keys)
-        }
+        window_start = end - timedelta(hours=72)
+        seen = set()
         output[td] = []
         for row in candidates:
             if row["title"] in seen:
                 continue
             news_id = row["news_id"]
-            if not news_id.startswith("ag_"):
-                # The first public version can already be a correction to a local-only story.
-                if any(
-                    key in latest and _summary(latest[key]) != _summary(row)
-                    for key in by_title[row["title"]]
-                ):
-                    continue
+            local = not news_id.startswith("ag_")
+            if local:
                 release, seen_at = _local_clock(row)
             elif news_id[3:] in owners:
                 item_id, key = owners[news_id[3:]]
@@ -181,7 +189,14 @@ def available_news(db: DuckDBClient, dates: list[str]) -> dict[str, list[Row]]:
                 release, seen_at = legacy.get(news_id[3:], (None, None))
                 if seen_at and row["created_at"]:
                     seen_at = max(seen_at, row["created_at"])
-            if release and seen_at and end - timedelta(hours=72) < release <= seen_at <= end:
-                output[td].append({**row, "released_at": release, "first_seen": seen_at})
-                seen.add(row["title"])
+            if not (release and seen_at and window_start < release <= seen_at <= end):
+                continue
+            if local and any(
+                _supersedes_local(latest[key], row, release)
+                for key in by_title[row["title"]]
+                if key in latest
+            ):
+                continue
+            output[td].append({**row, "released_at": release, "first_seen": seen_at})
+            seen.add(row["title"])
     return output

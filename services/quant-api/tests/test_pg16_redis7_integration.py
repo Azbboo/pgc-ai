@@ -2,6 +2,7 @@
 
 import os
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -34,6 +35,7 @@ from app.infra.oltp_store import (
 from app.infra.redis_client import RedisRuntime
 from app.infra.redis_keys import llm_day_quota_key, llm_hour_quota_key
 from app.storage.duckdb_client import DuckDBClient
+from tests.test_sector_catalyst_edges import EDGE_CASES, assert_catalyst_edge
 
 BASE = "0011_dual_engine_track"
 HEAD = "0037_global_barrage"
@@ -448,7 +450,10 @@ def news_writer(db, tmp_path):
     olap = DuckDBClient(tmp_path / "writer.duckdb", DEFAULT_SCHEMA_PATH)
     writer = DualLayerStorageClient(olap, PostgresOLTPStore(db.oltp.database_url))
     try:
+        assert db.read_only and not writer.read_only
+        before = sha256(db.db_path.read_bytes()).digest()
         yield writer
+        assert sha256(db.db_path.read_bytes()).digest() == before
     finally:
         writer.close()
 
@@ -472,22 +477,18 @@ def test_pg_reader_first_correction_recovered_by_worker(db, news_writer, monkeyp
 
 
 async def test_pg_low_score_withdrawal_before_reconfirmation(db, news_writer, monkeypatch):
-    from hashlib import sha256
-
     from tests.test_news_version_reconciliation import assert_withdrawn_order
 
-    assert db.read_only and not news_writer.read_only
-    before = sha256(db.db_path.read_bytes()).digest()
     await assert_withdrawn_order(news_writer, db, monkeypatch)
-    assert sha256(db.db_path.read_bytes()).digest() == before
 
 
 @pytest.mark.parametrize("mode", ["flip", "high", "local", "internal", "local_low", "match"])
 async def test_pg_standalone_intraday_copy(db, news_writer, monkeypatch, mode):
-    from hashlib import sha256
-
     from tests.test_news_version_reconciliation import assert_intraday_copy
 
-    before = sha256(db.db_path.read_bytes()).digest()
     await assert_intraday_copy(news_writer, db, monkeypatch, mode)
-    assert sha256(db.db_path.read_bytes()).digest() == before
+
+
+@pytest.mark.parametrize("mode", EDGE_CASES)
+async def test_pg_sector_catalyst_edges(db, news_writer, monkeypatch, mode):
+    await assert_catalyst_edge(news_writer, db, monkeypatch, mode)
