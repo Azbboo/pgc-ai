@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from app.config import DEFAULT_SCHEMA_PATH, Settings
+from app.connectors.research_sources.base import RawIntelRecord
 from app.domains.cross_market.subtheme_pulse import catalyst_counts
 from app.domains.market import sessions
 from app.domains.monitor.overnight import overnight
@@ -174,6 +175,8 @@ def assert_worker_recovery(writer, reader, monkeypatch):
     assert save(reader, corrected, "08:25") == 1
     assert not reader.fetch_scalar("SELECT count(*) FROM intel_catalyst_news")
     assert writer.fetch_scalar("SELECT count(*) FROM intel_catalyst_news") == 1
+    monkeypatch.setattr(sessions, "now_cn", lambda: at("08:25"))
+    assert not available_news(writer, [DAY])[DAY]  # The stronger correction is not bridged yet.
     for when in ("09:40", "09:50"):
         repeat = article(summary=corrected.summary)
         repeat.themes = ["AI算力与光模块"]  # Recomputed tags must not displace the archived correction.
@@ -229,3 +232,120 @@ async def test_search_rechecks_cutoff_after_feed(db, monkeypatch, finished, expe
         db, trade_date=DAY, cutoff_cn=at("08:45"), query="网安", include_web_search=True
     )
     assert search.await_count == expected
+
+
+async def assert_withdrawn_order(writer, reader, monkeypatch):
+    title = "公司回应市场传闻"
+    order = "光模块订单落地"
+    withdrawn = "更正，取消前述订单"
+    confirmed = "再次确认服务器重大合同中标，业绩预亏修正为业绩预增"
+    now = at("08:10")
+    monkeypatch.setattr(sessions, "now_cn", lambda: now)
+    monkeypatch.setattr(collector, "_collect_internal_l1", lambda *a, **kw: [])
+
+    async def receive(db, clock, summary, score):
+        nonlocal now
+        now = at(clock)
+        story = RawIntelRecord(
+            "",
+            DAY,
+            "PUBLIC_FEED",
+            "同花顺快讯",
+            "FLASH",
+            title,
+            summary,
+            symbols=[SYMBOL],
+            published_at=utc("08:00"),
+            release_utc=utc("08:00"),
+        )
+        monkeypatch.setattr(collector, "collect_public_feeds", lambda day: ([story], {}))
+        (result,), _ = await collector.collect_multilayer_intel(db, trade_date=DAY, cutoff_cn=at("15:00"))
+        assert result.importance_score == score and result.materiality_passed == (score >= 55)
+        return result.item_id
+
+    def check(clock, expected):
+        nonlocal now
+        now = at(clock)
+        rows = available_news(writer, [DAY])[DAY]
+        assert [r["summary"] for r in rows] == ([expected] if expected else [])
+        assert len(_load_sector_catalysts(writer, "算力", "", DAY)) == int(bool(expected))
+        assert catalyst_counts(writer, DAY, now)["SUB:AI_COMPUTE"] == int(bool(expected))
+
+    first = await receive(writer, "08:10", order, 81)
+    second = await receive(reader, "08:25", withdrawn, 28)
+    check("08:24:59", order)
+    check("08:25", None)
+    for clock in ("09:40", "09:50"):
+        assert await receive(writer, clock, withdrawn, 28) == second
+        check(clock, None)
+    check("15:00", None)
+    assert writer.fetch_scalar("SELECT count(*) FROM intel_catalyst_news") == 1
+
+    # A same-title local copy, even one imported out of order, cannot restore the withdrawn story.
+    writer.execute(
+        """INSERT INTO intel_catalyst_news(news_id,trade_date,title,summary,pub_time,
+                  symbols_json,themes_json,created_at) VALUES ('copy',?,?,?,'08:00','[]','["算力"]',?)""",
+        [DAY, title, order, utc("08:15")],
+    )
+    check("08:30", None)
+    third = await receive(writer, "11:00", confirmed, 85)
+    assert len({first, second, third}) == 3
+    assert writer.fetchall_tuples(
+        """SELECT i.item_id,i.importance_score,i.created_at,t.first_seen
+           FROM intel_raw_items i JOIN intel_release_times t USING(item_id,content_hash)
+           WHERE i.title=? ORDER BY t.first_seen""",
+        [title],
+    ) == [
+        (first, 81, utc("08:10"), utc("08:10")),
+        (second, 28, utc("08:25"), utc("08:25")),
+        (third, 85, utc("11:00"), utc("11:00")),
+    ]
+    assert writer.fetchall_tuples(
+        "SELECT summary FROM intel_catalyst_news WHERE LEFT(news_id,3)='ag_' ORDER BY created_at"
+    ) == [(order,), (confirmed,)]
+    for clock, expected in [
+        ("08:24:59", order),
+        ("08:30", None),
+        ("10:59:59", None),
+        ("11:00", confirmed),
+        ("11:10", confirmed),
+        ("15:00", confirmed),
+    ]:
+        check(clock, expected)
+
+
+async def test_low_score_withdrawal_before_reconfirmation(db, monkeypatch):
+    await assert_withdrawn_order(db, db, monkeypatch)
+
+
+@pytest.mark.parametrize("missing_table", [False, True])
+def test_legacy_bridge_uses_its_own_release_clock(db, monkeypatch, missing_table):
+    if missing_table:
+        db.execute("DROP TABLE intel_raw_items")  # Isolated in-memory DuckDB only.
+    db.execute(
+        """INSERT INTO intel_catalyst_news(news_id,trade_date,title,symbols_json,themes_json,created_at)
+           VALUES ('ag_old',?,'旧闻','[]','[]',?)""",
+        [DAY, utc("08:10")],
+    )
+    db.execute("INSERT INTO intel_release_times VALUES ('previous','old',?,?)", [utc("08:00"), utc("08:20")])
+    with db.oltp_transaction():
+        monkeypatch.setattr(sessions, "now_cn", lambda: at("08:19"))
+        assert not available_news(db, [DAY])[DAY]
+        monkeypatch.setattr(sessions, "now_cn", lambda: at("08:20"))
+        assert [r["title"] for r in available_news(db, [DAY])[DAY]] == ["旧闻"]
+
+
+def test_retraction_respects_each_trade_day_and_both_observation_clocks(db, monkeypatch):
+    original = article(summary="光模块订单落地")
+    correction = article(summary="取消前述订单")
+    correction.materiality_passed = False
+    assert save(db, original, "08:10") == save(db, correction, "08:25") == 1
+    db.execute("UPDATE intel_raw_items SET created_at=? WHERE item_id=?", [utc("08:35"), correction.item_id])
+    monkeypatch.setattr(sessions, "now_cn", lambda: at("08:30"))
+    assert available_news(db, [DAY])[DAY][0]["summary"] == original.summary
+    monkeypatch.setattr(sessions, "now_cn", lambda: at("08:35"))
+    assert not available_news(db, [DAY])[DAY]
+    db.execute("UPDATE intel_raw_items SET trade_date='2026-12-18' WHERE item_id=?", [correction.item_id])
+    monkeypatch.setattr(sessions, "now_cn", lambda: at("15:00").replace(day=18))
+    days = available_news(db, [DAY, "2026-12-18"])
+    assert days[DAY][0]["summary"] == original.summary and not days["2026-12-18"]

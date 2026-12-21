@@ -469,3 +469,14 @@ def test_pg_reader_first_correction_recovered_by_worker(db, news_writer, monkeyp
     from tests.test_news_version_reconciliation import assert_worker_recovery
 
     assert_worker_recovery(news_writer, db, monkeypatch)
+
+
+async def test_pg_low_score_withdrawal_before_reconfirmation(db, news_writer, monkeypatch):
+    from hashlib import sha256
+
+    from tests.test_news_version_reconciliation import assert_withdrawn_order
+
+    assert db.read_only and not news_writer.read_only
+    before = sha256(db.db_path.read_bytes()).digest()
+    await assert_withdrawn_order(news_writer, db, monkeypatch)
+    assert sha256(db.db_path.read_bytes()).digest() == before
