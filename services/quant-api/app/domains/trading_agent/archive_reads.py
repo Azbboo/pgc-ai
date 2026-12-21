@@ -55,6 +55,16 @@ def _safe_json_list(raw: Any) -> list[Any]:
     return []
 
 
+_VISIBLE_FEED_SOURCE = """
+        FROM intel_raw_items i LEFT JOIN intel_release_times t
+          ON i.item_id=t.item_id AND i.content_hash=t.content_hash
+        WHERE i.market='CN_A' AND i.trade_date<=? AND i.category<>'CLIP'
+          AND i.source_tier IN ('PUBLIC_FEED','WEB_SEARCH','INTERNAL')
+          AND i.published_at<=? AND i.created_at<=?
+          AND (t.released_at IS NULL OR (t.released_at<=t.first_seen AND t.first_seen<=?))
+"""
+
+
 def query_intel_raw_feed(
     db: DuckDBClient,
     *,
@@ -79,12 +89,16 @@ def query_intel_raw_feed(
         local = now.replace(tzinfo=UTC).astimezone(sessions.CN)
         upper = min(upper, local.date())
     filters: list[str] = []
-    params: list[Any] = [upper, now, now, now]
+    visible_at = [upper, now, now, now]
+    params: list[Any] = [*visible_at]
     if evidence_ids is not None:
         if not evidence_ids:
             return []
         filters.append("i.item_id IN (" + ",".join("?" for _ in evidence_ids) + ")")
         params.extend(evidence_ids)
+    else:
+        # Search the current version only. An evidence link can still name a specific earlier one.
+        filters.append("i.version_rank = 1")
     cat_up = (category or "ALL").strip().upper()
     tk_clean = (track_key or "").strip().lower()
     q_low = (q or "").strip().lower()
@@ -99,9 +113,7 @@ def query_intel_raw_feed(
             "strpos(LOWER(concat_ws(' ', i.title, i.summary, i.source_name, i.symbols_json, i.themes_json)), ?) > 0"
         )
         params.append(q_low)
-    where = "".join(" AND " + f for f in filters)
-    # Evidence links must resolve their precise version. The general stream shows only the latest.
-    versions = "" if evidence_ids is not None else "WHERE version_rank=1"
+    where = " AND ".join(filters)
     rows = db.fetchall_dicts(
         f"""
         SELECT * FROM (
@@ -110,14 +122,8 @@ def query_intel_raw_feed(
                i.atlas_tracks_json,i.importance_score,i.materiality_passed,i.published_at,
                row_number() OVER (PARTITION BY i.content_hash
                  ORDER BY coalesce(t.first_seen,i.created_at) DESC,i.created_at DESC,i.item_id DESC) AS version_rank
-        FROM intel_raw_items i LEFT JOIN intel_release_times t
-          ON i.item_id=t.item_id AND i.content_hash=t.content_hash
-        WHERE i.market='CN_A' AND i.trade_date<=? AND i.category<>'CLIP'
-          AND i.source_tier IN ('PUBLIC_FEED','WEB_SEARCH','INTERNAL')
-          AND i.published_at<=? AND i.created_at<=?
-          AND (t.released_at IS NULL OR (t.released_at<=t.first_seen AND t.first_seen<=?))
-          {where}
-        ) history {versions}
+        {_VISIBLE_FEED_SOURCE}
+        ) i WHERE {where}
         ORDER BY trade_date DESC, importance_score DESC, published_at DESC
         LIMIT 120
         """,
@@ -133,15 +139,31 @@ def query_intel_raw_feed(
             """
             SELECT news_id AS item_id, trade_date, TRY_CAST(pub_time AS TIME) AS clock, source AS source_name,
                    title, summary, symbols_json, themes_json
-            FROM intel_catalyst_news
-            WHERE trade_date<=? AND created_at<=? AND LEFT(news_id, 3)<>'ag_'
-              AND (trade_date<? OR TRY_CAST(pub_time AS TIME)<=? OR COALESCE(pub_time, '')='')
+            FROM (
+                SELECT *, row_number() OVER (
+                    PARTITION BY title ORDER BY created_at DESC, news_id DESC
+                ) AS version_rank
+                FROM intel_catalyst_news
+                WHERE trade_date<=? AND created_at<=? AND LEFT(news_id, 3)<>'ag_'
+                  AND (trade_date<? OR TRY_CAST(pub_time AS TIME)<=? OR COALESCE(pub_time, '')='')
+            ) local_news
+            WHERE version_rank=1
               AND contains(LOWER(concat_ws(' ', title, summary, source, symbols_json, themes_json)), ?)
             ORDER BY trade_date DESC, created_at DESC
             LIMIT 120
             """,
             [upper, now, local.date(), local.time(), q_low],
         )
+        if news:
+            # Legacy local copies may lack the ag_ prefix. The two stores cannot be joined.
+            titles = [n["title"] for n in news]
+            bind = ",".join("?" for _ in titles)
+            covered = db.fetchall_tuples(
+                f"SELECT DISTINCT i.title {_VISIBLE_FEED_SOURCE} AND i.title IN ({bind})",
+                [*visible_at, *titles],
+            )
+            archived_titles = {title for (title,) in covered}
+            news = [n for n in news if n["title"] not in archived_titles]
         rows.extend(news)
         for row in news:
             rank, passed, _ = evaluate_materiality(

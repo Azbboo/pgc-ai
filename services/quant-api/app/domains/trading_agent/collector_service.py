@@ -17,7 +17,7 @@ from app.connectors.research_sources.public_feeds import collect_public_feeds
 from app.connectors.research_sources.web_search import search_web_intel
 from app.domains.cross_market.subtheme_catalog import match_codes
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
-from app.domains.intel.public_versions import new_versions
+from app.domains.intel.public_versions import VersionBatch, bridge_versions, new_versions
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.archive_reads import (
@@ -204,27 +204,26 @@ def _persist_raw_items_and_bridge(
     if not records or not persist_public:
         return 0
 
-    with db.oltp_transaction() as tx:
-        fresh = new_versions(tx, records)
-        if not fresh:
-            return 0
-        _write_versions(tx, fresh, observed_by_collector)
-    # The analytical bridge is outside the transactional store.
-    if not getattr(db, "read_only", False):
-        _bridge_public(db, fresh)
-    return len(fresh)
-
-
-def _write_versions(db, records, observed_by_collector):
     now = datetime.now(UTC).replace(tzinfo=None)
-    raw_rows = []
     for rec in records:
         if not observed_by_collector or rec.observed_utc is None:
             rec.observed_utc = now
+    with db.oltp_transaction() as tx:
+        batch = new_versions(tx, records)
+        _write_versions(tx, batch)
+    # API readers may have committed a version without a writable analytical snapshot.
+    if not getattr(db, "read_only", False):
+        _bridge_public(db, records)
+    return len(batch.fresh)
+
+
+def _write_versions(db, batch: VersionBatch):
+    raw_rows = []
+    for rec in batch.fresh:
         try:
             td_obj = date.fromisoformat(rec.trade_date[:10])
         except ValueError:
-            td_obj = now.date()
+            td_obj = rec.observed_utc.date()
 
         raw_rows.append(
             (
@@ -262,58 +261,59 @@ def _write_versions(db, records, observed_by_collector):
             raw_rows,
         )
 
-    releases = [
-        (rec.item_id, rec.content_hash[:64], rec.release_utc, rec.observed_utc)
-        for rec in records
-        if rec.source_tier == "PUBLIC_FEED"
-        and rec.category != "CLIP"
-        and rec.release_utc is not None
-        and rec.release_utc <= rec.observed_utc
-    ]
-    if releases:
+    if batch.releases:
         db.executemany(
             """INSERT INTO intel_release_times (item_id,content_hash,released_at,first_seen)
                VALUES (?,?,?,?) ON CONFLICT(item_id,content_hash) DO NOTHING""",
-            releases,
+            batch.releases,
         )
 
 
 def _bridge_public(db, records):
+    versions = {
+        "ag_" + (r["item_id"][4:] if r["item_id"].startswith("raw_") else r["content_hash"][:24]): r
+        for r in bridge_versions(db, records)
+    }
+    if not versions:
+        return
+    bind = ",".join("?" for _ in versions)
+    existing = dict(
+        db.fetchall_tuples(
+            f"SELECT news_id, pub_time FROM intel_catalyst_news WHERE news_id IN ({bind})", list(versions)
+        )
+    )
     bridge_rows = []
-    for rec in records:
-        now = rec.observed_utc
-        try:
-            td_obj = date.fromisoformat(rec.trade_date[:10])
-        except ValueError:
+    repairs = []
+    for news_id, row in versions.items():
+        release = row["released_at"]
+        clock = ""
+        if release and row["first_seen"] and release <= row["first_seen"]:
+            clock = release.replace(tzinfo=UTC).astimezone(sessions.CN).strftime("%H:%M")
+        if news_id in existing:
+            if clock and not existing[news_id]:
+                repairs.append((clock, news_id))
             continue
-        # Bridge high-signal L2/L3 items into `intel_catalyst_news` so `/theme` & `StockIntelTab` light up
-        if rec.source_tier in ("PUBLIC_FEED", "WEB_SEARCH") and rec.materiality_passed:
-            sentiment_tag = (
-                "利空排雷"
-                if "减持" in rec.title or "立案" in rec.title or "亏损" in rec.title
-                else "主线催化"
+        title = row["title"]
+        sentiment = "利空排雷" if any(word in title for word in ("减持", "立案", "亏损")) else "主线催化"
+        bridge_rows.append(
+            (
+                news_id,
+                row["trade_date"],
+                clock,
+                row["source_name"],
+                title,
+                (row["summary"] or "")[:1000],
+                row["symbols_json"],
+                row["themes_json"],
+                sentiment,
+                row["created_at"],
             )
-            bridge_rows.append(
-                (
-                    f"ag_{rec.item_id[4:]}"
-                    if rec.item_id.startswith("raw_")
-                    else f"ag_{rec.content_hash[:24]}",
-                    td_obj,
-                    (
-                        rec.release_utc.replace(tzinfo=UTC).astimezone(sessions.CN).strftime("%H:%M")
-                        if rec.release_utc and rec.release_utc <= now
-                        else ""
-                    ),
-                    rec.source_name[:32],
-                    rec.title[:250],
-                    rec.summary[:1000],
-                    json.dumps(rec.symbols, ensure_ascii=False),
-                    json.dumps(rec.themes, ensure_ascii=False),
-                    sentiment_tag,
-                    now,
-                )
-            )
-
+        )
+    if repairs:
+        db.executemany(
+            "UPDATE intel_catalyst_news SET pub_time=? WHERE news_id=? AND coalesce(pub_time,'')=''",
+            repairs,
+        )
     if bridge_rows:
         db.executemany(
             """
@@ -396,7 +396,13 @@ async def collect_multilayer_intel(
         stats["sources_used"].extend(l2_stats.get("sources_ok") or [])
 
     # Layer 3: Pluggable Bocha/Tavily search (only when query present & not offline_only)
-    if include_web_search and query.strip() and not offline_only and not replay:
+    if (
+        include_web_search
+        and query.strip()
+        and not offline_only
+        and not replay
+        and (cutoff_cn is None or sessions.now_cn() <= cutoff_cn)
+    ):
         l3, l3_stats = await search_web_intel(query.strip(), trade_date=td_iso, db=db, settings=settings)
         l3 = accept_live(l3)
         collected.extend(l3)

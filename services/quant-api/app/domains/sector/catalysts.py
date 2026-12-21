@@ -38,7 +38,14 @@ def available_news(db: DuckDBClient, dates: list[str]) -> dict[str, list[dict[st
     ends = {td: min(now,datetime.combine(date.fromisoformat(td), time(7))) for td in dates}  # 15:00 Shanghai in UTC
     output: dict[str, list[dict[str, Any]]] = {td: [] for td in dates}
     seen = {td: set() for td in dates}
-    for row in sorted(rows, key=lambda r: r["created_at"] or datetime.min, reverse=True):
+
+    def version_order(row):
+        created = row["created_at"] or datetime.min
+        key = row["news_id"]
+        first_seen = stamps.get(key[3:], (None, None))[1] if key.startswith("ag_") else None
+        return created, first_seen or created, key
+
+    for row in sorted(rows, key=version_order, reverse=True):
         if row["news_id"].startswith("ag_"):
             release, seen_at = stamps.get(row["news_id"][3:], (None, None))
             if seen_at is not None and row["created_at"]:

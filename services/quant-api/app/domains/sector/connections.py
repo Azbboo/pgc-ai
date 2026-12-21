@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
+from app.domains.intel.public_versions import VISIBLE_PUBLIC_SQL
 from app.domains.monitor.preferences import stamp
 from app.domains.review.panoramic.diffusion_taxonomy import match_chain_tier
 from app.domains.sector.archive import read_universe
@@ -43,12 +44,8 @@ def verified_news(db: DuckDBClient, row: Row, target: date) -> list[Row]:
     end = datetime.combine(target, time(15), ZoneInfo("Asia/Shanghai")).astimezone(UTC).replace(tzinfo=None)
     try:
         rows = db.fetchall_dicts(
-            """SELECT i.title,i.source_name,i.url,i.themes_json,i.symbols_json,t.released_at,t.first_seen
-               FROM intel_raw_items i JOIN intel_release_times t
-               ON t.item_id=i.item_id AND t.content_hash=i.content_hash
-               WHERE market='CN_A' AND i.source_tier='PUBLIC_FEED' AND trade_date<=? AND t.released_at BETWEEN ? AND ?
-                 AND t.first_seen>=t.released_at AND t.first_seen<=?
-               ORDER BY t.released_at DESC,i.item_id LIMIT 600""", [target, end - timedelta(days=3), end, end],
+            VISIBLE_PUBLIC_SQL + " ORDER BY released_at DESC, item_id LIMIT 600",
+            [target, end - timedelta(days=3), end, end],
         )
     except Exception:
         # Older read-only snapshots have no release ledger.

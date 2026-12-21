@@ -441,3 +441,31 @@ def test_public_news_corrections_keep_the_original_clock(db, monkeypatch):
     from tests.test_public_news_versions import assert_public_versions
 
     assert_public_versions(db, monkeypatch)
+
+
+@pytest.fixture
+def news_writer(db, tmp_path):
+    olap = DuckDBClient(tmp_path / "writer.duckdb", DEFAULT_SCHEMA_PATH)
+    writer = DualLayerStorageClient(olap, PostgresOLTPStore(db.oltp.database_url))
+    try:
+        yield writer
+    finally:
+        writer.close()
+
+
+def test_pg_corrected_feed_and_sector_links(news_writer, monkeypatch):
+    from tests.test_news_version_reconciliation import assert_corrected_search
+
+    assert_corrected_search(news_writer, monkeypatch)
+
+
+def test_pg_first_trusted_clock_seen_by_reader(db, news_writer, monkeypatch):
+    from tests.test_news_version_reconciliation import assert_clock_repair
+
+    assert_clock_repair(news_writer, monkeypatch, first_reader=db)
+
+
+def test_pg_reader_first_correction_recovered_by_worker(db, news_writer, monkeypatch):
+    from tests.test_news_version_reconciliation import assert_worker_recovery
+
+    assert_worker_recovery(news_writer, db, monkeypatch)

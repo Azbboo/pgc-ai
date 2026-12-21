@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 from fastapi import HTTPException
 
+from app.connectors.research_sources.base import compute_content_hash
 from app.domains.sector.audit import audit
 from app.domains.sector.connections import lookup
 from app.domains.sector.history_service import get_mainlines_compare_payload
@@ -32,13 +33,18 @@ def market():
             ("late", "[]", '["300308.SZ"]', "06:00", "07:01", ""),
             ("future", "[]", '["300308.SZ"]', "07:01", "07:03", ""),
         ]:
+            # These are separate headlines. Each body existed when its own clock was observed.
+            fingerprint = compute_content_hash(key)
+            published, created = f"{DAY} {at}:00", f"{DAY} {seen}:00"
             db.execute(
                 """INSERT INTO intel_raw_items
-                   (item_id,trade_date,title,content_hash,url,themes_json,symbols_json)
-                   VALUES(?,?,?,'version',?,?,?)""", [key, DAY, key, link, themes, names],
+                   (item_id,trade_date,title,content_hash,url,themes_json,symbols_json,published_at,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                [key, DAY, key, fingerprint, link, themes, names, published, created],
             )
-            db.execute("INSERT INTO intel_release_times VALUES(?,'version',?,?)",
-                       [key, f"{DAY} {at}:00", f"{DAY} {seen}:00"])
+            db.execute(
+                "INSERT INTO intel_release_times VALUES(?,?,?,?)", [key, fingerprint, published, created]
+            )
         yield db
     finally:
         db.close()
