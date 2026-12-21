@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC
 from typing import Any, NamedTuple
 
 from app.connectors.research_sources.base import RawIntelRecord, evaluate_materiality
+from app.domains.cross_market.clocks import observation_time
+from app.domains.cross_market.subtheme_catalog import BY_CODE, display_text, match_codes
+from app.domains.cross_market.us_trends import confirmed_themes
+from app.domains.market import sessions
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.domains.trading_agent.mapper_service import enrich_item_mappings, map_text_to_atlas_tracks
 from app.storage.duckdb_client import DuckDBClient
@@ -61,15 +66,16 @@ def _article(rec: RawIntelRecord) -> Row:
     bonus = {"公告订单": 14 if symbols else 8, "政策催化": 9, "涨价周期": 7, "龙虎榜席位": 6}
     score = 48 + round(max(0, imp - 30) * 0.30) + (bonus.get(event, 2) if domestic else 0)
     return {
-        "title": rec.title[:140],
-        "summary": rec.summary[:500] or rec.title,
+        "title": display_text(rec.title[:140]),
+        "subtheme_codes": rec.subtheme_codes or match_codes(text),
+        "summary": display_text(rec.summary[:500] or rec.title),
         "event_type": event,
         "direction": direction,
         "atlas_track_key": track,
         "atlas_part_id": matches[0]["part_id"] if matches else "",
         "themes": [*rec.themes, *(m["track_name"] for m in matches)],
         "candidate_symbols": symbols,
-        "score": min(83 if domestic else 65, score),
+        "score": min(83, score),
         "domestic": domestic,
         "source": rec.source_name.strip(),
         "item": rec.item_id,
@@ -84,13 +90,20 @@ def build_structured_catalysts(
     raw_items: list[RawIntelRecord],
     *,
     query: str = "",
-    max_catalysts: int = 6,
+    max_catalysts: int = 8,
+    cutoff_cn=None,
     focus: QueryFocus | None = None,
 ) -> list[Row]:
     """Count independent sources once. Never turn repeated copies into a stronger signal."""
     groups: dict[tuple[str, bool], list[Row]] = {}
     seen = set()
-    for rec in raw_items[:45]:
+    upper = observation_time(cutoff_cn)
+    for rec in raw_items:
+        clock = rec.release_utc or (rec.published_at if rec.source_tier != "INTERNAL" else None)
+        if clock:
+            stamp = clock if clock.tzinfo else clock.replace(tzinfo=UTC)
+            if stamp > upper or stamp.astimezone(sessions.CN).date().isoformat() > trade_date:
+                continue
         if (
             not rec.item_id
             or not rec.trade_date
@@ -101,11 +114,21 @@ def build_structured_catalysts(
             continue
         seen.add(rec.item_id)
         article = _article(rec)
-        key = article["atlas_track_key"] or next(iter(rec.themes), "") or rec.item_id
+        key = (
+            next(iter(article["subtheme_codes"]), "")
+            or article["atlas_track_key"]
+            or next(iter(rec.themes), "")
+            or rec.item_id
+        )
         groups.setdefault((key, article["direction"] == "BEAR"), []).append(article)
 
     query_syms, tracks = focus or query_focus(db, query)
     result = []
+    confirmed = (
+        confirmed_themes(db, trade_date, cutoff_cn)
+        if any(not a["domestic"] for group in groups.values() for a in group)
+        else set()
+    )
     for group in groups.values():
         group.sort(key=lambda a: (a["domestic"], a["score"]), reverse=True)
         lead = group[0]
@@ -122,7 +145,12 @@ def build_structured_catalysts(
                 sources.add(a["source"])
                 contents.add(a["content"])
         bonus = (0, 3, 5)[min(2, max(0, len(sources) - 1))]
-        score = min(88 if lead["domestic"] else 70, lead["score"] + bonus)
+        codes = [code for code in lead["subtheme_codes"] if code in BY_CODE]
+        supported = bool(
+            codes and ((not lead["domestic"] and confirmed.intersection(codes)) or len(sources) >= 2)
+        )
+        cap = 88 if lead["domestic"] else (82 if supported else 65)
+        score = min(cap, lead["score"] + bonus + (12 if supported else 0))
         result.append(
             {
                 "catalyst_id": f"cat_{uuid.uuid4().hex[:12]}",
@@ -141,14 +169,17 @@ def build_structured_catalysts(
                     )
                 },
                 "strength": "HIGH" if score >= 74 else ("MEDIUM" if score >= 56 else "LOW"),
-                "themes": list(dict.fromkeys(t.strip() for a in group for t in a["themes"] if t.strip())),
+                "themes": list(
+                    dict.fromkeys(display_text(t.strip()) for a in group for t in a["themes"] if t.strip())
+                ),
                 "candidate_symbols": symbols,
+                "subtheme_codes": codes,
                 "evidence_item_ids": [a["item"] for a in group],
                 "score": score,
                 "_domestic": lead["domestic"],
             }
         )
-    result.sort(key=lambda c: (c["_domestic"], c["score"], len(c["candidate_symbols"])), reverse=True)
+    result.sort(key=lambda c: (c["score"], c["_domestic"], len(c["candidate_symbols"])), reverse=True)
     for c in result:
         del c["_domestic"]
     return result[:max_catalysts]
@@ -163,8 +194,11 @@ def _themes(ctx: Row) -> tuple[set[str], set[str]]:
 
 def _match(ctx: Row, catalysts: list[Row], themes: set[str], tracks: set[str]) -> Row | None:
     direct = [c for c in catalysts if ctx["symbol"] in c["candidate_symbols"]]
-    if direct:
-        return max(direct, key=lambda c: (c["direction"] == "BEAR", c["score"]))
+    related = [
+        c for c in catalysts if set(ctx.get("subtheme_codes", ())).intersection(c.get("subtheme_codes", ()))
+    ]
+    if direct or related:
+        return max(direct + related, key=lambda c: (c["direction"] == "BEAR", c in direct, c["score"]))
     for cat in catalysts:
         if cat["atlas_track_key"] in tracks or any(normalize_theme_key(t) in themes for t in cat["themes"]):
             return cat

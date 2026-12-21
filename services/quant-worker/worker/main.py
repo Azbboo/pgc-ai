@@ -22,6 +22,7 @@ from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
 from worker.auction_publication import publish_auction_snapshot
 from worker.auction_scheduler import CallAuctionScheduler
 from worker.config import WorkerSettings, ensure_quant_api_importable
+from worker.cross_market_sync import CrossMarketSync
 from worker.discovery_checks import evaluate_market_shifts
 from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
 from worker.intraday_timeline_runner import run_intraday_timeline_tick, settle_once
@@ -283,6 +284,7 @@ def run_once(
     if worker_settings.enable_kol_scheduler:
         summary["kol_backfill"] = run_kol_backfill_once(db)
     summary["lhb_seat_repair"] = repair_and_retag_local_lhb_seats(db, api_settings)
+    CrossMarketSync(db, api_settings).refresh_once()
     if publish_path:
         summary["snapshot_published"] = publish_duckdb_snapshot(db, publish_path)
     return summary
@@ -304,6 +306,7 @@ def run_daemon(
     """Run background schedulers in a single standalone worker process until signaled."""
     stop_event = threading.Event()
     watchdog = OpsWatchdog(run_market_ingest_once)
+    cross_market = CrossMarketSync(db, api_settings)
     publish_path = worker_settings.duckdb_publish_path.strip()
 
     def _handle_stop(signum: int, _frame: Any) -> None:
@@ -367,6 +370,7 @@ def run_daemon(
             research_sched.start()
 
         rt = get_redis_runtime(api_settings)
+        cross_market.start()
         logger.info(
             "PGC-AI quant-worker started (intraday_poll=%ss, offhours_poll=%ss, duckdb_publish=%ss, publish=%s).",
             worker_settings.intraday_poll_seconds,
@@ -418,6 +422,8 @@ def run_daemon(
                 last_timeline_minute = minute
                 run_intraday_timeline_tick(db, api_settings)
 
+            if poll_due or cmd:
+                cross_market.pending.set()
             if poll_due:
                 if worker_settings.enable_rule_evaluator:
                     evaluate_all_active_rules_from_latest_snapshot(db)
@@ -441,6 +447,7 @@ def run_daemon(
                 last_pub_ts = time.monotonic()
 
     finally:
+        cross_market.close()
         if research_sched is not None:
             research_sched.close()
         if intel_sched is not None:

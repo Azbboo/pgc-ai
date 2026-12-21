@@ -12,6 +12,7 @@ import re
 import threading
 from typing import Any
 
+from app.domains.cross_market.subtheme_catalog import BY_CODE, match_codes
 from app.domains.review.panoramic.anatomy_specs import ANATOMY_TRACK_SPECS
 from app.services.market_data_service import ensure_starter_directory, normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -218,4 +219,5 @@ def enrich_item_mappings(
     # Atlas constituents are reference metadata. Even a company's current
     # directory industry may postdate the story and is not a theme it mentioned.
     themes = list(dict.fromkeys(m["track_name"].strip() for m in atlas_matches if m["track_name"].strip()))
+    themes = list(dict.fromkeys([*(BY_CODE[k].name for k in match_codes(combined)), *themes]))
     return explicit_syms, themes[:5], atlas_matches

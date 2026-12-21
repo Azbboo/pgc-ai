@@ -38,6 +38,7 @@ _HEADERS = {
 }
 
 _OVERSEAS_RSS_URLS: tuple[tuple[str, str], ...] = (
+    ("美股行业快讯", "https://feeds.finance.yahoo.com/rss/2.0/headline?s=CIBR,SMH,IGV,BOTZ,XBI,ITA,URA,QTUM,CRWD,NVDA&region=US&lang=en-US"),
     ("海外科技RSS", "https://techcrunch.com/feed/"),
     ("海外财经RSS", "https://feeds.marketwatch.com/marketwatch/topstories/"),
     ("海外宏观RSS", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
@@ -253,7 +254,7 @@ def fetch_overseas_tech_rss(trade_date: str, timeout: float = 5.0) -> list[RawIn
         if is_source_in_cooldown(cb_key):
             continue
         try:
-            with httpx.Client(timeout=timeout, verify=certifi.where(), headers=_HEADERS, follow_redirects=True) as client:
+            with httpx.Client(timeout=min(5.0,timeout), verify=certifi.where(), headers=_HEADERS, follow_redirects=True) as client:
                 resp = client.get(feed_url)
                 if resp.status_code != 200 or not resp.text.strip():
                     mark_source_failure(cb_key)

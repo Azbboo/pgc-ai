@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-RULESET = "2026.12.1"
+RULESET = "2026.12.2"
 Row = dict[str, Any]
 
 
@@ -30,7 +30,9 @@ def assess(c: Row) -> tuple[str, Row]:
     rank = c["rank_today"] <= 5
     short_strength = c["rs_5d_pct"] >= 1 or c["_s_ret_5d"] >= 3
     formal = rank and c["resonance_score"] >= 64 and c["above_ma10"] and short_strength and supported
-    early = rank and c["resonance_score"] >= 54 and c["rs_20d_pct"] < 14 and strengthening
+    rising = (c["rank_today"] <= 25 and c["rank_delta_3d"] >= 25
+              and (c["red_ratio_pct"] >= 55 or (c.get("mf_net_yi") or 0) > 0 or (c.get("zt_cnt") or 0) >= 2))
+    early = (rank or rising) and c["resonance_score"] >= 54 and c["rs_20d_pct"] < 14 and strengthening
     stage = "CROWDED" if crowded else "FERMENTING" if formal else "EMERGING" if early else "NEUTRAL"
 
     def gate(label: str, ok: bool, actual: str, uncertain: bool = False) -> Row:
@@ -58,9 +60,11 @@ def assess(c: Row) -> tuple[str, Row]:
         gate("尚未正式确认", not formal, "符合确认条件" if formal else "可单独观察"),
     ]
     # Raw stage is available to diagnostics. Discovery requires a full observation window.
+    early_common = [common[0], gate("排名前五或前二十五且三日跃升并获盘面验证", rank or rising,
+                                    f"第{c['rank_today']}名，三日上升{c['rank_delta_3d']}位"),common[2]]
     return stage, {
         "version": RULESET,
-        "early": common + signals if ready else common[:1],
+        "early": early_common + signals if ready else common[:1],
         "confirmed": common + shared if ready else common[:1],
     }
 

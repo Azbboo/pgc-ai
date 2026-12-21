@@ -277,3 +277,23 @@ def publish_admin_test_strategy_signal(
     hydrate_pct_chg(db, rt, item.mentions)
     _publish(rt, item)
     return item
+
+
+def publish_ignition_signal(db: DuckDBClient, rt: RedisRuntime, day: str, code: str, phase: str, text: str) -> bool:
+    """System sector announcements have no stock mention and no member identity."""
+    if not barrage_enabled(db) or not barrage_strategy_signals_enabled(db):
+        return False
+    text = clean_text(text)[:60]
+    if not text or _INVALID_NAME.search(text):
+        return False
+    mid, now, author = _signal_id(day, code, phase), utc_now(), "板块异动"
+    if not db.execute_returning_one(_INSERT, [
+        mid, "CN_A", STRATEGY_SIGNAL_USER_ID, author, False, text, "SIGNAL", "", "", "", "[]", now,
+    ]):
+        return False
+    _publish(rt, BarrageMessageItem(
+        message_id=mid, channel="CN_A", author_label=author, is_anonymous=False, is_self=False,
+        content=text, stance="SIGNAL", is_resonance=phase=="upgrade", symbol="", symbol_name="",
+        symbol_market="", mentions=[], like_count=0, liked_by_me=False, created_at=timestamp(now),
+    ))
+    return True

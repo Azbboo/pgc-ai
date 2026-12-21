@@ -7,6 +7,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
+from app.domains.cross_market.schemas import CrossMarketResponse
+from app.domains.cross_market.service import cross_market
 from app.domains.sector import response_schemas as responses
 from app.domains.sector.audit import Level, audit
 from app.domains.sector.connections import lookup
@@ -160,3 +162,11 @@ def sector_connections(
 @router.get("/style")
 def style_at_day(trade_date: date, db: DuckDBClient = Depends(get_db)) -> MarketStyle:
     return market_style(db, trade_date)
+
+
+@router.get("/cross-market")
+def get_cross_market(
+    trade_date: date | None = None, as_of: date | None = None, include_members: bool = False,
+    db: DuckDBClient = Depends(get_db),
+) -> CrossMarketResponse:
+    return CrossMarketResponse.model_validate(cross_market(db, trade_date, as_of, include_members))

@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel
 
+from app.domains.cross_market.schemas import USSectorTrend
+
 from .preferences import AlertSettings
 
 
@@ -215,6 +217,7 @@ class SavedDiscovery(DiscoveryItem):
 
 
 class OvernightDiscoveries(BaseModel):
+    us_sector_trends: list[USSectorTrend] = []
     start: str | None
     end: str | None
     items: list[DiscoveryItem]

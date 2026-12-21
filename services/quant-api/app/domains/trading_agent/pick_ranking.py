@@ -27,7 +27,8 @@ def best_picks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 TREND = "TREND_BREAKOUT"
 DIP = "PULLBACK_DIP"
 RELAY = "BOARD_RELAY"
-SETUP_LABELS = {TREND: "趋势首动", DIP: "分歧低吸", RELAY: "前排接力"}
+EARLY_LURK = "EARLY_LURK"
+SETUP_LABELS = {EARLY_LURK: "初动潜伏", TREND: "趋势首动", DIP: "分歧低吸", RELAY: "前排接力"}
 _FAVORABLE = {"启动", "发酵", "修复", "主升", "顺风", "试错", "startup", "start", "ferment", "repair"}
 _DEFENSIVE = {"退潮", "冰点", "ebb", "freezing", "ice"}
 Row = dict[str, Any]
@@ -50,18 +51,39 @@ def infer_setup_type(row: Row) -> str:
         if isinstance(setup, str) and setup in SETUP_LABELS:
             return setup
     symbol = str(row.get("symbol") or "")
-    threshold = 29.5 if symbol.startswith(("43", "83", "87", "92")) else (
-        19.5 if symbol.startswith(("300", "301", "688")) else 9.7
+    threshold = (
+        29.5
+        if symbol.startswith(("43", "83", "87", "92"))
+        else (19.5 if symbol.startswith(("300", "301", "688")) else 9.7)
     )
     pct = safe_float(data.get("pct_chg"))
     if safe_float(data.get("boards")) >= 1 or (
         pct >= threshold and "ST" not in str(row.get("name") or "").upper()
     ):
         return RELAY
+    if (
+        data.get("early_ignition_subtheme")
+        and data.get("ret_5d") is not None
+        and (
+            safe_float(data["ret_5d"]) <= 15
+            and safe_float(data.get("turnover_yi")) >= 1.5
+            and safe_float(data.get("price"))
+            >= max(safe_float(data.get("ma5")), safe_float(data.get("ma10")))
+            > 0
+            and (data.get("strategy_cluster") or data.get("us_confirmation") or data.get("positive_catalyst"))
+        )
+    ):
+        return EARLY_LURK
     ma10 = safe_float(data.get("ma10"))
-    if data.get("had_recent_zt_5d") or data.get("pullback_candidate") or (
-        safe_float(data.get("ret_5d")) >= 6 and -4.5 <= pct <= 3.5
-        and ma10 > 0 and safe_float(data.get("price")) >= ma10 * 0.98
+    if (
+        data.get("had_recent_zt_5d")
+        or data.get("pullback_candidate")
+        or (
+            safe_float(data.get("ret_5d")) >= 6
+            and -4.5 <= pct <= 3.5
+            and ma10 > 0
+            and safe_float(data.get("price")) >= ma10 * 0.98
+        )
     ):
         return DIP
     return TREND
@@ -70,6 +92,7 @@ def infer_setup_type(row: Row) -> str:
 def setup_fields(row: Row) -> dict[str, str]:
     setup = infer_setup_type(row)
     reasons = {
+        EARLY_LURK: "细分方向初动，观察回踩五日线承接与十日线支撑",
         TREND: "观察趋势延续与回踩时的量价承接",
         DIP: "观察强势股分歧后能否守住短期均线",
         RELAY: "前排接力只观察分歧转强，避免追高",
@@ -78,27 +101,55 @@ def setup_fields(row: Row) -> dict[str, str]:
         reasons[DIP] = "前五个交易日曾封板，观察回踩均线后的承接"
     if setup == TREND and row.get("resonance_sector"):
         reasons[TREND] = f"所属「{row['resonance_sector']}」主线共振，观察回踩承接"
-    return {"setup_type": setup, "setup_label": SETUP_LABELS[setup],
-            "setup_reason": str(row.get("setup_reason") or reasons[setup])}
+    return {
+        "setup_type": setup,
+        "setup_label": SETUP_LABELS[setup],
+        "setup_reason": str(row.get("setup_reason") or reasons[setup]),
+    }
 
 
 def select_balanced_picks(
-    rows: list[Row], *, max_picks: int = 8, emotion_stage: str = "混沌",
+    rows: list[Row],
+    *,
+    max_picks: int = 8,
+    emotion_stage: str = "混沌",
 ) -> list[Row]:
     """Reserve non-limit-up slots first. Never backfill from the relay queue."""
     if max_picks <= 0:
         return []
     ranked = [r for r in best_picks(rows) if r.get("grade") != "AVOID"]
-    groups: dict[str, list[Row]] = {TREND: [], DIP: [], RELAY: []}
+    groups: dict[str, list[Row]] = {TREND: [], DIP: [], RELAY: [], EARLY_LURK: []}
     for row in ranked:
         groups[infer_setup_type(row)].append(row)
+
+    # Reserve one trend observation for the leading independently corroborated
+    # cluster. It still needs an A/S grade and cannot consume the early quota.
+    def cluster_order(r):
+        facts = r.get("quant_facts") or {}
+        if (
+            isinstance(facts, dict)
+            and facts.get("strategy_cluster")
+            and facts.get("has_catalyst_resonance")
+            and r.get("grade") in ("S", "A")
+            and safe_float(r.get("composite_score")) >= 80
+            and safe_float(facts.get("pct_chg")) >= 1.2
+        ):
+            return facts.get("cluster_rank") or 99
+        return 100
+
+    if max_picks >= 5 and groups[TREND]:
+        featured = min(groups[TREND], key=cluster_order)
+        if cluster_order(featured) < 100:
+            groups[TREND].remove(featured)
+            groups[TREND].insert(0, featured)
     stage = str(emotion_stage).strip().lower()
     cap = 0 if stage in _DEFENSIVE else 2 if stage in _FAVORABLE else 1
     # Alternate the first slots for smaller member requests as well.
     first, second = (DIP, TREND) if not cap else (TREND, DIP)
     selected = []
     for i in range(4):
-        for track in (first, second):
+        tracks = (first, second, EARLY_LURK) if i < 2 else (first, second)
+        for track in tracks:
             if i < len(groups[track]) and len(selected) < 8 - cap:
                 selected.append(groups[track][i])
     selected.extend(groups[RELAY][:cap])

@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.domains.cross_market.subtheme_catalog import match_codes
+
 _CB_LOCK = threading.Lock()
 _CB_UNTIL: dict[str, float] = {}
 
@@ -90,6 +92,11 @@ _RISK_NEGATIVE_KEYWORDS: tuple[str, ...] = (
     "终止重组",
     "质押违约",
     "监管问询",
+    "利空",
+    "profit warning",
+    "cuts guidance",
+    "fraud investigation",
+    "files for bankruptcy",
 )
 
 _NOISE_PATTERNS = re.compile(r"^(?:早安|午间公告汇总|例行提示|交易所休市安排)")
@@ -134,6 +141,7 @@ class RawIntelRecord:
     materiality_passed: bool = False
     # A feed's reported publication instant. Default/fetch times never qualify.
     release_utc: datetime | None = None
+    subtheme_codes: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.title = re.sub(r"\s+", " ", str(self.title or "")).strip()[:250]
@@ -195,7 +203,10 @@ def evaluate_materiality(
     pos_hits = sum(1 for kw in _HIGH_IMPACT_KEYWORDS if kw.lower() in text.lower())
     neg_hits = sum(1 for kw in _RISK_NEGATIVE_KEYWORDS if kw.lower() in text.lower())
 
+    specific = bool(match_codes(text))
     score += min(36, pos_hits * 12)
+    if specific:
+        score += 34
     score += min(28, neg_hits * 14)
 
     if category == "ANNOUNCEMENT":
@@ -214,9 +225,9 @@ def evaluate_materiality(
         score += min(14, len(atlas_tracks) * 7)
 
     score = max(0, min(100, int(score)))
-    if neg_hits > 0 and neg_hits >= pos_hits:
+    if neg_hits > 0 and (specific or neg_hits >= pos_hits):
         direction = "BEAR"
-    elif pos_hits > 0:
+    elif pos_hits > 0 or specific:
         direction = "BULL"
     else:
         direction = "MIXED"
@@ -241,6 +252,7 @@ def serialize_raw_record_row(rec: RawIntelRecord) -> dict[str, Any]:
         "published_at": rec.published_at.isoformat(sep=" ", timespec="seconds"),
         "symbols": rec.symbols,
         "themes": rec.themes,
+        "subtheme_codes": rec.subtheme_codes,
         "atlas_tracks": rec.atlas_tracks,
         "importance_score": rec.importance_score,
         "materiality_passed": rec.materiality_passed,

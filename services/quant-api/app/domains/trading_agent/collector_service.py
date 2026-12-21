@@ -15,10 +15,15 @@ from app.connectors.research_sources.base import (
 )
 from app.connectors.research_sources.public_feeds import collect_public_feeds
 from app.connectors.research_sources.web_search import search_web_intel
+from app.domains.cross_market.subtheme_catalog import match_codes
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
-from app.domains.trading_agent.archive_reads import _normalize_source_label, _safe_json_list
+from app.domains.trading_agent.archive_reads import (
+    _normalize_source_label,
+    _safe_json_list,
+    dated_public_items,
+)
 from app.domains.trading_agent.archive_reads import query_intel_raw_feed as query_intel_raw_feed
 from app.domains.trading_agent.mapper_service import enrich_item_mappings
 from app.storage.duckdb_client import DuckDBClient
@@ -38,15 +43,15 @@ def slot_cutoff_cn(trade_date: str, slot: str) -> datetime:
 
 
 def _available_at(record: RawIntelRecord, cutoff_cn: datetime | None) -> bool:
-    if cutoff_cn is None:
-        return True
-    if not record.trade_date or record.trade_date[:10] > cutoff_cn.date().isoformat():
-        return False
     # Storage and source sorting both use UTC without zone information.
     if record.release_utc and record.release_utc.tzinfo:
         record.release_utc = record.release_utc.astimezone(UTC).replace(tzinfo=None)
     if record.published_at and record.published_at.tzinfo:
         record.published_at = record.published_at.astimezone(UTC).replace(tzinfo=None)
+    if cutoff_cn is None:
+        return True
+    if not record.trade_date or record.trade_date[:10] > cutoff_cn.date().isoformat():
+        return False
     stamp = record.release_utc or record.published_at
     return stamp is not None and stamp <= cutoff_cn.astimezone(UTC).replace(tzinfo=None)
 
@@ -73,11 +78,12 @@ def _collect_internal_l1(
         """
         SELECT news_id, trade_date, pub_time, source, title, summary, symbols_json, themes_json, sentiment_tag
         FROM intel_catalyst_news
-        WHERE trade_date<=? AND created_at<=?
+        WHERE trade_date<=? AND created_at<=? AND (? OR LEFT(news_id,3)<>'ag_')
           AND (trade_date<? OR TRY_CAST(pub_time AS TIME)<=? OR COALESCE(pub_time, '')='')
         ORDER BY trade_date DESC, created_at DESC
         LIMIT 25
-        """, [cutoff, now, local.date(), local.time()],
+        """,
+        [cutoff, now, cutoff_cn is None, local.date(), local.time()],
     )
     for r in news_rows:
         title = str(r.get("title") or "").strip()
@@ -99,9 +105,9 @@ def _collect_internal_l1(
                 content_hash=ch,
                 # Re-extract legacy agent bridge mentions from the text. Old ag_ rows
                 # may contain Atlas constituents that were never named in the article.
-                symbols=[] if str(r["news_id"]).startswith("ag_") else [
-                    str(s) for s in _safe_json_list(r.get("symbols_json")) if s
-                ],
+                symbols=[]
+                if str(r["news_id"]).startswith("ag_")
+                else [str(s) for s in _safe_json_list(r.get("symbols_json")) if s],
                 themes=[str(t) for t in _safe_json_list(r.get("themes_json")) if t],
             )
         )
@@ -116,7 +122,8 @@ def _collect_internal_l1(
         WHERE trade_date<=? AND (CAST(? AS DATE) IS NULL OR trade_date=?)
         ORDER BY trade_date DESC, ABS(net_yi) DESC
         LIMIT 12
-        """, [last_close, lhb_trade_date, lhb_trade_date],
+        """,
+        [last_close, lhb_trade_date, lhb_trade_date],
     )
     for r in lhb_rows:
         sym = str(r.get("symbol") or "").upper()
@@ -191,7 +198,20 @@ def _persist_raw_items_and_bridge(
     raw_rows = []
     bridge_rows = []
 
+    internal = [r.item_id for r in records if r.source_tier == "INTERNAL" and r.category != "CLIP"]
+    bridged = set()
+    if internal:
+        bind = ",".join("?" for _ in internal)
+        bridged = {
+            r["item_id"]
+            for r in db.fetchall_dicts(
+                f"SELECT item_id FROM intel_raw_items WHERE source_tier='PUBLIC_FEED' AND item_id IN ({bind})",
+                internal,
+            )
+        }
     for rec in records:
+        if rec.source_tier == "INTERNAL" and rec.item_id in bridged:
+            continue
         if rec.category == "CLIP":
             # Never persist private user clips into shared `intel_raw_items` or `intel_catalyst_news`
             continue
@@ -224,13 +244,20 @@ def _persist_raw_items_and_bridge(
 
         # Bridge high-signal L2/L3 items into `intel_catalyst_news` so `/theme` & `StockIntelTab` light up
         if rec.source_tier in ("PUBLIC_FEED", "WEB_SEARCH") and rec.materiality_passed:
-            sentiment_tag = "利空排雷" if "减持" in rec.title or "立案" in rec.title or "亏损" in rec.title else "主线催化"
+            sentiment_tag = (
+                "利空排雷"
+                if "减持" in rec.title or "立案" in rec.title or "亏损" in rec.title
+                else "主线催化"
+            )
             bridge_rows.append(
                 (
                     f"ag_{rec.content_hash[:24]}",
                     td_obj,
-                    (rec.release_utc.replace(tzinfo=UTC).astimezone(sessions.CN).strftime("%H:%M")
-                     if rec.release_utc and rec.release_utc <= now else ""),
+                    (
+                        rec.release_utc.replace(tzinfo=UTC).astimezone(sessions.CN).strftime("%H:%M")
+                        if rec.release_utc and rec.release_utc <= now
+                        else ""
+                    ),
                     rec.source_name[:32],
                     rec.title[:250],
                     rec.summary[:1000],
@@ -257,8 +284,10 @@ def _persist_raw_items_and_bridge(
     releases = [
         (rec.item_id, rec.content_hash[:64], rec.release_utc, now)
         for rec in records
-        if rec.source_tier == "PUBLIC_FEED" and rec.category != "CLIP"
-        and rec.release_utc is not None and rec.release_utc <= now
+        if rec.source_tier == "PUBLIC_FEED"
+        and rec.category != "CLIP"
+        and rec.release_utc is not None
+        and rec.release_utc <= now
     ]
     if releases:
         db.executemany(
@@ -294,6 +323,8 @@ async def collect_multilayer_intel(
     lhb_trade_date: str | None = None,
     offline_only: bool = False,
     extra_records: list[RawIntelRecord] | None = None,
+    scheduled_search: bool = False,
+    include_archived_public: bool = False,
 ) -> tuple[list[RawIntelRecord], dict[str, Any]]:
     """Collect, enrich, materiality-score, deduplicate & persist multi-layer intel."""
     td_iso = trade_date or _latest_db_trade_date(db, settings)
@@ -317,6 +348,11 @@ async def collect_multilayer_intel(
         cutoff_cn=cutoff_cn,
         lhb_trade_date=lhb_trade_date,
     )
+    archived = []
+    if cutoff_cn and include_public_feeds and include_archived_public:
+        archived = dated_public_items(db, td_iso, cutoff_cn)
+        collected.extend(archived)
+        stats["archived_public"] = len(archived)
     collected.extend(l1)
     stats["l1_internal"] = len(l1)
     if l1:
@@ -348,8 +384,7 @@ async def collect_multilayer_intel(
     deduped: list[RawIntelRecord] = []
     seen_hashes: set[str] = set()
 
-
-    for rec in collected:
+    for rec in sorted(collected, key=lambda r: r.release_utc is None):
         if rec.content_hash in seen_hashes:
             continue
         seen_hashes.add(rec.content_hash)
@@ -362,6 +397,7 @@ async def collect_multilayer_intel(
             existing_symbols=explicit_syms,
         )
         rec.symbols = syms
+        rec.subtheme_codes = match_codes(f"{rec.title} {rec.summary}")
         rec.themes = list(dict.fromkeys([*rec.themes, *themes]))[:5]
         rec.atlas_tracks = [str(m["track_key"]) for m in atlas_matches]
 
@@ -385,5 +421,11 @@ async def collect_multilayer_intel(
     stats["materiality_passed"] = sum(1 for r in deduped if r.materiality_passed)
     stats["sources_used"] = list(dict.fromkeys(stats["sources_used"])) or ["站内情报底库"]
 
-    _persist_raw_items_and_bridge(db, deduped, persist_public=not owner_user_id and not query.strip())
+    # Replaying a dated story must not move its publication, observation or archive date.
+    restored = {r.item_id for r in archived}
+    _persist_raw_items_and_bridge(
+        db,
+        [r for r in deduped if r.item_id not in restored],
+        persist_public=not owner_user_id and (not query.strip() or scheduled_search),
+    )
     return deduped, stats

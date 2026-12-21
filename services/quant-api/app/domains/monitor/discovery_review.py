@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from math import isfinite
 
+from app.domains.cross_market.members import constituents
+from app.domains.cross_market.subtheme_catalog import BY_CODE
 from app.domains.market.sessions import closed_through, domestic_day
 from app.domains.monitor.market_shifts import session_floor
 from app.domains.monitor.preferences import Row
@@ -25,7 +27,20 @@ def observe(
 ) -> Row | None:
     if not day:
         return None
-    if sector := evidence.get("sector"):
+    sector = evidence.get("sector")
+    if sector in BY_CODE:
+        members = constituents(db, day).get(sector) or list(dict.fromkeys(evidence.get("symbols") or []))
+        rows = db.fetchall_dicts(
+            """SELECT q.symbol,q.pct_chg,q.vol,q.close,q.prev_close
+               FROM screener_daily_snapshot q
+               WHERE q.trade_date=? AND q.symbol IN (SELECT unnest(?::VARCHAR[]))
+                 AND upper(q.name) NOT LIKE '%ST%' AND q.name NOT LIKE '%退%'
+                 AND NOT EXISTS (SELECT 1 FROM stock_fundamental_risk f WHERE f.symbol=q.symbol
+                                 AND f.as_of_date=q.trade_date AND (f.is_suspended OR f.is_st_official))""",
+            [day, members],
+        )
+        minimum = min(3, len(members))
+    elif sector:
         rows = db.fetchall_dicts(
             """SELECT m.symbol,q.pct_chg, q.vol,q.close,q.prev_close
                FROM sector_member_map m LEFT JOIN screener_daily_snapshot q

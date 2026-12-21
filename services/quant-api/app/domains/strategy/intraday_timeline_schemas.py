@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.domains.cross_market.schemas import StrategyClusterItem
+
 TimelineStatus = Literal["ACTIVE", "LIMIT_UP", "FADED"]
 TimelineFilter = Literal["ALL", "ACTIVE", "LIMIT_UP", "FADED"]
 TimelineSort = Literal["latest_first", "earliest_first", "after_pct", "peak_pct"]
@@ -136,3 +138,4 @@ class StrategyArenaResponse(BaseModel):
     items: list[ArenaTimelinePick]
     intraday_faded_items: list[StrategyTimelineItem]
     intraday_timeline_meta: IntradayTimelineMeta
+    strategy_clusters: list[StrategyClusterItem] = []

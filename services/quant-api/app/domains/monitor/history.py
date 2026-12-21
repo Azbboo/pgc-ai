@@ -71,7 +71,7 @@ def record_alert(
             last_time = json.loads(previous["payload"]).get("market_time")
             if last_time and last_time >= payload["market_time"]:
                 return None
-        if previous["last_at"] >= moment or payload.get("source") == "shift":
+        if previous["last_at"] >= moment or payload.get("source") in ("shift", "ignition"):
             return None
         silent = bool(previous["snooze_until"] and previous["snooze_until"] > moment)
         if (silent or previous["first_at"] + cooldown > moment) and json.loads(previous["payload"]).get(

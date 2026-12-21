@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,7 @@ from app.connectors.research_sources.base import (
     mark_source_failure,
     publication_utc,
 )
+from app.domains.cross_market.subtheme_catalog import match_codes
 from app.services.market_data_service import normalize_symbol
 
 logger = logging.getLogger("pgc_ai.research_extra_feeds")
@@ -90,24 +91,19 @@ def _strip_html(raw: str) -> str:
     return re.sub(r"\s+", " ", _HTML_TAG_RE.sub(" ", str(raw or ""))).strip()
 
 
-def _parse_cn_dt(raw: Any) -> datetime:
-    if isinstance(raw, (int, float)) or (isinstance(raw, str) and raw.strip().isdigit()):
-        try:
-            val = float(raw)
-            if val > 1e12:
-                val /= 1000.0
-            if val > 1e8:
-                return datetime.fromtimestamp(val, tz=_CN_TZ).replace(tzinfo=None)
-        except Exception:
-            pass
-    txt = str(raw or "").strip()
-    if txt:
-        clean = txt.split(".")[0].replace("Z", "")
-        try:
-            return datetime.fromisoformat(clean)
-        except Exception:
-            pass
-    return datetime.now(UTC).replace(tzinfo=None)
+def _parse_cn_dt(raw: Any) -> datetime | None:
+    if isinstance(raw, float) and raw.is_integer():
+        raw = int(raw)
+    return publication_utc(raw, domestic=True)
+
+
+def _reported_times(row: dict, *fields: str) -> dict:
+    for field in fields:
+        stamp = _parse_cn_dt(row.get(field))
+        if stamp is not None:
+            return {"published_at": stamp, "release_utc": stamp}
+    # RawIntelRecord retains an observation clock, never a made-up release.
+    return {}
 
 
 def fetch_sina_live_flash(trade_date: str, timeout: float = 5.0) -> list[RawIntelRecord]:
@@ -139,7 +135,7 @@ def fetch_sina_live_flash(trade_date: str, timeout: float = 5.0) -> list[RawInte
         if not isinstance(row, dict):
             continue
         body = _strip_html(str(row.get("rich_text") or ""))
-        if len(body) < 12:
+        if len(body) < 12 and not match_codes(body):
             continue
         tag_names = [
             str(t.get("name") or "").strip()
@@ -147,7 +143,7 @@ def fetch_sina_live_flash(trade_date: str, timeout: float = 5.0) -> list[RawInte
             if isinstance(t, dict) and str(t.get("name") or "").strip()
         ]
         meaningful_tags = [t for t in tag_names if t not in ("其他", "焦点")]
-        if not meaningful_tags and not any(kw.lower() in body.lower() for kw in _FIN_KEEP_KEYWORDS):
+        if not meaningful_tags and not match_codes(body) and not any(kw.lower() in body.lower() for kw in _FIN_KEEP_KEYWORDS):
             continue
 
         m_title = _BRACKET_TITLE_RE.match(body)
@@ -165,7 +161,7 @@ def fetch_sina_live_flash(trade_date: str, timeout: float = 5.0) -> list[RawInte
                 summary=body[:1200],
                 url=link,
                 content_hash=ch,
-                published_at=_parse_cn_dt(row.get("create_time")),
+                **_reported_times(row, "create_time", "ctime", "rtime"),
                 themes=meaningful_tags[:4],
             )
         )
@@ -228,7 +224,7 @@ def fetch_ths_stock_flash(trade_date: str, timeout: float = 5.0) -> list[RawInte
                 summary=summary or title,
                 url=link,
                 content_hash=ch,
-                published_at=_parse_cn_dt(row.get("ctime") or row.get("rtime")),
+                **_reported_times(row, "ctime", "rtime", "create_time"),
                 symbols=syms,
                 themes=themes,
             )
@@ -321,8 +317,7 @@ def fetch_eastmoney_reports(trade_date: str, timeout: float = 5.5) -> list[RawIn
                             summary=summary[:1200],
                             url=link[:480],
                             content_hash=ch,
-                            published_at=_parse_cn_dt(row.get("publishDate")),
-                            release_utc=publication_utc(row.get("publishDate"), domestic=True),
+                            **_reported_times(row, "publishDate"),
                             symbols=syms,
                             themes=themes,
                         )

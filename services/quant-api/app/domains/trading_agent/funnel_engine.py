@@ -124,17 +124,25 @@ async def run_hybrid_funnel(
     context: dict | None = None,
     camps: dict | None = None,
     settings: Settings | None = None,
+    offline_only: bool = False,
 ) -> dict[str, Any]:
     """Execute full 4-stage hybrid funnel and persist `intel_agent_catalysts` + `intel_agent_picks`."""
     market_gate = (context or {}).get("gate") or get_current_market_gate(
         db, trade_date=trade_date, capital_tier=capital_tier
     )
+    if offline_only:
+        context = dict(context or {}, offline_only=True)
+    cutoff = (context or {}).get("cutoff_cn")
+    if isinstance(cutoff, str):
+        cutoff = datetime.fromisoformat(cutoff)
     slot = (context or {}).get("slot_kind")
     evidence_day = market_gate.get("trade_date") if slot == "PREMARKET_0845" else trade_date
     focus = query_focus(db, query)
-    catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, focus=focus)
+    catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, focus=focus, cutoff_cn=cutoff)
 
-    candidates = build_market_candidates(db, evidence_day, catalysts) if evidence_day else []
+    candidates = (
+        build_market_candidates(db, evidence_day, catalysts, cutoff_cn=cutoff) if evidence_day else []
+    )
     pairs = match_candidates(candidates, catalysts, run_id=run_id, trade_date=trade_date, focus=focus)
     picks: list[dict[str, Any]] = []
     for ctx, cat in pairs:
@@ -150,6 +158,8 @@ async def run_hybrid_funnel(
         if evaluated is not None:
             picks.append(evaluated)
 
+    if offline_only and camps is None:
+        camps = {}
     picks = select_balanced_picks(
         picks,
         max_picks=max_picks,

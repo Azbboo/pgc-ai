@@ -17,6 +17,7 @@ from app.storage.us_duckdb_client import reset_us_duckdb_singleton  # noqa: E402
 @pytest.fixture(autouse=True)
 def _isolate_home_meoz_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cfg_mod, "_load_meoz_key_from_home_config", lambda: None)
+    monkeypatch.setattr("worker.cross_market_sync.sync_sector_history", lambda *a, **kw: 0)
     monkeypatch.delenv("MEOZ_API_KEY", raising=False)
     monkeypatch.delenv("MASSIVE_API_KEY", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from app.connectors.research_sources.base import evaluate_materiality
+from app.connectors.research_sources.base import RawIntelRecord, evaluate_materiality
+from app.domains.cross_market.subtheme_catalog import display_text, match_codes
 from app.domains.intel.baseline_seed import ensure_intel_baseline_if_empty
 from app.domains.market import sessions
 from app.storage.duckdb_client import DuckDBClient
@@ -91,7 +92,9 @@ def query_intel_raw_feed(
         filters.append("strpos(LOWER(i.atlas_tracks_json), ?) > 0")
         params.append(json.dumps(tk_clean, ensure_ascii=False))
     if q_low:
-        filters.append("strpos(LOWER(concat_ws(' ', i.title, i.summary, i.source_name, i.symbols_json, i.themes_json)), ?) > 0")
+        filters.append(
+            "strpos(LOWER(concat_ws(' ', i.title, i.summary, i.source_name, i.symbols_json, i.themes_json)), ?) > 0"
+        )
         params.append(q_low)
     where = "".join(" AND " + f for f in filters)
     rows = db.fetchall_dicts(
@@ -108,12 +111,14 @@ def query_intel_raw_feed(
           {where}
         ORDER BY i.trade_date DESC, i.importance_score DESC, i.published_at DESC
         LIMIT 120
-        """, params,
+        """,
+        params,
     )
     for row in rows:
         stamp = row.get("released_at")
-        row["published_at"] = (stamp.replace(tzinfo=UTC).astimezone(sessions.CN).isoformat(timespec="minutes")
-                               if stamp else "")
+        row["published_at"] = (
+            stamp.replace(tzinfo=UTC).astimezone(sessions.CN).isoformat(timespec="minutes") if stamp else ""
+        )
     if (read_only or not rows) and evidence_ids is None and not tk_clean and cat_up in ("ALL", "FLASH"):
         news = db.fetchall_dicts(
             """
@@ -125,19 +130,26 @@ def query_intel_raw_feed(
               AND contains(LOWER(concat_ws(' ', title, summary, source, symbols_json, themes_json)), ?)
             ORDER BY trade_date DESC, created_at DESC
             LIMIT 120
-            """, [upper, now, local.date(), local.time(), q_low],
+            """,
+            [upper, now, local.date(), local.time(), q_low],
         )
         rows.extend(news)
         for row in news:
-            rank, passed, _ = evaluate_materiality(row["title"], row.get("summary") or "",
-                                                    symbols=_safe_json_list(row.get("symbols_json")))
-            row.update(importance_score=rank, materiality_passed=passed, category="FLASH", source_tier="INTERNAL")
+            rank, passed, _ = evaluate_materiality(
+                row["title"], row.get("summary") or "", symbols=_safe_json_list(row.get("symbols_json"))
+            )
+            row.update(
+                importance_score=rank, materiality_passed=passed, category="FLASH", source_tier="INTERNAL"
+            )
             stamp = row.get("clock")
-            row["published_at"] = (datetime.combine(row["trade_date"], stamp, tzinfo=sessions.CN).isoformat(timespec="minutes")
-                                   if stamp else "")
+            row["published_at"] = (
+                datetime.combine(row["trade_date"], stamp, tzinfo=sessions.CN).isoformat(timespec="minutes")
+                if stamp
+                else ""
+            )
 
     if read_only:
-        rows.sort(key=lambda item: (str(item["trade_date"]),item.get("published_at","")),reverse=True)
+        rows.sort(key=lambda item: (str(item["trade_date"]), item.get("published_at", "")), reverse=True)
     out: list[dict[str, Any]] = []
     for r in rows:
         if cat_up != "ALL" and str(r.get("category") or "").upper() != cat_up:
@@ -153,14 +165,17 @@ def query_intel_raw_feed(
                 "market": str(r.get("market") or "CN_A"),
                 "trade_date": str(r["trade_date"]),
                 "source_tier": str(r.get("source_tier") or "PUBLIC_FEED"),
-                "source_name": _normalize_source_label(r.get("source_name")),
+                "source_name": display_text(_normalize_source_label(r.get("source_name"))),
                 "category": str(r.get("category") or "FLASH"),
-                "title": title,
-                "summary": summary,
+                "title": display_text(title),
+                "summary": display_text(summary),
+                "subtheme_codes": match_codes(title + " " + summary),
                 "url": str(r.get("url") or ""),
                 "published_at": str(r.get("published_at") or ""),
                 "symbols": _safe_json_list(r.get("symbols_json")),
-                "themes": _safe_json_list(r.get("themes_json")),
+                "themes": [
+                    display_text(x) for x in _safe_json_list(r.get("themes_json")) if isinstance(x, str)
+                ],
                 "atlas_tracks": atlas_tracks,
                 "importance_score": int(r.get("importance_score") or 0),
                 "materiality_passed": bool(r.get("materiality_passed")),
@@ -169,3 +184,36 @@ def query_intel_raw_feed(
         if len(out) >= limit:
             break
     return out
+
+
+def dated_public_items(db: DuckDBClient, day: str, cutoff_cn: datetime) -> list[RawIntelRecord]:
+    """Restore the original tier instead of recirculating the ag_ bridge as a domestic source."""
+    at = min(cutoff_cn, sessions.now_cn()).astimezone(UTC).replace(tzinfo=None)
+    records = db.fetchall_dicts(
+        """SELECT i.item_id,i.content_hash,i.trade_date,i.title,i.summary,i.url,i.source_name,i.category,
+                  i.themes_json,t.released_at
+            FROM intel_raw_items i JOIN intel_release_times t
+                ON i.item_id=t.item_id AND i.content_hash=t.content_hash
+            WHERE i.trade_date<=? AND i.market='CN_A' AND i.source_tier='PUBLIC_FEED'
+              AND i.category<>'CLIP' AND t.released_at>? AND t.released_at<=t.first_seen
+              AND t.first_seen<=? AND i.created_at<=?
+            ORDER BY i.trade_date DESC,i.importance_score DESC,t.released_at DESC,i.item_id LIMIT 120""",
+        [day, at - timedelta(hours=72), at, at],
+    )
+    return [
+        RawIntelRecord(
+            item_id=r["item_id"],
+            content_hash=r["content_hash"],
+            trade_date=str(r["trade_date"]),
+            source_tier="PUBLIC_FEED",
+            source_name=r["source_name"],
+            category=r["category"],
+            title=r["title"],
+            summary=r["summary"] or "",
+            url=r["url"] or "",
+            published_at=r["released_at"],
+            release_utc=r["released_at"],
+            themes=[v for v in _safe_json_list(r["themes_json"]) if isinstance(v, str)],
+        )
+        for r in records
+    ]

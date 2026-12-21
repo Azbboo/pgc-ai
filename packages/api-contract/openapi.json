@@ -3258,6 +3258,30 @@
             "title": "Conviction Summary",
             "type": "string"
           },
+          "early_setup_label": {
+            "anyOf": [
+              {
+                "const": "初动潜伏",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Setup Label"
+          },
+          "early_setup_type": {
+            "anyOf": [
+              {
+                "const": "EARLY_LURK",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Setup Type"
+          },
           "grade": {
             "title": "Grade",
             "type": "string"
@@ -7917,6 +7941,49 @@
         "title": "Closing",
         "type": "object"
       },
+      "ClusterStock": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Chg"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "strategies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strategies",
+            "type": "array"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "pct_chg",
+          "score",
+          "strategies"
+        ],
+        "title": "ClusterStock",
+        "type": "object"
+      },
       "CodePreview": {
         "properties": {
           "action": {
@@ -8362,6 +8429,51 @@
           "value"
         ],
         "title": "Criterion",
+        "type": "object"
+      },
+      "CrossMarketResponse": {
+        "properties": {
+          "strategy_clusters": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyClusterItem"
+            },
+            "title": "Strategy Clusters",
+            "type": "array"
+          },
+          "subthemes": {
+            "items": {
+              "$ref": "#/components/schemas/SubthemePulse"
+            },
+            "title": "Subthemes",
+            "type": "array"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          },
+          "us_trends": {
+            "items": {
+              "$ref": "#/components/schemas/USSectorTrend"
+            },
+            "title": "Us Trends",
+            "type": "array"
+          }
+        },
+        "required": [
+          "trade_date",
+          "us_trends",
+          "subthemes",
+          "strategy_clusters"
+        ],
+        "title": "CrossMarketResponse",
         "type": "object"
       },
       "CurrencyBalance": {
@@ -16195,6 +16307,14 @@
               }
             ],
             "title": "Start"
+          },
+          "us_sector_trends": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/USSectorTrend"
+            },
+            "title": "Us Sector Trends",
+            "type": "array"
           }
         },
         "required": [
@@ -16798,6 +16918,30 @@
             },
             "title": "Candidate Sources",
             "type": "array"
+          },
+          "early_setup_label": {
+            "anyOf": [
+              {
+                "const": "初动潜伏",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Setup Label"
+          },
+          "early_setup_type": {
+            "anyOf": [
+              {
+                "const": "EARLY_LURK",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Setup Type"
           },
           "four_elements": {
             "anyOf": [
@@ -22399,6 +22543,30 @@
             "title": "Conviction Summary",
             "type": "string"
           },
+          "early_setup_label": {
+            "anyOf": [
+              {
+                "const": "初动潜伏",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Setup Label"
+          },
+          "early_setup_type": {
+            "anyOf": [
+              {
+                "const": "EARLY_LURK",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Early Setup Type"
+          },
           "grade": {
             "title": "Grade",
             "type": "string"
@@ -26099,6 +26267,14 @@
             "title": "Items",
             "type": "array"
           },
+          "strategy_clusters": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StrategyClusterItem"
+            },
+            "title": "Strategy Clusters",
+            "type": "array"
+          },
           "trade_date": {
             "title": "Trade Date",
             "type": "string"
@@ -26111,6 +26287,99 @@
           "intraday_timeline_meta"
         ],
         "title": "StrategyArenaResponse",
+        "type": "object"
+      },
+      "StrategyClusterItem": {
+        "properties": {
+          "avg_score": {
+            "title": "Avg Score",
+            "type": "number"
+          },
+          "cluster_code": {
+            "title": "Cluster Code",
+            "type": "string"
+          },
+          "cluster_kind": {
+            "enum": [
+              "SUBTHEME",
+              "INDUSTRY",
+              "CONCEPT"
+            ],
+            "title": "Cluster Kind",
+            "type": "string"
+          },
+          "cluster_name": {
+            "title": "Cluster Name",
+            "type": "string"
+          },
+          "has_catalyst": {
+            "title": "Has Catalyst",
+            "type": "boolean"
+          },
+          "signal_tag": {
+            "title": "Signal Tag",
+            "type": "string"
+          },
+          "stock_count": {
+            "title": "Stock Count",
+            "type": "integer"
+          },
+          "stocks": {
+            "items": {
+              "$ref": "#/components/schemas/ClusterStock"
+            },
+            "title": "Stocks",
+            "type": "array"
+          },
+          "strategy_count": {
+            "title": "Strategy Count",
+            "type": "integer"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Symbols",
+            "type": "array"
+          },
+          "us_etf_ret_1d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Etf Ret 1D"
+          },
+          "us_etf_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Etf Symbol"
+          }
+        },
+        "required": [
+          "cluster_code",
+          "cluster_name",
+          "cluster_kind",
+          "stock_count",
+          "strategy_count",
+          "avg_score",
+          "symbols",
+          "stocks",
+          "has_catalyst",
+          "us_etf_symbol",
+          "us_etf_ret_1d",
+          "signal_tag"
+        ],
+        "title": "StrategyClusterItem",
         "type": "object"
       },
       "StrategyEvolutionRunRequest": {
@@ -27819,6 +28088,328 @@
           "confirmed"
         ],
         "title": "Submit",
+        "type": "object"
+      },
+      "SubthemeMember": {
+        "properties": {
+          "amount_yi": {
+            "title": "Amount Yi",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct_chg": {
+            "title": "Pct Chg",
+            "type": "number"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "pct_chg",
+          "amount_yi"
+        ],
+        "title": "SubthemeMember",
+        "type": "object"
+      },
+      "SubthemePulse": {
+        "properties": {
+          "adv_count": {
+            "title": "Adv Count",
+            "type": "integer"
+          },
+          "amount_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Yi"
+          },
+          "avg_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Pct"
+          },
+          "catalyst_cnt_72h": {
+            "title": "Catalyst Cnt 72H",
+            "type": "integer"
+          },
+          "early_ignition_score": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Early Ignition Score",
+            "type": "number"
+          },
+          "median_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Pct"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "mf_net_5d_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mf Net 5D Yi"
+          },
+          "mf_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mf Net Yi"
+          },
+          "rank_delta_3d": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank Delta 3D"
+          },
+          "rank_today": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank Today"
+          },
+          "red_ratio_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Red Ratio Pct"
+          },
+          "rs_1d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rs 1D Pct"
+          },
+          "rs_20d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rs 20D Pct"
+          },
+          "rs_5d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rs 5D Pct"
+          },
+          "signal_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Signal Reasons",
+            "type": "array"
+          },
+          "stage": {
+            "enum": [
+              "EARLY_IGNITION",
+              "FERMENTING",
+              "CROWDED",
+              "NEUTRAL"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_label": {
+            "title": "Stage Label",
+            "type": "string"
+          },
+          "strategy_cluster_cnt": {
+            "title": "Strategy Cluster Cnt",
+            "type": "integer"
+          },
+          "strategy_cluster_symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strategy Cluster Symbols",
+            "type": "array"
+          },
+          "subtheme_code": {
+            "title": "Subtheme Code",
+            "type": "string"
+          },
+          "subtheme_name": {
+            "title": "Subtheme Name",
+            "type": "string"
+          },
+          "top_members": {
+            "items": {
+              "$ref": "#/components/schemas/SubthemeMember"
+            },
+            "title": "Top Members",
+            "type": "array"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "us_etf_ret_1d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Etf Ret 1D"
+          },
+          "us_etf_ret_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Etf Ret 20D"
+          },
+          "us_etf_ret_5d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Etf Ret 5D"
+          },
+          "us_etf_symbol": {
+            "title": "Us Etf Symbol",
+            "type": "string"
+          },
+          "us_trade_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Trade Date"
+          },
+          "vol_ratio_5d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vol Ratio 5D"
+          },
+          "zt_cnt": {
+            "title": "Zt Cnt",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trade_date",
+          "subtheme_code",
+          "subtheme_name",
+          "member_count",
+          "adv_count",
+          "red_ratio_pct",
+          "avg_pct",
+          "median_pct",
+          "rs_1d_pct",
+          "rs_5d_pct",
+          "rs_20d_pct",
+          "amount_yi",
+          "vol_ratio_5d",
+          "mf_net_yi",
+          "mf_net_5d_yi",
+          "zt_cnt",
+          "strategy_cluster_cnt",
+          "strategy_cluster_symbols",
+          "catalyst_cnt_72h",
+          "us_etf_symbol",
+          "us_trade_date",
+          "us_etf_ret_1d",
+          "us_etf_ret_5d",
+          "us_etf_ret_20d",
+          "rank_today",
+          "rank_delta_3d",
+          "early_ignition_score",
+          "stage",
+          "stage_label",
+          "top_members",
+          "signal_reasons"
+        ],
+        "title": "SubthemePulse",
         "type": "object"
       },
       "SummaryFeed": {
@@ -29561,6 +30152,187 @@
           "plan_name"
         ],
         "title": "TrialStatus",
+        "type": "object"
+      },
+      "USAsset": {
+        "properties": {
+          "name_cn": {
+            "title": "Name Cn",
+            "type": "string"
+          },
+          "ret_1d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 1D"
+          },
+          "ret_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 20D"
+          },
+          "ret_5d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 5D"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "us_trade_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Trade Date"
+          }
+        },
+        "required": [
+          "symbol",
+          "name_cn",
+          "us_trade_date",
+          "ret_1d",
+          "ret_5d",
+          "ret_20d",
+          "source"
+        ],
+        "title": "USAsset",
+        "type": "object"
+      },
+      "USSectorTrend": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "leaders": {
+            "items": {
+              "$ref": "#/components/schemas/USAsset"
+            },
+            "title": "Leaders",
+            "type": "array"
+          },
+          "name_cn": {
+            "title": "Name Cn",
+            "type": "string"
+          },
+          "ret_1d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 1D"
+          },
+          "ret_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 20D"
+          },
+          "ret_5d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 5D"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "subtheme_code": {
+            "title": "Subtheme Code",
+            "type": "string"
+          },
+          "subtheme_name": {
+            "title": "Subtheme Name",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "us_trade_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Trade Date"
+          }
+        },
+        "required": [
+          "symbol",
+          "name_cn",
+          "us_trade_date",
+          "ret_1d",
+          "ret_5d",
+          "ret_20d",
+          "source",
+          "subtheme_code",
+          "subtheme_name",
+          "leaders",
+          "active"
+        ],
+        "title": "USSectorTrend",
         "type": "object"
       },
       "UnitChange": {
@@ -46628,6 +47400,88 @@
           }
         ],
         "summary": "Sector Connections",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/v1/themes/cross-market": {
+      "get": {
+        "operationId": "get_cross_market_api_v1_themes_cross_market_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_members",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Members",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossMarketResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Cross Market",
         "tags": [
           "themes"
         ]

@@ -1,0 +1,171 @@
+"""At most one first move and one stronger confirmation per session, across workers."""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, timedelta
+from statistics import fmean
+
+from worker.config import ensure_quant_api_importable
+
+ensure_quant_api_importable()
+
+from app.domains.barrage.strategy_signals import publish_ignition_signal  # noqa: E402
+from app.domains.cross_market.members import constituents  # noqa: E402
+from app.domains.cross_market.strategy_clusters import strategy_hits  # noqa: E402
+from app.domains.cross_market.subtheme_catalog import BY_CODE  # noqa: E402
+from app.domains.market import sessions  # noqa: E402
+from app.domains.market.pulse_fields import observed  # noqa: E402
+from app.domains.monitor.history import record_alert  # noqa: E402
+from app.domains.monitor.preferences import preferences  # noqa: E402
+from app.engines.sector_anomaly_engine import classify_sector_anomaly  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+
+def _notify(db, rt, at, code, rapid, hits, gain):
+    day = str(at.date())
+    prefix = f"pgc:ignition:{day}:{code}"
+    # A lease is an atomic NX reservation. Never degrade to a process-local broadcast.
+    if not rt.is_redis_enabled:
+        return 0
+    prior = rt.get_json(prefix + ":evidence")
+    if prior is None:
+        phase, label = "first", "初动异动"
+    elif (
+        rapid
+        and hits >= 3
+        and isinstance(prior, dict)
+        and (not prior.get("rapid") or hits > prior.get("hits", 0) or gain >= prior.get("gain", gain) + 1)
+    ):
+        phase, label = "upgrade", "共振升级"
+    else:
+        return 0
+    if not rt.acquire_lease(prefix + ":" + phase, ttl_seconds=100800):
+        return 0
+    if phase == "first":
+        rt.set_json(
+            prefix + ":evidence", dict(rapid=rapid, hits=hits, gain=gain), ttl_seconds=100800, shared=True
+        )
+    name = BY_CODE[code].name
+    text = f"{name} · {label}，板块均涨{gain:+.2f}%"
+    if rapid:
+        text += "，五分钟加速"
+    if hits >= 3:
+        text += f"，策略集中选出{hits}只"
+    payload = dict(
+        source="ignition",
+        priority=3,
+        subject=code + ":" + phase,
+        rule_type="breadth",
+        sector=code,
+        day=day,
+        symbol="",
+        name=name,
+        message=text,
+    )
+    owners = db.fetchall_dicts(
+        """SELECT user_id FROM users WHERE status='active' AND user_id<>'user-demo-trader'
+            AND last_active_at>=? AND last_active_at<=? AND role IN ('admin','trader','member')""",
+        [
+            at.astimezone(UTC).replace(tzinfo=None) - timedelta(days=14),
+            at.astimezone(UTC).replace(tzinfo=None),
+        ],
+    )
+    for owner in owners:
+        uid = owner["user_id"]
+        try:
+            policy = preferences(db, uid)
+            if policy["settings"]["discoveries"]:
+                record_alert(db, uid, "CN_A", payload, at=at, policy=policy)
+        except Exception:
+            logger.warning("Member alert unavailable")
+    publish_ignition_signal(db, rt, day, code, phase, text)
+    return 1
+
+
+def scan_slot(at):
+    return at.replace(minute=at.minute // 5 * 5, second=0, microsecond=0)
+
+
+def scan_ignition(db, rt, at):
+    at = at.astimezone(sessions.CN)
+    day, minute = str(at.date()), at.strftime("%H:%M")
+    if not sessions.session_day(at.date()) or not (
+        "09:30" <= minute <= "11:30" or "13:00" <= minute <= "14:55"
+    ):
+        return 0
+    if not rt.is_redis_enabled:
+        return 0
+    meta = rt.get_json("pgc:screener:last_sync:" + day)
+    if (
+        not isinstance(meta, dict)
+        or meta.get("trade_date") != day
+        or meta.get("is_closed_final") is not False
+    ):
+        return 0
+    ts = observed(meta.get("ts"))
+    if not ts or not 0 <= at.timestamp() - ts <= 300:
+        return 0
+    verified = set(meta.get("verified_symbols") or [])
+    pools = constituents(db, day)
+    slot = scan_slot(at)
+    slot_key = slot.strftime("%H:%M")
+    prev_slot_key = (slot - timedelta(minutes=5)).strftime("%H:%M")
+    lower = (at - timedelta(minutes=7)).strftime("%H:%M")
+    upper = (at - timedelta(minutes=4)).strftime("%H:%M")
+    eligible = verified & set().union(*pools.values())
+    if not eligible:
+        return 0
+    quotes = db.fetchall_dicts(
+        """WITH earlier AS (
+            SELECT symbol,arg_max(price,minute_label) AS price FROM intraday_vwap_bars
+            WHERE trade_date=? AND minute_label BETWEEN ? AND ?
+              AND import_batch<>'' AND isfinite(price) AND price>0 GROUP BY symbol
+        )
+        SELECT s.symbol,s.pct_chg,s.close,b.price AS earlier,l.symbol IS NOT NULL AS sealed
+        FROM screener_daily_snapshot s LEFT JOIN earlier b ON s.symbol=b.symbol
+        LEFT JOIN limit_pool_history l ON l.trade_date=s.trade_date AND l.symbol=s.symbol
+          AND l.limit_type='u' AND NOT l.is_break AND l.first_time<=?
+        WHERE s.trade_date=? AND s.symbol IN (SELECT unnest(?::VARCHAR[]))""",
+        [day, lower, upper, minute, day, sorted(eligible)],
+    )
+    bars = {q["symbol"]: q for q in quotes}
+    old = rt.get_json(f"pgc:ignition:quotes:{day}:{prev_slot_key}") or {}
+    rt.set_json(
+        f"pgc:ignition:quotes:{day}:{slot_key}",
+        {s: q["close"] for s, q in bars.items()},
+        ttl_seconds=660,
+        shared=True,
+    )
+    fresh_since = max("09:25", (at - timedelta(minutes=10)).strftime("%H:%M"))
+    hits = strategy_hits(db, day, minute, fresh_since=fresh_since)
+    adv = db.fetch_scalar(
+        "SELECT count(*) FROM screener_daily_snapshot WHERE trade_date=? AND pct_chg>0", [day]
+    )
+    sent = 0
+    for code, members in pools.items():
+        group = bars.keys() & set(members)
+        if len(group) < 3 or len(group) < len(members) * 0.7:
+            continue
+        changes = []
+        for sym in group:
+            before = observed(bars[sym]["earlier"], old.get(sym), positive=True)
+            if before:
+                changes.append((bars[sym]["close"] / before - 1) * 100)
+        speed = fmean(changes) if len(changes) >= max(3, len(group) * 0.6) else None
+        gain = fmean(bars[s]["pct_chg"] for s in group)
+        classification = classify_sector_anomaly(
+            event_time=minute,
+            speed_5m_pct=speed or 0,
+            sector_gain_pct=gain,
+            has_early_leader_seal=any(bars[s]["sealed"] for s in group),
+            market_advancers=adv,
+        )
+        if classification.kind in ("LAGGARD", "BLEED") or gain <= 0:
+            continue
+        rapid = classification.kind == "IGNITE" or (speed is not None and speed >= 1.8 and gain >= 1.5)
+        count = sum(s in hits and (hits[s]["pct_chg"] or 0) > 0 and bars[s]["pct_chg"] > 0 for s in group)
+        if rapid or count >= 3:
+            sent += _notify(db, rt, at, code, rapid, count, gain)
+    return sent

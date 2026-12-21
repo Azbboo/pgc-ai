@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from collections import Counter
+from datetime import time
 from typing import Any
 
 import duckdb
 
+from app.domains.cross_market.candidates import add_subtheme_candidates
+from app.domains.cross_market.clocks import cn_time
+from app.domains.cross_market.strategy_clusters import strategy_hits
 from app.domains.market.industry_history import industries_at
 from app.domains.market.sessions import recent_sessions
 from app.domains.sector.membership import SECTOR_CODE_SQL
@@ -25,8 +29,17 @@ def _rows(db: DuckDBClient, sql: str, params: list[Any]) -> list[Row]:
         return []
 
 
-def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[Row]) -> list[Row]:
+def build_market_candidates(
+    db: DuckDBClient, trade_date: str, catalysts: list[Row], *, cutoff_cn=None
+) -> list[Row]:
     """Rank each feed independently, then merge tags without counting a ticker twice."""
+    now = cn_time()
+    at = min(now, cn_time(cutoff_cn or now))
+    live = str(trade_date) == str(at.date()) and at.time() < time(15)
+    if str(trade_date) > str(at.date()) or (
+        live and (at.time() < time(9, 30) or (now - at).total_seconds() > 300)
+    ):
+        return []
     candidates: dict[str, Row] = {}
 
     def add(raw: str, tag: str = "", **fields: Any) -> None:
@@ -37,6 +50,7 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
             sym,
             {
                 "symbol": sym,
+                "intraday": live,
                 "market_sources": [],
                 "boards": 0,
                 "resonance_sector": "",
@@ -90,18 +104,24 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
         themes.setdefault(row["sym"], {}).setdefault(row["sector_name"], row["resonance_score"])
 
     start = recent_sessions(trade_date, 6)[0]
-    recent = {r["sym"] for r in _rows(
-        db,
-        """SELECT DISTINCT upper(symbol) AS sym FROM limit_pool_history
+    recent = {
+        r["sym"]
+        for r in _rows(
+            db,
+            """SELECT DISTINCT upper(symbol) AS sym FROM limit_pool_history
            WHERE trade_date>=? AND trade_date<? AND limit_type='u' AND is_break=FALSE""",
-        [start, trade_date],
-    )}
-    surge = {r["sym"] for r in _rows(
-        db,
-        """SELECT DISTINCT upper(symbol) AS sym FROM screener_daily_snapshot
+            [start, trade_date],
+        )
+    }
+    surge = {
+        r["sym"]
+        for r in _rows(
+            db,
+            """SELECT DISTINCT upper(symbol) AS sym FROM screener_daily_snapshot
            WHERE trade_date>=? AND trade_date<? AND isfinite(pct_chg) AND pct_chg>=6""",
-        [start, trade_date],
-    )}
+            [start, trade_date],
+        )
+    }
     quotes = _rows(
         db,
         """SELECT upper(symbol) AS sym, pct_chg, amount_yi FROM screener_daily_snapshot
@@ -128,8 +148,9 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
     blocked = up | down
     eligible = [r for r in quotes if r["sym"] not in blocked]
     trends = [
-        r for r in eligible if r["sym"] in themes and r["amount_yi"] >= 1.5
-        and 2.0 <= r["pct_chg"] <= breakout_ceiling(r["sym"])
+        r
+        for r in eligible
+        if r["sym"] in themes and r["amount_yi"] >= 1.5 and 2.0 <= r["pct_chg"] <= breakout_ceiling(r["sym"])
     ]
     breakouts = sorted(trends, key=resonance, reverse=True)[:14]
     trend_symbols = {r["sym"] for r in breakouts}
@@ -139,9 +160,10 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
             add(sym, f"主线首动·{name}", resonance_sector=next(iter(themes[sym])))
 
     dips = [
-        r for r in eligible if -4.5 <= r["pct_chg"] <= 4.5 and (
-            r["sym"] in recent or (r["sym"] in themes and (r["sym"] in surge or r["sym"] in cores))
-        )
+        r
+        for r in eligible
+        if -4.5 <= r["pct_chg"] <= 4.5
+        and (r["sym"] in recent or (r["sym"] in themes and (r["sym"] in surge or r["sym"] in cores)))
     ]
     for row in sorted(dips, key=lambda r: (r["sym"] in recent, resonance(r)), reverse=True)[:14]:
         # A liquid first move can also rank as a turnover core. Preserve
@@ -154,48 +176,55 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
         if sym in themes and not candidates[sym]["resonance_sector"]:
             add(sym, f"主线共振·{next(iter(themes[sym]))}", resonance_sector=next(iter(themes[sym])))
 
-    # Only the original ranked picks are known on this day. Outcomes are settled later.
-    for row in _rows(
-        db,
-        """WITH ranked AS (
-             SELECT upper(symbol) AS sym, industry, rank_idx, score,
-                    CASE WHEN upper(symbol) IN (SELECT unnest(?::VARCHAR[])) THEN 2
-                         WHEN regexp_matches(strategy_id, 'dip|trend|pullback|breakout') THEN 0 ELSE 1 END AS priority
-             FROM strategy_daily_picks
-             WHERE trade_date=? AND grade <> 'AVOID' AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
-           )
-           SELECT * FROM ranked
-           QUALIFY row_number() OVER (PARTITION BY sym ORDER BY priority, rank_idx, score DESC)=1
-           ORDER BY priority, rank_idx, score DESC, sym LIMIT 14""",
-        [sorted(up), trade_date],
-    ):
-        add(row["sym"], "策略雷达", strategy_hit=True, industry=row["industry"])
+    if live:
+        signals = strategy_hits(db, trade_date, at.strftime("%H:%M"))
+        for stock in sorted(signals.values(), key=lambda r: (-r["score"], r["symbol"]))[:14]:
+            add(stock["symbol"], "策略雷达", strategy_hit=True, industry=stock["industry"])
+    else:
+        # Only the original ranked picks are known on this day. Outcomes are settled later.
+        for row in _rows(
+            db,
+            """WITH ranked AS (
+                 SELECT upper(symbol) AS sym, industry, rank_idx, score,
+                        CASE WHEN upper(symbol) IN (SELECT unnest(?::VARCHAR[])) THEN 2
+                             WHEN regexp_matches(strategy_id, 'dip|trend|pullback|breakout') THEN 0 ELSE 1 END AS priority
+                 FROM strategy_daily_picks
+                 WHERE trade_date=? AND grade <> 'AVOID' AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+               )
+               SELECT * FROM ranked
+               QUALIFY row_number() OVER (PARTITION BY sym ORDER BY priority, rank_idx, score DESC)=1
+               ORDER BY priority, rank_idx, score DESC, sym LIMIT 14""",
+            [sorted(up), trade_date],
+        ):
+            add(row["sym"], "策略雷达", strategy_hit=True, industry=row["industry"])
 
-    for row in _rows(
-        db,
-        """
-        SELECT symbol, net_yi, seat_profile FROM intel_lhb_summary
-        WHERE trade_date=? AND net_yi>0 AND isfinite(net_yi)
-          AND coalesce(seat_profile,'') NOT LIKE '%拉萨%'
-          AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
-        ORDER BY net_yi DESC, symbol LIMIT 8""",
-        [trade_date],
-    ):
-        add(
-            row["symbol"],
-            "龙虎榜净买",
-            lhb_positive=True,
-            lhb_net_yi=row["net_yi"],
-            lhb_profile=row["seat_profile"],
-        )
+        for row in _rows(
+            db,
+            """
+            SELECT symbol, net_yi, seat_profile FROM intel_lhb_summary
+            WHERE trade_date=? AND net_yi>0 AND isfinite(net_yi)
+              AND coalesce(seat_profile,'') NOT LIKE '%拉萨%'
+              AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+            ORDER BY net_yi DESC, symbol LIMIT 8""",
+            [trade_date],
+        ):
+            add(
+                row["symbol"],
+                "龙虎榜净买",
+                lhb_positive=True,
+                lhb_net_yi=row["net_yi"],
+                lhb_profile=row["seat_profile"],
+            )
 
     for cat in catalysts:
         for symbol in cat.get("candidate_symbols") or []:
             add(symbol)
+    add_subtheme_candidates(db, trade_date, catalysts, candidates, add, eligible, cutoff_cn=cutoff_cn)
     for row in _rows(
         db,
         """SELECT upper(symbol) AS sym FROM stock_directory
-           WHERE upper(name) LIKE '%ST%' OR name LIKE '%退%' OR list_status='D'""", [],
+           WHERE upper(name) LIKE '%ST%' OR name LIKE '%退%' OR list_status='D'""",
+        [],
     ):
         candidates.pop(row["sym"], None)
     if not candidates:

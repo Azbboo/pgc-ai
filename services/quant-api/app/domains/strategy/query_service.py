@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.config import Settings, get_settings
+from app.domains.cross_market.service import arena_clusters
 from app.domains.market import sessions
 from app.domains.strategy import opportunities, tracking
 from app.domains.strategy.intraday_timeline_query import arena_timeline
@@ -158,6 +159,8 @@ def get_strategy_arena_payload(
     if hot and "items" in result:
         sid = result["selected_strategy"]["strategy_id"]
         result.update(arena_timeline(db, result["items"], result["trade_date"], sid, sector_code, sector_level, cfg))
+    if day := result.get("trade_date"):
+        result["strategy_clusters"] = arena_clusters(db, day, cutoff_cn=now)
     return result
 
 

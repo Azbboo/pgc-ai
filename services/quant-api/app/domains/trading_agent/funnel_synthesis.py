@@ -8,6 +8,7 @@ import unicodedata
 
 from app.domains.copilot.llm_gateway import LENGTH_NOTE, call_openai_chat_metered, llm_timeout
 from app.domains.copilot.metering import is_current_request_llm_allowed, should_degrade_llm_for_budget
+from app.domains.cross_market.subtheme_catalog import display_text
 from app.domains.market.minute_quotes import minute_snapshot
 from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.llm_route import route_metadata
@@ -123,7 +124,7 @@ def enrich_picks(db, picks, catalysts, day, camps=None, intraday=False):
 def clean(value, limit=400):
     if isinstance(value, list):
         value = "\n".join(x for x in value if isinstance(x, str))
-    return value.strip()[:limit] if isinstance(value, str) else ""
+    return display_text(value.strip()[:limit]) if isinstance(value, str) else ""
 
 
 def _brief_title(value, catalysts):
@@ -186,7 +187,7 @@ async def _optional_llm_refine_picks(
     ]
     prompt = (
         "你是A股实战主裁。按时段任务，基于给定事实用纯股民中文写战报。标题综合主线和情绪，禁止照抄单条公告。"
-        "标明数据日期，缺失直说。严守仓位上限，禁止修改评级、价位、代码或建议买入被否决标的。"
+        "区分隔夜美股对照与本地初动，策略集中出现不能替代独立消息。标明数据日期，缺失直说。严守仓位上限，禁止修改评级、价位、代码或建议买入被否决标的。"
         "对每只股票提炼催化与主线、结构和低吸止损、席位与竞价验证、唯一致命反证。只输出对象："
         '{"brief_title":"标题","market_thesis":"市场判断","sector_playbook":"主线剧本","watch_triggers":"观察触发条件",'
         '"refinements":[{"symbol":"代码","summary":"结论","extra_risk":"反证","four_elements":'
@@ -196,7 +197,7 @@ async def _optional_llm_refine_picks(
         market_gate=market_gate,
         slot=json.loads(compact_tool_payload(context or {}, 6500)),
         picks=rows,
-        catalysts=[{k: c.get(k) for k in ("title", "summary", "themes")} for c in catalysts[:6]],
+        catalysts=[{k: c.get(k) for k in ("title", "summary", "themes")} for c in catalysts[:8]],
     )
     usage = {}
     url, model, key = chain[0]

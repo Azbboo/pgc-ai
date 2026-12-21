@@ -1,0 +1,222 @@
+"""Equal-weight daily subtheme returns against the median A share, using only the dated universe."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter, defaultdict
+from datetime import UTC, date, datetime, time, timedelta
+from math import prod
+from statistics import fmean, median
+
+from app.domains.market import sessions
+from app.domains.market.pulse_fields import observed
+
+from .clocks import cn_time
+from .members import constituents
+from .store import rows, upsert
+from .strategy_clusters import strategy_hits
+from .subtheme_catalog import CATALOG, match_codes
+from .us_trends import us_trends
+
+STAGES = {
+    "EARLY_IGNITION": "初动潜伏",
+    "FERMENTING": "主线发酵",
+    "CROWDED": "高位拥挤",
+    "NEUTRAL": "轮动观察",
+}
+
+
+def is_second_wave(p):
+    return p["stage"] == "FERMENTING" and (p.get("rs_20d_pct") or 0) >= 16
+
+
+def active_subtheme(p):
+    return p["stage"] == "EARLY_IGNITION" or (
+        p["stage"] == "FERMENTING" and ((p.get("strategy_cluster_cnt") or 0) >= 3 or is_second_wave(p))
+    )
+
+
+def classify(p, previous_flow=None):
+    avg, rs20 = p["avg_pct"], p["rs_20d_pct"]
+    if avg is None or rs20 is None:
+        return "NEUTRAL", 0, ["行情样本不足，等待确认"]
+    rank, flow = p["rank_delta_3d"] or 0, p["mf_net_yi"] or 0
+    news, hits = p["catalyst_cnt_72h"], p["strategy_cluster_cnt"]
+    red = p["red_ratio_pct"] or 0
+    strong = avg >= 1.5 or ((p["rs_1d_pct"] or 0) >= 1.2 and red >= 58)
+    quiet = (
+        ((flow > 0 and (previous_flow or 0) > 0) or rank >= 4) and (hits >= 3 or news >= 2) and avg >= -0.5
+    )
+    evidence = [
+        (rank >= 3, 10, f"三日排名上升{rank}位"),
+        ((p["vol_ratio_5d"] or 0) >= 1.15, 10, "成交量温和放大"),
+        (flow > 0, 10, "主力资金净流入"),
+        (hits >= 3, 15, f"策略集中选出{hits}只"),
+        (news >= 1, 10, f"近三日有{news}条消息催化"),
+        ((p["us_etf_ret_1d"] or 0) >= 2 or (p["us_etf_ret_5d"] or 0) >= 4, 10, "隔夜美股同行走强"),
+    ]
+    reasons = [text for yes, _, text in evidence if yes]
+    score = min(100, 30 * strong + 20 * quiet + 10 * (red >= 58) + sum(w for yes, w, _ in evidence if yes))
+    if rs20 >= 16:
+        rs5 = p["rs_5d_pct"] or 0
+        short_overheated = rs5 >= 8 or (p["vol_ratio_5d"] or 0) >= 2.4 or (avg <= -1 and red < 45)
+        wave2_reignite = strong and red >= 70 and rs5 < 8 and (flow > 0 or hits >= 3)
+        if wave2_reignite and not short_overheated:
+            return "FERMENTING", score, ["近二十日累计偏强，短线回调降温后二次放量共振", *reasons]
+        return "CROWDED", score, ["近二十日超额达到十六个百分点，注意拥挤", *reasons]
+    if strong and red >= 70 and (p["rs_5d_pct"] or 0) >= 6 and p["zt_cnt"] >= 2:
+        return "FERMENTING", score, ["五日超额领先，涨停扩散", *reasons]
+    if (strong and reasons) or quiet:
+        return "EARLY_IGNITION", score, ["盘面明显转强" if strong else "低位蓄势", *reasons]
+    return "NEUTRAL", score, reasons or ["等待量价确认"]
+
+
+def catalyst_counts(db, day, at):
+    end = at.astimezone(UTC).replace(tzinfo=None)
+    result = Counter()
+    for r in rows(
+        db,
+        """SELECT DISTINCT i.content_hash,i.title,i.summary,i.themes_json
+          FROM intel_raw_items i JOIN intel_release_times t ON i.item_id=t.item_id AND i.content_hash=t.content_hash
+          WHERE i.trade_date<=? AND i.market='CN_A' AND i.materiality_passed AND i.source_tier='PUBLIC_FEED'
+          AND i.category<>'CLIP' AND t.released_at>? AND t.released_at<=t.first_seen AND t.first_seen<=?""",
+        [day, end - timedelta(hours=72), end],
+    ):
+        result.update(match_codes(" ".join(str(r[k] or "") for k in ("title", "summary", "themes_json"))))
+    return result
+
+
+def _compound(values):
+    return (prod(1 + x / 100 for x in values) - 1) * 100
+
+
+def _history(db, day, pool):
+    bench = rows(
+        db,
+        """SELECT trade_date,median(pct_chg) AS pct FROM screener_daily_snapshot
+        WHERE trade_date<=? AND isfinite(pct_chg) AND close>0 AND amount_yi>0
+          AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+        GROUP BY trade_date ORDER BY trade_date DESC LIMIT 20""",
+        [day],
+    )
+    dates = [str(r["trade_date"]) for r in bench]
+    if not dates or dates[0] != str(day):
+        return [], {}, []
+    by_day = defaultdict(dict)
+    for r in rows(
+        db,
+        """SELECT s.trade_date,s.symbol,s.name,s.pct_chg,s.amount_yi,s.vol,
+            f.main_net_yi AS flow,l.symbol IS NOT NULL AS sealed
+        FROM screener_daily_snapshot s
+        LEFT JOIN stock_capital_flow_daily f USING(trade_date,symbol)
+        LEFT JOIN limit_pool_history l ON l.symbol=s.symbol AND l.trade_date=s.trade_date
+           AND l.limit_type='u' AND l.is_break=FALSE
+        WHERE s.trade_date BETWEEN ? AND ? AND s.symbol IN (SELECT unnest(?::VARCHAR[]))
+          AND isfinite(s.pct_chg) AND isfinite(s.amount_yi) AND s.amount_yi>0 AND s.close>0
+          AND upper(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'""",
+        [dates[-1], day, sorted(pool)],
+    ):
+        by_day[str(r["trade_date"])][r["symbol"]] = r
+    return dates, by_day, [r["pct"] for r in bench]
+
+
+def _sum(group, key):
+    data = [v for r in group if (v := observed(r[key])) is not None]
+    return round(sum(data), 5) if data else None
+
+
+def compute_pulses(db, day, *, cutoff_cn=None):
+    day = str(day)
+    today = date.fromisoformat(day)
+    now = cn_time()
+    at = min(now, cn_time(cutoff_cn or now), datetime.combine(today, time(17, 30), sessions.CN))
+    if at.date() != today or at.time() < time(9, 30):
+        return []
+    live = at.time() < time(15)
+    # A historical minute cannot be reconstructed from the mutable end-of-day file.
+    if live and (now - at).total_seconds() > 300:
+        return []
+    members = constituents(db, day)
+    dates, history, bench = _history(db, day, set().union(*members.values()))
+    if not dates:
+        return []
+    news = catalyst_counts(db, day, at)
+    hits = strategy_hits(db, day, at.strftime("%H:%M") if live else None)
+    trends = {t["subtheme_code"]: t for t in us_trends(db, day, at)}
+    output, prior = [], {}
+    for t in CATALOG:
+        pool = members[t.code]
+        series = [[history[d][s] for s in pool if s in history[d]] for d in dates]
+        group = series[0]
+        avg = [fmean(r["pct_chg"] for r in g) if g else None for g in series]
+        flows = [_sum(g, "flow") for g in series[:5]]
+        volumes = [_sum(g, "vol") for g in series[:6]]
+        prior[t.code] = flows[1] if len(flows) > 1 else None
+        excess = {}
+        for n in (1, 5, 20):
+            value = None
+            if len(avg) >= n and None not in avg[:n]:
+                value = observed(round(_compound(avg[:n]) - _compound(bench[:n]), 4))
+            excess[f"rs_{n}d_pct"] = value
+        size = len(group)
+        advanced = sum(r["pct_chg"] > 0 for r in group)
+        ratio = None
+        if len(volumes) == 6 and None not in volumes and min(volumes[1:]) > 0:
+            ratio = observed(round(volumes[0] / fmean(volumes[1:]), 4))
+        flow5 = round(sum(flows), 5) if len(flows) == 5 and None not in flows else None
+        cluster = sorted(hits.keys() & set(pool))
+        us = trends[t.code]
+        ordered = sorted(group, key=lambda r: (-r["pct_chg"], -r["amount_yi"], r["symbol"]))
+        top = [{k: r[k] for k in ("symbol", "name", "pct_chg", "amount_yi")} for r in ordered]
+        output.append(
+            dict(
+                trade_date=day,
+                subtheme_code=t.code,
+                subtheme_name=t.name,
+                member_count=size,
+                adv_count=advanced,
+                red_ratio_pct=round(100 * advanced / size, 2) if size else None,
+                avg_pct=round(avg[0], 4) if size else None,
+                **excess,
+                median_pct=round(median(r["pct_chg"] for r in group), 4) if size else None,
+                amount_yi=_sum(group, "amount_yi"),
+                vol_ratio_5d=ratio,
+                mf_net_yi=flows[0],
+                mf_net_5d_yi=flow5,
+                zt_cnt=sum(r["sealed"] for r in group),
+                strategy_cluster_cnt=len(cluster),
+                strategy_cluster_symbols_json=json.dumps(cluster),
+                catalyst_cnt_72h=news[t.code],
+                us_etf_symbol=t.etf,
+                us_trade_date=us["us_trade_date"],
+                us_etf_ret_1d=us["ret_1d"],
+                us_etf_ret_5d=us["ret_5d"],
+                us_etf_ret_20d=us["ret_20d"],
+                top_members_json=json.dumps(top, ensure_ascii=False),
+                updated_at=at.astimezone(UTC).replace(tzinfo=None),
+            )
+        )
+    ranks = (
+        {
+            r["subtheme_code"]: r["rank_today"]
+            for r in rows(
+                db, "SELECT subtheme_code,rank_today FROM subtheme_daily_pulse WHERE trade_date=?", [dates[3]]
+            )
+        }
+        if len(dates) >= 4
+        else {}
+    )
+    output.sort(key=lambda p: (p["avg_pct"] is None, -(p["avg_pct"] or 0), p["subtheme_code"]))
+    for rank, p in enumerate(output, 1):
+        code = p["subtheme_code"]
+        p["rank_today"] = rank if p["member_count"] else None
+        p["rank_delta_3d"] = ranks[code] - rank if ranks.get(code) and p["member_count"] else None
+        p["stage"], p["early_ignition_score"], reasons = classify(p, prior[code])
+        p["signal_reasons_json"] = json.dumps(reasons, ensure_ascii=False)
+    return output
+
+
+def refresh_pulses(db, day, *, cutoff_cn=None):
+    data = compute_pulses(db, day, cutoff_cn=cutoff_cn)
+    upsert(db, "subtheme_daily_pulse", data)
+    return data

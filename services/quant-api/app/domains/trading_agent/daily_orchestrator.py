@@ -19,6 +19,8 @@ from app.config import Settings, get_settings
 from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting, set_setting
 from app.domains.copilot.llm_gateway import pop_last_llm_usage, reset_last_llm_usage
 from app.domains.copilot.metering import record_background_llm_usage
+from app.domains.cross_market.llm_theme_tagger import tag_breaking_news
+from app.domains.cross_market.service import search_terms
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market.sessions import prior_session
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
@@ -297,9 +299,15 @@ async def run_scheduled_slot(
             lhb_trade_date=gate_day if before_open else None,
             include_public_feeds=True,
             include_web_search=use_web_search,
+            scheduled_search=use_web_search,
+            include_archived_public=slot_kind in ("PREMARKET_0845", "POSTMARKET_1730"),
+            query=search_terms(db, td_iso, gate_day, cutoff_cn) if use_web_search else "",
             include_personal_clips=False,  # Strict shared-run isolation: NEVER read private user clips
             offline_only=offline_only,
         )
+
+        if not offline_only and slot_kind in ("PREMARKET_0845", "POSTMARKET_1730"):
+            await tag_breaking_news(db, raw_items, settings=settings)
 
         # Intraday Materiality Gate: zero LLM calls if no high-signal catalyst passed gate!
         if slot_kind == "INTRADAY_ALERT":

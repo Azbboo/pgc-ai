@@ -277,6 +277,7 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/theme-radar/{theme_symbol}/detail",
   "/api/v1/themes/anomalies",
   "/api/v1/themes/connections",
+  "/api/v1/themes/cross-market",
   "/api/v1/themes/decision",
   "/api/v1/themes/mainlines/compare",
   "/api/v1/themes/peers",

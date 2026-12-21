@@ -506,6 +506,8 @@ export interface components {
       auto_sync_eligible: boolean;
       composite_score: number;
       conviction_summary: string;
+      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | null;
+      early_setup_type?: "EARLY_LURK" | null;
       grade: string;
       industry: string;
       name: string;
@@ -1215,6 +1217,13 @@ export interface components {
       price: number | string;
       quantity: number | string;
     };
+    ClusterStock: {
+      name: string;
+      pct_chg: number | null;
+      score: number;
+      strategies: string[];
+      symbol: string;
+    };
     CodePreview: {
       action: "REDEEM" | "EXTEND" | "UPGRADE" | "QUEUE";
       as_of: string;
@@ -1282,6 +1291,12 @@ export interface components {
       field: "pct" | "amount" | "price" | "volume_ratio" | "turnover" | "flow" | "change5" | "gap5" | "gap20";
       op: "gte" | "gt" | "lte" | "lt";
       value: number;
+    };
+    CrossMarketResponse: {
+      strategy_clusters: components["schemas"]["StrategyClusterItem"][];
+      subthemes: components["schemas"]["SubthemePulse"][];
+      trade_date: string | null;
+      us_trends: components["schemas"]["USSectorTrend"][];
     };
     CurrencyBalance: {
       cash_income: number | null;
@@ -2490,6 +2505,7 @@ export interface components {
       end: string | null;
       items: components["schemas"]["DiscoveryItem"][];
       start: string | null;
+      us_sector_trends?: components["schemas"]["USSectorTrend"][];
     };
     OverseasLayout: {
       density: "standard" | "compact" | "relaxed";
@@ -2583,6 +2599,8 @@ export interface components {
     PickFacts: {
       boards?: number | null;
       candidate_sources: string[];
+      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | null;
+      early_setup_type?: "EARLY_LURK" | null;
       four_elements?: components["schemas"]["PickElements"] | null;
       had_recent_zt_5d?: boolean | null;
       had_surge_5d?: boolean | null;
@@ -3412,6 +3430,8 @@ export interface components {
       auto_sync_eligible: boolean;
       composite_score: number;
       conviction_summary: string;
+      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | null;
+      early_setup_type?: "EARLY_LURK" | null;
       grade: string;
       industry: string;
       name: string;
@@ -3961,7 +3981,22 @@ export interface components {
       intraday_faded_items: components["schemas"]["StrategyTimelineItem"][];
       intraday_timeline_meta: components["schemas"]["IntradayTimelineMeta"];
       items: components["schemas"]["ArenaTimelinePick"][];
+      strategy_clusters?: components["schemas"]["StrategyClusterItem"][];
       trade_date: string;
+    };
+    StrategyClusterItem: {
+      avg_score: number;
+      cluster_code: string;
+      cluster_kind: "SUBTHEME" | "INDUSTRY" | "CONCEPT";
+      cluster_name: string;
+      has_catalyst: boolean;
+      signal_tag: string;
+      stock_count: number;
+      stocks: components["schemas"]["ClusterStock"][];
+      strategy_count: number;
+      symbols: string[];
+      us_etf_ret_1d: number | null;
+      us_etf_symbol: string | null;
     };
     StrategyEvolutionRunRequest: {
       days?: number;
@@ -4231,6 +4266,45 @@ export interface components {
       revision?: number;
       ticket: string;
     };
+    SubthemeMember: {
+      amount_yi: number;
+      name: string;
+      pct_chg: number;
+      symbol: string;
+    };
+    SubthemePulse: {
+      adv_count: number;
+      amount_yi: number | null;
+      avg_pct: number | null;
+      catalyst_cnt_72h: number;
+      early_ignition_score: number;
+      median_pct: number | null;
+      member_count: number;
+      mf_net_5d_yi: number | null;
+      mf_net_yi: number | null;
+      rank_delta_3d: number | null;
+      rank_today: number | null;
+      red_ratio_pct: number | null;
+      rs_1d_pct: number | null;
+      rs_20d_pct: number | null;
+      rs_5d_pct: number | null;
+      signal_reasons: string[];
+      stage: "EARLY_IGNITION" | "FERMENTING" | "CROWDED" | "NEUTRAL";
+      stage_label: string;
+      strategy_cluster_cnt: number;
+      strategy_cluster_symbols: string[];
+      subtheme_code: string;
+      subtheme_name: string;
+      top_members: components["schemas"]["SubthemeMember"][];
+      trade_date: string;
+      us_etf_ret_1d: number | null;
+      us_etf_ret_20d: number | null;
+      us_etf_ret_5d: number | null;
+      us_etf_symbol: string;
+      us_trade_date: string | null;
+      vol_ratio_5d: number | null;
+      zt_cnt: number;
+    };
     SummaryFeed: {
       items: components["schemas"]["SharedSummary"][];
       more: boolean;
@@ -4467,6 +4541,28 @@ export interface components {
       enabled?: boolean;
       plan_name: string;
       revision?: number;
+    };
+    USAsset: {
+      name_cn: string;
+      ret_1d: number | null;
+      ret_20d: number | null;
+      ret_5d: number | null;
+      source: string | null;
+      symbol: string;
+      us_trade_date: string | null;
+    };
+    USSectorTrend: {
+      active: boolean;
+      leaders: components["schemas"]["USAsset"][];
+      name_cn: string;
+      ret_1d: number | null;
+      ret_20d: number | null;
+      ret_5d: number | null;
+      source: string | null;
+      subtheme_code: string;
+      subtheme_name: string;
+      symbol: string;
+      us_trade_date: string | null;
     };
     UnitChange: {
       at: string;
@@ -6380,6 +6476,12 @@ export interface paths {
       response: components["schemas"]["SectorConnectionPage"];
     };
   };
+  "/api/v1/themes/cross-market": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["CrossMarketResponse"];
+    };
+  };
   "/api/v1/themes/decision": {
     get: {
       requestBody: never;
@@ -7225,6 +7327,7 @@ export type ApiClientErrorReportResponse = components["schemas"]["ClientErrorRep
 export type ApiClipParseRequest = components["schemas"]["ClipParseRequest"];
 export type ApiCloseCheck = components["schemas"]["CloseCheck"];
 export type ApiClosing = components["schemas"]["Closing"];
+export type ApiClusterStock = components["schemas"]["ClusterStock"];
 export type ApiCodePreview = components["schemas"]["CodePreview"];
 export type ApiCodeRequest = components["schemas"]["CodeRequest"];
 export type ApiCommandHistory = components["schemas"]["CommandHistory"];
@@ -7235,6 +7338,7 @@ export type ApiConvertSlotToLogRequest = components["schemas"]["ConvertSlotToLog
 export type ApiConvertedBalance = components["schemas"]["ConvertedBalance"];
 export type ApiCreateRuleRequest = components["schemas"]["CreateRuleRequest"];
 export type ApiCriterion = components["schemas"]["Criterion"];
+export type ApiCrossMarketResponse = components["schemas"]["CrossMarketResponse"];
 export type ApiCurrencyBalance = components["schemas"]["CurrencyBalance"];
 export type ApiCycleMark = components["schemas"]["CycleMark"];
 export type ApiCycleMarks = components["schemas"]["CycleMarks"];
@@ -7542,6 +7646,7 @@ export type ApiStatement = components["schemas"]["Statement"];
 export type ApiStatementEntry = components["schemas"]["StatementEntry"];
 export type ApiStockObservation = components["schemas"]["StockObservation"];
 export type ApiStrategyArenaResponse = components["schemas"]["StrategyArenaResponse"];
+export type ApiStrategyClusterItem = components["schemas"]["StrategyClusterItem"];
 export type ApiStrategyEvolutionRunRequest = components["schemas"]["StrategyEvolutionRunRequest"];
 export type ApiStrategyImpact = components["schemas"]["StrategyImpact"];
 export type ApiStrategyTimelineItem = components["schemas"]["StrategyTimelineItem"];
@@ -7569,6 +7674,8 @@ export type ApiStudySummary = components["schemas"]["StudySummary"];
 export type ApiStyleGroup = components["schemas"]["StyleGroup"];
 export type ApiStyleSplit = components["schemas"]["StyleSplit"];
 export type ApiSubmit = components["schemas"]["Submit"];
+export type ApiSubthemeMember = components["schemas"]["SubthemeMember"];
+export type ApiSubthemePulse = components["schemas"]["SubthemePulse"];
 export type ApiSummaryFeed = components["schemas"]["SummaryFeed"];
 export type ApiTarget = components["schemas"]["Target"];
 export type ApiTask = components["schemas"]["Task"];
@@ -7594,6 +7701,8 @@ export type ApiTradingProfileUpdateRequest = components["schemas"]["TradingProfi
 export type ApiTrailPoint = components["schemas"]["TrailPoint"];
 export type ApiTrialPolicy = components["schemas"]["TrialPolicy"];
 export type ApiTrialStatus = components["schemas"]["TrialStatus"];
+export type ApiUSAsset = components["schemas"]["USAsset"];
+export type ApiUSSectorTrend = components["schemas"]["USSectorTrend"];
 export type ApiUnitChange = components["schemas"]["UnitChange"];
 export type ApiUpdateReceipt = components["schemas"]["UpdateReceipt"];
 export type ApiUpdates = components["schemas"]["Updates"];

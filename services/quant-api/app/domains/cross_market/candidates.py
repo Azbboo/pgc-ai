@@ -1,0 +1,79 @@
+"""Merge independent evidence onto existing selections before adding new leaders."""
+
+from __future__ import annotations
+
+from .members import constituents
+from .service import arena_clusters, pulse_rows
+from .store import rows
+from .subtheme_catalog import BY_CODE
+
+
+def add_subtheme_candidates(db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None):
+    pools = constituents(db, day)
+    evidence = {k for cat in catalysts for k in cat.get("subtheme_codes", []) if k in BY_CODE}
+    pulses = pulse_rows(db, day, cutoff_cn)
+    index = {p["subtheme_code"]: p for p in pulses}
+    clusters = arena_clusters(db, day, cutoff_cn=cutoff_cn, pulses=pulses)
+    grouped = {c["cluster_code"]: set(c["symbols"]) for c in clusters if c["cluster_kind"] == "SUBTHEME"}
+    active = (
+        evidence
+        | grouped.keys()
+        | {k for k, p in index.items() if p["stage"] in ("EARLY_IGNITION", "FERMENTING")}
+    )
+    quotes = {q["sym"]: q for q in eligible if q["amount_yi"] >= 1.5}
+    if not active:
+        return
+    # Prior volumes exclude the day being compared.
+    symbols = list(set().union(*(set(pools.get(k, ())) for k in active)) & quotes.keys())
+    inflow = {
+        r["symbol"]
+        for r in rows(
+            db,
+            """WITH history AS (
+       SELECT symbol,trade_date,vol,avg(vol) OVER w AS avg_vol,count(vol) OVER w AS samples
+       FROM screener_daily_snapshot WHERE trade_date<=? AND symbol IN (SELECT unnest(?::VARCHAR[]))
+       WINDOW w AS (PARTITION BY symbol ORDER BY trade_date ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING))
+       SELECT symbol FROM history JOIN stock_capital_flow_daily USING(symbol,trade_date)
+       WHERE trade_date=? AND samples=5 AND avg_vol>0 AND vol>=1.15*avg_vol AND main_net_yi>0""",
+            [day, symbols, day],
+        )
+    }
+    for code in sorted(active):
+        members = set(pools.get(code, ()))
+        strong = [s for s in members & quotes.keys() if quotes[s]["pct_chg"] >= 1.2 or s in inflow]
+        leaders = sorted(strong, key=lambda s: (-quotes[s]["pct_chg"], -quotes[s]["amount_yi"], s))[:3]
+        cores = sorted(strong, key=lambda s: (-quotes[s]["amount_yi"], s))[:2]
+        cluster = grouped.get(code, set())
+        p = index.get(code, {})
+        name = BY_CODE[code].name
+        for sym in sorted(set(leaders + cores) | (cluster & set(strong))):
+            if code in evidence:
+                add(sym, "消息催化·" + name)
+            if p.get("stage") in ("EARLY_IGNITION", "FERMENTING"):
+                add(sym, ("细分初动·" if p["stage"] == "EARLY_IGNITION" else "主线发酵·") + name)
+            if sym in cluster:
+                add(sym, "策略集群·" + name, strategy_hit=True)
+    # Second pass covers a stock first selected in any other lane, including another subtheme.
+    for code in sorted(active):
+        p = index.get(code, {})
+        for sym in set(pools.get(code, ())) & candidates.keys():
+            ctx = candidates[sym]
+            ctx.setdefault("subtheme_codes", []).append(code)
+            name = BY_CODE[code].name
+            if code in evidence:
+                add(sym, "消息催化·" + name)
+            if p.get("stage") == "EARLY_IGNITION":
+                add(sym, "细分初动·" + name)
+                ctx["early_ignition_subtheme"] = code
+            elif p.get("stage") == "FERMENTING":
+                add(sym, "主线发酵·" + name)
+            if sym in grouped.get(code, set()):
+                add(sym, "策略集群·" + name, strategy_hit=True)
+                ctx["strategy_cluster"] = True
+                if p.get("rank_today") is not None:
+                    ctx["cluster_rank"] = min(ctx.get("cluster_rank", 99), p["rank_today"])
+            if p.get("stage") in ("EARLY_IGNITION", "FERMENTING"):
+                if (p.get("us_etf_ret_1d") or 0) >= 2 or (p.get("us_etf_ret_5d") or 0) >= 4:
+                    ctx["us_confirmation"] = True
+                if not ctx["resonance_sector"]:
+                    ctx["resonance_sector"] = BY_CODE[code].name

@@ -7,7 +7,14 @@ from typing import Any
 
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.personas_loader import with_stock_limits
-from app.domains.trading_agent.pick_ranking import DIP, RELAY, TREND, breakout_ceiling, setup_fields
+from app.domains.trading_agent.pick_ranking import (
+    DIP,
+    EARLY_LURK,
+    RELAY,
+    TREND,
+    breakout_ceiling,
+    setup_fields,
+)
 from app.domains.trading_agent.stock_evidence import price_evidence
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.unified_selection import evaluate_unified_stock
@@ -69,7 +76,10 @@ def _evaluate_candidate_quant(
     ind = str(ctx.get("industry") or "")
     boards = int(safe_float(ctx.get("boards")))
     recent = bool(ctx.get("had_recent_zt_5d"))
+    has_catalyst = bool(ctx.get("has_catalyst_resonance", catalyst.get("evidence_item_ids")))
+    positive = has_catalyst and catalyst.get("direction")=="BULL"
     setup = setup_fields({
+        "ma5":ma5,"turnover_yi":turnover_yi,"positive_catalyst":positive,
         **ctx, "symbol": sym, "name": dir_row["name"], "boards": boards, "pct_chg": pct_chg,
         "ret_5d": ret_5d, "ma10": ma10, "price": price,
     })
@@ -81,7 +91,6 @@ def _evaluate_candidate_quant(
     strategy_hit = bool(ctx.get("strategy_hit"))
     has_pool = ctx.get("sec_zt") is not None
     sec_zt = int(ctx.get("sec_zt") or 0)
-    has_catalyst = bool(ctx.get("has_catalyst_resonance", catalyst.get("evidence_item_ids")))
 
     # Intel dossier (LHB, crowding, anomaly redline)
     try:
@@ -92,7 +101,7 @@ def _evaluate_candidate_quant(
     crowd = dossier.get("crowding") or {}
     anom = dossier.get("anomaly") or {}
 
-    if str(lhb_latest.get("trade_date"))[:10] != trade_date:
+    if ctx.get("intraday") or str(lhb_latest.get("trade_date"))[:10] != trade_date:
         lhb_latest = {"seat_profile": ctx.get("lhb_profile"), "net_yi": ctx.get("lhb_net_yi")}
     if str(anom.get("trade_date"))[:10] != trade_date:
         anom = {}
@@ -173,6 +182,10 @@ def _evaluate_candidate_quant(
         bull_points.append({"label": "盘面验证", "detail": "、".join(sources), "evidence_ids": []})
     if 1.3 <= vol_mult <= 4.0:
         quant_score += 6
+    if track == EARLY_LURK:
+        confirmed_setup = True
+        quant_score += 10 + 4*bool(ctx.get("strategy_cluster")) + 3*positive + 3*bool(ctx.get("us_confirmation"))
+        bull_points.insert(0,dict(label="初动潜伏",detail=f"近五日涨幅{ret_5d:+.1f}%，站稳五日线和十日线，留意板块承接。",evidence_ids=ev_ids))
     if style_mode == "short_mainline" and track == DIP and ma5 >= ma10:
         quant_score += 10
         bull_points.append({
@@ -262,6 +275,11 @@ def _evaluate_candidate_quant(
                 not resonance_sector or (not recent and not ctx.get("had_surge_5d") and abs(pct_chg) < 2)
             )
         )
+        backing = positive or ctx.get("early_ignition_subtheme") or ctx.get("strategy_cluster")
+        if backing and (vol_mult>=1.15 or pct_chg>=1.5 or (ret_5d or 0)>=3):
+            stagnant = False
+        elif not backing and not boards and abs(pct_chg)<1.2 and vol_mult<1.1 and abs(ret_5d or 0)<4:
+            stagnant = True
         if stagnant:
             quant_score -= 18
             risk_points.insert(0, "短线弹性与资金活跃度偏弱（偏慢波段/防御属性）")
@@ -310,7 +328,10 @@ def _evaluate_candidate_quant(
         composite = min(composite, 45.0)
 
     # Deterministic price anchors (zero-div safe, strictly anchored to real K-line)
-    if track == DIP:
+    if track == EARLY_LURK:
+        anchor_low,anchor_high = round(max(price*0.98,min(price,ma5)),2),round(price*1.005,2)
+        stop,target = max(price*0.95, ma10*0.98),price*1.10
+    elif track == DIP:
         support_px = max(price * 0.98, min(ma5, ma10, price))
         anchor_low, anchor_high = round(support_px, 2), round(price * 1.005, 2)
         stop = min(ma10 * 0.98, price * 0.945)
@@ -378,6 +399,11 @@ def _evaluate_candidate_quant(
         "quant_facts": {
             **setup,
             "candidate_sources": sources,
+            "subtheme_codes":ctx.get("subtheme_codes",[]),
+            "early_ignition_subtheme":ctx.get("early_ignition_subtheme"),
+            "strategy_cluster":bool(ctx.get("strategy_cluster")),
+            "cluster_rank":ctx.get("cluster_rank"),
+            "us_confirmation":bool(ctx.get("us_confirmation")),
             "market_sources": sources,
             "had_recent_zt_5d": recent,
             "had_surge_5d": bool(ctx.get("had_surge_5d")),

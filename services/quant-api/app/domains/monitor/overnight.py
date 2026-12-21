@@ -7,6 +7,10 @@ import re
 from datetime import UTC, date, datetime, time
 from urllib.parse import urlsplit
 
+from app.domains.cross_market.members import constituents
+from app.domains.cross_market.subtheme_catalog import BY_CODE, display_text, match_codes
+from app.domains.cross_market.us_trends import us_trends
+from app.domains.market.sessions import domestic_day
 from app.domains.monitor.market_shifts import CN, fingerprint
 from app.domains.monitor.preferences import Row, stamp
 from app.domains.sector.membership import SECTOR_CODE_SQL, strip_sector_prefix
@@ -46,20 +50,31 @@ def _window(now: datetime, dates: list[date]) -> tuple[datetime, datetime] | Non
 def overnight(db: DuckDBClient, now: datetime, dates: list[date]) -> Row:
     window = _window(now, dates)
     if not window:
-        return {"start": None, "end": None, "items": []}
+        return {"start": None, "end": None, "items": [], "us_sector_trends": []}
     start, end = window
     rows = db.fetchall_dicts(
-        """SELECT r.item_id,r.title,r.source_name,r.url,r.symbols_json,r.themes_json,r.content_hash,
+        """SELECT r.item_id,r.title,r.summary,r.category,r.source_name,r.url,r.symbols_json,r.themes_json,r.content_hash,
                   r.importance_score,t.released_at
              FROM intel_raw_items r JOIN intel_release_times t
                ON t.item_id=r.item_id AND t.content_hash=r.content_hash
-            WHERE r.market='CN_A' AND r.category='OVERSEAS' AND r.source_tier='PUBLIC_FEED'
+            WHERE r.market='CN_A' AND (r.category='OVERSEAS' OR (r.category='FLASH' AND r.source_name IN ('新浪财经7x24','同花顺快讯'))) AND r.source_tier='PUBLIC_FEED'
               AND r.materiality_passed=TRUE AND r.trade_date<=? AND r.source_name<>'' AND r.title<>''
               AND t.released_at>? AND t.released_at<? AND t.first_seen<=? AND t.released_at<=t.first_seen
             ORDER BY r.importance_score DESC,t.released_at DESC,r.item_id LIMIT 250""",
-        [now.astimezone(CN).date(), start, end, now.astimezone(UTC).replace(tzinfo=None)],
+        [now.astimezone(CN).date(), start, end, end],
     )
     close_day = start.replace(tzinfo=UTC).astimezone(CN).date()
+    next_day = domestic_day(close_day)
+    trends = (
+        [
+            t
+            for t in us_trends(db, next_day, end.replace(tzinfo=UTC))
+            if t["active"] and t["us_trade_date"] >= str(close_day)
+        ]
+        if next_day
+        else []
+    )
+    pools = constituents(db, close_day) if rows or trends else {}
     themes: dict[str, str] = {}
     symbols: set[str] = set()
     if rows:
@@ -79,7 +94,13 @@ def overnight(db: DuckDBClient, now: datetime, dates: list[date]) -> Row:
         symbols = {
             r["symbol"]
             for r in db.fetchall_dicts(
-                "SELECT symbol FROM screener_daily_snapshot WHERE trade_date=? AND close>0", [close_day]
+                """SELECT s.symbol FROM screener_daily_snapshot s LEFT JOIN stock_directory d USING(symbol)
+                   WHERE s.trade_date=? AND s.close>0 AND s.vol>0 AND upper(s.name) NOT LIKE '%ST%'
+                     AND s.name NOT LIKE '%退%' AND coalesce(d.list_status,'L')='L'
+                     AND upper(coalesce(d.name,'')) NOT LIKE '%ST%' AND coalesce(d.name,'') NOT LIKE '%退%'
+                     AND NOT EXISTS(SELECT 1 FROM stock_fundamental_risk f WHERE f.symbol=s.symbol
+                            AND f.as_of_date=s.trade_date AND (f.is_suspended OR f.is_st_official))""",
+                [close_day],
             )
         }
     grouped: dict[str, Row] = {}
@@ -88,9 +109,16 @@ def overnight(db: DuckDBClient, now: datetime, dates: list[date]) -> Row:
         url = _source(r["url"])
         match = next((k for k in _strings(r["themes_json"]) if k in themes), None)
         codes = [v.upper() for v in _strings(r["symbols_json"]) if v.upper() in symbols]
-        title = r["title"].strip()
+        title = display_text(r["title"].strip())
+        matches = match_codes(" ".join([title, r["summary"] or "", *_strings(r["themes_json"])]))
+        for code in matches:
+            codes.extend(s for s in pools.get(code, ()) if s not in codes)
+        if not match and matches:
+            match = BY_CODE[matches[0]].name
+        if r["category"] == "FLASH" and not matches:
+            continue
         normalized = re.sub(r"[^\w]+", "", title).casefold()
-        if not normalized or not url or not (match or codes):
+        if not normalized or (not url and (r["url"] or r["category"] != "FLASH")) or not (match or codes):
             continue
         if r["content_hash"] in seen or normalized in grouped:
             if normalized in grouped:
@@ -103,7 +131,7 @@ def overnight(db: DuckDBClient, now: datetime, dates: list[date]) -> Row:
         grouped[normalized] = {
             "id": fingerprint("overnight", close_day.isoformat(), normalized),
             "title": title,
-            "source": r["source_name"].removesuffix("RSS"),
+            "source": display_text(r["source_name"].removesuffix("RSS")),
             "url": url,
             "kind": "overnight",
             "day": close_day.isoformat(),
@@ -113,6 +141,48 @@ def overnight(db: DuckDBClient, now: datetime, dates: list[date]) -> Row:
             "_score": r["importance_score"],
             "_members": codes,
             "repeats": 1,
-            "sector": themes.get(match) if match else None,
+            "sector": themes.get(match) or next(iter(matches), None),
+            "subtheme_codes": matches,
         }
-    return {"start": stamp(start), "end": stamp(end), "items": list(grouped.values())}
+    names = (
+        {
+            r["symbol"]: r["name"]
+            for r in db.fetchall_dicts(
+                "SELECT symbol,name FROM screener_daily_snapshot WHERE trade_date=?", [close_day]
+            )
+        }
+        if trends
+        else {}
+    )
+    for t in sorted(trends, key=lambda t: -abs(t["ret_1d"] or 0)):
+        code = t["subtheme_code"]
+        members = pools.get(code, [])
+        leaders = "、".join(
+            f"{s['name_cn']}({s['symbol']}){s['ret_1d']:+.2f}%"
+            for s in t["leaders"]
+            if s["us_trade_date"] == t["us_trade_date"] and s["ret_1d"] is not None
+        )
+        change = f"{t['ret_1d']:+.2f}%" if t["ret_1d"] is not None else "单日涨幅待补"
+        five = f"，近五日{t['ret_5d']:+.2f}%" if t["ret_5d"] is not None else ""
+        grouped[code] = dict(
+            id=fingerprint("us", str(close_day), code, t["us_trade_date"]),
+            kind="overnight",
+            day=str(close_day),
+            title=f"美股板块隔夜趋势映射 · {t['name_cn']}({t['symbol']}) {change}",
+            source=t["source"] or "美股收盘行情",
+            url=None,
+            published=None,
+            sector=code,
+            basis=f"{t['us_trade_date']} 收盘{change}{five}。{leaders or '龙头行情待补'}。"
+            f"对应A股「{t['subtheme_name']}」，{'、'.join(names[s] for s in members[:4]) or '成分待核'}。",
+            caution="仅作隔夜对照，开盘后核对量价和板块广度。",
+            _score=70,
+            _members=members,
+            repeats=1,
+        )
+    return {
+        "start": stamp(start),
+        "end": stamp(end),
+        "items": list(grouped.values()),
+        "us_sector_trends": trends,
+    }

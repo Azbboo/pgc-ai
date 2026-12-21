@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.cross_market.subtheme_catalog import BY_CODE, display_text, match_codes
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.archive_reads import query_intel_raw_feed
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
-from app.domains.trading_agent.pick_ranking import best_picks, setup_fields
+from app.domains.trading_agent.pick_ranking import EARLY_LURK, best_picks, setup_fields
 from app.domains.trading_agent.profile_service import get_trading_profile
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -29,16 +30,19 @@ def _decode(raw: Any, default: Any) -> Any:
 
 
 def _format_catalyst(r: dict[str, Any]) -> dict[str, Any]:
+    themes = [display_text(v) for v in _decode(r.get("themes_json"), []) if isinstance(v, str)]
+    codes = [code for code, theme in BY_CODE.items() if theme.name in themes]
     return {
+        "subtheme_codes": codes or match_codes(f"{r['title']} {r.get('summary') or ''}"),
         "catalyst_id": str(r["catalyst_id"]),
         "run_id": str(r["run_id"]),
         "trade_date": str(r["trade_date"]),
-        "title": str(r["title"]),
+        "title": display_text(str(r["title"])),
         "event_type": str(r.get("event_type") or "主线题材"),
         "strength": str(r.get("strength") or "MEDIUM"),
         "direction": str(r.get("direction") or "BULL"),
-        "summary": str(r.get("summary") or ""),
-        "themes": _decode(r.get("themes_json"), []),
+        "summary": display_text(str(r.get("summary") or "")),
+        "themes": themes,
         "atlas_track_key": str(r.get("atlas_track_key") or ""),
         "atlas_part_id": str(r.get("atlas_part_id") or ""),
         "evidence_item_ids": _decode(r.get("evidence_item_ids_json"), []),
@@ -49,6 +53,16 @@ def _format_pick(r: dict[str, Any]) -> dict[str, Any]:
     decoded = _decode(r.get("quant_facts_json"), {})
     facts = decoded if isinstance(decoded, dict) else {}
     setup = setup_fields({**facts, **r})
+    if setup["setup_type"] == EARLY_LURK:
+        # Keep the Phase 1 wire enum stable. The stored decision uses all four lanes.
+        legacy = {**facts, "symbol": r["symbol"], "name": r.get("name")}
+        for key in ("setup_type", "early_ignition_subtheme", "quant_facts", "quant_facts_json"):
+            legacy.pop(key, None)
+        setup = {
+            **setup_fields(legacy),
+            "early_setup_type": EARLY_LURK,
+            "early_setup_label": setup["setup_label"],
+        }
     sources = facts.get("candidate_sources") or facts.get("market_sources") or []
     tags = [s for s in sources if isinstance(s, str)] if isinstance(sources, list) else []
     facts = {**facts, **setup, "candidate_sources": tags}
