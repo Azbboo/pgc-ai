@@ -74,9 +74,9 @@ def test_mixed_kpl_membership_and_legacy_sector_link(db):
 
     at = NOW.astimezone(UTC).replace(tzinfo=None) - timedelta(hours=2)
     db.execute("""INSERT INTO intel_raw_items(item_id,trade_date,title,url,market,category,source_tier,
-        source_name,content_hash,published_at,themes_json,materiality_passed)
+        source_name,content_hash,published_at,created_at,themes_json,materiality_passed)
         VALUES ('x',?,'核对事件','https://example.org','CN_A','OVERSEAS','PUBLIC_FEED',
-                '来源','x',?,'["方向1"]',TRUE)""", [days[0], at])
+                '来源','x',?,?,'["方向1"]',TRUE)""", [days[0], at, at])
     db.execute("INSERT INTO intel_release_times VALUES ('x','x',?,?)", [at, at])
     assert overnight(db, NOW, days)["items"][0]["sector"] == "801519k"
     db.execute("""INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)
@@ -138,8 +138,8 @@ def test_provenance_and_deduplication(db):
         db.execute(
             """INSERT INTO intel_raw_items
               (item_id,trade_date,title,url,market,category,source_tier,source_name,
-               content_hash,published_at,themes_json,materiality_passed)
-              VALUES (?,'2026-12-07',?,?,?,?,?,'来源',?,?,'["方向1"]',TRUE)""",
+               content_hash,published_at,created_at,themes_json,materiality_passed)
+              VALUES (?,'2026-12-07',?,?,?,?,?,'来源',?,?,?,'["方向1"]',TRUE)""",
             [
                 str(i),
                 "核对事件" if i < 2 else f"排除{i}",
@@ -148,6 +148,7 @@ def test_provenance_and_deduplication(db):
                 "CLIP" if i == 2 else "OVERSEAS",
                 "WEB_SEARCH" if i == 3 else "PUBLIC_FEED",
                 str(i),
+                at,
                 at,
             ],
         )

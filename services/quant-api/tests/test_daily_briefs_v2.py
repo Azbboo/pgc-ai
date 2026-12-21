@@ -203,8 +203,8 @@ async def test_premarket_replay_uses_only_known_catalysts(db, model, monkeypatch
     )
     prev = daily.prior_session(DAY)
     db.execute(
-        "INSERT INTO intel_lhb_summary(trade_date,symbol,name,net_yi) VALUES (?,?,'前市席位',3)",
-        [prev, LEADER],
+        "INSERT INTO intel_lhb_summary(trade_date,symbol,name,net_yi,updated_at) VALUES (?,?,'前市席位',3,?)",
+        [prev, LEADER, prev + " 09:00:00"],
     )
     public = []
     for i, title in enumerate(["公开早讯", "公开迟讯"]):
@@ -212,8 +212,15 @@ async def test_premarket_replay_uses_only_known_catalysts(db, model, monkeypatch
         row.source_tier = "PUBLIC_FEED"
         row.release_utc = datetime.fromisoformat(DAY + "T08:45:00+08:00") + timedelta(seconds=i)
         public.append(row)
-    monkeypatch.setattr(collector, "collect_public_feeds", lambda *_: (public, {}))
+    # A replay needs proof of observation at the cutoff, not merely a timestamp on today's feed.
+    live = datetime.fromisoformat(DAY + "T08:45:00+08:00")
+    feeds = Mock(return_value=(public, {}))
+    monkeypatch.setattr(collector, "collect_public_feeds", feeds)
+    with monkeypatch.context() as first:
+        first.setattr(sessions, "now_cn", lambda: live)
+        await collector.collect_multilayer_intel(db, trade_date=DAY, cutoff_cn=live)
     result = await daily.run_scheduled_slot(db, slot_kind="PREMARKET_0845", trade_date=DAY, bypass_lock=True)
+    feeds.assert_called_once()
     payload = json.loads(model.await_args.kwargs["messages"][-1]["content"])
     assert payload["slot"]["signal_day"] == prev
     records = db.fetchall_tuples("SELECT title FROM intel_agent_catalysts WHERE run_id=?", [result["run_id"]])

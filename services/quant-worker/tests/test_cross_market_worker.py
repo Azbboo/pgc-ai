@@ -94,6 +94,19 @@ def test_two_phases_dedup_inbox_and_barrage(db):
         data = json.loads(event["payload"])
         assert event["user_id"] == "member" and data["source"] == "ignition" and label in data["message"]
     assert all("member" not in str(event) for event in rt.sent)
+    from app.domains.barrage.service import recent_barrage
+    from app.infra.redis_client import RedisRuntime
+
+    reader = RedisRuntime("")
+    try:
+        read = {r.message_id: r.is_resonance for r in recent_barrage(db, reader, None, "CN_A", None, 20).items}
+    finally:
+        reader.close()
+    for event, prefix, value in zip(rt.sent, ("sig_i_", "sig_r_"), (False, True), strict=True):
+        item = event["item"]
+        mid = item["message_id"]
+        assert mid.startswith(prefix) and len(mid.encode()) == 28
+        assert item["is_resonance"] is read[mid] is value
     # A restarted cache cannot duplicate the inbox message or its public announcement.
     rt = Runtime()
     later += timedelta(minutes=20)
@@ -163,13 +176,13 @@ def test_sync_missing_publication_and_stop(db, tmp_path, monkeypatch):
 
 def test_jitter_uses_previous_slot_without_rounding_the_clock(db):
     rt = Runtime()
-    at = AT.replace(hour=9, minute=36, second=17)
+    at = AT.replace(hour=9, minute=36, second=6)
     db.execute("UPDATE users SET last_active_at='2026-12-17 01:30:00'")
     rt.tick(at)
     # 09:58 signals are not known at either scan.
     assert scan_ignition(db, rt, at) == 0
     key = "pgc:ignition:quotes:2026-12-17:"
-    assert rt.cache[key + "09:35"] == dict.fromkeys(SYMS, 10.2)
+    assert rt.cache[key + "09:35"] == {"ts": at.timestamp(), "quotes": dict.fromkeys(SYMS, 10.2)}
     assert key + "09:36" not in rt.cache
     db.execute("UPDATE screener_daily_snapshot SET close=10.6,pct_chg=6")
     later = at.replace(minute=40, second=6)
@@ -249,3 +262,111 @@ def test_partial_sync_continues_after_ten_minutes(db, monkeypatch):
     assert fetch.call_count == 1 and job.pending.is_set()
     job._download_once(at + timedelta(minutes=10))
     assert fetch.call_count == 2 and "CIBR" not in fetch.call_args.kwargs["symbols"]
+
+
+@pytest.mark.parametrize(
+    "start,end,expected",
+    [
+        ("09:39:57", "09:40:01", 0),
+        ("09:35:00", "09:44:00", 0),
+        ("09:36:00", "09:40:00", 1),
+        ("09:35:00", "09:42:00", 1),
+        ("09:35:00", "09:42:01", 0),
+        ("11:30:00", "13:00:00", 0),
+    ],
+)
+def test_quote_batch_time_not_just_minute_slot(db, start, end, expected):
+    rt = Runtime()
+    db.execute("DELETE FROM strategy_intraday_signals")
+
+    def tick(clock):
+        moment = datetime.fromisoformat("2026-12-17T" + clock).replace(tzinfo=CN)
+        rt.tick(moment)
+        return scan_ignition(db, rt, moment)
+
+    assert tick(start) == 0
+    db.execute("UPDATE screener_daily_snapshot SET close=10.6,pct_chg=6")
+    assert tick(end) == expected
+    assert len(rt.sent) == expected
+
+
+def test_real_quote_time_can_differ_from_scan_time(db):
+    rt = Runtime()
+    db.execute("DELETE FROM strategy_intraday_signals")
+    rt.tick(AT)
+    assert not scan_ignition(db, rt, AT)
+    db.execute("UPDATE screener_daily_snapshot SET close=10.6,pct_chg=6")
+    rt.tick(AT + timedelta(seconds=40))
+    assert not scan_ignition(db, rt, AT + timedelta(minutes=5))
+    assert not rt.sent
+
+
+def test_public_failure_does_not_abort_next_sector_or_retry_private_inbox(db, monkeypatch, caplog):
+    from worker import ignition_monitor as monitor
+
+    rt = Runtime()
+    monkeypatch.setattr(monitor, "constituents", lambda *a: {"SUB:CYBERSEC": SYMS, "SUB:XINCHUANG": SYMS})
+    send = Mock(side_effect=[RuntimeError("isolated"), True])
+    monkeypatch.setattr(monitor, "publish_ignition_signal", send)
+    assert scan_ignition(db, rt, AT) == 2
+    assert send.call_count == 2 and "day=2026-12-17 sector=SUB:CYBERSEC phase=first" in caplog.text
+    assert not scan_ignition(db, rt, AT)
+    assert db.fetch_scalar("SELECT count(*) FROM user_alert_history") == 2
+
+
+@pytest.mark.parametrize("vol", [0, None, float("nan"), float("inf")])
+def test_bad_volume_stops_cluster_notification(db, vol):
+    rt = Runtime()
+    db.execute("DELETE FROM screener_daily_snapshot WHERE symbol=?", [SYMS[-1]])
+    db.execute("UPDATE screener_daily_snapshot SET vol=? WHERE symbol=?", [vol, SYMS[0]])
+    assert not scan_ignition(db, rt, AT)
+    assert not rt.sent and not db.fetch_scalar("SELECT count(*) FROM user_alert_history")
+
+
+def test_wait_receipts_only_go_to_current_eligible_members(db, monkeypatch):
+    from app.domains.monitor.discovery_feed import DiscoveryChoice, decide, read_feed
+    from app.domains.monitor.preferences import (
+        AlertSettings,
+        PreferenceChange,
+        change_preferences,
+        preferences,
+    )
+
+    from worker import discovery_checks
+
+    at = AT.replace(hour=16)
+    close = at.replace(hour=15, minute=10) + timedelta(days=1)
+    db.execute("""INSERT INTO subtheme_daily_pulse(trade_date,subtheme_code,subtheme_name,stage,rank_today,avg_pct,
+              red_ratio_pct,strategy_cluster_cnt,updated_at,top_members_json)
+              VALUES ('2026-12-17','SUB:CYBERSEC','网络安全','EARLY_IGNITION',1,2,80,3,'2026-12-17 02:30:00','[]')""")
+    db.execute("""INSERT INTO screener_daily_snapshot
+              SELECT * REPLACE (DATE '2026-12-18' AS trade_date) FROM screener_daily_snapshot""")
+    db.execute("INSERT INTO users(user_id,username,display_name,password_hash) VALUES('off','off','off','')")
+    db.execute("UPDATE users SET status='active'")
+    for owner in ("member", "off", "disabled"):
+        item = read_feed(db, owner, now=at)["items"][0]
+        decide(
+            db,
+            owner,
+            DiscoveryChoice(event_id=item["id"], receipt=item["receipt"], revision=0, choice="wait"),
+            now=at,
+        )
+    db.execute("UPDATE users SET status='disabled' WHERE user_id='disabled'")
+    change_preferences(
+        db,
+        "off",
+        PreferenceChange(
+            market="CN_A",
+            revision=preferences(db, "off")["revision"],
+            action="configure",
+            settings=AlertSettings(discoveries=0),
+        ),
+    )
+    rt = Runtime()
+    rt.cache["pgc:screener:last_sync:2026-12-18"] = dict(
+        trade_date="2026-12-18", ts=close.timestamp(), verified_symbols=SYMS, is_closed_final=True
+    )
+    monkeypatch.setattr(discovery_checks, "get_redis_runtime", lambda: rt)
+    assert discovery_checks.evaluate_market_shifts(db, now_cn=close) == 1
+    assert db.fetchall_tuples("SELECT user_id FROM user_alert_history") == [("member",)]
+    assert db.fetch_scalar("SELECT count(*) FROM user_discovery_decisions WHERE choice='wait'") == 3

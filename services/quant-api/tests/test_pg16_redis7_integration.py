@@ -435,3 +435,9 @@ def test_real_worker_queue_and_receipts(redis, monkeypatch):
     finally:
         for key in client.scan_iter(match=prefix + "*"):
             client.delete(key)
+
+
+def test_public_news_corrections_keep_the_original_clock(db, monkeypatch):
+    from tests.test_public_news_versions import assert_public_versions
+
+    assert_public_versions(db, monkeypatch)

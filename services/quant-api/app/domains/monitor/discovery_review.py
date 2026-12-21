@@ -8,6 +8,7 @@ from math import isfinite
 from app.domains.cross_market.members import constituents
 from app.domains.cross_market.subtheme_catalog import BY_CODE
 from app.domains.market.sessions import closed_through, domestic_day
+from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.monitor.market_shifts import session_floor
 from app.domains.monitor.preferences import Row
 from app.storage.duckdb_client import DuckDBClient
@@ -30,43 +31,31 @@ def observe(
     sector = evidence.get("sector")
     if sector in BY_CODE:
         members = constituents(db, day).get(sector) or list(dict.fromkeys(evidence.get("symbols") or []))
-        rows = db.fetchall_dicts(
-            """SELECT q.symbol,q.pct_chg,q.vol,q.close,q.prev_close
-               FROM screener_daily_snapshot q
-               WHERE q.trade_date=? AND q.symbol IN (SELECT unnest(?::VARCHAR[]))
-                 AND upper(q.name) NOT LIKE '%ST%' AND q.name NOT LIKE '%退%'
-                 AND NOT EXISTS (SELECT 1 FROM stock_fundamental_risk f WHERE f.symbol=q.symbol
-                                 AND f.as_of_date=q.trade_date AND (f.is_suspended OR f.is_st_official))""",
-            [day, members],
-        )
         minimum = min(3, len(members))
     elif sector:
-        rows = db.fetchall_dicts(
-            """SELECT m.symbol,q.pct_chg, q.vol,q.close,q.prev_close
-               FROM sector_member_map m LEFT JOIN screener_daily_snapshot q
-                 ON m.symbol=q.symbol AND m.trade_date=q.trade_date
-               WHERE m.trade_date=? AND m.level='CONCEPT' AND m.sector_code=?""",
-            [day, sector],
-        )
+        members = [
+            r["symbol"]
+            for r in db.fetchall_dicts(
+                """SELECT DISTINCT symbol FROM sector_member_map
+                   WHERE trade_date=? AND level='CONCEPT' AND sector_code=?""",
+                [day, sector],
+            )
+        ]
         minimum = 5
     elif codes := evidence.get("symbols"):
-        rows = db.fetchall_dicts(
-            f"""SELECT symbol,pct_chg,vol,close,prev_close FROM screener_daily_snapshot
-                WHERE trade_date=? AND symbol IN ({",".join("?" for _ in codes)})""",
-            [day, *codes],
-        )
-        minimum = len(codes)
+        members = list(dict.fromkeys(codes))
+        minimum = len(members)
     else:
         return None
-    valid = [
-        r
-        for r in rows
-        if all(r[k] is not None and isfinite(r[k]) and r[k] > 0 for k in ("close", "prev_close", "vol"))
-        and r["pct_chg"] is not None
-        and isfinite(r["pct_chg"])
-        and (verified is None or r["symbol"] in verified)
-    ]
-    total = len(rows)
+    rows = db.fetchall_dicts(
+        f"""SELECT q.symbol,q.pct_chg FROM screener_daily_snapshot q
+            WHERE q.trade_date=? AND q.symbol IN (SELECT unnest(?::VARCHAR[]))
+              AND {TRADABLE_SQL} AND q.prev_close>0 AND isfinite(q.prev_close)
+              AND isfinite(q.pct_chg)""",
+        [day, members],
+    )
+    valid = [r for r in rows if verified is None or r["symbol"] in verified]
+    total = len(members)
     n = len(valid)
     if n < minimum or n < total * 0.8 or not n:
         return {"day": day.isoformat(), "text": f"可核对 {n} 只，样本不足，暂不判断。", "confirmed": False}

@@ -7,11 +7,12 @@ from datetime import UTC
 from typing import Any, NamedTuple
 
 from app.connectors.research_sources.base import RawIntelRecord, evaluate_materiality
-from app.domains.cross_market.clocks import observation_time
+from app.domains.cross_market.clocks import cn_time, observation_time
 from app.domains.cross_market.subtheme_catalog import BY_CODE, display_text, match_codes
 from app.domains.cross_market.us_trends import confirmed_themes
 from app.domains.market import sessions
 from app.domains.sector.super_sectors import normalize_theme_key
+from app.domains.trading_agent.archive_reads import dated_public_items
 from app.domains.trading_agent.mapper_service import enrich_item_mappings, map_text_to_atlas_tracks
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
@@ -98,7 +99,23 @@ def build_structured_catalysts(
     groups: dict[tuple[str, bool], list[Row]] = {}
     seen = set()
     upper = observation_time(cutoff_cn)
+    replay = cutoff_cn is not None and sessions.now_cn() > cn_time(cutoff_cn)
+    archived = None
     for rec in raw_items:
+        if rec.source_tier != "INTERNAL" and cutoff_cn is not None:
+            if rec.observed_utc is not None:
+                seen_at = rec.observed_utc
+                if not seen_at.tzinfo:
+                    seen_at = seen_at.replace(tzinfo=UTC)
+                if seen_at > upper:
+                    continue
+            elif replay:
+                # Supplemental inputs have no provenance. Only use the actual archived body.
+                if archived is None:
+                    archived = {r.item_id: r for r in dated_public_items(db, trade_date, upper)}
+                if rec.item_id not in archived:
+                    continue
+                rec = archived[rec.item_id]
         clock = rec.release_utc or (rec.published_at if rec.source_tier != "INTERNAL" else None)
         if clock:
             stamp = clock if clock.tzinfo else clock.replace(tzinfo=UTC)

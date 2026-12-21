@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 from app.domains.market.pulse_fields import observed
+from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.trading_agent.personas_loader import with_stock_limits
 from app.domains.trading_agent.pick_ranking import (
     DIP,
@@ -47,9 +48,10 @@ def _evaluate_candidate_quant(
 
     # Whitelist check: prevent hallucinated/unknown tickers
     dir_row = db.fetchone_dict(
-        """SELECT symbol, name FROM stock_directory WHERE UPPER(symbol) = ?
-           AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%' AND coalesce(list_status,'L')<>'D'""",
-        [sym.upper()],
+        f"""SELECT d.symbol, d.name FROM stock_directory d JOIN screener_daily_snapshot q USING(symbol)
+           WHERE d.symbol=? AND q.trade_date=? AND {TRADABLE_SQL}
+             AND upper(d.name) NOT LIKE '%ST%' AND d.name NOT LIKE '%退%' AND coalesce(d.list_status,'L')<>'D'""",
+        [sym.upper(), trade_date],
     )
     if not dir_row:
         return None

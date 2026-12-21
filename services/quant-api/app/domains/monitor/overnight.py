@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from app.domains.cross_market.members import constituents
 from app.domains.cross_market.subtheme_catalog import BY_CODE, display_text, match_codes
 from app.domains.cross_market.us_trends import us_trends
+from app.domains.intel.public_versions import VISIBLE_PUBLIC_SQL
 from app.domains.market.sessions import domestic_day
 from app.domains.monitor.market_shifts import CN, fingerprint
 from app.domains.monitor.preferences import Row, stamp
@@ -53,15 +54,11 @@ def overnight(db: DuckDBClient, now: datetime, dates: list[date]) -> Row:
         return {"start": None, "end": None, "items": [], "us_sector_trends": []}
     start, end = window
     rows = db.fetchall_dicts(
-        """SELECT r.item_id,r.title,r.summary,r.category,r.source_name,r.url,r.symbols_json,r.themes_json,r.content_hash,
-                  r.importance_score,t.released_at
-             FROM intel_raw_items r JOIN intel_release_times t
-               ON t.item_id=r.item_id AND t.content_hash=r.content_hash
-            WHERE r.market='CN_A' AND (r.category='OVERSEAS' OR (r.category='FLASH' AND r.source_name IN ('新浪财经7x24','同花顺快讯'))) AND r.source_tier='PUBLIC_FEED'
-              AND r.materiality_passed=TRUE AND r.trade_date<=? AND r.source_name<>'' AND r.title<>''
-              AND t.released_at>? AND t.released_at<? AND t.first_seen<=? AND t.released_at<=t.first_seen
-            ORDER BY r.importance_score DESC,t.released_at DESC,r.item_id LIMIT 250""",
-        [now.astimezone(CN).date(), start, end, end],
+        VISIBLE_PUBLIC_SQL + """
+          AND (category='OVERSEAS' OR (category='FLASH' AND source_name IN ('新浪财经7x24','同花顺快讯')))
+          AND materiality_passed AND source_name<>'' AND title<>'' AND released_at<?
+          ORDER BY importance_score DESC,released_at DESC,item_id LIMIT 250""",
+        [now.astimezone(CN).date(), start, end, end, end],
     )
     close_day = start.replace(tzinfo=UTC).astimezone(CN).date()
     next_day = domestic_day(close_day)

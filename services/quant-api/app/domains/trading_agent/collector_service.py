@@ -17,6 +17,7 @@ from app.connectors.research_sources.public_feeds import collect_public_feeds
 from app.connectors.research_sources.web_search import search_web_intel
 from app.domains.cross_market.subtheme_catalog import match_codes
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
+from app.domains.intel.public_versions import new_versions
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.archive_reads import (
@@ -29,7 +30,7 @@ from app.domains.trading_agent.mapper_service import enrich_item_mappings
 from app.storage.duckdb_client import DuckDBClient
 
 
-def slot_cutoff_cn(trade_date: str, slot: str) -> datetime:
+def slot_deadline_cn(trade_date: str, slot: str) -> datetime:
     """The clock for replayed reports cannot move beyond the original slot."""
     clock = {
         "PREMARKET_0845": "08:45",
@@ -38,8 +39,11 @@ def slot_cutoff_cn(trade_date: str, slot: str) -> datetime:
         "POSTMARKET_1525": "15:25",
         "POSTMARKET_1730": "17:30",
     }[slot]
-    end = datetime.fromisoformat(f"{trade_date}T{clock}").replace(tzinfo=sessions.CN)
-    return min(sessions.now_cn(), end)
+    return datetime.fromisoformat(f"{trade_date}T{clock}").replace(tzinfo=sessions.CN)
+
+
+def slot_cutoff_cn(trade_date: str, slot: str) -> datetime:
+    return min(sessions.now_cn(), slot_deadline_cn(trade_date, slot))
 
 
 def _available_at(record: RawIntelRecord, cutoff_cn: datetime | None) -> bool:
@@ -48,9 +52,13 @@ def _available_at(record: RawIntelRecord, cutoff_cn: datetime | None) -> bool:
         record.release_utc = record.release_utc.astimezone(UTC).replace(tzinfo=None)
     if record.published_at and record.published_at.tzinfo:
         record.published_at = record.published_at.astimezone(UTC).replace(tzinfo=None)
+    if record.observed_utc and record.observed_utc.tzinfo:
+        record.observed_utc = record.observed_utc.astimezone(UTC).replace(tzinfo=None)
     if cutoff_cn is None:
         return True
     if not record.trade_date or record.trade_date[:10] > cutoff_cn.date().isoformat():
+        return False
+    if record.observed_utc and record.observed_utc > cutoff_cn.astimezone(UTC).replace(tzinfo=None):
         return False
     stamp = record.release_utc or record.published_at
     return stamp is not None and stamp <= cutoff_cn.astimezone(UTC).replace(tzinfo=None)
@@ -120,10 +128,11 @@ def _collect_internal_l1(
         SELECT trade_date, symbol, name, net_yi, seat_profile, profile_note
         FROM intel_lhb_summary
         WHERE trade_date<=? AND (CAST(? AS DATE) IS NULL OR trade_date=?)
+          AND (? OR updated_at<=?)
         ORDER BY trade_date DESC, ABS(net_yi) DESC
         LIMIT 12
         """,
-        [last_close, lhb_trade_date, lhb_trade_date],
+        [last_close, lhb_trade_date, lhb_trade_date, cutoff_cn is None, now],
     )
     for r in lhb_rows:
         sym = str(r.get("symbol") or "").upper()
@@ -189,32 +198,29 @@ def _persist_raw_items_and_bridge(
     records: list[RawIntelRecord],
     *,
     persist_public: bool = True,
+    observed_by_collector: bool = False,
 ) -> int:
     """Persist deduplicated raw items to `intel_raw_items` & bridge high-signal items to `intel_catalyst_news`."""
     if not records or not persist_public:
         return 0
 
+    with db.oltp_transaction() as tx:
+        fresh = new_versions(tx, records)
+        if not fresh:
+            return 0
+        _write_versions(tx, fresh, observed_by_collector)
+    # The analytical bridge is outside the transactional store.
+    if not getattr(db, "read_only", False):
+        _bridge_public(db, fresh)
+    return len(fresh)
+
+
+def _write_versions(db, records, observed_by_collector):
     now = datetime.now(UTC).replace(tzinfo=None)
     raw_rows = []
-    bridge_rows = []
-
-    internal = [r.item_id for r in records if r.source_tier == "INTERNAL" and r.category != "CLIP"]
-    bridged = set()
-    if internal:
-        bind = ",".join("?" for _ in internal)
-        bridged = {
-            r["item_id"]
-            for r in db.fetchall_dicts(
-                f"SELECT item_id FROM intel_raw_items WHERE source_tier='PUBLIC_FEED' AND item_id IN ({bind})",
-                internal,
-            )
-        }
     for rec in records:
-        if rec.source_tier == "INTERNAL" and rec.item_id in bridged:
-            continue
-        if rec.category == "CLIP":
-            # Never persist private user clips into shared `intel_raw_items` or `intel_catalyst_news`
-            continue
+        if not observed_by_collector or rec.observed_utc is None:
+            rec.observed_utc = now
         try:
             td_obj = date.fromisoformat(rec.trade_date[:10])
         except ValueError:
@@ -238,10 +244,48 @@ def _persist_raw_items_and_bridge(
                 json.dumps(rec.atlas_tracks, ensure_ascii=False),
                 int(rec.importance_score),
                 bool(rec.materiality_passed),
-                now,
+                rec.observed_utc,
             )
         )
 
+    if raw_rows:
+        db.executemany(
+            """
+            INSERT INTO intel_raw_items (
+                item_id, market, trade_date, source_tier, source_name, category,
+                title, summary, url, content_hash, published_at,
+                symbols_json, themes_json, atlas_tracks_json,
+                importance_score, materiality_passed, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(item_id) DO NOTHING
+            """,
+            raw_rows,
+        )
+
+    releases = [
+        (rec.item_id, rec.content_hash[:64], rec.release_utc, rec.observed_utc)
+        for rec in records
+        if rec.source_tier == "PUBLIC_FEED"
+        and rec.category != "CLIP"
+        and rec.release_utc is not None
+        and rec.release_utc <= rec.observed_utc
+    ]
+    if releases:
+        db.executemany(
+            """INSERT INTO intel_release_times (item_id,content_hash,released_at,first_seen)
+               VALUES (?,?,?,?) ON CONFLICT(item_id,content_hash) DO NOTHING""",
+            releases,
+        )
+
+
+def _bridge_public(db, records):
+    bridge_rows = []
+    for rec in records:
+        now = rec.observed_utc
+        try:
+            td_obj = date.fromisoformat(rec.trade_date[:10])
+        except ValueError:
+            continue
         # Bridge high-signal L2/L3 items into `intel_catalyst_news` so `/theme` & `StockIntelTab` light up
         if rec.source_tier in ("PUBLIC_FEED", "WEB_SEARCH") and rec.materiality_passed:
             sentiment_tag = (
@@ -251,7 +295,9 @@ def _persist_raw_items_and_bridge(
             )
             bridge_rows.append(
                 (
-                    f"ag_{rec.content_hash[:24]}",
+                    f"ag_{rec.item_id[4:]}"
+                    if rec.item_id.startswith("raw_")
+                    else f"ag_{rec.content_hash[:24]}",
                     td_obj,
                     (
                         rec.release_utc.replace(tzinfo=UTC).astimezone(sessions.CN).strftime("%H:%M")
@@ -268,45 +314,16 @@ def _persist_raw_items_and_bridge(
                 )
             )
 
-    if raw_rows:
+    if bridge_rows:
         db.executemany(
             """
-            INSERT OR REPLACE INTO intel_raw_items (
-                item_id, market, trade_date, source_tier, source_name, category,
-                title, summary, url, content_hash, published_at,
-                symbols_json, themes_json, atlas_tracks_json,
-                importance_score, materiality_passed, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            raw_rows,
-        )
-
-    releases = [
-        (rec.item_id, rec.content_hash[:64], rec.release_utc, now)
-        for rec in records
-        if rec.source_tier == "PUBLIC_FEED"
-        and rec.category != "CLIP"
-        and rec.release_utc is not None
-        and rec.release_utc <= now
-    ]
-    if releases:
-        db.executemany(
-            """INSERT INTO intel_release_times (item_id,content_hash,released_at,first_seen)
-               VALUES (?,?,?,?) ON CONFLICT(item_id,content_hash) DO NOTHING""",
-            releases,
-        )
-    if bridge_rows and not getattr(db, "read_only", False):
-        db.executemany(
-            """
-            INSERT OR REPLACE INTO intel_catalyst_news (
+            INSERT INTO intel_catalyst_news (
                 news_id, trade_date, pub_time, source, title, summary,
                 symbols_json, themes_json, sentiment_tag, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(news_id) DO NOTHING
             """,
             bridge_rows,
         )
-
-    return len(raw_rows)
 
 
 async def collect_multilayer_intel(
@@ -348,28 +365,40 @@ async def collect_multilayer_intel(
         cutoff_cn=cutoff_cn,
         lhb_trade_date=lhb_trade_date,
     )
+    replay = cutoff_cn is not None and sessions.now_cn() > cutoff_cn
     archived = []
-    if cutoff_cn and include_public_feeds and include_archived_public:
+    if cutoff_cn and include_public_feeds and (include_archived_public or replay):
         archived = dated_public_items(db, td_iso, cutoff_cn)
-        collected.extend(archived)
         stats["archived_public"] = len(archived)
     collected.extend(l1)
     stats["l1_internal"] = len(l1)
     if l1:
         stats["sources_used"].append("站内情报底库")
 
+    def accept_live(records):
+        seen = sessions.now_cn()
+        if cutoff_cn is not None and seen > cutoff_cn:
+            return []
+        accepted = []
+        for rec in records:
+            if not _available_at(rec, seen if cutoff_cn else None):
+                continue
+            rec.observed_utc = seen.astimezone(UTC).replace(tzinfo=None)
+            accepted.append(rec)
+        return accepted
+
     # Layer 2: Free public feeds (skipped when offline_only=True)
-    if include_public_feeds and not offline_only:
+    if include_public_feeds and not offline_only and not replay:
         l2, l2_stats = collect_public_feeds(td_iso)
-        l2 = [r for r in l2 if _available_at(r, cutoff_cn)]
+        l2 = accept_live(l2)
         collected.extend(l2)
         stats["l2_public"] = len(l2)
         stats["sources_used"].extend(l2_stats.get("sources_ok") or [])
 
     # Layer 3: Pluggable Bocha/Tavily search (only when query present & not offline_only)
-    if include_web_search and query.strip() and not offline_only:
+    if include_web_search and query.strip() and not offline_only and not replay:
         l3, l3_stats = await search_web_intel(query.strip(), trade_date=td_iso, db=db, settings=settings)
-        l3 = [r for r in l3 if _available_at(r, cutoff_cn)]
+        l3 = accept_live(l3)
         collected.extend(l3)
         stats["l3_web_search"] = len(l3)
         stats["web_search_mode"] = l3_stats.get("web_search_mode", "fallback_no_key")
@@ -377,8 +406,10 @@ async def collect_multilayer_intel(
     elif include_web_search and offline_only:
         stats["web_search_mode"] = "offline_fallback"
 
-    if extra_records:
-        collected.extend(r for r in extra_records if _available_at(r, cutoff_cn))
+    if extra_records and not replay:
+        collected.extend(accept_live(extra_records))
+    # A current public correction takes priority over the archived version of the same headline.
+    collected.extend(archived)
 
     # Deduplicate by content_hash + enrich mappings + evaluate deterministic materiality gate
     deduped: list[RawIntelRecord] = []
@@ -422,10 +453,11 @@ async def collect_multilayer_intel(
     stats["sources_used"] = list(dict.fromkeys(stats["sources_used"])) or ["站内情报底库"]
 
     # Replaying a dated story must not move its publication, observation or archive date.
-    restored = {r.item_id for r in archived}
+    restored = {id(r) for r in archived}
     _persist_raw_items_and_bridge(
         db,
-        [r for r in deduped if r.item_id not in restored],
-        persist_public=not owner_user_id and (not query.strip() or scheduled_search),
+        [r for r in deduped if id(r) not in restored],
+        observed_by_collector=True,
+        persist_public=not replay and not owner_user_id and (not query.strip() or scheduled_search),
     )
     return deduped, stats

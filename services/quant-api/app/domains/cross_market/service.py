@@ -9,7 +9,7 @@ from .clocks import cn_time, observation_time
 from .store import rows
 from .strategy_clusters import strategy_clusters
 from .subtheme_pulse import STAGES, active_subtheme, compute_pulses
-from .us_trends import us_trends
+from .us_trends import HISTORY_START, us_trends
 
 
 def pulse_rows(db, day, cutoff_cn=None):
@@ -49,7 +49,7 @@ def cross_market(db, trade_date: date | None = None, as_of: date | None = None, 
             db, "SELECT max(trade_date) AS day FROM screener_daily_snapshot WHERE trade_date<=?", [end]
         )
         day = latest[0]["day"] if latest else None
-    if not day or day > end:
+    if not day or day < HISTORY_START or day > end:
         return dict(trade_date=None, us_trends=[], subthemes=[], strategy_clusters=[])
     data = pulse_rows(db, day, now) or compute_pulses(db, day, cutoff_cn=now)
     pulses = []

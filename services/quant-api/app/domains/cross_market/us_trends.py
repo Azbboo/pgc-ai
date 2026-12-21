@@ -11,17 +11,23 @@ from .subtheme_catalog import CATALOG, LEADER_NAMES
 
 NY = ZoneInfo("America/New_York")
 FRESH_DAYS = 5
+HISTORY_START = date(1990, 1, 1)
 
 
 def last_us_day(day, cutoff_cn=None):
+    day = date.fromisoformat(str(day))
+    if day <= date.min:
+        return date.min
     at = observation_time(cutoff_cn).astimezone(NY)
     return min(
-        date.fromisoformat(str(day)) - timedelta(days=1),
+        day - timedelta(days=1),
         at.date() - timedelta(days=int(at.time() < time(16))),
     )
 
 
 def us_trends(db, day, cutoff_cn=None):
+    if date.fromisoformat(str(day)) < HISTORY_START:
+        return []
     last = last_us_day(day, cutoff_cn)
     history = rows(
         db,
@@ -30,7 +36,7 @@ def us_trends(db, day, cutoff_cn=None):
         FROM us_sector_etf_daily WHERE trade_date<=? AND trade_date<? AND trade_date>=?
         WINDOW w AS (PARTITION BY symbol ORDER BY trade_date)
         QUALIFY row_number() OVER (PARTITION BY symbol ORDER BY trade_date DESC)=1""",
-        [last, day, last - timedelta(days=12)],
+        [last, day, date.fromordinal(max(1, last.toordinal() - 12))],
     )
     # Older rows are needed for lag only. They must not feed today's score or briefing.
     latest = {r["symbol"]: r for r in history if (last - r["trade_date"]).days <= FRESH_DAYS}

@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from math import prod
 from statistics import fmean, median
 
+from app.domains.intel.public_versions import VISIBLE_PUBLIC_SQL
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 
@@ -76,11 +77,8 @@ def catalyst_counts(db, day, at):
     result = Counter()
     for r in rows(
         db,
-        """SELECT DISTINCT i.content_hash,i.title,i.summary,i.themes_json
-          FROM intel_raw_items i JOIN intel_release_times t ON i.item_id=t.item_id AND i.content_hash=t.content_hash
-          WHERE i.trade_date<=? AND i.market='CN_A' AND i.materiality_passed AND i.source_tier='PUBLIC_FEED'
-          AND i.category<>'CLIP' AND t.released_at>? AND t.released_at<=t.first_seen AND t.first_seen<=?""",
-        [day, end - timedelta(hours=72), end],
+        f"SELECT title,summary,themes_json FROM ({VISIBLE_PUBLIC_SQL}) stories WHERE materiality_passed",
+        [day, end - timedelta(hours=72), end, end],
     ):
         result.update(match_codes(" ".join(str(r[k] or "") for k in ("title", "summary", "themes_json"))))
     return result

@@ -23,6 +23,7 @@ from worker.config import ensure_quant_api_importable
 ensure_quant_api_importable()
 
 from app.config import Settings  # noqa: E402
+from app.domains.market import sessions  # noqa: E402
 from app.domains.trading_agent.daily_orchestrator import (  # noqa: E402
     get_agent_policy,
     run_scheduled_slot,
@@ -38,6 +39,7 @@ def run_agent_slot_sync(
     settings: Settings,
     *,
     slot_kind: str = "POSTMARKET_1730",
+    trade_date: str | None = None,
     offline_only: bool = False,
 ) -> dict[str, Any]:
     """Synchronously execute one Agent schedule slot (used by `--once` and scheduler ticks)."""
@@ -45,6 +47,7 @@ def run_agent_slot_sync(
         run_scheduled_slot(
             db,
             slot_kind=slot_kind,
+            trade_date=trade_date,
             offline_only=offline_only,
             settings=settings,
         )
@@ -87,7 +90,8 @@ class UnifiedAgentScheduler:
     def tick_once(self, now_cn: datetime | None = None) -> list[str]:
         """Evaluate current Asia/Shanghai clock and trigger due slots (returns triggered slot names)."""
         now = now_cn or datetime.now(CN_TZ)
-        if now.weekday() >= 5:
+        now = now.astimezone(CN_TZ) if now.tzinfo else now.replace(tzinfo=CN_TZ)
+        if not sessions.session_day(now.date()):
             return []
         day_str = now.strftime("%Y-%m-%d")
         hhmm = now.strftime("%H:%M")
@@ -96,7 +100,7 @@ class UnifiedAgentScheduler:
 
         def _fire(slot: str) -> None:
             try:
-                res = run_agent_slot_sync(self.db, self.settings, slot_kind=slot)
+                res = run_agent_slot_sync(self.db, self.settings, slot_kind=slot, trade_date=day_str)
                 logger.info("Agent slot %s finished: %s", slot, {k: v for k, v in res.items() if k != "summary_md"})
                 self._mark_done(day_str, slot)
                 triggered.append(slot)
@@ -112,7 +116,7 @@ class UnifiedAgentScheduler:
             if (time.monotonic() - self._last_intraday_ts) >= poll_sec:
                 self._last_intraday_ts = time.monotonic()
                 try:
-                    run_agent_slot_sync(self.db, self.settings, slot_kind="INTRADAY_ALERT")
+                    run_agent_slot_sync(self.db, self.settings, slot_kind="INTRADAY_ALERT", trade_date=day_str)
                     triggered.append("INTRADAY_ALERT")
                 except Exception as exc:
                     logger.warning("Intraday agent check failed: %s", exc)

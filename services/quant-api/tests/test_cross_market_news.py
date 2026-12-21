@@ -84,6 +84,7 @@ async def test_two_dated_wires_utc_bridge_and_window(db, monkeypatch):
             return cls(2026, 12, 17, 0, 30, tzinfo=UTC).astimezone(tz)
 
     monkeypatch.setattr(collector, "datetime", Clock)
+    monkeypatch.setattr(sessions, "now_cn", lambda: Clock.now(UTC).astimezone(sessions.CN))
     am_items, _ = await collector.collect_multilayer_intel(db, trade_date=DAY, cutoff_cn=AM)
     assert am_items == [first]
     assert db.fetch_scalar("select released_at from intel_release_times") == first.release_utc
@@ -144,7 +145,8 @@ def test_18_sectors_and_unrelated_news():
     assert not evaluate_materiality("本周晴朗，街头花卉展览开幕")[1]
 
 
-def test_independent_evidence_and_no_future_us(db):
+def test_independent_evidence_and_no_future_us(db, monkeypatch):
+    monkeypatch.setattr(sessions, "now_cn", lambda: AM)
     story = article("CrowdStrike expands cybersecurity coverage")
 
     def score(items):
@@ -242,6 +244,7 @@ async def test_scheduled_search_and_persisted_slot_context(db, monkeypatch):
     cfg = {"enabled": True}
     monkeypatch.setattr(web_search, "resolve_search_credentials", lambda *a, **kw: cfg)
     for slot in ("PREMARKET_0845", "POSTMARKET_1730"):
+        monkeypatch.setattr(sessions, "now_cn", lambda slot=slot: AM if slot == "PREMARKET_0845" else PM)
         cfg.pop("tavily_api_key", None)
         search.reset_mock()
         await daily.run_scheduled_slot(db, slot_kind=slot, trade_date=DAY, bypass_lock=True)

@@ -13,6 +13,7 @@ from app.domains.cross_market.clocks import cn_time
 from app.domains.cross_market.strategy_clusters import strategy_hits
 from app.domains.market.industry_history import industries_at
 from app.domains.market.sessions import recent_sessions
+from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.sector.membership import SECTOR_CODE_SQL
 from app.domains.trading_agent.pick_ranking import breakout_ceiling
 from app.storage.duckdb_client import DuckDBClient
@@ -220,13 +221,16 @@ def build_market_candidates(
         for symbol in cat.get("candidate_symbols") or []:
             add(symbol)
     add_subtheme_candidates(db, trade_date, catalysts, candidates, add, eligible, cutoff_cn=cutoff_cn)
-    for row in _rows(
+    allowed = _rows(
         db,
-        """SELECT upper(symbol) AS sym FROM stock_directory
-           WHERE upper(name) LIKE '%ST%' OR name LIKE '%退%' OR list_status='D'""",
-        [],
-    ):
-        candidates.pop(row["sym"], None)
+        f"""SELECT q.symbol FROM screener_daily_snapshot q
+            WHERE q.trade_date=? AND q.symbol IN (SELECT unnest(?::VARCHAR[])) AND {TRADABLE_SQL}
+              AND NOT EXISTS (SELECT 1 FROM stock_directory d WHERE d.symbol=q.symbol
+                 AND (upper(d.name) LIKE '%ST%' OR d.name LIKE '%退%' OR d.list_status='D'))""",
+        [trade_date, sorted(candidates)],
+    )
+    tradable = {row["symbol"] for row in allowed}
+    candidates = {s: ctx for s, ctx in candidates.items() if s in tradable}
     if not candidates:
         return []
 

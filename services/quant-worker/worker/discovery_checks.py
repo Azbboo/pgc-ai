@@ -82,9 +82,16 @@ def evaluate_market_shifts(db: DuckDBClient, *, now_cn: datetime | None = None) 
     )
     count = 0
     for owner in {r["user_id"] for r in owners} | watched.keys():
-        if not owner or owner == "user-demo-trader":
+        if not owner or not db.fetch_scalar(
+            """SELECT 1 FROM users WHERE user_id=? AND status='active' AND user_id<>'user-demo-trader'
+               AND role IN ('admin','trader','member')""",
+            [owner],
+        ):
             continue
         policy = preferences(db, owner)
+        limit = policy["settings"]["discoveries"]
+        if limit <= 0:
+            continue
         wanted: dict[str, Row] = {}
         for w in _waiting(db, owner, at):
             if evaluation_day(db, w["recorded_at"], at) != at.date():
@@ -93,11 +100,9 @@ def evaluate_market_shifts(db: DuckDBClient, *, now_cn: datetime | None = None) 
             review = observe(db, item, at.date(), verified)
             if review and review["confirmed"]:
                 wanted[item["sector"]] = _event(item, "", "再次核对符合条件。" + review["text"], day)
-        limit = policy["settings"]["discoveries"]
-        if limit:
-            for item in watched.get(owner, [])[:limit]:
-                wanted[item["sector"]] = item
-        if limit and changes and len(wanted) < limit:
+        for item in watched.get(owner, [])[:limit]:
+            wanted[item["sector"]] = item
+        if changes and len(wanted) < limit:
             focus = focus_symbols(db, owner)
             for shift in changes:
                 if shift["sector"] in wanted:

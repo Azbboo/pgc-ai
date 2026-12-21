@@ -142,6 +142,7 @@ class RawIntelRecord:
     # A feed's reported publication instant. Default/fetch times never qualify.
     release_utc: datetime | None = None
     subtheme_codes: list[str] = field(default_factory=list)
+    observed_utc: datetime | None = None
 
     def __post_init__(self) -> None:
         self.title = re.sub(r"\s+", " ", str(self.title or "")).strip()[:250]

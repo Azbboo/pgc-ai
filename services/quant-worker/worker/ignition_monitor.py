@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from statistics import fmean
 
 from worker.config import ensure_quant_api_importable
@@ -80,12 +80,29 @@ def _notify(db, rt, at, code, rapid, hits, gain):
                 record_alert(db, uid, "CN_A", payload, at=at, policy=policy)
         except Exception:
             logger.warning("Member alert unavailable")
-    publish_ignition_signal(db, rt, day, code, phase, text)
+    try:
+        publish_ignition_signal(db, rt, day, code, phase, text)
+    except Exception:
+        # The inbox and its daily reservation are independent of the optional public announcement.
+        logger.warning("Ignition barrage failed day=%s sector=%s phase=%s", day, code, phase)
     return 1
 
 
 def scan_slot(at):
     return at.replace(minute=at.minute // 5 * 5, second=0, microsecond=0)
+
+
+def _reference_quotes(snapshot, quote_ts):
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("quotes"), dict):
+        return {}
+    before = observed(snapshot.get("ts"))
+    if not before or not 240 <= quote_ts - before <= 420:
+        return {}
+    start = datetime.fromtimestamp(before, sessions.CN).strftime("%H:%M")
+    end = datetime.fromtimestamp(quote_ts, sessions.CN).strftime("%H:%M")
+    if "09:30" <= start <= end <= "11:30" or "13:00" <= start <= end <= "14:55":
+        return snapshot["quotes"]
+    return {}
 
 
 def scan_ignition(db, rt, at):
@@ -112,8 +129,10 @@ def scan_ignition(db, rt, at):
     slot = scan_slot(at)
     slot_key = slot.strftime("%H:%M")
     prev_slot_key = (slot - timedelta(minutes=5)).strftime("%H:%M")
-    lower = (at - timedelta(minutes=7)).strftime("%H:%M")
-    upper = (at - timedelta(minutes=4)).strftime("%H:%M")
+    quote_time = datetime.fromtimestamp(ts, sessions.CN)
+    session_start = "09:30" if minute <= "11:30" else "13:00"
+    lower = max(session_start, (quote_time - timedelta(minutes=7)).strftime("%H:%M"))
+    upper = (quote_time - timedelta(minutes=4)).strftime("%H:%M")
     eligible = verified & set().union(*pools.values())
     if not eligible:
         return 0
@@ -131,10 +150,10 @@ def scan_ignition(db, rt, at):
         [day, lower, upper, minute, day, sorted(eligible)],
     )
     bars = {q["symbol"]: q for q in quotes}
-    old = rt.get_json(f"pgc:ignition:quotes:{day}:{prev_slot_key}") or {}
+    old = _reference_quotes(rt.get_json(f"pgc:ignition:quotes:{day}:{prev_slot_key}"), ts)
     rt.set_json(
         f"pgc:ignition:quotes:{day}:{slot_key}",
-        {s: q["close"] for s, q in bars.items()},
+        {"ts": ts, "quotes": {s: q["close"] for s, q in bars.items()}},
         ttl_seconds=660,
         shared=True,
     )

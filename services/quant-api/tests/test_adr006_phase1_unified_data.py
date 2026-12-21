@@ -258,6 +258,17 @@ def test_cross_engine_consistency_uniformly_vetoes_danger_lasa_in_ebb(tmp_path) 
     td = date(2026, 11, 27)
     td_str = td.isoformat()
 
+    # The daily seed has no execution snapshot. Require a real observation in the fixture
+    # so this test reaches the independent anomaly and seat vetoes.
+    db.execute(
+        """INSERT INTO screener_daily_snapshot
+           (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,vol,amount_yi)
+           SELECT trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,
+                  turnover_yi*1000000/NULLIF(close,0),turnover_yi FROM daily_quotes
+           WHERE trade_date<=? AND symbol=?""",
+        [td, sym],
+    )
+
     # Make today ebb + DANGER anomaly + Lasa LHB
     db.execute(
         """

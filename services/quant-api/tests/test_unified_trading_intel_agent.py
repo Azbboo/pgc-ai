@@ -205,6 +205,13 @@ def test_golden_05_anti_hallucination_whitelist_and_price_clamp(isolated_db: Duc
 @pytest.mark.asyncio
 async def test_golden_06_offline_zero_key_postmarket_and_intraday_gate(demo_market_data, isolated_db: DuckDBClient) -> None:
     """Golden 6: Full offline zero-key Engine B postmarket run succeeds; noise intraday skips LLM."""
+    # The demo seed has only daily quotes. Supply a dated snapshot for the execution eligibility check.
+    isolated_db.execute("""
+        INSERT INTO screener_daily_snapshot
+        (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,vol,amount_yi)
+        SELECT trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,
+               turnover_yi*1000000/NULLIF(close,0),turnover_yi FROM daily_quotes
+    """)
     res = await run_scheduled_slot(
         isolated_db,
         slot_kind="POSTMARKET_1730",

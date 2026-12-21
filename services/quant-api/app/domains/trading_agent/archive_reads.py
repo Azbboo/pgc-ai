@@ -9,6 +9,7 @@ from typing import Any
 from app.connectors.research_sources.base import RawIntelRecord, evaluate_materiality
 from app.domains.cross_market.subtheme_catalog import display_text, match_codes
 from app.domains.intel.baseline_seed import ensure_intel_baseline_if_empty
+from app.domains.intel.public_versions import VISIBLE_PUBLIC_SQL
 from app.domains.market import sessions
 from app.storage.duckdb_client import DuckDBClient
 
@@ -75,6 +76,8 @@ def query_intel_raw_feed(
     if known_at is not None:
         limit_at = known_at.astimezone(UTC).replace(tzinfo=None) if known_at.tzinfo else known_at
         now = min(now, limit_at)
+        local = now.replace(tzinfo=UTC).astimezone(sessions.CN)
+        upper = min(upper, local.date())
     filters: list[str] = []
     params: list[Any] = [upper, now, now, now]
     if evidence_ids is not None:
@@ -97,11 +100,16 @@ def query_intel_raw_feed(
         )
         params.append(q_low)
     where = "".join(" AND " + f for f in filters)
+    # Evidence links must resolve their precise version. The general stream shows only the latest.
+    versions = "" if evidence_ids is not None else "WHERE version_rank=1"
     rows = db.fetchall_dicts(
         f"""
+        SELECT * FROM (
         SELECT i.item_id,i.market,i.trade_date,i.source_tier,i.source_name,i.category,
                i.title,i.summary,i.url,t.released_at,i.symbols_json,i.themes_json,
-               i.atlas_tracks_json,i.importance_score,i.materiality_passed
+               i.atlas_tracks_json,i.importance_score,i.materiality_passed,i.published_at,
+               row_number() OVER (PARTITION BY i.content_hash
+                 ORDER BY coalesce(t.first_seen,i.created_at) DESC,i.created_at DESC,i.item_id DESC) AS version_rank
         FROM intel_raw_items i LEFT JOIN intel_release_times t
           ON i.item_id=t.item_id AND i.content_hash=t.content_hash
         WHERE i.market='CN_A' AND i.trade_date<=? AND i.category<>'CLIP'
@@ -109,7 +117,8 @@ def query_intel_raw_feed(
           AND i.published_at<=? AND i.created_at<=?
           AND (t.released_at IS NULL OR (t.released_at<=t.first_seen AND t.first_seen<=?))
           {where}
-        ORDER BY i.trade_date DESC, i.importance_score DESC, i.published_at DESC
+        ) history {versions}
+        ORDER BY trade_date DESC, importance_score DESC, published_at DESC
         LIMIT 120
         """,
         params,
@@ -190,14 +199,8 @@ def dated_public_items(db: DuckDBClient, day: str, cutoff_cn: datetime) -> list[
     """Restore the original tier instead of recirculating the ag_ bridge as a domestic source."""
     at = min(cutoff_cn, sessions.now_cn()).astimezone(UTC).replace(tzinfo=None)
     records = db.fetchall_dicts(
-        """SELECT i.item_id,i.content_hash,i.trade_date,i.title,i.summary,i.url,i.source_name,i.category,
-                  i.themes_json,t.released_at
-            FROM intel_raw_items i JOIN intel_release_times t
-                ON i.item_id=t.item_id AND i.content_hash=t.content_hash
-            WHERE i.trade_date<=? AND i.market='CN_A' AND i.source_tier='PUBLIC_FEED'
-              AND i.category<>'CLIP' AND t.released_at>? AND t.released_at<=t.first_seen
-              AND t.first_seen<=? AND i.created_at<=?
-            ORDER BY i.trade_date DESC,i.importance_score DESC,t.released_at DESC,i.item_id LIMIT 120""",
+        VISIBLE_PUBLIC_SQL
+        + " ORDER BY trade_date DESC,importance_score DESC,released_at DESC,item_id LIMIT 120",
         [day, at - timedelta(hours=72), at, at],
     )
     return [
@@ -213,6 +216,8 @@ def dated_public_items(db: DuckDBClient, day: str, cutoff_cn: datetime) -> list[
             url=r["url"] or "",
             published_at=r["released_at"],
             release_utc=r["released_at"],
+            observed_utc=max(r["first_seen"], r["created_at"]),
+            symbols=[v for v in _safe_json_list(r["symbols_json"]) if isinstance(v, str) and v],
             themes=[v for v in _safe_json_list(r["themes_json"]) if isinstance(v, str)],
         )
         for r in records

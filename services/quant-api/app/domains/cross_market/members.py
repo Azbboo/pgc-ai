@@ -2,6 +2,8 @@
 
 from collections import defaultdict
 
+from app.domains.market.tradability import TRADABLE_SQL
+
 from .store import rows
 from .subtheme_catalog import CATALOG
 
@@ -9,16 +11,13 @@ from .subtheme_catalog import CATALOG
 def constituents(db, day):
     eligible = rows(
         db,
-        """SELECT s.symbol,s.name,d.code FROM screener_daily_snapshot s
+        f"""SELECT q.symbol,q.name,d.code FROM screener_daily_snapshot q
         JOIN stock_directory d USING(symbol)
-        WHERE s.trade_date=? AND s.close>0 AND isfinite(s.close) AND s.amount_yi>0
-          AND isfinite(s.amount_yi) AND isfinite(s.pct_chg) AND coalesce(s.vol,1)>0
-          AND (d.updated_at>=s.trade_date+INTERVAL '16 hours' OR
+        WHERE q.trade_date=? AND {TRADABLE_SQL}
+          AND q.amount_yi>0 AND isfinite(q.amount_yi) AND isfinite(q.pct_chg)
+          AND (d.updated_at>=q.trade_date+INTERVAL '16 hours' OR
                (coalesce(d.list_status,'L')='L' AND upper(d.name) NOT LIKE '%ST%' AND d.name NOT LIKE '%退%'))
-          AND upper(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
-          AND NOT EXISTS (SELECT 1 FROM stock_fundamental_risk f WHERE f.as_of_date=s.trade_date
-                          AND f.symbol=s.symbol AND (f.is_suspended OR f.is_st_official))
-        ORDER BY s.symbol""",
+        ORDER BY q.symbol""",
         [day],
     )
     by_code = {r["code"]: r["symbol"] for r in eligible}

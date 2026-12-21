@@ -123,6 +123,7 @@ def fetch_eastmoney_public_flash(trade_date: str, timeout: float = 5.0) -> list[
         code = str(row.get("code") or "")
         link = f"https://finance.eastmoney.com/a/{code}.html" if code else ""
         ch = compute_content_hash(title, "财经7x24快讯", link)
+        release = publication_utc(row.get("showTime"), domestic=True)
         records.append(
             RawIntelRecord(
                 item_id=make_item_id(ch),
@@ -134,8 +135,8 @@ def fetch_eastmoney_public_flash(trade_date: str, timeout: float = 5.0) -> list[
                 summary=summary,
                 url=link,
                 content_hash=ch,
-                published_at=_parse_dt_safe(row.get("showTime")),
-                release_utc=publication_utc(row.get("showTime"), domestic=True),
+                published_at=release or _parse_dt_safe(row.get("showTime")),
+                release_utc=release,
             )
         )
     return records
@@ -221,6 +222,7 @@ def fetch_cninfo_public_announcements(trade_date: str, timeout: float = 5.5) -> 
         adj_url = str(row.get("adjunctUrl") or "").lstrip("/")
         link = f"https://static.cninfo.com.cn/{adj_url}" if adj_url else ""
         ch = compute_content_hash(title, "交易所公告", link)
+        release = publication_utc(row.get("announcementTime"), domestic=True)
         if ch in seen_hashes:
             continue
         seen_hashes.add(ch)
@@ -238,8 +240,8 @@ def fetch_cninfo_public_announcements(trade_date: str, timeout: float = 5.5) -> 
                 summary=f"[{sec_code} {sec_name}] {raw_title}",
                 url=link,
                 content_hash=ch,
-                published_at=_parse_dt_safe(row.get("announcementTime")),
-                release_utc=publication_utc(row.get("announcementTime"), domestic=True),
+                published_at=release or _parse_dt_safe(row.get("announcementTime")),
+                release_utc=release,
                 symbols=syms,
             )
         )

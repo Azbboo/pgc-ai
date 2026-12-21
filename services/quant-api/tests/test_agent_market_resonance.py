@@ -145,6 +145,8 @@ def market(db):
 def test_market_sources_and_cross_verification(db):
     assert not build_market_candidates(db, DAY, [])
     market(db)
+    for symbol in (SLOW, RADAR, LHB):
+        prices(db, symbol, active=False)
     cats = funnel_engine.build_structured_catalysts(
         db,
         "run",
