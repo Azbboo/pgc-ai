@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
+from app.connectors.research_sources.base import compute_content_hash
 from app.domains.market import sessions
 from app.storage.duckdb_client import DuckDBClient
 
@@ -19,34 +20,56 @@ def _batches(values):
         yield batch, ",".join("?" for _ in batch)
 
 
-def _public_history(db, prefixes: set[str], last: date):
-    """Resolve bridge identities first. A correction need not have its own analytical row."""
+def _public_history(db, prefixes: set[str], title_hashes: dict[str, str], last: date):
+    """Load both linked stories and public versions of standalone intraday copies."""
     owners = {}
     versions = defaultdict(list)
     legacy = {}
-    if not prefixes:
+    if not title_hashes:
         return owners, versions, legacy
 
     # Inspect the transactional schema, not the separate read-only market snapshot.
     store = getattr(db, "oltp", db)
-    if store.fetch_scalar(
-        """SELECT count(*) FROM information_schema.tables
-           WHERE table_schema=current_schema() AND table_name='intel_raw_items'"""
-    ):
+    tables = {
+        name
+        for (name,) in store.fetchall_tuples(
+            """SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema()
+               AND table_name IN ('intel_raw_items','intel_release_times')"""
+        )
+    }
+    if "intel_release_times" not in tables:
+        return owners, versions, legacy
+    keys = set()
+    if "intel_raw_items" in tables:
         for batch, bind in _batches(prefixes):
             for item_id, key in db.fetchall_tuples(
                 f"""SELECT item_id,content_hash FROM intel_raw_items
                     WHERE item_id IN ({bind})
-                       OR (LEFT(item_id,4)<>'raw_' AND LEFT(content_hash,24) IN ({bind}))""",
+                       OR (LEFT(item_id,4)<>'raw_' AND LEFT(content_hash,24) IN ({bind}))
+                    ORDER BY CASE WHEN LEFT(item_id,4)='raw_' THEN 1 ELSE 0 END, item_id""",
                 [*("raw_" + prefix for prefix in batch), *batch],
             ):
                 prefix = item_id[4:] if item_id.startswith("raw_") else key[:24]
                 owners[prefix] = (item_id, key)
 
+        keys.update(key for _, key in owners.values())
+        keys.update(title_hashes.values())
+        # Older importers may have used a different fingerprint for the same headline.
+        for batch, bind in _batches(title_hashes):
+            keys.update(
+                key
+                for (key,) in db.fetchall_tuples(
+                    f"""SELECT DISTINCT content_hash FROM intel_raw_items
+                        WHERE title IN ({bind}) AND trade_date<=?
+                          AND market='CN_A' AND source_tier='PUBLIC_FEED' AND category<>'CLIP'""",
+                    [*batch, last],
+                )
+            )
+
     # Keep all public versions, even if the latest one no longer passes the materiality gate.
-    for batch, bind in _batches({key for _, key in owners.values()}):
+    for batch, bind in _batches(keys):
         for row in db.fetchall_dicts(
-            f"""SELECT i.item_id,i.content_hash,i.trade_date,i.created_at,i.materiality_passed,
+            f"""SELECT i.item_id,i.content_hash,i.title,i.summary,i.trade_date,i.created_at,i.materiality_passed,
                        t.released_at,t.first_seen
                 FROM intel_raw_items i JOIN intel_release_times t
                   ON i.item_id=t.item_id AND i.content_hash=t.content_hash
@@ -64,21 +87,33 @@ def _public_history(db, prefixes: set[str], last: date):
             f"""SELECT CASE WHEN LEFT(item_id,4)='raw_' THEN substr(item_id,5)
                             ELSE LEFT(content_hash,24) END, released_at, first_seen
                 FROM intel_release_times WHERE substr(item_id,5) IN ({bind})
-                   OR LEFT(content_hash,24) IN ({bind}) ORDER BY first_seen""",
+                   OR LEFT(content_hash,24) IN ({bind}) ORDER BY first_seen,item_id,content_hash""",
             [*batch, *batch],
         ):
-            legacy.setdefault(prefix, (release, seen))
+            if prefix in batch:
+                legacy.setdefault(prefix, (release, seen))
     return owners, versions, legacy
 
 
 def _latest_at(versions, day: date, end: datetime):
     latest = {}
+    revised = set()
+    by_title = defaultdict(set)
     for key, history in versions.items():
         for row in history:
-            if row["trade_date"] <= day and row["first_seen"] <= end and row["created_at"] <= end:
+            if row["trade_date"] > day or row["first_seen"] > end or row["created_at"] > end:
+                continue
+            # A later headline must not create an alias or count as a revision on an earlier day.
+            by_title[row["title"]].add(key)
+            if key in latest:
+                revised.add(key)
+            else:
                 latest[key] = row
-                break
-    return latest
+    return latest, revised, by_title
+
+
+def _summary(row: Row) -> str:
+    return (row["summary"] or "").strip()[:1000]
 
 
 def _local_clock(row: Row):
@@ -104,31 +139,44 @@ def available_news(db: DuckDBClient, dates: list[str]) -> dict[str, list[Row]]:
            WHERE n.trade_date BETWEEN ? AND ? ORDER BY n.created_at DESC,n.news_id DESC""",
         [first, last],
     )
-    titles = {r["news_id"][3:]: r["title"] for r in rows if r["news_id"].startswith("ag_")}
-    owners, versions, legacy = _public_history(db, set(titles), last)
+    prefixes = {r["news_id"][3:] for r in rows if r["news_id"].startswith("ag_")}
+    title_hashes = {r["title"]: compute_content_hash(r["title"], r.get("source") or "", "") for r in rows}
+    owners, versions, legacy = _public_history(db, prefixes, title_hashes, last)
     now = sessions.now_cn().astimezone(UTC).replace(tzinfo=None)
     output = {}
     for td in dates:
         day = date.fromisoformat(td)
         end = min(now, datetime.combine(day, time(7)))  # 15:00 Shanghai in UTC
-        latest = _latest_at(versions, day, end)
-        # Block same-title copies before examining any older rows, regardless of insertion order.
+        start = day - timedelta(days=3)
+        candidates = [r for r in rows if start <= r["trade_date"] <= day]
+        latest, revised, by_title = _latest_at(versions, day, end)
+        # The batch is only a prefetch. Build all links and exclusions from this day's candidates.
+        for row in candidates:
+            title, news_id = row["title"], row["news_id"]
+            by_title[title].add(title_hashes[title])
+            if news_id.startswith("ag_") and news_id[3:] in owners:
+                by_title[title].add(owners[news_id[3:]][1])
         seen = {
-            titles[prefix]
-            for prefix, (_, key) in owners.items()
-            if key in latest and not latest[key]["materiality_passed"]
+            title
+            for title, keys in by_title.items()
+            if any(key in latest and not latest[key]["materiality_passed"] for key in keys)
         }
         output[td] = []
-        for row in rows:
-            if row["title"] in seen or row["trade_date"] > day:
+        for row in candidates:
+            if row["title"] in seen:
                 continue
             news_id = row["news_id"]
             if not news_id.startswith("ag_"):
+                if any(
+                    key in revised and _summary(latest[key]) != _summary(row)
+                    for key in by_title[row["title"]]
+                ):
+                    continue
                 release, seen_at = _local_clock(row)
             elif news_id[3:] in owners:
                 item_id, key = owners[news_id[3:]]
                 current = latest.get(key)
-                if not current or current["item_id"] != item_id:
+                if not current or current["item_id"] != item_id or not current["materiality_passed"]:
                     continue
                 release = current["released_at"]
                 seen_at = max(current["first_seen"], current["created_at"])

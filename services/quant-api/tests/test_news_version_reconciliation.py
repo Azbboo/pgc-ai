@@ -349,3 +349,134 @@ def test_retraction_respects_each_trade_day_and_both_observation_clocks(db, monk
     monkeypatch.setattr(sessions, "now_cn", lambda: at("15:00").replace(day=18))
     days = available_news(db, [DAY, "2026-12-18"])
     assert days[DAY][0]["summary"] == original.summary and not days["2026-12-18"]
+
+
+def _sync_local_copy(writer, monkeypatch, day, title, body):
+    from app.connectors import intel_sources
+    from app.domains.intel import sync_service as sync
+
+    adapter = Mock()
+    wire = dict(
+        pub_time="08:00:00", title=title, summary=body, symbols=[SYMBOL], themes=["算力"], source="同花顺快讯"
+    )
+    adapter.query.side_effect = lambda kind, **kw: [wire] if kind == "news" else []
+    settings = Mock()
+    settings.allow_market_demo_seed.return_value = False
+    settings.has_meoz_api_key.return_value = True
+    with monkeypatch.context() as m:
+        m.setattr(intel_sources, "get_meoz_adapter", lambda *a, **kw: adapter)
+        m.setattr(sync, "_last_intraday_sync_ts", 0.0)
+        m.setattr(sync, "_latest_db_trade_date", lambda *a: day)
+        m.setattr(sync, "datetime", Mock())
+        sync.datetime.now.return_value = utc("08:10").replace(day=16)
+        m.setattr(sync.MeoZIntelFetcher, "fetch_hot_stocks", lambda *a: [])
+        for source in (sync._taoguba_adapter, sync._fupanla_adapter):
+            m.setattr(source, "fetch_hot_ranks", Mock(return_value=[]))
+        assert sync.sync_intraday_intel(writer, settings, force=True)["news_count"] == 1
+
+
+async def assert_intraday_copy(writer, reader, monkeypatch, high):
+    first, second = "2026-12-16", DAY
+    title = "公司回应市场传闻"
+    order = "光模块订单落地"
+    correction = "更正，取消前述订单" + ("，网络安全重大合同中标" if high else "")
+    confirmed = "再次确认服务器重大合同中标，业绩预亏修正为业绩预增"
+    release = utc("08:00").replace(day=16)
+    monkeypatch.setattr(collector, "_collect_internal_l1", lambda *a, **kw: [])
+
+    async def receive(store, day, clock, summary):
+        now = at(clock).replace(day=day)
+        monkeypatch.setattr(sessions, "now_cn", lambda: now)
+        record = RawIntelRecord(
+            "",
+            str(now.date()),
+            "PUBLIC_FEED",
+            "同花顺快讯",
+            "FLASH",
+            title,
+            summary,
+            symbols=[SYMBOL],
+            published_at=release,
+            release_utc=release,
+        )
+        monkeypatch.setattr(collector, "collect_public_feeds", lambda day: ([record], {}))
+        (story,), _ = await collector.collect_multilayer_intel(
+            store, trade_date=str(now.date()), cutoff_cn=at("15:00").replace(day=day)
+        )
+        return story
+
+    def check(day, clock, expected):
+        monkeypatch.setattr(sessions, "now_cn", lambda: at(clock).replace(day=day))
+        singles = {d: available_news(writer, [d])[d] for d in (first, second)}
+        target = first if day == 16 else second
+        assert [r["summary"] for r in singles[target]] == ([expected] if expected else [])
+        assert len(_load_sector_catalysts(writer, "算力", "", target)) == int(bool(expected))
+        if day == 17:
+            assert not singles[first]
+        for dates in ([first, second], [second, first], ["2026-12-10", second, "2026-12-25", first]):
+            rows = available_news(writer, dates)
+            assert all(rows[d] == singles[d] for d in singles)
+
+    with monkeypatch.context() as m:
+        if writer is reader:  # Simulate just the read-only snapshot boundary in single-store tests.
+            m.setattr(reader, "read_only", True)
+        assert reader.read_only
+        assert (await receive(reader, 16, "08:10", order)).importance_score == 81
+    _sync_local_copy(writer, monkeypatch, first, title, order)
+    with monkeypatch.context() as m:
+        if writer is reader:
+            m.setattr(reader, "read_only", True)
+        update = await receive(reader, 16, "08:25", correction)
+    assert update.materiality_passed == high
+    assert writer.fetchall_tuples("SELECT news_id FROM intel_catalyst_news") == [("nw-751f7158e8232be9",)]
+    check(16, "08:24:59", order)
+    check(16, "08:25", None)
+    if high:
+        return
+
+    assert update.importance_score == 28
+    assert (await receive(writer, 16, "09:50", correction)).item_id == update.item_id
+    check(16, "09:50", None)
+    check(16, "15:00", None)
+    assert (await receive(writer, 17, "11:00", confirmed)).importance_score == 85
+    assert writer.fetch_scalar("SELECT count(*) FROM intel_raw_items") == 3
+    assert writer.fetch_scalar("SELECT count(*) FROM intel_catalyst_news") == 2
+    check(16, "08:24:59", order)
+    check(16, "15:00", None)
+    check(17, "10:59:59", None)
+    check(17, "11:00", confirmed)
+    check(17, "15:00", confirmed)
+
+
+@pytest.mark.parametrize("high", [False, True])
+async def test_standalone_intraday_copy(db, monkeypatch, high):
+    await assert_intraday_copy(db, db, monkeypatch, high)
+
+
+@pytest.mark.parametrize("mode", ["title", "fingerprint", "missing"])
+def test_standalone_copy_with_legacy_identity_or_schema(db, monkeypatch, mode):
+    title = "传闻核实"
+    db.execute(
+        """INSERT INTO intel_catalyst_news(news_id,trade_date,title,summary,pub_time,
+                 symbols_json,themes_json,created_at) VALUES ('nw-local',?,?,'原文','08:00','[]','[]',?)""",
+        [DAY, title, utc("08:10")],
+    )
+    if mode == "missing":
+        db.execute("DROP TABLE intel_raw_items")  # In-memory DuckDB only.
+    else:
+        story = article(title if mode == "title" else title + "！", "撤回")
+        story.materiality_passed = False
+        if mode == "title":
+            story.content_hash = "legacy-fingerprint"
+        assert save(db, story, "08:25") == 1
+    monkeypatch.setattr(sessions, "now_cn", lambda: at("08:24:59"))
+    assert len(available_news(db, [DAY])[DAY]) == 1
+    monkeypatch.setattr(sessions, "now_cn", lambda: at("08:25"))
+    assert bool(available_news(db, [DAY])[DAY]) == (mode == "missing")
+
+
+def test_bridge_outside_the_target_days_window_cannot_affect_a_batch(db, monkeypatch):
+    monkeypatch.setattr(sessions, "now_cn", lambda: at("15:00"))
+    assert save(db, article(), "08:10") == 1
+    db.execute("UPDATE intel_catalyst_news SET trade_date='2026-12-10'")
+    assert available_news(db, ["2026-12-10", DAY])[DAY] == available_news(db, [DAY])[DAY] == []

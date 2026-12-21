@@ -480,3 +480,14 @@ async def test_pg_low_score_withdrawal_before_reconfirmation(db, news_writer, mo
     before = sha256(db.db_path.read_bytes()).digest()
     await assert_withdrawn_order(news_writer, db, monkeypatch)
     assert sha256(db.db_path.read_bytes()).digest() == before
+
+
+@pytest.mark.parametrize("high", [False, True])
+async def test_pg_standalone_intraday_copy(db, news_writer, monkeypatch, high):
+    from hashlib import sha256
+
+    from tests.test_news_version_reconciliation import assert_intraday_copy
+
+    before = sha256(db.db_path.read_bytes()).digest()
+    await assert_intraday_copy(news_writer, db, monkeypatch, high)
+    assert sha256(db.db_path.read_bytes()).digest() == before
