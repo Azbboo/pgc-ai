@@ -17,6 +17,7 @@
 }
 .panel header { min-height: 36px; flex-wrap: wrap }
 .personal header { padding-block: 4px; row-gap: 4px }
+.personal header button[data-priority="true"] { color: color-mix(in srgb, var(--accent) 84%, var(--ink-1)) }
 .personal header h2 { margin-right: auto }
 .personal header a { margin-left: 4px }
 .panel header a { margin-left: auto; color: var(--accent) }

@@ -34,7 +34,7 @@ export function DiscoveryDay({
           value={day}
           onChange={change}
           aria-label="选择交易日"
-          className="max-sm:!px-1 max-sm:!text-[11px]"
+          className="font-mono-num tabular-nums max-sm:!px-1 max-sm:!text-[11px]"
           placeholder={asOf || "最新"}
           options={[["", "跟随最新交易日"], ...dates.map((date) => [date, date] as const)]}
         />

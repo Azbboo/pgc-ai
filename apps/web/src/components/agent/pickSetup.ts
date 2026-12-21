@@ -17,6 +17,11 @@ export const setups = [
     badgeClass: "border-up/35 bg-up/10 text-up",
     reason: "前排接力只观察分歧转强，避免追高",
   },
+  {
+    key: "EARLY_LURK", label: "初动潜伏",
+    badgeClass: "border-purpleWarn/45 bg-purpleWarn/15 text-ink1",
+    reason: "细分方向初动，观察回踩五日线承接与十日线支撑",
+  },
 ] as const;
 
 export type SetupFilter = "ALL" | (typeof setups)[number]["key"];
@@ -28,6 +33,10 @@ function legacySetup(pick: AgentPickItem) {
   const pct = safeNum(facts.pct_chg, NaN);
   if (safeNum(facts.boards) >= 1 || (pct >= limit && !/ST/i.test(pick.name))) return setups[2];
   const ma = safeNum(facts.ma10);
+  const support = Math.max(safeNum(facts.ma5), ma);
+  if (facts.early_ignition_subtheme && facts.ret_5d != null && safeNum(facts.ret_5d, Infinity) <= 15 &&
+      safeNum(facts.turnover_yi) >= 1.5 && support > 0 && safeNum(facts.price) >= support &&
+      (facts.strategy_cluster || facts.us_confirmation || facts.positive_catalyst)) return setups[3];
   if (facts.had_recent_zt_5d === true || facts.pullback_candidate === true ||
       (safeNum(facts.ret_5d) >= 6 && pct >= -4.5 && pct <= 3.5 && ma > 0 && safeNum(facts.price) >= ma * 0.98)) {
     return setups[1];
@@ -35,7 +44,14 @@ function legacySetup(pick: AgentPickItem) {
   return setups[0];
 }
 
+// Phase 1 keeps a three-way fallback in setup_type alongside the persisted early decision.
+function earlyDecision(pick: AgentPickItem) {
+  return pick.early_setup_type === "EARLY_LURK" || pick.quant_facts?.early_setup_type === "EARLY_LURK"
+    || pick.early_setup_label === "初动潜伏" || pick.quant_facts?.early_setup_label === "初动潜伏";
+}
+
 function setupFor(pick: AgentPickItem) {
+  if (earlyDecision(pick)) return setups[3];
   return setups.find((s) => s.key === pick.setup_type)
     ?? setups.find((s) => s.key === pick.quant_facts?.setup_type)
     ?? setups.find((s) => s.label === pick.setup_label)
@@ -44,9 +60,10 @@ function setupFor(pick: AgentPickItem) {
 
 export function pickSetup(pick: AgentPickItem) {
   const setup = setupFor(pick);
+  if (earlyDecision(pick) && pick.setup_type !== "EARLY_LURK") return setup;
   const reason = [pick.setup_reason, pick.quant_facts?.setup_reason].find(
     (value): value is string => typeof value === "string" && /[\u4e00-\u9fff]/.test(value)
-      && !/\b(?:API|CORS|Proxy|JSON|SWR|Cache|[A-Z]+_[A-Z_]+)\b/i.test(value)
+      && !/SUB:|\b(?:API|CORS|Proxy|JSON|SWR|Cache|[A-Z]+_[A-Z_]+)\b/i.test(value)
   );
   return { ...setup, reason: reason?.trim() || setup.reason };
 }

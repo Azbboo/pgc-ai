@@ -1,3 +1,5 @@
+import type { ApiAgentPick } from "@pgc-ai/api-contract";
+
 export type AgentStyleMode = "short_mainline" | "trend_leader" | "event_lurk";
 export type AgentCapitalTier = "SMALL" | "MID" | "LARGE";
 export type AgentSlotKind =
@@ -69,9 +71,9 @@ export interface AgentPickBullPoint {
   evidence_ids?: string[];
 }
 
-export interface AgentPickItem {
+export interface AgentPickItem extends Pick<ApiAgentPick, "early_setup_type" | "early_setup_label"> {
   synced?: boolean;
-  setup_type?: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY" | string;
+  setup_type?: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY" | "EARLY_LURK" | string;
   setup_label?: string;
   setup_reason?: string;
   pick_id: string;

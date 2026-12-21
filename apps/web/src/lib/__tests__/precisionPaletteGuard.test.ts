@@ -11,6 +11,8 @@ import { ScreenerQuadrantSvg } from "@/components/screener/ScreenerQuadrantSvg";
 import { buildScreenerQuadrantLayout, buildScreenerQuadrantPalette } from "@/components/screener/screenerQuadrantLayout";
 import { ChartLevel } from "@/components/workstation/ChartLevel";
 import type { StrategyArenaPickItem, StrategyQuadrantSpec } from "@/types/terminal";
+import { subthemeStageMeta } from "../crossMarketApi";
+import { setups } from "@/components/agent/pickSetup";
 import { LIGHT_THEMES, OPTIC_THEMES, THEME_META } from "../themeRegistry";
 import { getThemeColors, normalizeCanvasColor } from "../themeColors";
 
@@ -92,6 +94,24 @@ describe("实盘图表焦点与文字", () => {
     const tokens = { ...themeTokens("midnight"), ...themeTokens(theme) };
     const background = mix(tokens["gold-rgb"], tokens["bg-panel"], 0.1);
     expect(contrast(tokens["ink-1"], background)).toBeGreaterThanOrEqual(13.6);
+  });
+
+  it.each(variants)("%s %s 细分赛道与初动徽章在面板和选中底色上保持可读", (theme, scheme) => {
+    const t = { ...themeTokens("midnight"), ...themeTokens(theme) };
+    const classes = (["EARLY_IGNITION", "FERMENTING", "CROWDED", "NEUTRAL"] as const)
+      .map((stage) => subthemeStageMeta(stage).className);
+    classes.push(setups.find((s) => s.key === "EARLY_LURK")!.badgeClass);
+    for (const base of [t["bg-panel"], t["bg-subtle"]]) {
+      for (const badge of classes) {
+        expect(badge).toContain("text-ink1");
+        const tint = badge.match(/bg-(gold|optic|purpleWarn)\/(\d+)/);
+        const fill = tint ? mix(t[tint[1].replace("purpleWarn", "purple") + "-rgb"], base, Number(tint[2]) / 100) : t["bg-subtle"];
+        expect(contrast(t["ink-1"], fill)).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const key of scheme === "red-up" ? ["up", "down"] : ["down", "up"]) {
+        expect(contrast(mix(t[key], t["ink-1"], 0.76), base)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it("装饰投影排除焦点按钮，调价键盘轮廓在七套画布上均清晰", () => {

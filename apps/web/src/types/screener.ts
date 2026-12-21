@@ -1,3 +1,4 @@
+import type { ApiStrategyClusterItem } from "@pgc-ai/api-contract";
 import type { EmotionStageKey } from "./review";
 import type { IntradayTrace, StrategyTimelineItem, IntradayTimelineMeta } from "./intradayTimeline";
 
@@ -219,6 +220,7 @@ export interface FirstBoardBrokenAlertItem {
 }
 
 export interface StrategyArenaPayload {
+  strategy_clusters?: ApiStrategyClusterItem[];
   intraday_faded_items?: StrategyTimelineItem[];
   intraday_timeline_meta?: IntradayTimelineMeta;
   stage_verified?: boolean;

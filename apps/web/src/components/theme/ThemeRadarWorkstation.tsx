@@ -9,6 +9,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
 import { useSectorActions } from "./useSectorActions";
+import { SubthemeCrossMarketView, SubthemeToggle } from "./SubthemeCrossMarketView";
 import { ThemeMainlineBar } from "./ThemeMainlineBar";
 import { sectorResonanceApi, type SectorTrack, type SectorResonanceSortKey } from "@/lib/sectorResonanceApi";
 import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
@@ -31,7 +32,15 @@ const changeSearch = (q: string) => setFilters({ q, pick: null, sector: null, na
 export function ThemeRadarWorkstation() {
   const params = useSearchParams();
   const config = readTheme(params);
+  const targetThemeQuery = useTerminalStore((s) => s.targetThemeQuery);
+  const consumeTargetThemeQuery = useTerminalStore((s) => s.consumeTargetThemeQuery);
+  useEffect(() => {
+    if (!targetThemeQuery) return;
+    setFilters({ level: "CONCEPT", track: null, pick: null, q: targetThemeQuery, sector: null, subtheme: null, panel: "detail", day: null });
+    consumeTargetThemeQuery();
+  }, [targetThemeQuery, consumeTargetThemeQuery]);
   if (config.day && !dayIsValid(config.day)) return <InvalidDay reset={() => setFilters({ day: null })} />;
+  if (config.showSubtheme) return <SubthemeCrossMarketView {...config} />;
   return <ThemeRadar config={config} />;
 }
 
@@ -39,9 +48,6 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
   const router = useRouter();
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
-  const targetThemeQuery = useTerminalStore((s) => s.targetThemeQuery);
-  const consumeTargetThemeQuery = useTerminalStore((s) => s.consumeTargetThemeQuery);
-
   const { dimension, track, sortBy, keyword, selectedCode, horizon, showMap, mobileDetail, day } = config;
   const [searchQ, setSearchQ] = useState(keyword);
   const [expandedDetail, setExpandedDetail] = useSheetField("expanded-sector", false);
@@ -59,12 +65,6 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
     if (window.matchMedia("(max-width: 1023px)").matches) setShowCompare(false);
     detailRef.current?.scrollTo({ top: 0 });
   };
-  useEffect(() => {
-    if (!targetThemeQuery) return;
-    setFilters({ level: "CONCEPT", track: null, pick: null, q: targetThemeQuery, sector: null, panel: "detail", day: null });
-    consumeTargetThemeQuery();
-  }, [targetThemeQuery, consumeTargetThemeQuery]);
-
   useEffect(() => {
     setSearchQ(keyword);
   }, [keyword]);
@@ -233,6 +233,10 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             <span className="max-[399px]:hidden">{mapOpen ? "板块榜单" : "热力图"}</span>
             {mapOpen ? <List size={16} className="min-[400px]:hidden" /> : <Grid2X2 size={16} className="min-[400px]:hidden" />}
           </button>
+          <SubthemeToggle active={false} onChange={() => {
+            setShowCompare(false);
+            setFilters({ panel: "subtheme", subtheme: null, sector: null });
+          }} />
           <DiscoveryDay day={day} asOf={scope} change={(day) => setFilters({ day })} />
           <div className="contents" inert={changing}>
             <StyleDrawer day={scope} />

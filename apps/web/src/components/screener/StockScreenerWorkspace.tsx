@@ -37,6 +37,7 @@ import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
 import { ScreenerQuadrantChart } from "./ScreenerQuadrantChart";
 import { ScreenerResultsTable, type ScreenerSortCol } from "./ScreenerResultsTable";
+import { clusterItems, EmptyCluster, findCluster, StrategyClusterStrip } from "./StrategyClusterStrip";
 import { StrategyBriefBar } from "./StrategyBriefBar";
 import { StrategyNavSidebar } from "./StrategyNavSidebar";
 import { StrategyPlaybookDrawer } from "./StrategyPlaybookDrawer";
@@ -52,7 +53,7 @@ export function StockScreenerWorkspace() {
   // The deck has a direct auction link. Its unqualified strategy link always means radar.
   const config = readScreen(params, !flight && morning);
   if ([config.day, config.origin].some((d) => d && !dayIsValid(d))) {
-    return <InvalidDay reset={() => setFilters({ day: null, observed: null })} />;
+    return <InvalidDay reset={() => setFilters({ day: null, observed: null, cluster: null })} />;
   }
   return <StockScreen config={config} flight={flight} />;
 }
@@ -77,7 +78,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
   const timeline = useIntradayTimeline(config);
   const setDisplayMode = (display: RadarDisplayMode) => setFilters({ display, mode: "radar" });
   const setSelectionId = (scene: StrategyArenaSelectionId) => setFilters({ scene, mode: "radar" });
-  const changeDate = (day: string) => setFilters({ day, observed: null, mode });
+  const changeDate = (day: string) => setFilters({ day, observed: null, cluster: null, mode });
   const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { poolCollapsed, togglePool, handleModeChange } = usePoolLayout(mode, historical);
@@ -99,6 +100,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
   const handleClearDrillSector = () =>
     setFilters({
       sector: null,
+      cluster: null,
       level: null,
       name: null,
       observed: null,
@@ -175,8 +177,10 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
     [arena, activeStrategySummary, ranking.interests]
   );
 
+  const clusters = mode === "radar" && !showTimeline ? arena?.strategy_clusters : undefined;
+  const activeCluster = findCluster(clusters, config.cluster);
   const items = useMemo(() => {
-    const copy = [...candidates[scope]];
+    const copy = clusterItems(candidates[scope], activeCluster);
     if (!manualSort) return copy;
     copy.sort((a, b) => {
       const va = a[sortCol],
@@ -185,9 +189,9 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
       return sortAsc ? va - vb : vb - va;
     });
     return copy;
-  }, [candidates, scope, sortCol, sortAsc, manualSort]);
+  }, [candidates, scope, sortCol, sortAsc, manualSort, activeCluster]);
 
-  const listKey = [displayedId, scope, arena?.trade_date, drillSector?.code, sortCol, manualSort, sortAsc].join("/");
+  const listKey = [displayedId, scope, activeCluster?.cluster_code, arena?.trade_date, drillSector?.code, sortCol, manualSort, sortAsc].join("/");
   const { slice, paging, resultsRef, kolBadges } = useCandidatePage(
     items,
     showTimeline ? ["timeline", selectionId, day, drillSector?.code, drillSector?.level].join("/") : listKey,
@@ -353,6 +357,8 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                 </div>
               )}
 
+              {!!clusters?.length && <StrategyClusterStrip clusters={clusters} active={activeCluster} day={day} />}
+
               {drillSector && (
                 <ScreenerSectorBar drillSector={drillSector} onClear={handleClearDrillSector}
                   scope={showTimeline ? (timeline.changing ? null : timeline.payload?.sector_scope) : arena?.sector_scope} />
@@ -393,6 +399,8 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                     <ChartSkeleton heightClass="h-[260px]" label="正在读取当日候选与已有验真记录…" />
                     <TableRowsSkeleton rows={6} cols={5} />
                   </div>
+                ) : activeCluster && !items.length && candidates[scope].length > 0 ? (
+                  <EmptyCluster cluster={activeCluster} opportunities={displayedId === "opportunities"} />
                 ) : arena && !items.length ? (
                   <NoQualifiedCandidates
                     arena={arena}

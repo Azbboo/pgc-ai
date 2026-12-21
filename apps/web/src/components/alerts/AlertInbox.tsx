@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import { isSubthemeCode, subthemeHref } from "@/lib/crossMarketApi";
 import { ApiError } from "@/lib/httpClient";
 import { AlertPreferences } from "./AlertPreferences";
 import {
@@ -92,6 +93,8 @@ export function AlertInbox({ market }: { market: Market }) {
       if (a.underlying_symbol) store.setUsSelectedSymbol(a.underlying_symbol);
       store.setActiveView("us_options");
       store.prefillUsRuleSymbol(a.symbol);
+    } else if (isSubthemeCode(a.sector)) {
+      router.push(subthemeHref(a.sector!, a.day));
     } else if (a.source === "research_job" && a.job_id) {
       const params = new URLSearchParams({ mode: "study", job: a.job_id });
       if (a.report_revision) params.set("version", String(a.report_revision));

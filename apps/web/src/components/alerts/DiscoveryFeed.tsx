@@ -5,7 +5,9 @@ import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { useContext, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
-import type { ApiDiscoveryChoice } from "@pgc-ai/api-contract";
+import { isSubthemeCode, marketLabel, subthemeHref } from "@/lib/crossMarketApi";
+import { OvernightUsTrendsStrip, overnightTrends } from "./OvernightUsTrendsStrip";
+import type { ApiDiscoveryChoice, ApiUSSectorTrend } from "@pgc-ai/api-contract";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { ApiError, request } from "@/lib/httpClient";
 import { stripSectorPrefix } from "@/components/theme/discoveryRoute";
@@ -39,7 +41,7 @@ type Feed = {
   day: string | null;
   items: Finding[];
   archive: Finding[];
-  overnight: { start?: string; end?: string; items: Finding[] };
+  overnight: { start?: string; end?: string; items: Finding[]; us_sector_trends?: ApiUSSectorTrend[] };
 };
 type Tab = "items" | "overnight" | "archive";
 const labels = { follow: "我的判断", wait: "再次确认", skip: "暂不关注" };
@@ -81,6 +83,7 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
       </p>
     );
   const period = data.overnight;
+  const trends = tab === "overnight" ? overnightTrends(period.us_sector_trends) : [];
   const entries = tab === "overnight" ? period.items : data[tab];
   const options = { items: "主动发现", overnight: "隔夜映射", archive: "处理记录" };
   return (
@@ -119,7 +122,7 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
         </Link>
       )}
       {tab === "overnight" && period.start && period.end && (
-        <p className="font-mono-num text-[11px]">
+        <p className="font-mono-num tabular-nums text-[11px]">
           北京时间 {localTime(period.start)} 至 {localTime(period.end)} · 仅收录可核实发布时间的公开来源
         </p>
       )}
@@ -141,7 +144,9 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
             : "已保存，可在处理记录中查看。"}
         </p>
       )}
-      {!entries.length && (
+      {!!trends.length && <OvernightUsTrendsStrip rows={trends} day={data.day ?? undefined} />}
+      {!entries.length && !!trends.length && <p>暂无新增隔夜新闻线索</p>}
+      {!entries.length && !trends.length && (
         <p>
           {tab === "archive"
             ? "暂无处理记录"
@@ -151,7 +156,7 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
                 : "收盘记录不足，暂不判断"
               : data.limit === 0
                 ? "主动发现已关闭，可在提醒偏好开启"
-                : <>{data.day && <time className="font-mono-num">{data.day} · </time>}暂无新线索</>}
+                : <>{data.day && <time className="font-mono-num tabular-nums">{data.day} · </time>}暂无新线索</>}
         </p>
       )}
       {entries.map((entry) => (
@@ -188,7 +193,11 @@ function DiscoveryEntry({
       choice,
       ...(choice === "follow" ? { comment: comment.trim() } : {}),
     });
-  const href = item.sector
+  const subtheme = isSubthemeCode(item.sector);
+  const label = subtheme && (item.title.includes("二波") ? "二波" : item.title.includes("初动") ? "初动"
+    : item.title.includes("策略集群") ? "集群" : "");
+  const limit = subtheme ? Math.max(item.matched.length, 3) : item.kind === "sector" ? item.matched.length : 3;
+  const href = subtheme ? subthemeHref(item.sector!, item.day) : item.sector
     ? "/theme?" + new URLSearchParams({ sector: stripSectorPrefix(item.sector), level: "CONCEPT", day: item.day })
     : null;
   return (
@@ -201,23 +210,23 @@ function DiscoveryEntry({
         <span className={item.choice ? "text-gold" : "text-optic"}>
           {item.choice
             ? labels[item.choice]
-            : item.kind === "overnight"
+            : label || (item.kind === "overnight"
               ? "隔夜"
               : item.matched.length
                 ? "相关"
-                : "探索"}
+                : "探索")}
         </span>
-        <strong className="min-w-0 flex-1 break-words font-medium text-ink1">{item.title}</strong>
-        <time className="font-mono-num text-[11px]">{item.day.slice(5)}</time>
+        <strong className="min-w-0 flex-1 break-words font-medium text-ink1">{subtheme ? marketLabel(item.title, "细分赛道") : item.title}</strong>
+        <time className="font-mono-num tabular-nums text-[11px]">{item.day.slice(5)}</time>
         <ChevronDown size={13} className={open ? "rotate-180" : ""} />
       </button>
       {open && (
-        <div className="mt-2 space-y-2">
-          <p className="break-words text-ink1">{item.basis}</p>
-          <p>{item.caution}</p>
+        <div className="mt-2 space-y-2 font-mono-num tabular-nums">
+          <p className="break-words text-ink1">{subtheme ? marketLabel(item.basis) : item.basis}</p>
+          <p>{subtheme ? marketLabel(item.caution) : item.caution}</p>
           {!!item.matched.length && (
             <p>
-              与你的自选或计划相关 · <span className="font-mono-num">{item.matched.join("、")}</span>
+              与你的自选或计划相关 · <span className="font-mono-num tabular-nums">{item.matched.join("、")}</span>
             </p>
           )}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -233,7 +242,7 @@ function DiscoveryEntry({
             ) : (
               item.source
             )}
-            <time className="font-mono-num">{item.published ? localTime(item.published) : item.day}</time>
+            <time className="font-mono-num tabular-nums">{item.published ? localTime(item.published) : item.day}</time>
             {(item.repeats ?? 0) > 1 && <span>已合并 {item.repeats} 条</span>}
             {canAccessUsMarket && item.kind === "overnight" && item.symbols[0] && (
               <Link
@@ -250,13 +259,13 @@ function DiscoveryEntry({
                 onClick={() => store().closeNotificationDrawer()}
                 className="desk-button !text-optic"
               >
-                核对板块
+                {subtheme ? "核对细分赛道" : "核对板块"}
               </Link>
             )}
-            {item.symbols.slice(0, item.kind === "sector" ? item.matched.length : 3).map((s) => (
+            {item.symbols.slice(0, limit).map((s) => (
               <button
                 key={s}
-                className="desk-button font-mono-num"
+                className="desk-button font-mono-num tabular-nums"
                 onClick={() => {
                   store().closeNotificationDrawer();
                   store().openFullWatch(s, { layoutMode: "single" });
@@ -268,7 +277,7 @@ function DiscoveryEntry({
           </div>
           {item.choice ? (
             <>
-              <p className="font-mono-num">
+              <p className="font-mono-num tabular-nums">
                 {localTime(item.saved)} · {labels[item.choice]}
               </p>
               {item.comment && <p className="whitespace-pre-wrap break-words text-ink1">{item.comment}</p>}

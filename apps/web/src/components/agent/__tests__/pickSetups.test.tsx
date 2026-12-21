@@ -18,11 +18,11 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({}), useSearchParams: () =
 vi.mock("@/lib/sopSync", () => ({ persistSopPicks: vi.fn(async () => true) }));
 
 const day = "2026-12-11";
-const labels = ["趋势首动", "分歧低吸", "前排接力"];
-const picks: AgentPickItem[] = ["TREND_BREAKOUT", "PULLBACK_DIP", "BOARD_RELAY"].map((setup_type, i) => ({
-  setup_type, setup_label: labels[i], setup_reason: ["观察量能", "回踩均线", "关注承接"][i],
-  pick_id: "pick" + i, symbol: "60000" + i + ".SH", name: ["首动样本", "低吸样本", "接力样本"][i],
-  quant_facts: { price: 10, pct_chg: [4.63, -1.21, 9.99][i], boards: i === 2 ? 2 : 0, candidate_sources: [] },
+const labels = ["趋势首动", "分歧低吸", "前排接力", "初动潜伏"];
+const picks: AgentPickItem[] = ["TREND_BREAKOUT", "PULLBACK_DIP", "BOARD_RELAY", "EARLY_LURK"].map((setup_type, i) => ({
+  setup_type, setup_label: labels[i], setup_reason: ["观察量能", "回踩均线", "关注承接", "留意初动回踩"][i],
+  pick_id: "pick" + i, symbol: "60000" + i + ".SH", name: ["首动样本", "低吸样本", "接力样本", "初动样本"][i],
+  quant_facts: { price: 10, pct_chg: [4.63, -1.21, 9.99, 2.1][i], boards: i === 2 ? 2 : 0, candidate_sources: [] },
   run_id: "run", catalyst_id: i === 2 ? "b" : "a", trade_date: day, industry: "百货", style_mode: "",
   grade: i === 0 ? "S" : "A", composite_score: 0, quant_score: 0, catalyst_score: 0, conviction_summary: "",
   bull_points: [], risk_counterpoints: [], strike_low: 9, strike_high: 10, stop_price: 8, target_price: 12,
@@ -58,7 +58,7 @@ afterEach(() => {
 
 function render(node: React.ReactElement) {
   const html = renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
-  expect(html).not.toMatch(/TREND_BREAKOUT|PULLBACK_DIP|BOARD_RELAY|NaN|Infinity|undefined|\[object Object\]/);
+  expect(html).not.toMatch(/TREND_BREAKOUT|PULLBACK_DIP|BOARD_RELAY|EARLY_LURK|NaN|Infinity|undefined|\[object Object\]/);
   return html;
 }
 
@@ -109,7 +109,7 @@ const tomorrow = () => TomorrowPickStrip({ tradeDate: day, onAdd: vi.fn() });
 describe("明日备选与研究总览", () => {
   it("按主线名合并所有编号并去除空白、零命中和重复编号", () => {
     const html = interact(() => overview(true), "零售主线");
-    expect(html).toContain('算力 <span class="font-mono-num">(3)</span>');
+    expect(html).toContain('算力 <span class="font-mono-num">(4)</span>');
     expect(html.match(/算力/g)).toHaveLength(1);
     expect(html).not.toContain("公司");
     for (const pick of picks) expect(html).toContain(pick.name);
@@ -171,15 +171,15 @@ describe("明日备选与研究总览", () => {
   });
 
   for (const [name, view] of [["复盘", tomorrow], ["研判", overview]] as const) {
-    it(name + "的三个分组、计数和全部切换一致", () => {
+    it(name + "的四个分组、计数和全部切换一致", () => {
       const html = interact(view);
-      expect(html).toContain("全部 <span class=\"font-mono-num\">3</span>");
+      expect(html).toContain("全部 <span class=\"font-mono-num tabular-nums\">4</span>");
       expect(html).toContain("+4.63%");
       expect(html).toContain("-1.21%");
       expect(html).toContain(">2板<");
       expect(html).not.toContain(">0板<");
       labels.forEach((label, i) => {
-        expect(html).toContain(label + ' <span class="font-mono-num">1</span>');
+        expect(html).toContain(label + ' <span class="font-mono-num tabular-nums">1</span>');
         expect(html).toContain(">" + label + "</span>");
         const selected = interact(view, label);
         expect(selected).toContain('aria-pressed="true"');
@@ -203,6 +203,29 @@ describe("明日备选与研究总览", () => {
     expect(none).not.toMatch(/接力样本|首动样本|低吸样本/);
     const reset = interact(overview, "前排接力", "零售主线", "查看全部精选");
     for (const pick of picks) expect(reset).toContain(pick.name);
+  });
+
+  it("兼容简报和复盘双字段快照，初动证据优先于旧分类及其理由", () => {
+    const wire = { ...picks[1], early_setup_type: "EARLY_LURK" as const, early_setup_label: "初动潜伏" as const };
+    expect(pickSetup(wire)).toMatchObject({ key: "EARLY_LURK", label: "初动潜伏", reason: expect.stringContaining("回踩五日线") });
+    expect(pickSetup({ ...picks[0], quant_facts: { early_setup_type: "EARLY_LURK" } }).key).toBe("EARLY_LURK");
+    client.setQueryData(["advisor", "one", "review", day], { trade_date: day, items: [wire] });
+    const html = interact(tomorrow, "初动潜伏");
+    expect(html).toContain("回踩五日线");
+    expect(html).not.toContain(wire.setup_reason);
+  });
+
+  it("留档优先，接力先于初动，初动先于低吸，缺证据不推断", () => {
+    const pick = { ...picks[3], setup_label: "", setup_reason: "EARLY_LURK" };
+    expect(pickSetup(pick).reason).toContain("回踩五日线");
+    const facts = { early_ignition_subtheme: "网络安全", ret_5d: 15, turnover_yi: 1.5, price: 10, ma5: 10, ma10: 9,
+      strategy_cluster: true, pullback_candidate: true };
+    const infer = (extra: Record<string, unknown>) => pickSetup({ ...pick, setup_type: undefined, quant_facts: { ...facts, ...extra } }).key;
+    expect(infer({})).toBe("EARLY_LURK");
+    expect(infer({ boards: 1 })).toBe("BOARD_RELAY");
+    for (const extra of [{ ret_5d: null }, { ret_5d: 15.01 }, { turnover_yi: 1.49 }, { ma10: 11 }, { price: 9.99 },
+      { ma10: 0, ma5: 0 }, { strategy_cluster: false }, { early_ignition_subtheme: "" }]) expect(infer(extra)).toBe("PULLBACK_DIP");
+    for (const key of ["us_confirmation", "positive_catalyst"]) expect(infer({ strategy_cluster: false, [key]: true })).toBe("EARLY_LURK");
   });
 
   it("历史快照优先取留档分类，缺失时只按当日证据回退，不直接展示未知值", () => {

@@ -1,3 +1,4 @@
+import { isSubthemeCode } from "@/lib/crossMarketApi";
 import { discoveryFilters, sectorMinute } from "@/lib/decisionSource";
 import type { SectorLevelKey, SectorResonanceSortKey, SectorTrack } from "@/lib/sectorResonanceApi";
 import type { StrategyArenaSelectionId } from "@/types/terminal";
@@ -64,6 +65,11 @@ export function stripSectorPrefix(code: string): string {
 
 export function readTheme(params: Params) {
   const jump = params.get("sector") || params.get("name") || "";
+  const subtheme = params.get("subtheme")?.trim();
+  const sector = params.get("sector");
+  const showSubtheme = params.get("panel") === "subtheme" || isSubthemeCode(subtheme) || isSubthemeCode(sector);
+  const code = subtheme || (isSubthemeCode(sector) ? sector!.trim() : "");
+  const selectedSubtheme = showSubtheme && code ? (isSubthemeCode(code) ? code : "SUB:" + code).toUpperCase() : "";
   const keyword = (params.get("q") ?? (params.get("sector") ? "" : jump)).trim().slice(0, 64);
   return {
     keyword,
@@ -81,8 +87,10 @@ export function readTheme(params: Params) {
     selectedCode: stripSectorPrefix(params.get("pick") || jump).slice(0, 64),
     stamp: sectorMinute(params),
     horizon: option<ThemeHorizonKey>(params.get("horizon"), ["5", "10", "60", "intraday"], "20"),
-    showMap: params.get("panel") === "map" || (!params.get("panel") && !jump),
-    mobileDetail: params.get("panel") === "detail" || (!params.get("panel") && !!jump),
+    showSubtheme,
+    selectedSubtheme,
+    showMap: !showSubtheme && (params.get("panel") === "map" || (!params.get("panel") && !jump)),
+    mobileDetail: showSubtheme ? !!selectedSubtheme : params.get("panel") === "detail" || (!params.get("panel") && !!jump),
     day: params.get("day") || "",
   };
 }
@@ -122,6 +130,7 @@ export function readScreen(params: Params, morning: boolean) {
     day,
     origin,
     mode,
+    cluster: params.get("cluster")?.trim().slice(0, 64) || "",
     drillSector: sector ? { code: sector, level, name: params.get("name")?.trim().slice(0, 64) } : null,
     selectionId: option<StrategyArenaSelectionId>(
       params.get("scene"),

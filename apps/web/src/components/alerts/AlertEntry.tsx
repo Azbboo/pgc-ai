@@ -1,5 +1,6 @@
 "use client";
 
+import { isSubthemeCode, marketLabel } from "@/lib/crossMarketApi";
 import { easternStamp } from "@/components/us/usSession";
 import { localTime, type Action, type InboxItem } from "./memberAlerts";
 
@@ -17,6 +18,7 @@ export function Entry({
   save?: (a: Action) => void;
   disabled?: boolean;
 }) {
+  const subtheme = isSubthemeCode(item.sector);
   const ids = { event_ids: [item.id] };
   return (
     <article className="space-y-2 rounded-xl bg-subtle p-3">
@@ -24,16 +26,16 @@ export function Entry({
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {!item.read && !item.snoozed && <i className="h-1.5 w-1.5 rounded-full bg-optic" />}
           <b className={tones[item.priority]}>
-            {item.source === "research_job"
+            {item.source === "ignition" ? "赛道初动" : item.source === "research_job"
               ? "投研任务"
               : item.source === "research"
                 ? "论点复核"
                 : priority[item.priority]}
           </b>
-          <span className="min-w-16 flex-1 truncate">{item.name}</span>
+          <span className="min-w-16 flex-1 truncate">{subtheme ? marketLabel(item.name, "细分赛道") : item.name}</span>
           <time className="ml-auto font-mono-num text-[11px] text-ink2">{localTime(item.last_at)}</time>
         </span>
-        <span className="block break-words text-pretty font-mono-num">{item.message}</span>
+        <span className="block break-words text-pretty font-mono-num tabular-nums">{subtheme ? marketLabel(item.message) : item.message}</span>
         {item.market_time && (
           <span className="font-mono-num block text-[11px] text-ink2">
             行情美东 {easternStamp(item.market_time)}

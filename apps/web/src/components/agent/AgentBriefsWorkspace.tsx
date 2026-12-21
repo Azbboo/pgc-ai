@@ -1,5 +1,7 @@
 "use client";
 
+import { BriefCrossMarketSummary } from "./BriefCrossMarketSummary";
+import { readBriefMarkets, stripMarketSections } from "./briefCrossMarket";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { readable } from "@/components/advisor/advisorTypes";
 import { useState } from "react";
@@ -79,6 +81,7 @@ export function AgentBriefsWorkspace({
   const related = picks.filter((p) => p.trade_date === brief.trade_date);
   const themes = catalysts.filter((c) => c.trade_date === brief.trade_date);
   const summary = brief.structured || {};
+  const markets = readBriefMarkets(summary);
   const camps = summary.capital_camps_summary as { dominant_summary?: string } | undefined;
   const tail = Object.entries(summary.auction_tail ?? {}).filter(
     ([, n]) => typeof n === "number" && Number.isFinite(n)
@@ -171,13 +174,14 @@ export function AgentBriefsWorkspace({
               )}
             </div>
           </header>
+          <BriefCrossMarketSummary summary={markets} tradeDate={brief.trade_date} />
           <div className="font-mono-num tabular-nums [&>div]:space-y-3 [&>div]:text-sm [&>div]:leading-7 [&>div>div.font-bold]:text-[15px]">
             <FormattedWarRoomText
               text={
-                readable(brief.summary_md)
+                stripMarketSections(readable(brief.summary_md), markets)
                   .replace("### " + title, "")
                   .replace(summary.market_thesis ? readable(summary.brief_summary) : "", "")
-                  .trim() || (summary.market_thesis ? "" : "这份简报暂无正文。")
+                  .trim() || (summary.market_thesis || markets.domestic || markets.overseas.length ? "" : "这份简报暂无正文。")
               }
             />
           </div>

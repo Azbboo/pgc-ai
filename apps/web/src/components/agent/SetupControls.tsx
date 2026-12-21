@@ -24,7 +24,7 @@ export function SetupPills({ picks, value, onChange }: {
               focus-visible:outline-optic enabled:hover:border-optic/60 disabled:border-dashed
               ${active ? badgeClass + " font-semibold" : "border-hairline bg-panel text-ink2"}`}
           >
-            {label} <span className="font-mono-num">{count}</span>
+            {label} <span className="font-mono-num tabular-nums">{count}</span>
           </button>
         );
       })}
