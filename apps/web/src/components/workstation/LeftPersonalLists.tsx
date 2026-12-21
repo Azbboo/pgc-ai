@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { domesticQuote, quoteTitle } from "@/lib/domesticQuote";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
@@ -73,7 +74,7 @@ function AuctionStrength({ item }: { item: Parameters<typeof buildAuctionTooltip
   return (
     <span
       title={buildAuctionTooltip(item)}
-      className={`font-mono-num rounded px-1 text-[10px] shrink-0 ${isPersonalOpeningWindow() ? aucStrengthBadgeCls(value) : "bg-subtle/60 text-ink2"}`}
+      className={`font-mono-num rounded-subtle px-1 text-[10px] shrink-0 ${isPersonalOpeningWindow() ? aucStrengthBadgeCls(value) : "bg-subtle/60 text-ink2"}`}
     >
       竞 {value}
       {item.auc_day && latest && item.auc_day < latest && item.auc_day !== item.quote_day ? " · " + item.auc_day.slice(5) : ""}
@@ -118,12 +119,11 @@ export function Watchlist({
     return (
       <QuoteScroll>
         <ListMessage title="登录后同步自选股">
-          <p>登录后可按分组管理自选股，在不同设备上查看盯盘提醒。</p>
           <div className="flex flex-wrap justify-center gap-2 pt-2">
             <button
               type="button"
               onClick={() => openGuestAuthGate("登录后可创建和同步个人自选分组")}
-              className="inline-flex items-center gap-1.5 rounded-md bg-optic/15 px-3 py-2 font-semibold text-optic hover:bg-optic/20"
+              className="inline-flex items-center gap-2 rounded-subtle bg-optic/15 px-3 py-2 font-semibold text-optic hover:bg-optic/20"
             >
               <Star size={13} />
               立即登录
@@ -131,7 +131,7 @@ export function Watchlist({
             <button
               type="button"
               onClick={() => setLeftTab("strong")}
-              className="rounded-md bg-subtle px-3 py-2 text-ink1 hover:text-optic"
+              className="rounded-subtle bg-subtle px-3 py-2 text-ink1 hover:text-optic"
             >
               看强势股
             </button>
@@ -177,7 +177,7 @@ export function Watchlist({
         <button
           type="button"
           onClick={() => openSearch(true)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-optic hover:bg-subtle"
+          className="inline-flex shrink-0 items-center gap-1 rounded-subtle px-2 py-1.5 text-optic hover:bg-subtle"
         >
           <Search size={13} />
           搜股
@@ -186,16 +186,15 @@ export function Watchlist({
       <QuoteHeader trends order={order} onOrder={onOrder} leading={[["strength", "竞价强度"]]} />
       <QuoteScroll symbols={rows.map((row) => row.item.symbol)} key={selected} order={order}>
         {!rows.length && (
-          <ListMessage title="这个分组还没有股票">
-            <p>搜索股票代码、名称或拼音，选中后点击「加自选」。</p>
+          <EmptyState title="分组暂无自选" action={
             <button
               type="button"
               onClick={() => openSearch(true)}
-              className="rounded-md bg-optic/10 px-3 py-2 font-semibold text-optic"
+              className="rounded-subtle bg-optic/10 px-3 py-2 font-semibold text-optic"
             >
               搜股加入自选
             </button>
-          </ListMessage>
+          } />
         )}
         {rows.map(({ item, symbol, price, change, quote }) => (
           <div key={symbol} className="group relative">
@@ -233,7 +232,7 @@ export function Watchlist({
               data-watchlist-remove
               title="移出自选"
               aria-label={`将${item.name}移出自选`}
-              className="absolute bottom-1 right-1.5 rounded p-1.5 text-ink2 hover:bg-subtle hover:text-statusDanger lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100"
+              className="absolute bottom-1 right-1.5 rounded-subtle p-1.5 text-ink2 hover:bg-subtle hover:text-statusDanger lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100"
             >
               <X size={13} />
             </button>
@@ -257,7 +256,7 @@ export function PlanList({ onSelect, order, onOrder }: QuoteListProps) {
   const plans = usePlans();
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const active = useTerminalStore((s) => s.activeSymbol);
-  if (hidden) return <ListMessage title="交易隐私遮挡中">关闭遮挡后可查看个人计划。</ListMessage>;
+  if (hidden) return <EmptyState title="交易计划已隐藏" />;
 
   function plot(item: Plan) {
     const terminal = useTerminalStore.getState();
@@ -325,16 +324,15 @@ export function PlanList({ onSelect, order, onOrder }: QuoteListProps) {
       <QuoteScroll symbols={rows.map((row) => row.item.symbol)} order={order}>
         {!rows.length && plans.isFetching && <p className="p-3 text-xs text-ink2">读取计划中…</p>}
         {!rows.length && !plans.isFetching && (
-          <ListMessage title="暂无交易计划">
-            <p>从选股或复盘页加入股票，点选后即可在主图查看低吸区和止损价。</p>
+          <EmptyState title="暂无交易计划" action={
             <button
               type="button"
               onClick={() => setActiveView("screener")}
-              className="rounded-md bg-optic/10 px-3 py-2 font-semibold text-optic hover:bg-optic/20"
+              className="rounded-subtle bg-optic/10 px-3 py-2 font-semibold text-optic hover:bg-optic/20"
             >
               前往选股入池
             </button>
-          </ListMessage>
+          } />
         )}
         {rows.map(({ item, price, change, quote }) => {
           if ("id" in item)

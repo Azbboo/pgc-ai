@@ -194,7 +194,7 @@ export function WarRoomChatPane({
               type="button"
               onClick={() => setClear(true)}
               title="清空本地对话"
-              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] text-ink2 hover:bg-subtle hover:text-ink1"
+              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-ink2 hover:bg-subtle hover:text-ink1"
             >
               <RotateCcw className="h-3 w-3" />
               清空
@@ -311,7 +311,7 @@ export function WarRoomChatPane({
                   <div className="flex items-center justify-between pt-1.5 text-[10px] text-ink2">
                     <span
                       className={`rounded px-1.5 py-0.5 font-medium ${
-                        answerKind(turn.engineMode) === "model" ? "bg-optic/12 text-optic" : "bg-subtle text-ink2"
+                        answerKind(turn.engineMode) === "model" ? "bg-optic/10 text-optic" : "bg-subtle text-ink2"
                       }`}
                     >
                       {answerKind(turn.engineMode) === "model"

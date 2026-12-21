@@ -124,11 +124,10 @@ export function LeftWatchlistPane() {
           />
         )}
       </div>
-      {leftTab !== "mainline" && leftTab !== "strong" && (
-        <div className="hidden shrink-0 items-center justify-between border-t border-hairline px-3 py-2 text-[11px] text-ink2 lg:flex">
+      {leftTab !== "mainline" && leftTab !== "strong" && leftTab !== "watchlist" && (
+        <div className="hidden shrink-0 items-center justify-between border-t border-hairline px-3 py-1 text-[11px] text-ink2 lg:flex">
           <span>↑ ↓ 翻股</span>
-          {leftTab === "plan" && !hidden && <span className="font-mono-num">{planCount} 只</span>}
-          <span>右键打开菜单</span>
+          {leftTab === "plan" && !hidden && planCount > 0 && <span className="font-mono-num">{planCount} 只</span>}
         </div>
       )}
     </aside>

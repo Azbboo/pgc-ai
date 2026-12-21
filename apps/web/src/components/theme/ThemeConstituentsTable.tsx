@@ -93,9 +93,9 @@ export function ThemeConstituentsTable({
                   }}
                   className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors hover:border-optic ${
                     hs.signal_tone === "warn"
-                      ? "border-purpleWarn/50 bg-purpleWarn/12 text-purpleWarn"
+                      ? "border-purpleWarn/50 bg-purpleWarn/10 text-purpleWarn"
                       : hs.signal_tone === "up"
-                      ? "border-up/40 bg-up/12 text-up"
+                      ? "border-up/40 bg-up/10 text-up"
                       : "border-hairline bg-panel text-ink1"
                   }`}
                 >

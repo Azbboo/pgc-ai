@@ -92,9 +92,9 @@ export function TodayPlanToolbar({ data, save, busy, refresh, refreshing }: {
 }) {
   const plans = usePlans(false, true, true);
   return (
-    <header className={css.toolbar}>
+    <header className={"pgc-workspace-bar " + css.toolbar}>
       <div className={css.heading}>
-        <h1>今日预案作战台</h1>
+        <h1>今日预案</h1>
         <span><time className="font-mono-num">{data.trade_date}</time> · {data.auction_phase_label}</span>
       </div>
       <QuickSearch save={save} busy={busy} />

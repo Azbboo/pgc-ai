@@ -55,13 +55,13 @@ export function DragonTigerPanel({
         {categories.map(([category, label, count]) => (
           <button key={category} aria-pressed={filter.category === category}
             onClick={() => setFilter({ ...filter, category })}
-            className="shrink-0 rounded-[4px] px-2 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
+            className="shrink-0 rounded-subtle px-2 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
             {label} <span className="font-mono-num">{count}</span>
           </button>
         ))}
         <input type="search" value={filter.query} placeholder="搜索代码/名称/题材" aria-label="搜索代码/名称/题材"
           onChange={(e) => setFilter({ ...filter, query: e.target.value })}
-          className="h-6 w-40 shrink-0 rounded-[4px] border border-hairline bg-subtle px-2 text-ink1 focus:border-optic" />
+          className="h-6 w-40 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic" />
         <span className="font-mono-num hidden xl:inline">高可信 {stats.high_conf_traders_count}/{stats.active_traders_count} 路</span>
       </HotmoneyWorkbar>
       <div role="group" aria-label="活跃游资" className="flex h-[34px] shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-hairline bg-rail/60 px-3 text-[11px]">
@@ -71,7 +71,7 @@ export function DragonTigerPanel({
           <div key={tr.name} className="flex shrink-0 items-center gap-1 border-l border-hairline pl-2">
             <button aria-pressed={filter.trader === tr.name} title={tr.auth_label + " · " + tr.action_tag}
               onClick={() => toggle(tr.name)}
-              className="flex items-center gap-1.5 rounded-[4px] px-1 py-1 text-ink1 hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:text-optic">
+              className="flex items-center gap-1.5 rounded-subtle px-1 py-1 text-ink1 hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:text-optic">
               <span aria-label={tr.auth_label} className={`size-1.5 rounded-full bg-current ${gradeTone[tr.auth_grade]}`} />
               {tr.name}
               <b className={`font-mono-num ${direction(tr.net_buy_wan)}`}>{fmtWan(tr.net_buy_wan)}</b>
@@ -127,7 +127,7 @@ export function DragonTigerPanel({
                     className="py-1 hover:underline">看图</button>
                   {onTactical && validTicker(st.symbol, "CN_A") && (
                     <button aria-label="战术推演" title="核对当日不复权价格后推演" disabled={pendingSymbol === st.symbol}
-                      onClick={() => onTactical(st.symbol)} className="rounded-[4px] p-1 hover:bg-optic/10">
+                      onClick={() => onTactical(st.symbol)} className="rounded-subtle p-1 hover:bg-optic/10">
                       {pendingSymbol === st.symbol ? <LoaderCircle size={14} className="motion-safe:animate-spin" /> : <Crosshair size={14} />}
                     </button>
                   )}

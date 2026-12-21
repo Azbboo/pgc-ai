@@ -38,7 +38,7 @@ export function CapitalSankeyChart({ sankey, opticTheme, onSelectSymbol }: Props
 
   return (
     <div className="relative">
-      <div className="mb-1.5 flex items-center justify-between gap-2 text-[10.5px] text-ink2">
+      <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-ink2">
         <span>悬停链路看资金占比 · 右键股票呼出快捷菜单</span>
         <div className="flex items-center gap-1">
           <button
@@ -73,7 +73,7 @@ export function CapitalSankeyChart({ sankey, opticTheme, onSelectSymbol }: Props
       <Dialog.Root open={expanded} onOpenChange={setExpanded}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
-          <Dialog.Content className="pgc-pop-in glass-surface fixed left-1/2 top-1/2 z-50 w-[min(1080px,95vw)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-lineStrong p-4 shadow-2xl">
+          <Dialog.Content className="pgc-pop-in glass-surface fixed left-1/2 top-1/2 z-50 w-[min(1080px,95vw)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-hairline pb-2.5">
               <div>
                 <Dialog.Title className="text-sm font-bold text-ink1">

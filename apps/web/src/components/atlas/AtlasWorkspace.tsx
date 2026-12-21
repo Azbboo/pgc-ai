@@ -255,7 +255,7 @@ export function AtlasWorkspace() {
                 [{pk.grade}] {pk.name}
               </button>
             ))}
-            <Link href="/intel" className="text-[10.5px] font-semibold text-gold hover:underline">
+            <Link href="/intel" className="text-[11px] font-semibold text-gold hover:underline">
               去市场情报 ➔
             </Link>
           </div>
@@ -358,12 +358,12 @@ export function AtlasWorkspace() {
                     className={`pointer-events-none absolute bottom-3 left-3 z-20 w-52 rounded-md border px-2.5 py-1.5 backdrop-blur-sm ${
                       isDarkStage
                         ? "border-slate-700/80 bg-[#0A1324]/85 text-slate-200"
-                        : "border-slate-300/80 bg-white/88 text-slate-700"
+                        : "border-slate-300/80 bg-white/90 text-slate-700"
                     }`}
                   >
-                    <div className="text-[9.5px] font-bold">{legend.title}</div>
-                    <div className="mt-1 h-2 w-full rounded-[3px]" style={{ background: legend.gradientCss }} />
-                    <div className="font-mono-num mt-0.5 flex justify-between text-[9px] opacity-85">
+                    <div className="text-[11px] font-bold">{legend.title}</div>
+                    <div className="mt-1 h-2 w-full rounded-subtle" style={{ background: legend.gradientCss }} />
+                    <div className="font-mono-num mt-0.5 flex justify-between text-[11px] opacity-85">
                       <span>{legend.labels[0]}</span>
                       <span>{legend.labels[1]}</span>
                       <span>{legend.labels[2]}</span>
@@ -382,7 +382,7 @@ export function AtlasWorkspace() {
                     {activePart ? `当前：${activePart.code} ${activePart.name}（${activePart.cost_range_label}）` : ""}
                   </span>
                 </div>
-                <div className="flex h-3 w-full overflow-hidden rounded-[3px] bg-subtle">
+                <div className="flex h-3 w-full overflow-hidden rounded-subtle bg-subtle">
                   {activeTrack.parts.map((part) => {
                     const pctW = (Math.max(1, part.cost_share_pct) / totalCostWeight) * 100;
                     const st = computePartHeatStyle(part, colorMode, colorScheme, isDarkStage);

@@ -294,7 +294,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
               onChange={(e) => setRawText(e.target.value)}
               rows={8}
               placeholder="粘贴原文或截图。按发帖日期核对个股行情、人气和龙虎榜。"
-              className="w-full resize-none rounded-md border border-hairline bg-subtle px-2.5 py-2 text-[11.5px] leading-relaxed text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
+              className="w-full resize-none rounded-md border border-hairline bg-subtle px-2.5 py-2 text-xs leading-relaxed text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
             />
 
             <label className="flex items-center gap-1.5 text-[11px] text-ink2">
@@ -318,7 +318,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
             )}
 
             {visionHint && (
-              <div className="rounded border border-gold/40 bg-gold/10 px-2.5 py-1.5 text-[10.5px] text-gold">
+              <div className="rounded border border-gold/40 bg-gold/10 px-2.5 py-1.5 text-[11px] text-gold">
                 {visionHint}
               </div>
             )}
@@ -335,7 +335,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[10.5px] text-ink2 hover:border-optic hover:text-ink1"
+                  className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink2 hover:border-optic hover:text-ink1"
                 >
                   <ImagePlus className="h-3 w-3 text-optic" />
                   上传/粘贴截图
@@ -366,12 +366,12 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-optic">
+                        <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[11px] font-semibold text-optic">
                           {c.source_platform}
                         </span>
                         <span className="font-bold text-ink1">{c.author_name}</span>
                         <span className="font-mono-num text-[10px] text-ink2">{c.trade_date}</span>
-                        {c.has_image && <span className="rounded bg-gold/15 px-1 text-[9.5px] text-gold">含截图</span>}
+                        {c.has_image && <span className="rounded bg-gold/15 px-1 text-[11px] text-gold">含截图</span>}
                       </div>
                       <div className="mt-1 font-semibold text-ink1">{c.title}</div>
                     </div>
@@ -403,7 +403,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                   <p className="text-[11px] leading-relaxed text-ink2">{c.ai_summary}</p>
 
                   {c.crowding_warning && (
-                    <div className="flex items-start gap-1.5 rounded border border-purpleWarn/50 bg-purpleWarn/12 px-2 py-1.5 text-[10.5px] text-purpleWarn">
+                    <div className="flex items-start gap-1.5 rounded border border-purpleWarn/50 bg-purpleWarn/10 px-2 py-1.5 text-[11px] text-purpleWarn">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>{c.crowding_warning}</span>
                     </div>
@@ -428,11 +428,11 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                                 {m.name}
                               </button>
                               <span className="font-mono-num text-[10px] text-ink2">{m.code}</span>
-                              <span className="rounded bg-panel px-1 text-[9.5px] text-ink2">
+                              <span className="rounded bg-panel px-1 text-[11px] text-ink2">
                                 原帖:{stanceLabel(m.stance)}
                               </span>
                               <span
-                                className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${crossBadgeStyle(m.cross_grade)}`}
+                                className={`rounded border px-1 py-0.5 text-[11px] font-bold ${crossBadgeStyle(m.cross_grade)}`}
                               >
                                 {m.cross_grade}
                               </span>
@@ -444,7 +444,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                               </span>
                               {m.ret_3d_pct !== null && m.ret_3d_pct !== undefined && (
                                 <span
-                                  className={`font-mono-num rounded px-1 py-0.5 text-[9.5px] font-bold ${
+                                  className={`font-mono-num rounded px-1 py-0.5 text-[11px] font-bold ${
                                     m.ret_3d_pct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
                                   }`}
                                 >
@@ -453,7 +453,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                               )}
                               {m.ret_3d_pct == null && m.latest_ret_pct !== null && m.latest_ret_pct !== undefined && (
                                 <span
-                                  className={`font-mono-num rounded px-1 py-0.5 text-[9.5px] font-bold ${
+                                  className={`font-mono-num rounded px-1 py-0.5 text-[11px] font-bold ${
                                     m.latest_ret_pct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
                                   }`}
                                 >
@@ -463,7 +463,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                               <button
                                 type="button"
                                 onClick={() => handleAddPool(m.symbol, m.name, c.author_name)}
-                                className="flex items-center gap-0.5 rounded bg-panel px-1.5 py-0.5 text-[9.5px] text-ink1 hover:text-optic"
+                                className="flex items-center gap-0.5 rounded bg-panel px-1.5 py-0.5 text-[11px] text-ink1 hover:text-optic"
                               >
                                 <FolderPlus className="h-2.5 w-2.5" />
                                 入池
@@ -471,7 +471,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                               <button
                                 type="button"
                                 onClick={() => onAddToPlan(m.symbol, m.name)}
-                                className="flex items-center gap-0.5 rounded bg-optic/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                                className="flex items-center gap-0.5 rounded bg-optic/15 px-1.5 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                               >
                                 <Plus className="h-2.5 w-2.5" />
                                 计划

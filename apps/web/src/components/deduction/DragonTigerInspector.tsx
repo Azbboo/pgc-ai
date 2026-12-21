@@ -27,7 +27,7 @@ function SeatAudit({ seats, buy, openSeatDossier }: Pick<InspectorProps, "openSe
         {seats.slice(0, 5).map((seat, index) => (
           <li key={index} className="px-3 py-2 text-[11px]">
             <div className="flex items-center gap-1.5">
-              <span className="rounded-[4px] bg-subtle px-1 text-ink2">{roles[seat.role_type]}</span>
+              <span className="rounded-subtle bg-subtle px-1 text-ink2">{roles[seat.role_type]}</span>
               <span className={`truncate font-medium ${gradeTone[seat.auth_grade]}`}>{seat.auth_label}</span>
               <b className={`font-mono-num ml-auto shrink-0 text-xs ${tone}`}>
                 {fmtWan(buy ? seat.buy_wan : -seat.sell_wan)}

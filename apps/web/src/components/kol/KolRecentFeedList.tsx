@@ -172,7 +172,7 @@ export function KolRecentFeedList({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-num text-[10.5px] text-ink2">
+          <span className="font-mono-num text-[11px] text-ink2">
             共 {visibleGroups.length} 只股 · {totalHumanReviews} 条真人点评
           </span>
           <div className="relative w-52">
@@ -208,7 +208,7 @@ export function KolRecentFeedList({
           <section className="panel-card flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
             <div className="flex shrink-0 items-center justify-between border-b border-hairline pb-2">
               <span className="font-bold text-ink1">按股归并清单</span>
-              <span className="text-[10.5px] text-ink2">点选左侧查看同股全部观点</span>
+              <span className="text-[11px] text-ink2">点选左侧查看同股全部观点</span>
             </div>
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
@@ -230,17 +230,17 @@ export function KolRecentFeedList({
                         <span className="truncate text-[13px] font-bold text-ink1">
                           {g.stockName}
                         </span>
-                        <span className="font-mono-num shrink-0 text-[10.5px] text-ink2">
+                        <span className="font-mono-num shrink-0 text-[11px] text-ink2">
                           {g.symbol.split(".")[0]}
                         </span>
                         {g.hasHotRankBadge && (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-up/40 bg-up/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-up">
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-up/40 bg-up/10 px-1.5 py-0.5 text-[11px] font-semibold text-up">
                             <Flame className="h-2.5 w-2.5" />
                             人气上榜
                           </span>
                         )}
                       </div>
-                      <span className="font-mono-num shrink-0 text-[10.5px] text-ink2">
+                      <span className="font-mono-num shrink-0 text-[11px] text-ink2">
                         {formatShortReviewTime(g.latestPublishedAt, "")}
                       </span>
                     </div>
@@ -249,7 +249,7 @@ export function KolRecentFeedList({
                       <MiniStanceBar counts={g.stanceCounts} />
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-hairline/60 pt-1.5 text-[10.5px] text-ink2">
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-hairline/60 pt-1.5 text-[11px] text-ink2">
                       <span className="inline-flex items-center gap-1 font-medium text-ink1">
                         <Users className="h-3 w-3 text-optic" />
                         {g.uniqueAuthors.length} 位选手 · {g.reviews.length} 条
@@ -282,13 +282,13 @@ export function KolRecentFeedList({
                         {activeGroup.stockName}
                       </button>
                       <span className="font-mono-num text-xs text-ink2">{activeGroup.symbol}</span>
-                      <span className="font-mono-num rounded bg-subtle px-2 py-0.5 text-[10.5px] text-ink1">
+                      <span className="font-mono-num rounded bg-subtle px-2 py-0.5 text-[11px] text-ink1">
                         {activeGroup.uniqueAuthors.length} 位真人选手 · {activeGroup.reviews.length} 条点评
                       </span>
                       {activeGroup.hasHotRankBadge && (
                         <span
                           title={activeGroup.hotRankNote || "命中实时人气热榜"}
-                          className="inline-flex items-center gap-1 rounded border border-up/45 bg-up/15 px-2 py-0.5 text-[10.5px] font-semibold text-up"
+                          className="inline-flex items-center gap-1 rounded border border-up/45 bg-up/15 px-2 py-0.5 text-[11px] font-semibold text-up"
                         >
                           <Flame className="h-3 w-3" />
                           人气上榜
@@ -371,13 +371,13 @@ export function KolRecentFeedList({
                               <button
                                 type="button"
                                 onClick={() => onInspectAuthor(rev.author_id!)}
-                                className="text-[12.5px] font-bold text-optic hover:underline"
+                                className="text-[13px] font-bold text-optic hover:underline"
                                 title="点击查看该选手 30 日胜率档案"
                               >
                                 {rev.author_name}
                               </button>
                             ) : (
-                              <span className="text-[12.5px] font-bold text-ink1">
+                              <span className="text-[13px] font-bold text-ink1">
                                 {rev.author_name}
                               </span>
                             )}
@@ -402,7 +402,7 @@ export function KolRecentFeedList({
                             )}
                           </div>
 
-                          <span className="font-mono-num flex items-center gap-1 text-[10.5px] text-ink2">
+                          <span className="font-mono-num flex items-center gap-1 text-[11px] text-ink2">
                             <MessageSquareQuote className="h-3 w-3 text-gold" />
                             {rev.source_platform} ·{" "}
                             {formatShortReviewTime(rev.published_at, rev.trade_date)}
@@ -424,7 +424,7 @@ export function KolRecentFeedList({
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between gap-2 border-t border-hairline/60 pt-1.5 text-[10.5px] text-ink2">
+                        <div className="flex items-center justify-between gap-2 border-t border-hairline/60 pt-1.5 text-[11px] text-ink2">
                           <div className="font-mono-num flex items-center gap-3">
                             {rev.t1_close_pct !== null ? (
                               <span

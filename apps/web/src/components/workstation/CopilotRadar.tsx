@@ -52,19 +52,19 @@ export function CopilotRadar({
             type="button"
             onClick={() => void query.refetch()}
             disabled={!tradeDate || query.isFetching}
-            className="flex items-center gap-1 rounded hover:text-optic disabled:opacity-50"
+            className="flex items-center gap-1 rounded-subtle hover:text-optic disabled:opacity-50"
           >
             <RefreshCw size={13} className={query.isFetching ? "motion-safe:animate-spin" : ""} />刷新
           </button>
         </div>
-        <div className="flex items-center justify-between gap-0.5 rounded-lg bg-subtle p-0.5">
+        <div className="flex items-center justify-between gap-1 rounded-card bg-subtle p-1">
           {FILTERS.map((id) => (
             <button
               key={id}
               type="button"
               onClick={() => setFilter(id)}
               aria-pressed={filter === id}
-              className={`h-7 flex-auto whitespace-nowrap rounded-md transition-colors ${filter === id ? "bg-panel font-semibold text-optic shadow-sm" : "text-ink2 hover:text-ink1"}`}
+              className={`h-7 flex-auto whitespace-nowrap rounded-subtle transition-colors ${filter === id ? "bg-panel font-semibold text-optic shadow-sm" : "text-ink2 hover:text-ink1"}`}
             >
               {id === "ALL" ? "全部" : KIND_LABELS[id].text}
             </button>
@@ -77,7 +77,7 @@ export function CopilotRadar({
           <div role="status" className="flex flex-col items-center gap-3 px-4 py-12 text-center text-ink2">
             <Radar size={30} className="text-optic" strokeWidth={1.5} />
             {!tradeDate ? "交易日暂不可用" : query.isPending ? "正在查找盘面异动…" :
-              query.isError ? "异动暂时无法加载，请刷新重试" : "这一天暂无符合条件的异动"}
+              query.isError ? "异动加载失败" : "暂无符合条件的异动"}
           </div>
         )}
 
@@ -99,11 +99,11 @@ export function CopilotRadar({
                 data-preview-symbol={symbol}
                 onClick={() => symbol && selectStock(symbol, false)}
                 disabled={!symbol}
-                className="w-full rounded text-left disabled:cursor-default"
+                className="w-full rounded-subtle text-left disabled:cursor-default"
               >
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="font-mono-num text-ink2">{event.event_time}</span>
-                  <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>{badge.text}</span>
+                  <span className={`rounded-subtle px-1.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>{badge.text}</span>
                   <strong className="text-[13px] text-ink1">{event.sector_name}</strong>
                   <span className={`font-mono-num ml-auto font-semibold ${event.sector_gain_pct >= 0 ? "text-up" : "text-down"}`}>
                     {fmtPct(event.sector_gain_pct)}
@@ -127,7 +127,7 @@ export function CopilotRadar({
                   type="button"
                   disabled={busy}
                   onClick={() => onAnalyze(event)}
-                  className="flex items-center gap-1 rounded px-2 py-1 font-medium text-optic hover:bg-optic/10 disabled:opacity-60"
+                  className="flex items-center gap-1 rounded-subtle px-2 py-1 font-medium text-optic hover:bg-optic/10 disabled:opacity-60"
                 >
                   <Sparkles size={13} />哨兵解读
                 </button>

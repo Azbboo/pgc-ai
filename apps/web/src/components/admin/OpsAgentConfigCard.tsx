@@ -92,10 +92,10 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
   };
 
   return (
-    <section className="rounded-xl border border-hairline bg-panel p-4">
+    <section className="panel-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-1.5 text-sm font-bold text-ink1">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-ink1">
             <Radar className="h-4 w-4 text-optic" />
             情报检索与定时任务
           </h2>
@@ -104,7 +104,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
           </p>
         </div>
         {cfg && (
-          <span className="rounded-md border border-optic/40 bg-optic/10 px-2.5 py-1 text-[11px] font-medium text-optic">
+          <span className="rounded-subtle border border-optic/40 bg-optic/10 px-3 py-1 text-[11px] font-medium text-optic">
             {cfg.search.status_label}
           </span>
         )}
@@ -120,7 +120,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
                 value={fastModel}
                 onChange={(e) => setFastModel(e.target.value)}
                 placeholder="留空复用默认模型"
-                className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+                className="w-full rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink1"
               />
             </div>
             <div>
@@ -130,7 +130,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
                 value={reasoningModel}
                 onChange={(e) => setReasoningModel(e.target.value)}
                 placeholder="留空复用默认模型"
-                className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+                className="w-full rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink1"
               />
             </div>
           </>
@@ -144,7 +144,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
             value={bochaKey}
             onChange={(e) => setBochaKey(e.target.value)}
             placeholder="输入新密钥覆盖，留空保持不变"
-            className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+            className="w-full rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink1"
           />
         </div>
         <div>
@@ -156,14 +156,14 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
             value={tavilyKey}
             onChange={(e) => setTavilyKey(e.target.value)}
             placeholder="输入新密钥覆盖，留空保持不变"
-            className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+            className="w-full rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink1"
           />
         </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3 text-xs">
         <div className="flex flex-wrap items-center gap-4">
-          <label className="inline-flex items-center gap-1.5 text-ink1">
+          <label className="inline-flex items-center gap-2 text-ink1">
             <input
               type="checkbox"
               checked={searchEnabled}
@@ -173,7 +173,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
             <Search className="h-3.5 w-3.5 text-optic" />
             启用外部联网检索
           </label>
-          <label className="inline-flex items-center gap-1.5 text-ink2">
+          <label className="inline-flex items-center gap-2 text-ink2">
             每日 S 级自动写入上限
             <input
               type="number"
@@ -181,11 +181,11 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
               max={10}
               value={maxAutoPicks}
               onChange={(e) => setMaxAutoPicks(Number(e.target.value))}
-              className="font-mono-num w-14 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-ink1"
+              className="font-mono-num w-14 rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-ink1"
             />
             只
           </label>
-          <label className="inline-flex items-center gap-1.5 text-ink2">
+          <label className="inline-flex items-center gap-2 text-ink2">
             盘中门控巡检间隔
             <input
               type="number"
@@ -193,7 +193,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
               max={60}
               value={pollMinutes}
               onChange={(e) => setPollMinutes(Number(e.target.value))}
-              className="font-mono-num w-14 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-ink1"
+              className="font-mono-num w-14 rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-ink1"
             />
             分钟
           </label>
@@ -203,7 +203,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
           type="button"
           disabled={saving}
           onClick={() => void handleSave()}
-          className="inline-flex items-center gap-1.5 rounded-[5px] bg-optic px-3 py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-subtle bg-optic px-3 py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-40"
         >
           <Save className="h-3.5 w-3.5" />
           {saving ? "保存中..." : "保存调度与检索配置"}
@@ -218,7 +218,7 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
             type="button"
             disabled={triggering !== ""}
             onClick={() => void handleTrigger(sl)}
-            className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink1 hover:border-optic disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle px-3 py-1 text-[11px] font-medium text-ink1 hover:border-optic disabled:opacity-40"
           >
             <Play className="h-3 w-3 text-optic" />
             {triggering === sl.id ? "执行中..." : sl.label}

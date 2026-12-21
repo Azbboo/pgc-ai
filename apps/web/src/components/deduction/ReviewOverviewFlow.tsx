@@ -1,5 +1,7 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
+
 import { reviewMetric } from "@/lib/reviewMetric";
 import Link from "next/link";
 import { ArrowRight, Flame, ShieldAlert } from "lucide-react";
@@ -40,8 +42,8 @@ interface ReviewOverviewFlowProps {
   onJumpTheme: (themeName: string) => void;
 }
 
-const head = "flex h-9 items-center justify-between gap-2 border-b border-hairline px-3.5";
-const heading = "flex items-center gap-1.5 text-sm font-bold";
+const head = "pgc-panel-head justify-between";
+const heading = "flex items-center gap-2 text-[13px] font-semibold";
 const jump = "shrink-0 text-[11px] font-semibold text-optic hover:underline";
 
 function tone(n?: number) {
@@ -122,6 +124,7 @@ export function ReviewOverviewFlow({
         <header className={head}>
           <h3 className={heading}>
             {sample ? "行业表现" : "当日主线"}
+            {sample && <InfoTip label="行业样本口径" content="当日题材记录不足，按现行行业分类回看。仅统计至少 5 家有有效行情的行业，按等权涨幅排序。" />}
             {mainlines.length > 0 && ` · 前 ${mainlines.length} 个方向`}
           </h3>
           <Link href="/theme" className={jump}>板块热力图 →</Link>
@@ -131,7 +134,7 @@ export function ReviewOverviewFlow({
             <IndustrySample rows={panoramic.industry_sample!} day={tradeDate} onSelect={onSelectStock} />
           </div>
         ) : !mainlines.length ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 p-5 text-ink2">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-ink2">
             当日没有可核对的主线记录
             <Link href={"/replay?day=" + tradeDate} className="desk-button bg-subtle">
               回看当日个股强弱 <ArrowRight size={14} />
@@ -153,13 +156,13 @@ export function ReviewOverviewFlow({
               const accent = idx === 0 ? "var(--up)" : idx === 1 ? "var(--gold)" : "var(--line-strong)";
               return (
                 <article key={ml.theme_symbol || ml.theme_name}
-                  className={"relative min-w-0 border-hairline p-3.5 md:odd:border-r " +
+                  className={"relative min-w-0 border-hairline p-3 md:odd:border-r " +
                     (mainlines.length > 2 && idx < 2 ? "md:border-b" : "")}>
                   <i aria-hidden className="absolute left-0 top-3.5 h-5 w-0.5" style={{ background: accent }} />
                   <div className="flex items-center gap-2">
                     <span className="font-mono-num text-ink2">0{idx + 1}</span>
                     <h4 className="truncate text-sm font-bold" title={ml.theme_name}>{ml.theme_name}</h4>
-                    {ml.tier_tag && <span className="truncate rounded bg-up/10 px-1.5 py-0.5 text-[10px] text-up">{ml.tier_tag}</span>}
+                    {ml.tier_tag && <span className="truncate rounded-subtle bg-up/10 px-1.5 py-0.5 text-[10px] text-up">{ml.tier_tag}</span>}
                     <button className={"ml-auto " + jump} onClick={() => onJumpTheme(ml.theme_name)}>走势资金 →</button>
                   </div>
                   <div className="font-mono-num my-1.5 flex flex-wrap justify-between gap-x-1 text-[11px] text-ink2">
@@ -177,15 +180,15 @@ export function ReviewOverviewFlow({
                     {leaders.map((st) => {
                       const added = sopPicks.includes(st.symbol.toUpperCase());
                       return (
-                        <div key={st.symbol} className="flex min-h-7 items-center gap-1.5">
+                        <div key={st.symbol} className="flex min-h-7 items-center gap-2">
                           <StockLink stock={st} onSelect={onSelectStock} queue={queue} />
-                          <span className="max-w-[25%] truncate rounded bg-subtle px-1 text-[10px] text-ink2">{plainRoleLabel(st.role)}</span>
+                          <span className="max-w-[25%] truncate rounded-subtle bg-subtle px-1 text-[10px] text-ink2">{plainRoleLabel(st.role)}</span>
                           {st.boards > 0 && <span className="font-mono-num shrink-0 text-[10px] text-up">{st.boards}板</span>}
                           <b className={"font-mono-num ml-auto shrink-0 " + tone(st.pct_chg)}>{fmtPct(st.pct_chg)}</b>
                           {!actions.hidden && !avoid.has(st.symbol.toUpperCase()) && <>
                             <Launch symbol={st.symbol} {...tactical} />
                             <button disabled={added} onClick={() => !reviewHidden() && onAddToPlan(st.symbol, st.name)}
-                              className="shrink-0 rounded border border-hairline px-1 py-0.5 text-[11px] text-ink2 enabled:hover:border-optic enabled:hover:text-optic disabled:bg-subtle">
+                              className="shrink-0 rounded-subtle border border-hairline px-1 py-0.5 text-[11px] text-ink2 enabled:hover:border-optic enabled:hover:text-optic disabled:bg-subtle">
                               {added ? "已加" : "+计划"}
                             </button>
                           </>}
@@ -205,11 +208,11 @@ export function ReviewOverviewFlow({
           <h3 className={heading}><Flame className="text-gold" size={15} />连板高度风向标</h3>
           <Link href="/echelon" className={jump}>完整梯队 →</Link>
         </header>
-        <div className="divide-y divide-hairline px-3.5">
+        <div className="divide-y divide-hairline px-3">
           {!dragons.length && <p className="py-4 text-ink2">当日暂无连板记录</p>}
           {dragons.map((d) => (
             <div key={d.symbol} className="flex min-h-7 items-center gap-2">
-              <span className="font-mono-num shrink-0 rounded bg-up/10 px-1.5 py-0.5 text-[11px] text-up">{d.boards}连板</span>
+              <span className="font-mono-num shrink-0 rounded-subtle bg-up/10 px-1.5 py-0.5 text-[11px] text-up">{d.boards}连板</span>
               <StockLink stock={d} onSelect={onSelectStock} />
               <span className="ml-auto truncate text-[11px] text-ink2" title={d.seal_quality}>{d.seal_quality}</span>
               {!actions.hidden && !avoid.has(d.symbol.toUpperCase()) && <Launch symbol={d.symbol} {...tactical} />}
@@ -217,7 +220,7 @@ export function ReviewOverviewFlow({
           ))}
         </div>
         {!!height.ladder_gaps?.length && (
-          <div className="mt-2 border-t border-hairline px-3.5 py-2">
+          <div className="mt-2 border-t border-hairline px-3 py-2">
             <h4 className="mb-1 font-bold">连板梯队分布</h4>
             {height.ladder_gaps.slice(0, 7).map((level) => (
               <div className="flex min-h-6 items-center gap-3 text-[11px]" key={level.boards}>
@@ -229,7 +232,7 @@ export function ReviewOverviewFlow({
           </div>
         )}
         {!!height.yesterday_high_feedback?.length && (
-          <div className="border-t border-hairline px-3.5 py-2">
+          <div className="border-t border-hairline px-3 py-2">
             <h4 className="mb-1 font-bold">昨日连板股表现</h4>
             <p className="text-[11px] text-ink2">{height.relay_verdict}</p>
             {height.yesterday_high_feedback.slice(0, 3).map((r) => (
@@ -254,13 +257,13 @@ export function ReviewOverviewFlow({
         </span>
       </header>
       {loss && <p className="truncate border-l-2 border-down bg-down/5 px-3 py-1.5" title={loss}>{loss}</p>}
-      <div className="divide-y divide-hairline px-3.5">
+      <div className="divide-y divide-hairline px-3">
         {!riskItems.length && <p className="py-4 text-ink2">当日暂无可核对的回撤记录</p>}
         {riskItems.map((it) => (
           <div key={it.symbol + it.tag} className="py-0.5">
             <div className="flex items-center gap-2">
               <StockLink stock={it} onSelect={onSelectStock} />
-              <span className="font-mono-num shrink-0 rounded bg-down/10 px-1.5 py-0.5 text-[10px] text-down">{it.tag}</span>
+              <span className="font-mono-num shrink-0 rounded-subtle bg-down/10 px-1.5 py-0.5 text-[10px] text-down">{it.tag}</span>
               <b className={"font-mono-num ml-auto shrink-0 " + tone(it.pct)}>{fmtPct(it.pct)}</b>
             </div>
             {it.reason && <p title={it.reason} className="truncate pb-0.5 text-[11px] text-ink2">{it.reason}</p>}

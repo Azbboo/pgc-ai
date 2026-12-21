@@ -1,5 +1,7 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
+
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Lock, ShieldAlert, TrendingUp, X } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
@@ -30,13 +32,13 @@ export function AuctionWindVaneStrip({
   };
 
   return (
-    <div className="mt-1.5 shrink-0 rounded-[var(--subtle-radius)] bg-panel/75 px-3 py-1.5 text-[11px]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+    <div className="pgc-wind-vane mt-2 shrink-0 rounded-subtle bg-panel/75 px-3 py-2 text-[11px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => toggleTab("bellwethers")}
-            className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-semibold transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-subtle border px-1.5 py-0.5 font-semibold transition-colors ${
               openTab === "bellwethers"
                 ? "border-gold bg-gold/20 text-gold"
                 : "border-gold/40 bg-gold/10 text-gold hover:border-gold"
@@ -58,7 +60,7 @@ export function AuctionWindVaneStrip({
                 key={b.symbol}
                 type="button"
                 onClick={() => onSelectStock(b.symbol)}
-                className="inline-flex items-center gap-1 rounded bg-subtle/80 px-1.5 py-0.5 text-[10px] hover:bg-subtle"
+                className="inline-flex items-center gap-1 rounded-subtle bg-subtle/80 px-1.5 py-0.5 text-[10px] hover:bg-subtle"
               >
                 <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(b)}</span>
                 {b.sector_name && <span className="text-ink2">{b.sector_name}</span>}
@@ -70,11 +72,11 @@ export function AuctionWindVaneStrip({
 
         <span className="hidden h-3 w-px bg-hairline sm:inline-block" />
 
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => toggleTab("nuclear")}
-            className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-semibold transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-subtle border px-1.5 py-0.5 font-semibold transition-colors ${
               openTab === "nuclear"
                 ? "border-down bg-down/20 text-down"
                 : "border-down/35 bg-down/10 text-down hover:border-down"
@@ -96,7 +98,7 @@ export function AuctionWindVaneStrip({
                 key={w.symbol}
                 type="button"
                 onClick={() => onSelectStock(w.symbol)}
-                className="inline-flex items-center gap-1 rounded bg-down/10 px-1.5 py-0.5 text-[10px] hover:bg-down/20"
+                className="inline-flex items-center gap-1 rounded-subtle bg-down/10 px-1.5 py-0.5 text-[10px] hover:bg-down/20"
               >
                 <span className="font-medium text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                 <span className="font-mono-num tabular-nums text-down">{fmtPct(w.auc_pct_chg)}</span>
@@ -108,11 +110,11 @@ export function AuctionWindVaneStrip({
 
         <span className="hidden h-3 w-px bg-hairline sm:inline-block" />
 
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => toggleTab("overheat")}
-            className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-semibold transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-subtle border px-1.5 py-0.5 font-semibold transition-colors ${
               openTab === "overheat"
                 ? "border-purpleWarn bg-purpleWarn/20 text-purpleWarn"
                 : "border-purpleWarn/35 bg-purpleWarn/10 text-purpleWarn hover:border-purpleWarn"
@@ -134,7 +136,7 @@ export function AuctionWindVaneStrip({
                 key={w.symbol}
                 type="button"
                 onClick={() => onSelectStock(w.symbol)}
-                className="inline-flex items-center gap-1 rounded bg-purpleWarn/10 px-1.5 py-0.5 text-[10px] hover:bg-purpleWarn/20"
+                className="inline-flex items-center gap-1 rounded-subtle bg-purpleWarn/10 px-1.5 py-0.5 text-[10px] hover:bg-purpleWarn/20"
               >
                 <span className="font-medium text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                 <span className="font-mono-num tabular-nums text-up">{fmtPct(w.auc_pct_chg)}</span>
@@ -146,19 +148,18 @@ export function AuctionWindVaneStrip({
       </div>
 
       {openTab && (
-        <div className="mt-2 rounded-md border border-hairline bg-rail/90 p-2">
-          <div className="mb-1.5 flex items-center justify-between text-[10.5px]">
-            <span className="font-bold text-ink1">
-              {openTab === "bellwethers"
-                ? "一字涨停封死风向标（不可买，仅观测板块高度与情绪标杆）"
-                : openTab === "nuclear"
-                  ? "早盘跌停级竞价低开（谨防情绪传导与板块补跌）"
-                  : "一致大幅高开清单（高开幅过大，谨防兑现回落）"}
-            </span>
+        <div className="mt-2 rounded-subtle border border-hairline bg-rail/90 p-2">
+          <div className="mb-1.5 flex items-center justify-between text-[11px]">
+            <div className="flex items-center font-semibold text-ink1">
+              {openTab === "bellwethers" ? "一字涨停" : openTab === "nuclear" ? "跌停低开" : "大幅高开"}
+              <InfoTip label="风向说明" content={openTab === "bellwethers"
+                ? "一字封板，仅观察板块高度与情绪。"
+                : openTab === "nuclear" ? "留意情绪传导与板块补跌。" : "高开幅度较大，留意兑现回落。"} />
+            </div>
             <button
               type="button"
               onClick={() => setOpenTab(null)}
-              className="rounded p-0.5 text-ink2 hover:bg-subtle hover:text-ink1"
+              className="rounded-subtle p-0.5 text-ink2 hover:bg-subtle hover:text-ink1"
               aria-label="收起风向详情"
             >
               <X className="h-3.5 w-3.5" />
@@ -167,15 +168,15 @@ export function AuctionWindVaneStrip({
 
           {openTab === "bellwethers" ? (
             bellwethers.length === 0 ? (
-              <div className="py-1 text-[10.5px] text-ink2">当前暂无一字涨停封死标的</div>
+              <div className="py-1 text-[11px] text-ink2">当前暂无一字涨停封死标的</div>
             ) : (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {bellwethers.map((b) => (
                   <button
                     key={b.symbol}
                     type="button"
                     onClick={() => onSelectStock(b.symbol)}
-                    className="inline-flex items-center gap-1.5 rounded border border-gold/40 bg-gold/10 px-2 py-1 text-[10.5px] hover:border-gold"
+                    className="inline-flex items-center gap-2 rounded-subtle border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] hover:border-gold"
                   >
                     <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(b)}</span>
                     {b.sector_name && <span className="text-ink2">{b.sector_name}</span>}
@@ -186,15 +187,15 @@ export function AuctionWindVaneStrip({
             )
           ) : openTab === "nuclear" ? (
             nuclearWarnings.length === 0 ? (
-              <div className="py-1 text-[10.5px] text-ink2">早盘暂无跌停级核单</div>
+              <div className="py-1 text-[11px] text-ink2">早盘暂无跌停级核单</div>
             ) : (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {nuclearWarnings.map((w) => (
                   <button
                     key={w.symbol}
                     type="button"
                     onClick={() => onSelectStock(w.symbol)}
-                    className="inline-flex items-center gap-1.5 rounded border border-down/35 bg-down/10 px-2 py-1 text-[10.5px] hover:border-down"
+                    className="inline-flex items-center gap-2 rounded-subtle border border-down/35 bg-down/10 px-2 py-1 text-[11px] hover:border-down"
                   >
                     <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                     <span className="font-mono-num tabular-nums font-bold text-down">{fmtPct(w.auc_pct_chg)}</span>
@@ -204,15 +205,15 @@ export function AuctionWindVaneStrip({
               </div>
             )
           ) : overheatWarnings.length === 0 ? (
-            <div className="py-1 text-[10.5px] text-ink2">暂无过度一致性高开标的</div>
+            <div className="py-1 text-[11px] text-ink2">暂无过度一致性高开标的</div>
           ) : (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {overheatWarnings.map((w) => (
                 <button
                   key={w.symbol}
                   type="button"
                   onClick={() => onSelectStock(w.symbol)}
-                  className="inline-flex items-center gap-1.5 rounded border border-purpleWarn/35 bg-purpleWarn/10 px-2 py-1 text-[10.5px] hover:border-purpleWarn"
+                  className="inline-flex items-center gap-2 rounded-subtle border border-purpleWarn/35 bg-purpleWarn/10 px-2 py-1 text-[11px] hover:border-purpleWarn"
                 >
                   <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                   <span className="font-mono-num tabular-nums font-bold text-up">{fmtPct(w.auc_pct_chg)}</span>

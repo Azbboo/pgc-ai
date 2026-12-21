@@ -1,5 +1,8 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
+import { InfoTip } from "@/components/shared/InfoTip";
+
 import { useAuctionMatrix } from "./useAuctionMatrix";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -92,7 +95,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-app lg:overflow-hidden">
       <FetchingBar active={fetching || sectorHistoryLoading} />
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-hairline bg-rail/60 px-2 py-1 lg:px-3">
+      <div className="pgc-workspace-bar justify-between">
         <div className="flex flex-wrap items-center gap-2 text-xs max-lg:contents">
           <Sunrise className="hidden h-4 w-4 text-gold lg:block" />
 
@@ -107,7 +110,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
           />
 
           <span
-            className={`font-mono-num tabular-nums rounded-[5px] px-2 py-0.5 text-[10.5px] max-lg:order-3 font-semibold ${
+            className={`font-mono-num tabular-nums rounded-subtle px-2 py-0.5 text-[11px] max-lg:order-3 font-semibold ${
               isReplay
                 ? "border-purpleWarn/45 bg-purpleWarn/15 text-purpleWarn"
                 : matrix?.phase === "CANCELABLE_0915_0920"
@@ -134,8 +137,9 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
               <span title={[outcomes.first_date, outcomes.last_date].filter(Boolean).join(" 至 ")}>
                 近 <span className="font-mono-num tabular-nums">{outcomes.actual_days ?? outcomes.days}</span> 个样本日 <b className="font-mono-num tabular-nums text-ink1">{outcomes.total}</b> 笔
               </span>
-              <span title="当日封住涨停，或次日最高涨幅达到 5%，或次日收涨至少 4%。仅统计已取得次日收盘的记录">
+              <span className="inline-flex items-center">
                 强势占比 <b className="font-mono-num tabular-nums text-gold">{fmtPct(outcomes.big_meat_rate, 1, false)}</b>
+                <InfoTip label="强势占比口径" content="当日封住涨停，或次日最高涨幅达到 5%，或次日收涨至少 4%。仅统计已取得次日收盘的记录。" />
               </span>
               <span>
                 开盘至收盘 <b className="font-mono-num tabular-nums text-ink1">{fmtPct(outcomes.avg_t0_o2c)}</b>
@@ -153,7 +157,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
               comparison.refresh();
               void fetchMatrix();
             }}
-            className="flex items-center gap-1 rounded-[4px] border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
+            className="flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
           >
             <RefreshCw className={`h-3 w-3 ${fetching ? "animate-spin" : ""}`} />
             刷新
@@ -175,7 +179,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                 type="button"
                 disabled={runningManual || changing}
                 onClick={() => void handleManualRun()}
-                className="flex items-center gap-1 rounded-[5px] bg-gold px-2 py-1 font-semibold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
+                className="flex items-center gap-1 rounded-subtle bg-gold px-2 py-1 font-semibold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
               >
                 <Play className="h-3 w-3" />
                 {runningManual ? "重算中..." : "手动定格"}
@@ -190,17 +194,14 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
         {noSnapshot ? (
           <section
             role="status"
-            className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-4 p-5 text-center"
+            className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-4 p-4 text-center"
           >
-            <Sunrise size={28} className="text-gold" strokeWidth={1.6} />
-            <h2 className="font-semibold">{matrix ? "这一天还没有可核对的竞价记录" : "暂时无法读取该日竞价"}</h2>
-            <p className="max-w-sm text-xs leading-6 text-ink2">需要同日撮合价、竞价量和成交额才能核对。你可以先从日线回看板块表现。</p>
+            <EmptyState title={matrix ? "当日暂无竞价记录" : "竞价读取失败"} icon={<Sunrise size={16} />}
+              action={selectedDate ? (
+                <button className="desk-button" onClick={() => setSelectedDate("")}>回到最新竞价</button>
+              ) : undefined}
+            />
             <div className="flex flex-wrap justify-center gap-2">
-              {selectedDate && (
-                <button className="desk-button" onClick={() => setSelectedDate("")}>
-                  回到最新竞价
-                </button>
-              )}
               {mostRecent && (
                 <button className="desk-button" onClick={() => setSelectedDate(mostRecent.trade_date)}>
                   查看 <time className="font-mono-num tabular-nums">{mostRecent.trade_date}</time> 竞价
@@ -229,7 +230,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
 
             <div className="pgc-section-row pgc-auction flex min-h-0 flex-none flex-col lg:flex-1 lg:flex-row lg:overflow-hidden">
               {small ? (
-                <details key={selectedSector || "all"} className="rounded-md border border-hairline bg-panel text-xs">
+                <details key={selectedSector || "all"} className="rounded-subtle border border-hairline bg-panel text-xs">
                   <summary className="cursor-pointer py-2 pl-3 text-ink2">
                     {activeSectorName || "按板块筛选"} · <span className="font-mono-num tabular-nums">{matrix?.sector_board.length || 0}</span> 个方向
                   </summary>
@@ -239,7 +240,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                 board
               )}
 
-              <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-hairline bg-panel">
+              <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-subtle border border-hairline bg-panel">
                 {selectedSector && (
                   <AuctionSectorDiagnosisBar
                     key={selectedSector}

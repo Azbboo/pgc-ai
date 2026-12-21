@@ -67,12 +67,12 @@ export function StrategyPlaybookDrawer({
               <BookOpen className="h-4 w-4 text-optic" />
               <h3 className="text-sm font-bold text-ink1">{sel.name}</h3>
               {guide?.category_label && (
-                <span className="rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
+                <span className="rounded-subtle border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
                   {guide.category_label}
                 </span>
               )}
               {!isResonance && activeSummary && (
-                <span className="font-mono-num tabular-nums rounded border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
+                <span className="font-mono-num tabular-nums rounded-subtle border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
                   当前 {activeSummary.version_tag}
                 </span>
               )}
@@ -83,15 +83,15 @@ export function StrategyPlaybookDrawer({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1"
+            className="rounded-subtle p-1 text-ink2 hover:bg-subtle hover:text-ink1"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-          <section className="space-y-1.5 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
-            <div className="flex items-center gap-1.5 font-bold text-ink1">
+          <section className="space-y-1.5 rounded-card border border-hairline bg-panel p-3">
+            <div className="flex items-center gap-2 font-bold text-ink1">
               <Target className="h-3.5 w-3.5 text-optic" />
               核心战法逻辑（赚什么钱）
             </div>
@@ -100,9 +100,9 @@ export function StrategyPlaybookDrawer({
             </p>
           </section>
 
-          <section className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
+          <section className="space-y-2 rounded-card border border-hairline bg-panel p-3">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-ink1">
+              <span className="flex items-center gap-2 font-bold text-ink1">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-gold" />
                 当前生效入池硬门槛
               </span>
@@ -112,11 +112,11 @@ export function StrategyPlaybookDrawer({
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-1 gap-1.5">
+            <div className="grid grid-cols-1 gap-2">
               {(guide?.thresholds ?? []).map((th) => (
                 <div
                   key={`${th.label}-${th.value}`}
-                  className="flex items-start justify-between gap-3 rounded border border-hairline/70 bg-panel px-2.5 py-1.5 text-[11px]"
+                  className="flex items-start justify-between gap-3 rounded-subtle border border-hairline/70 bg-panel px-3 py-1.5 text-[11px]"
                 >
                   <span className="shrink-0 text-ink2">{th.label}</span>
                   <span className="font-mono-num tabular-nums text-right font-semibold text-ink1">{th.value}</span>
@@ -125,16 +125,16 @@ export function StrategyPlaybookDrawer({
             </div>
           </section>
 
-          <section className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
-            <div className="flex items-center gap-1.5 font-bold text-ink1">
+          <section className="space-y-2 rounded-card border border-hairline bg-panel p-3">
+            <div className="flex items-center gap-2 font-bold text-ink1">
               <AlertTriangle className="h-3.5 w-3.5 text-gold" />
               适用情绪周期与避坑红线
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {sel.best_stages.map((st) => (
                 <span
                   key={st}
-                  className="rounded border border-up/40 bg-up/10 px-2 py-0.5 text-[10.5px] font-semibold text-up"
+                  className="rounded-subtle border border-up/40 bg-up/10 px-2 py-0.5 text-[11px] font-semibold text-up"
                 >
                   适用：{STAGE_LABELS[st] ?? st}期
                 </span>
@@ -145,7 +145,7 @@ export function StrategyPlaybookDrawer({
             )}
             <ul className="space-y-1.5 pt-1 text-[11px] text-ink2">
               {(guide?.risk_warnings ?? []).map((warn) => (
-                <li key={warn} className="flex items-start gap-1.5 leading-relaxed">
+                <li key={warn} className="flex items-start gap-2 leading-relaxed">
                   <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-down" />
                   <span>{warn}</span>
                 </li>
@@ -153,8 +153,8 @@ export function StrategyPlaybookDrawer({
             </ul>
           </section>
 
-          <section className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
-            <div className="flex items-center gap-1.5 font-bold text-ink1">
+          <section className="space-y-2 rounded-card border border-hairline bg-panel p-3">
+            <div className="flex items-center gap-2 font-bold text-ink1">
               <ShieldCheck className="h-3.5 w-3.5 text-up" />
               买卖点与风控纪律
             </div>
@@ -179,7 +179,7 @@ export function StrategyPlaybookDrawer({
                 onClose();
                 onGoEvolution();
               }}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-gold/50 bg-gold/12 px-3 py-1.5 text-[11px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
+              className="inline-flex items-center gap-2 rounded-subtle border border-gold/50 bg-gold/10 px-3 py-1.5 text-[11px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
             >
               <Trophy className="h-3.5 w-3.5" />
               查看历史回测与参数进化
@@ -190,7 +190,7 @@ export function StrategyPlaybookDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="rounded border border-hairline bg-panel px-3 py-1.5 text-[11px] text-ink1 hover:border-optic"
+            className="rounded-subtle border border-hairline bg-panel px-3 py-1.5 text-[11px] text-ink1 hover:border-optic"
           >
             关闭
           </button>

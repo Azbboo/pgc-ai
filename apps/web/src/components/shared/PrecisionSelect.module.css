@@ -4,8 +4,8 @@
   justify-content: space-between;
   min-width: 0;
   padding-inline: 8px;
-  gap: 6px;
-  border-radius: 6px;
+  gap: 8px;
+  border-radius: var(--subtle-radius);
   border: 1px solid var(--line-strong);
   color: var(--ink-1);
   background: var(--bg-subtle);
@@ -19,7 +19,7 @@
 .trigger[data-variant="compact"] { height: 28px; }
 .trigger[data-variant="compact"][data-size="xs"] { height: 24px; font-size: 11px; }
 .trigger[data-variant="compact"][data-size="md"] { height: 34px; }
-.trigger[data-variant="field"] { width: 100%; min-height: 34px; padding-inline: 10px; border-radius: 8px; }
+.trigger[data-variant="field"] { width: 100%; min-height: 34px; padding-inline: 12px; }
 .trigger[data-variant="field"][data-size="md"] { min-height: 38px; font-size: 13px; }
 .trigger[data-variant="field"][data-size="xs"] { min-height: 30px; font-size: 11px; }
 :global([data-optic="oled"]) .trigger { background: rgb(var(--bg-panel-rgb) / 92%); }
@@ -63,12 +63,12 @@
   align-items: center;
   flex: none;
   margin-bottom: 4px;
-  gap: 6px;
+  gap: 8px;
   padding: 0 8px;
   color: var(--ink-2);
   border: 1px solid var(--line);
   background: var(--bg-subtle);
-  border-radius: 6px;
+  border-radius: var(--subtle-radius);
 }
 .search:focus-within { border-color: var(--optic); box-shadow: 0 0 0 2px rgb(var(--control-rgb) / 14%); }
 /* A menu mounted inside a dialog must win over its host's field styles. */
@@ -90,10 +90,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-height: 30px;
-  padding: 5px 8px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: var(--subtle-radius);
   overflow-wrap: anywhere;
   cursor: pointer;
 }

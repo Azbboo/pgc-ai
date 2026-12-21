@@ -84,7 +84,7 @@ export function CandidateScopeBar({
       <div
         role="group"
         aria-label="候选范围"
-        className="order-3 flex min-w-0 max-w-full items-center gap-0.5 rounded-[5px] bg-rail p-0.5 max-md:flex-1 max-md:basis-[calc(100%-46px)] md:order-none"
+        className="order-3 flex min-w-0 max-w-full items-center gap-0.5 rounded-subtle bg-rail p-0.5 max-md:flex-1 max-md:basis-[calc(100%-46px)] md:order-none"
       >
         {scopes.map(([id, name]) => (
           <button
@@ -92,7 +92,7 @@ export function CandidateScopeBar({
             type="button"
             onClick={() => onChange(id)}
             aria-pressed={id === scope}
-            className={`flex h-8 flex-1 items-center justify-center whitespace-nowrap rounded-[10px] px-1 text-[11px] transition-colors sm:px-2 sm:text-xs focus-visible:outline-optic ${
+            className={`flex h-8 flex-1 items-center justify-center whitespace-nowrap rounded-subtle px-1 text-[11px] transition-colors sm:px-2 sm:text-xs focus-visible:outline-optic ${
               id === scope ? "bg-optic/15 font-semibold text-optic" : "text-ink2 hover:text-ink1"
             }`}
           >
@@ -109,14 +109,14 @@ export function CandidateScopeBar({
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-[2px]" />
-            <Dialog.Content className="fixed inset-x-0 bottom-0 z-[121] mx-auto max-h-[88dvh] max-w-md space-y-4 overflow-auto rounded-t-3xl bg-panel p-5 pb-[max(20px,env(safe-area-inset-bottom))] text-sm leading-relaxed text-ink2 shadow-2xl outline-none sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-3xl">
+            <Dialog.Content className="fixed inset-x-0 bottom-0 z-[121] mx-auto max-h-[88dvh] max-w-md space-y-4 overflow-auto rounded-card bg-panel p-4 pb-[max(20px,env(safe-area-inset-bottom))] text-sm leading-relaxed text-ink2 shadow-2xl outline-none sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2">
               <div className="flex items-center justify-between">
                 <Dialog.Title className="text-base font-bold text-ink1">精选依据</Dialog.Title>
                 <Dialog.Close aria-label="关闭精选依据" className="desk-button">
                   <X size={17} />
                 </Dialog.Close>
               </div>
-              <Dialog.Description className="rounded-[var(--desk-round)] bg-optic/10 p-3 font-medium text-optic">
+              <Dialog.Description className="rounded-card bg-optic/10 p-3 font-medium text-optic">
                 重点至多 20 只 · 核心至多 5 只 · 同源只计一次
               </Dialog.Description>
               <p>
@@ -160,7 +160,7 @@ export function CandidateEvidence({ evaluation }: { evaluation: CandidateEvaluat
   const label = level === "core" ? "核心" : level === "focus" ? "重点" : "原始";
   return (
     <details className="mt-1 text-xs leading-relaxed">
-      <summary className="cursor-pointer text-[11.5px] text-ink2 hover:text-ink1">
+      <summary className="cursor-pointer text-xs text-ink2 hover:text-ink1">
         <span className={level === "all" ? "text-ink2" : "font-medium text-optic"}>{label}</span>
         <span className="font-mono-num tabular-nums">
           {" "}
@@ -170,7 +170,7 @@ export function CandidateEvidence({ evaluation }: { evaluation: CandidateEvaluat
         {evaluation.preference && <span className="ml-1.5 text-optic">{evaluation.preference}</span>}
         {reason && <span className="ml-1.5 text-ink2">{reason}</span>}
       </summary>
-      <dl className="mt-2 space-y-1.5 rounded-[5px] bg-rail p-3">
+      <dl className="mt-2 space-y-1.5 rounded-subtle bg-rail p-3">
         {groups.map((group) => (
           <div key={group.name} className="flex items-baseline gap-2">
             <dt className={`shrink-0 ${group.supports ? "text-optic" : "text-ink2"}`}>
@@ -219,18 +219,13 @@ export function NoQualifiedCandidates({
             <>当前暂无入选，今日曾触发 <span className="font-mono-num tabular-nums">{triggeredToday}</span> 只</>
           ) : "当前场景暂无结果"}
         </strong>
-        <p>
-          {triggeredToday ? "展开下方列表，查看已退出和触发后封板的标的。" : alternatives.length
-            ? "可切换场景查看其他策略的原始命中，精选条件保持不变。"
-            : "请切换场景或刷新，当前没有可供精选的标的。"}
-        </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           {alternatives.map((item) => (
             <button
               type="button"
               key={item.strategy_id}
               onClick={() => onScene(item.strategy_id)}
-              className="rounded-md border border-hairline px-3 py-1.5 text-optic hover:bg-subtle"
+              className="rounded-subtle border border-hairline px-3 py-1.5 text-optic hover:bg-subtle"
             >
               {SCENES[item.strategy_id] ?? item.short_name}
               <span className="font-mono-num tabular-nums ml-1">{item.today_hit_count}</span>
@@ -249,12 +244,12 @@ export function NoQualifiedCandidates({
   return (
     <div className="grid min-h-44 place-content-center justify-items-center gap-2 px-4 text-center text-xs text-ink2">
       <strong className="text-sm text-ink1">
-        当前场景暂无符合{scope === "core" ? "核心跟踪" : "重点研究"}条件的标的
+        暂无{scope === "core" ? "核心跟踪" : "重点研究"}标的
       </strong>
       <span className="font-mono-num tabular-nums">{top.map(([reason, n]) => `${reason} ${n} 只`).join(" · ")}</span>
       <button
         type="button"
-        className="mt-1 rounded-md border border-hairline px-3 py-1.5 text-optic hover:bg-subtle"
+        className="mt-1 rounded-subtle border border-hairline px-3 py-1.5 text-optic hover:bg-subtle"
         onClick={onReset}
       >
         查看原始结果和未入选原因

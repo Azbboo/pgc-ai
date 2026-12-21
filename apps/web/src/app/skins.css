@@ -110,7 +110,7 @@ body { background-image: var(--desk-light); }
 
 .pgc-exchange, .pgc-exchange::before, .pgc-exchange button { border-radius: var(--exchange-radius); }
 .pgc-kbd { border-radius: min(4px, var(--subtle-radius)); }
-.desk-button, .pgc-search, .pgc-theme-card, .pgc-workbar [role="tab"],
+.subtle-card, .desk-button, .pgc-search, .pgc-theme-card, .pgc-workbar [role="tab"],
 .pgc-market-nav .pgc-session-picker, .pgc-market-nav .pgc-session-picker button {
   border-radius: var(--subtle-radius);
 }

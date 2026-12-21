@@ -57,7 +57,7 @@ function Bulletin({ item, source }: { item: SentinelPushItem; source: string }) 
         aria-expanded={expanded}
         className="block w-full space-y-1 px-4 py-3 text-left text-xs hover:bg-gold/5"
       >
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-2">
           <Radio size={15} aria-hidden="true" className="text-gold" />
           <span className="font-semibold text-gold">异动快评</span>
           {item.symbol && <span className="font-mono-num text-ink2">{item.symbol.split(".")[0]}</span>}
@@ -79,7 +79,7 @@ function Bulletin({ item, source }: { item: SentinelPushItem; source: string }) 
                 type="button"
                 data-preview-symbol={item.symbol}
                 onClick={() => selectStock(item.symbol, false)}
-                className="flex items-center gap-1 rounded py-1 text-optic hover:underline"
+                className="flex items-center gap-1 rounded-subtle py-1 text-optic hover:underline"
               >
                 查看走势 <ArrowUpRight size={13} />
               </button>
@@ -207,7 +207,7 @@ function StockConversation({
               msg.role === "user" ? (
                 <div
                   key={msg.id}
-                  className="ml-auto w-fit max-w-[90%] rounded-lg rounded-tr-sm border border-optic/20 bg-optic/10 px-3 py-2"
+                  className="ml-auto w-fit max-w-[90%] rounded-card border border-optic/20 bg-optic/10 px-3 py-2"
                 >
                   <div className="font-mono-num mb-1 flex justify-between gap-2 text-[11px] text-ink2">
                     <span>{msg.symbol?.split(".")[0]}</span>
@@ -268,7 +268,7 @@ function StockConversation({
               disabled={busy}
               title="常用问题"
               aria-pressed={showPrompts}
-              className="ml-auto rounded p-1 hover:bg-subtle hover:text-optic aria-pressed:text-optic"
+              className="ml-auto rounded-subtle p-1 hover:bg-subtle hover:text-optic aria-pressed:text-optic"
               onClick={() => {
                 follow.current = true;
                 setShowPrompts(!showPrompts);
@@ -280,7 +280,7 @@ function StockConversation({
               type="button"
               title="清空当前个股对话"
               disabled={busy}
-              className="rounded p-1 hover:bg-subtle hover:text-optic disabled:opacity-40"
+              className="rounded-subtle p-1 hover:bg-subtle hover:text-optic disabled:opacity-40"
               onClick={() => {
                 clear();
                 setShowPrompts(false);

@@ -22,8 +22,8 @@ interface EmotionStrategyMatrixProps {
 interface HoveredCellInfo {
   strategyId: StrategyId;
   strategyName: string;
-  versionTag: string;
-  stageCapPct: number;
+  metricLabel: string;
+  stageCapPct?: number;
   cell: StrategyStageCell;
 }
 
@@ -35,7 +35,7 @@ const METRIC_OPTIONS: Array<{ id: MatrixMetricKey; label: string }> = [
 
 /** Low-saturation, disciplined tint palette so 11x6 grids remain calm and readable. */
 function restrainedCellTone(cell: StrategyStageCell, metric: MatrixMetricKey): string {
-  if (cell.count === 0) return "border-hairline/50 bg-subtle/20 text-ink2/50";
+  if (cell.count === 0) return "border-hairline/50 bg-subtle/20 text-ink2";
   if (metric === "noodle_rate") {
     if (cell.noodle_rate >= 28) return "border-down/30 bg-down/15 text-down";
     if (cell.noodle_rate <= 10) return "border-up/25 bg-up/10 text-up";
@@ -96,24 +96,20 @@ export function EmotionStrategyMatrix({
   }, [data.heatmap, allowedStrategyIds]);
 
   return (
-    <div className="panel-card relative p-3">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="text-xs font-bold text-ink1">
-            情绪周期 × 策略适配矩阵（共 {visibleRows.length} 套策略 · 点击色块直达明细账单）
-          </div>
-          <div className="text-[10.5px] text-ink2">
-            浅红=黄金主推 · 浅金=适度参与 · 浅绿=易吃面需控仓，已高亮标出当前市场情绪阶段列
-          </div>
-        </div>
+    <div className="panel-card pgc-strategy-matrix relative min-w-0 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-semibold text-ink1">
+          情绪周期 × 策略适配矩阵 <span className="font-mono-num text-xs text-ink2">{visibleRows.length}</span>
+        </h3>
 
-        <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[10.5px]">
+        <div className="flex items-center gap-0.5 rounded-subtle bg-subtle p-0.5 text-[11px]">
           {METRIC_OPTIONS.map((opt) => (
             <button
               key={opt.id}
               type="button"
+              aria-pressed={metric === opt.id}
               onClick={() => setMetric(opt.id)}
-              className={`rounded px-2 py-0.5 font-medium transition-colors ${
+              className={`rounded-subtle px-2 py-0.5 font-medium transition-colors ${
                 metric === opt.id ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
               }`}
             >
@@ -123,52 +119,35 @@ export function EmotionStrategyMatrix({
         </div>
       </div>
 
-      {/* Live Inspection Strip */}
-      <div className="mb-2.5 flex min-h-[32px] flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-app/60 px-2.5 py-1.5 text-[10.5px]">
+      <div className="flex h-7 items-center gap-3 overflow-x-auto whitespace-nowrap text-[11px] text-ink1">
         {hovered ? (
           <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-ink1">{hovered.strategyName}</span>
-              <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
-                {hovered.cell.stage_label}期 · 仓位≤{hovered.stageCapPct}%
-              </span>
-              <span className="text-ink2">{hovered.cell.advice}</span>
-            </div>
-            <div className="font-mono-num tabular-nums flex flex-wrap items-center gap-3 text-[10.5px]">
-              <span className="text-ink2">
-                样本 <strong className="text-ink1">{hovered.cell.count}</strong> 笔
-              </span>
-              <span className="text-ink2">
-                胜率{" "}
-                <strong className={hovered.cell.win_rate >= 52 ? "text-up" : "text-ink1"}>
-                  {hovered.cell.win_rate.toFixed(1)}%
-                </strong>
-              </span>
-              <span className="text-ink2">
-                {data.heatmap.find((r) => r.strategy_id === hovered.strategyId)?.primary_metric_label || "策略均益"}{" "}
-                <strong className={hovered.cell.avg_close_pct >= 0 ? "text-up" : "text-down"}>
-                  {hovered.cell.avg_close_pct >= 0 ? "+" : ""}
-                  {hovered.cell.avg_close_pct.toFixed(2)}%
-                </strong>
-              </span>
-              <span className="text-ink2">
-                大面率{" "}
-                <strong className={hovered.cell.noodle_rate >= 25 ? "text-down" : "text-gold"}>
-                  {hovered.cell.noodle_rate.toFixed(1)}%
-                </strong>
-              </span>
-            </div>
+            <strong>{hovered.strategyName} · {hovered.cell.stage_label}</strong>
+            <span className="font-mono-num">{hovered.cell.count} 笔</span>
+            {hovered.cell.count > 0 && (
+              <>
+                <span className="font-mono-num">胜率 {hovered.cell.win_rate.toFixed(1)}%</span>
+                <span className="font-mono-num">
+                  {hovered.metricLabel} {hovered.cell.avg_close_pct >= 0 ? "+" : ""}{hovered.cell.avg_close_pct.toFixed(2)}%
+                </span>
+                <span className="font-mono-num">大面率 {hovered.cell.noodle_rate.toFixed(1)}%</span>
+              </>
+            )}
+            {hovered.stageCapPct != null && <span className="font-mono-num">仓位≤{hovered.stageCapPct}%</span>}
+            <span>{hovered.cell.advice}</span>
           </>
         ) : (
-          <span className="text-[10.5px] text-ink2">
-            悬停任意单元格查看完整胜率、大面率与操作建议；点击单元格直接跳转「战绩与账单」查看对应历史标的
-          </span>
+          <>
+            <span><i className="mr-1 inline-block size-2 rounded-full bg-up" />主推</span>
+            <span><i className="mr-1 inline-block size-2 rounded-full bg-gold" />适度</span>
+            <span><i className="mr-1 inline-block size-2 rounded-full bg-down" />控仓</span>
+          </>
         )}
       </div>
 
       <div className="overflow-x-auto">
         <table
-          className="w-full min-w-[620px] border-separate border-spacing-1 text-center text-[10.5px]"
+          className="w-full min-w-[620px] border-separate border-spacing-1 text-center text-[11px]"
           onMouseLeave={() => setHovered(null)}
         >
           <thead>
@@ -180,7 +159,7 @@ export function EmotionStrategyMatrix({
                 return (
                   <th
                     key={st.key}
-                    className={`rounded px-1.5 py-1.5 font-semibold transition-colors ${
+                    className={`rounded-subtle px-1.5 py-1.5 font-semibold transition-colors ${
                       isToday
                         ? "border border-gold/45 bg-gold/10 text-gold"
                         : colActive
@@ -191,12 +170,12 @@ export function EmotionStrategyMatrix({
                     <div className="flex items-center justify-center gap-1">
                       <span>{st.label}</span>
                       {isToday && (
-                        <span className="rounded bg-gold px-1 py-0.5 text-[8.5px] font-bold leading-none text-[var(--gold-ink)]">
+                        <span className="rounded-subtle bg-gold px-1 py-0.5 text-[11px] font-bold leading-none text-[var(--gold-ink)]">
                           今日
                         </span>
                       )}
                     </div>
-                    <div className="font-mono-num tabular-nums mt-0.5 text-[9px] font-normal text-ink2/80">
+                    <div className="font-mono-num tabular-nums mt-0.5 text-[11px] font-normal text-ink2">
                       仓≤{st.cap_pct}%
                     </div>
                   </th>
@@ -211,7 +190,7 @@ export function EmotionStrategyMatrix({
               return (
                 <tr key={row.strategy_id}>
                   <td
-                    className={`rounded px-2 py-1.5 text-left transition-colors ${
+                    className={`rounded-subtle px-2 py-1.5 text-left transition-colors ${
                       rowFocused
                         ? "bg-optic/15 ring-1 ring-optic/45"
                         : rowHover
@@ -222,9 +201,16 @@ export function EmotionStrategyMatrix({
                     <div className={`truncate font-semibold ${rowFocused || rowHover ? "text-optic" : "text-ink1"}`}>
                       {row.strategy_name}
                     </div>
-                    <div className="font-mono-num tabular-nums text-[9px] text-ink2">{row.version_tag}</div>
+                    <div className="font-mono-num tabular-nums text-[11px] text-ink2">{row.version_tag}</div>
                   </td>
                   {row.cells.map((cell) => {
+                    const inspect = () => setHovered({
+                      strategyId: row.strategy_id,
+                      strategyName: row.strategy_name,
+                      metricLabel: row.primary_metric_label || "策略均益",
+                      stageCapPct: stageCapMap.get(cell.stage_key),
+                      cell,
+                    });
                     const selected =
                       activeStrategyFilter === row.strategy_id && activeStageFilter === cell.stage_key;
                     const isTodayCol = currentStageKey === cell.stage_key;
@@ -235,37 +221,34 @@ export function EmotionStrategyMatrix({
                       <td key={cell.stage_key} className="p-0">
                         <button
                           type="button"
-                          onMouseEnter={() =>
-                            setHovered({
-                              strategyId: row.strategy_id,
-                              strategyName: row.strategy_name,
-                              versionTag: row.version_tag,
-                              stageCapPct: stageCapMap.get(cell.stage_key) ?? 50,
-                              cell,
-                            })
-                          }
+                          onMouseEnter={inspect}
+                          onFocus={inspect}
+                          onBlur={() => setHovered(null)}
+                          aria-label={row.strategy_name + " · " + cell.stage_label + " · " +
+                            (cell.count ? formatPrimaryCellMetric(cell, metric) + " · " + cell.count + "笔" : "无样本")}
+                          aria-pressed={selected}
                           onClick={() => onSelectCell(row.strategy_id, cell.stage_key)}
-                          className={`flex h-12 w-full flex-col items-center justify-center rounded border px-1 transition-all duration-150 ${restrainedCellTone(
+                          className={`flex h-12 w-full flex-col items-center justify-center rounded-subtle border px-1 transition-all duration-150 ${restrainedCellTone(
                             cell,
                             metric
                           )} ${
                             selected
                               ? "ring-2 ring-optic"
                               : isSelf
-                                ? "ring-1 ring-optic/80 brightness-110"
+                                ? "ring-1 ring-optic/80"
                                 : isTodayCol
                                   ? "ring-1 ring-gold/30"
                                   : "hover:border-optic/50"
                           }`}
                         >
                           {cell.count === 0 ? (
-                            <span className="text-[10px] opacity-60">—</span>
+                            <span className="text-[10px] text-ink2">—</span>
                           ) : (
                             <>
-                              <span className="font-mono-num tabular-nums text-[11.5px] font-bold leading-none">
+                              <span className="font-mono-num tabular-nums text-xs font-bold leading-none">
                                 {formatPrimaryCellMetric(cell, metric)}
                               </span>
-                              <span className="font-mono-num tabular-nums mt-1 text-[9px] leading-none opacity-80">
+                              <span className="font-mono-num tabular-nums mt-1 text-[11px] leading-none">
                                 {formatSubCellMetric(cell, metric)}
                               </span>
                             </>

@@ -1,5 +1,7 @@
 "use client";
 
+import { PanelHeader } from "@/components/shared/PanelHeader";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
 import { fmtPct } from "@/lib/formatters";
@@ -133,12 +135,12 @@ export function HotmoneyHoldingsPanel({
         <div className="flex shrink-0 items-center gap-1">
           {(["stocks", "traders"] as const).map((view) => (
             <button key={view} aria-pressed={viewMode === view} onClick={() => setViewMode(view)}
-              className="rounded-[4px] px-2 py-1 font-semibold hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
+              className="rounded-subtle px-2 py-1 font-semibold hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
               {view === "stocks" ? "个股持仓" : "游资组合"}
             </button>
           ))}
         </div>
-        <div className="flex shrink-0 items-center rounded-[4px] border border-hairline">
+        <div className="flex shrink-0 items-center rounded-subtle border border-hairline">
           {([10, 20, 30] as const).map((d) => (
             <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}
               className="font-mono-num px-2 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
@@ -146,7 +148,7 @@ export function HotmoneyHoldingsPanel({
             </button>
           ))}
         </div>
-        <div className="flex shrink-0 rounded-[4px] border border-hairline">
+        <div className="flex shrink-0 rounded-subtle border border-hairline">
           {(["calibrated", "raw_net"] as const).map((m) => (
             <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
               className="px-2 py-1 hover:text-ink1 aria-pressed:bg-gold/5 aria-pressed:text-gold"
@@ -155,7 +157,7 @@ export function HotmoneyHoldingsPanel({
             </button>
           ))}
         </div>
-        <div role="group" aria-label="席位范围" className="flex shrink-0 rounded-[4px] border border-hairline">
+        <div role="group" aria-label="席位范围" className="flex shrink-0 rounded-subtle border border-hairline">
           {([["hotmoney", "高可信游资"], ["hotmoney_inst", "游资与机构"], ["all_active", "全部活跃席位"]] as const)
             .map(([value, label]) => (
               <button key={value} aria-pressed={scope === value} onClick={() => setScope(value)}
@@ -170,19 +172,18 @@ export function HotmoneyHoldingsPanel({
         </label>
         <input type="search" aria-label="搜股票、代码或游资" placeholder="搜股票 / 代码 / 游资" value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-6 w-36 shrink-0 rounded-[4px] border border-hairline bg-subtle px-2 text-ink1 focus:border-optic" />
+          className="h-6 w-36 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic" />
       </HotmoneyWorkbar>
 
       {/* Master-Detail Ranking Split */}
       <div className="grid min-h-0 flex-1 grid-cols-1 bg-panel lg:grid-cols-12 lg:overflow-hidden">
         {/* Left 5 Cols: Ranking List */}
         <section className="flex max-h-[44dvh] min-h-0 min-w-0 flex-col border-hairline lg:col-span-5 lg:max-h-none lg:border-r">
-          <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-rail px-3 py-2 text-[11px]">
-            <span className="font-bold text-ink1">
-              {viewMode === "stocks" ? "个股游资净持仓排名" : "游资活跃持仓市值榜"}
-            </span>
-            <span className="font-mono-num text-ink2">实盘龙虎榜样本 {actualDays} 日</span>
-          </div>
+          <PanelHeader
+            title={viewMode === "stocks" ? "个股游资净持仓排名" : "游资活跃持仓市值榜"}
+            info="根据龙虎榜公开买卖额及后续收盘价估算。未上榜期间按换手和时间判断是否疑似离场。"
+            actions={<span className="font-mono-num text-ink2">实盘龙虎榜样本 {actualDays} 日</span>}
+          />
 
           <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
             {loading ? (
@@ -190,7 +191,7 @@ export function HotmoneyHoldingsPanel({
             ) : viewMode === "stocks" ? (
               stockItems.length === 0 ? (
                 <div className="py-12 text-center text-ink2">
-                  当前筛选下暂无符合持仓条件的标的（可勾选「含疑似离场」或扩大统计范围）
+                  暂无符合条件的持仓
                 </div>
               ) : (
                 stockItems.map((it, idx) => {
@@ -209,17 +210,17 @@ export function HotmoneyHoldingsPanel({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="font-mono-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-panel text-[10px] font-bold text-ink1">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="font-mono-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-subtle bg-panel text-[10px] font-bold text-ink1">
                             {idx + 1}
                           </span>
                           <span className="truncate text-[13px] font-bold text-ink1">
                             {it.stock_name}
                           </span>
-                          <span className="font-mono-num shrink-0 text-[10.5px] text-ink2">
+                          <span className="font-mono-num shrink-0 text-[11px] text-ink2">
                             {it.symbol.split(".")[0]}
                           </span>
-                          <span className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-bold ${sm.cls}`}>
+                          <span className={`shrink-0 rounded-subtle border px-1 py-0.5 text-[11px] font-bold ${sm.cls}`}>
                             {it.overall_status_label}
                           </span>
                         </div>
@@ -228,7 +229,7 @@ export function HotmoneyHoldingsPanel({
                         </span>
                       </div>
 
-                      <div className="font-mono-num mt-1.5 flex items-center justify-between gap-2 text-[10.5px] text-ink2">
+                      <div className="font-mono-num mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink2">
                         <span>
                           在场 <b className="text-ink1">{it.holder_count}</b> 路 · 浮盈{" "}
                           <b className={it.weighted_unrealized_pct >= 0 ? "text-up" : "text-down"}>
@@ -264,11 +265,11 @@ export function HotmoneyHoldingsPanel({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="font-mono-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-panel text-[10px] font-bold text-ink1">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="font-mono-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-subtle bg-panel text-[10px] font-bold text-ink1">
                           {idx + 1}
                         </span>
-                        <span className="rounded border border-gold/40 bg-gold/15 px-1 py-0.5 text-[9px] font-bold text-gold">
+                        <span className="rounded-subtle border border-gold/40 bg-gold/15 px-1 py-0.5 text-[11px] font-bold text-gold">
                           {tr.tier}级
                         </span>
                         <span className="truncate text-[13px] font-bold text-ink1">
@@ -280,7 +281,7 @@ export function HotmoneyHoldingsPanel({
                       </span>
                     </div>
 
-                    <div className="font-mono-num mt-1.5 flex items-center justify-between gap-2 text-[10.5px] text-ink2">
+                    <div className="font-mono-num mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink2">
                       <span>
                         持仓 <b className="text-ink1">{tr.stock_count}</b> 股 · 组合盈亏{" "}
                         <b className={tr.weighted_unrealized_pct >= 0 ? "text-up" : "text-down"}>
@@ -300,9 +301,6 @@ export function HotmoneyHoldingsPanel({
             )}
           </div>
 
-          <div className="shrink-0 border-t border-hairline px-3 py-1.5 text-[10px] text-ink2">
-            提示：基于龙虎榜公开买卖流水与后续收盘价推算，未上榜日隐蔽出货将按换手与时间标为「疑似已离场」。
-          </div>
         </section>
 
         {/* Right 7 Cols: Detailed Holdings Breakdown */}

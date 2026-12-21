@@ -1,5 +1,7 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, ShieldCheck, Sparkles, Tag } from "lucide-react";
@@ -62,25 +64,28 @@ export function SeatLeaderboardPanel({
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs lg:overflow-hidden">
       {/* Toolbar */}
       <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button type="button" aria-pressed={subView === "emerging"} className="desk-button"
             onClick={() => setSubView(subView === "emerging" ? "leaderboard" : "emerging")}>
             <Sparkles size={13} />
             {subView === "emerging" ? "返回胜率排名" : "查看新晋席位"}
           </button>
+          {subView === "emerging" && (
+            <InfoTip label="新晋席位口径" content={`近 ${days} 日龙虎榜中买额靠前、尚未归属具体游资的活跃营业部。`} />
+          )}
           <span className="font-mono-num text-[11px] text-ink2">
             最新样本 {active.data ? active.data.actual_days + " 日" : "—"}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center rounded border border-hairline bg-subtle p-0.5 text-[10.5px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
             {([10, 30, 60] as const).map((d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setDays(d)}
-                className={`font-mono-num rounded px-2 py-0.5 font-semibold ${
+                className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
                   days === d ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -91,11 +96,11 @@ export function SeatLeaderboardPanel({
 
           {subView === "leaderboard" && (
             <>
-              <div className="flex items-center rounded border border-hairline bg-subtle p-0.5 text-[10.5px]">
+              <div className="flex items-center rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setGroupBy("trader")}
-                  className={`font-mono-num rounded px-2 py-0.5 font-semibold ${
+                  className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
                     groupBy === "trader" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
                   }`}
                 >
@@ -104,14 +109,14 @@ export function SeatLeaderboardPanel({
                 <button
                   type="button"
                   onClick={() => setGroupBy("branch")}
-                  className={`font-mono-num rounded px-2 py-0.5 font-semibold ${
+                  className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
                     groupBy === "branch" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
                   }`}
                 >
                   单营业部
                 </button>
               </div>
-              <label className="flex cursor-pointer items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[10.5px] text-ink1">
+              <label className="flex cursor-pointer items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1">
                 <input
                   type="checkbox"
                   checked={verifiedOnly}
@@ -129,7 +134,7 @@ export function SeatLeaderboardPanel({
               setPrefillPattern("");
               setAliasOpen(true);
             }}
-            className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[10.5px] font-semibold text-ink1 hover:border-optic"
+            className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink1 hover:border-optic"
           >
             <ShieldCheck className="h-3 w-3 text-gold" />
             {isAdmin ? "席位打标管理" : "查看席位词典"}
@@ -142,9 +147,6 @@ export function SeatLeaderboardPanel({
         <button className="desk-button" onClick={() => void active.refetch()}>席位数据暂时无法读取，点击重试</button>
       ) : subView === "emerging" ? (
         <div className="panel-card min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-          <div className="text-[11px] text-ink2">
-            自动统计近 {days} 日龙虎榜中买额靠前、尚未归属到具体游资名下的高活跃营业部，可一键点开流水或由管理员打标入榜：
-          </div>
           {emerging.length === 0 ? (
             <div className="py-12 text-center text-ink2">{loading ? "正在查找新晋席位…" : "近期暂无未打标活跃席位"}</div>
           ) : (
@@ -152,10 +154,10 @@ export function SeatLeaderboardPanel({
               {emerging.map((em) => (
                 <div
                   key={em.seat_name}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-hairline/80 bg-subtle/40 p-2.5"
+                  className="flex items-center justify-between gap-2 rounded-subtle border border-hairline/80 bg-subtle/40 p-3"
                 >
                   <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => openSeatDossier(em.seat_name)}
@@ -163,11 +165,11 @@ export function SeatLeaderboardPanel({
                       >
                         {em.seat_name}
                       </button>
-                      <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink2">
+                      <span className="font-mono-num rounded-subtle bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
                         {em.appearances}次 · {em.latest_trade_date}
                       </span>
                     </div>
-                    <div className="font-mono-num flex flex-wrap items-center gap-3 text-[10.5px] text-ink2">
+                    <div className="font-mono-num flex flex-wrap items-center gap-3 text-[11px] text-ink2">
                       <span>
                         总买 <b className="text-up">{fmtPrice(em.total_buy_yi)}亿</b>
                       </span>
@@ -205,7 +207,7 @@ export function SeatLeaderboardPanel({
                           setPrefillPattern(em.normalized_pattern);
                           setAliasOpen(true);
                         }}
-                        className="inline-flex shrink-0 items-center gap-1 rounded border border-gold/45 bg-gold/15 px-2 py-1 text-[10.5px] font-bold text-gold hover:bg-gold/25"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-subtle border border-gold/45 bg-gold/15 px-2 py-1 text-[11px] font-bold text-gold hover:bg-gold/25"
                       >
                         <Tag className="h-3 w-3" />
                         打标纳管
@@ -218,17 +220,17 @@ export function SeatLeaderboardPanel({
           )}
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden lg:grid-cols-12">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden lg:grid-cols-12">
           {/* Left: Ranked seats */}
-          <div className="panel-card flex min-h-0 flex-col gap-2 p-2.5 lg:col-span-5">
-            <div className="flex items-center gap-1.5">
+          <div className="panel-card flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
+            <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-ink2" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="搜游资或营业部（如 彩田路）"
-                  className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
+                  className="w-full rounded-subtle border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
                 />
               </div>
               <PrecisionSelect aria-label="席位胜率榜排序" value={sortBy} onChange={setSortBy}
@@ -248,20 +250,20 @@ export function SeatLeaderboardPanel({
                       key={it.key}
                       type="button"
                       onClick={() => setSelectedKey(it.key)}
-                      className={`w-full rounded-lg border p-2 text-left transition-colors ${
+                      className={`w-full rounded-subtle border p-2 text-left transition-colors ${
                         active
                           ? "border-optic/60 bg-optic/10"
                           : "border-hairline/80 bg-subtle/40 hover:bg-subtle"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="rounded border border-gold/40 bg-gold/15 px-1 py-0.5 text-[9px] font-bold text-gold">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="rounded-subtle border border-gold/40 bg-gold/15 px-1 py-0.5 text-[11px] font-bold text-gold">
                             {it.tier}级
                           </span>
                           <span className="truncate font-bold text-ink1">{it.display_name}</span>
                           {it.branches.length > 1 && (
-                            <span className="font-mono-num rounded bg-subtle px-1 text-[9px] text-ink2">
+                            <span className="font-mono-num rounded-subtle bg-subtle px-1 text-[11px] text-ink2">
                               {it.branches.length}席
                             </span>
                           )}

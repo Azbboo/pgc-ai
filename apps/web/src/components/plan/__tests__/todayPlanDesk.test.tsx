@@ -105,6 +105,8 @@ describe("今日预案作战台", () => {
   });
   it("主从详情、来源、尾段和缺价", () => {
     const { html } = render(<TodayPlanWorkspace/>);
+    expect(html).toContain("pgc-workspace-bar");
+    expect(html).toContain("竞价核对");
     expect(html).toMatch(/预案列表.*个股详情.*<h2>样本一/);
     for (const item of ["09:25竞价", "尾段抢筹", "竞 +2.35%", "竞后 +2.00%", "竞后 —", "AI精选",
       "K 线与战术带", "09:25 竞价轨迹", "龙虎与情报", "研究与档案"]) expect(html).toContain(item);
@@ -179,7 +181,7 @@ describe("今日预案作战台", () => {
     expect(editor(true).html).toMatch(/<button[^>]*disabled[^>]*>重新加入观察/);
     const card = editor(false);
     expect(card.html).not.toMatch(/<form|保存价位|已变化，重读价位/);
-    expect(card.html).toContain("该股原观察已结案或已忽略，当前保留原清单记录");
+    expect(card.html).toContain("已结案或已忽略，原记录保留");
     await card.click("重新加入观察");
     expect(edit).not.toHaveBeenCalled();
     await card.click("重新加入观察");

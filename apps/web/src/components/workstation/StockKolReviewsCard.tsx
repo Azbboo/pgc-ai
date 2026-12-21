@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, MessageSquareQuote, RefreshCw, Sparkles } from "lucide-react";
+import { InfoTip } from "@/components/shared/InfoTip";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { kolApi } from "@/lib/kolApi";
 import { ApiError } from "@/lib/httpClient";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -15,13 +17,13 @@ import type {
 
 function tierBadgeMeta(tier: KolAuthorTier, isAi: boolean) {
   if (isAi || tier === "AI") {
-    return { label: "AI流派视角", cls: "border-optic/45 bg-optic/15 text-optic" };
+    return { label: "AI 推演", cls: "border-optic/45 bg-optic/15 text-optic" };
   }
   if (tier === "S") {
-    return { label: "S级一线", cls: "border-up/50 bg-up/15 text-up" };
+    return { label: "一线选手", cls: "border-up/50 bg-up/15 text-up" };
   }
   if (tier === "A") {
-    return { label: "A级核心", cls: "border-gold/50 bg-gold/15 text-gold" };
+    return { label: "核心选手", cls: "border-gold/50 bg-gold/15 text-gold" };
   }
   return { label: "社区精华", cls: "border-hairline bg-subtle text-ink2" };
 }
@@ -145,14 +147,14 @@ export function StockKolReviewsCard({
   const total = cons?.total ?? 0;
 
   return (
-    <div className="space-y-2 px-4 py-3">
+    <div className="space-y-2 p-3">
       {/* Card Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <MessageSquareQuote className="h-3.5 w-3.5 shrink-0 text-gold" />
           <span className="whitespace-nowrap font-semibold text-ink1">选手点评</span>
           {cons && cons.total > 0 && (
-            <span className="font-mono-num shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink2">
+            <span className="font-mono-num shrink-0 rounded-subtle bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
               {cons.real_count > 0 ? `实盘${cons.real_count}` : ""}
               {cons.real_count > 0 && cons.ai_count > 0 ? " / " : ""}
               {cons.ai_count > 0 ? `推演${cons.ai_count}` : ""}
@@ -162,7 +164,7 @@ export function StockKolReviewsCard({
         <div className="flex shrink-0 items-center gap-1">
           <Link
             href="/intel?tab=kol"
-            className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink2 hover:border-optic hover:text-optic"
+            className="rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink2 hover:border-optic hover:text-optic"
           >
             胜率榜 →
           </Link>
@@ -175,7 +177,7 @@ export function StockKolReviewsCard({
                 ? "全网公开社区检索或生成流派视角速评"
                 : "登录后可触发全网拉取或流派视角速评"
             }
-            className="flex shrink-0 items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
+            className="flex shrink-0 items-center gap-1 rounded-subtle border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
           >
             {analyzing ? (
               <RefreshCw className="h-3 w-3 animate-spin" />
@@ -189,10 +191,10 @@ export function StockKolReviewsCard({
 
       {/* 4-Stance Consensus Bar */}
       {cons && total > 0 && (
-        <div className="space-y-1 rounded bg-subtle/60 px-2 py-1.5">
+        <div className="space-y-1 rounded-subtle bg-subtle/60 px-2 py-1.5">
           <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
             <span className="font-semibold text-ink1">{cons.summary_label}</span>
-            <div className="font-mono-num flex items-center gap-1.5 text-[9.5px]">
+            <div className="font-mono-num flex items-center gap-2 text-[11px]">
               <span className="text-up">看多 {cons.bull}</span>
               <span className="text-gold">低吸 {cons.pullback}</span>
               <span className="text-ink2">分歧 {cons.diverge}</span>
@@ -234,20 +236,17 @@ export function StockKolReviewsCard({
           正在检索 {stockName || symbol} 近期公开选手点评...
         </div>
       ) : reviews.length === 0 ? (
-        <div className="space-y-2 rounded border border-hairline/70 bg-subtle/40 px-2.5 py-3 text-center">
-          <div className="text-[11px] text-ink2">
-            近 7 日暂未收录知名选手针对{stockName ? `「${stockName}」` : "该股"}的公开点评
-          </div>
+        <EmptyState title="近 7 日暂无公开点评" action={
           <button
             type="button"
             onClick={handleOnDemandAnalyze}
             disabled={analyzing}
-            className="inline-flex items-center gap-1 rounded bg-optic/15 px-2.5 py-1 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-subtle bg-optic/15 px-3 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-50"
           >
             <Sparkles className="h-3 w-3" />
-            {accessToken ? "立即检索公开帖子 / 生成流派速评" : "登录后检索公开帖子或生成流派速评"}
+            {accessToken ? "检索或推演" : "登录后检索或推演"}
           </button>
-        </div>
+        } />
       ) : (
         <div className="space-y-1.5">
           {reviews.map((rev: KolReviewItem) => {
@@ -258,7 +257,7 @@ export function StockKolReviewsCard({
             return (
               <div
                 key={rev.review_id}
-                className={`space-y-1 rounded border p-2 text-[10.5px] ${
+                className={`space-y-1 rounded-subtle border p-2 text-[11px] ${
                   rev.is_ai_simulated
                     ? "border-optic/30 bg-optic/5"
                     : "border-hairline/80 bg-subtle/50"
@@ -267,13 +266,16 @@ export function StockKolReviewsCard({
                 {/* Row 1: Author + Tier + Reliability + Stance */}
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <div className="flex min-w-0 flex-wrap items-center gap-1">
-                    <span className={`rounded border px-1 py-0.5 text-[9px] font-bold ${tierMeta.cls}`}>
+                    <span className={`rounded-subtle border px-1 py-0.5 text-[11px] font-bold ${tierMeta.cls}`}>
                       {tierMeta.label}
                     </span>
+                    {(rev.is_ai_simulated || rev.author_tier === "AI") && (
+                      <InfoTip label="推演说明" content="基于公开行情与规则推演，仅供参考" />
+                    )}
                     <span className="truncate font-semibold text-ink1">{rev.author_name}</span>
                     {sc && sc.verified_calls > 0 && (
                       <span
-                        className={`font-mono-num rounded border px-1 py-0.5 text-[9px] font-semibold ${reliabilityCls(
+                        className={`font-mono-num rounded-subtle border px-1 py-0.5 text-[11px] font-semibold ${reliabilityCls(
                           sc.reliability_tag
                         )}`}
                       >
@@ -282,12 +284,12 @@ export function StockKolReviewsCard({
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <span className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${stMeta.cls}`}>
+                    <span className={`rounded-subtle border px-1.5 py-0.5 text-[11px] font-bold ${stMeta.cls}`}>
                       {stMeta.label}
                     </span>
                     {rev.crosscheck_grade && (
                       <span
-                        className={`rounded border px-1 py-0.5 text-[9px] font-semibold ${crosscheckCls(
+                        className={`rounded-subtle border px-1 py-0.5 text-[11px] font-semibold ${crosscheckCls(
                           rev.crosscheck_grade
                         )}`}
                       >
@@ -296,13 +298,6 @@ export function StockKolReviewsCard({
                     )}
                   </div>
                 </div>
-
-                {/* AI Simulation Warning */}
-                {rev.is_ai_simulated && (
-                  <div className="rounded bg-optic/10 px-1.5 py-0.5 text-[9.5px] font-medium text-optic">
-                    AI 流派视角（基于行情与流派规则推演，非真实选手公开发言）
-                  </div>
-                )}
 
                 {/* Summary */}
                 <p className="leading-relaxed text-ink1">{rev.summary_text}</p>
@@ -318,7 +313,7 @@ export function StockKolReviewsCard({
                 )}
 
                 {/* Provenance Footer */}
-                <div className="flex items-center justify-between gap-2 border-t border-hairline/60 pt-1 text-[9.5px] text-ink2">
+                <div className="flex items-center justify-between gap-2 border-t border-hairline/60 pt-1 text-[11px] text-ink2">
                   <span className="font-mono-num truncate">
                     {rev.source_platform} · {rev.published_at || rev.trade_date}
                   </span>
@@ -340,11 +335,6 @@ export function StockKolReviewsCard({
         </div>
       )}
 
-      {/* Compliance Disclaimer */}
-      <div className="text-[9.5px] leading-snug text-ink2/80">
-        {payload?.disclaimer ||
-          "以上观点汇总自公开社区讨论或基于公开行情生成的流派推演，仅作复盘参考，不构成任何投资建议。"}
-      </div>
     </div>
   );
 }

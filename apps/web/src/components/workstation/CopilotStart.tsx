@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Activity, ArrowUpRight, ChartSpline, ChevronDown, Crosshair, Info, RefreshCw, ScanLine } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Crosshair, RefreshCw } from "lucide-react";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { InfoTip } from "@/components/shared/InfoTip";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { useChartQuote } from "./useChartQuote";
@@ -47,26 +49,6 @@ export function FollowUpPrompts({ symbol, ...props }: PromptsProps & { symbol: s
 
 function finite(n: number | null | undefined): n is number {
   return n != null && Number.isFinite(n);
-}
-
-function NumberText({ n, signed = false }: { n: number; signed?: boolean }) {
-  if (!finite(n)) return <b>—</b>;
-  const tone = n > 0 ? "var(--up)" : "var(--down)";
-  const color = !signed || n === 0 ? undefined : `color-mix(in srgb, ${tone} var(--direction-tone), var(--ink-1))`;
-  return <b style={{ color }}>{signed ? fmtPct(n) : n.toFixed(2)}</b>;
-}
-
-function AmountChange({ value }: { value: number }) {
-  if (value === 0) return <>持平</>;
-  return (
-    <>
-      {value > 0 ? "增加" : "减少"} <b>{Math.abs(value).toFixed(1)}%</b>
-    </>
-  );
-}
-
-function More({ children }: { children: ReactNode }) {
-  return <div className={styles.more}>{children}</div>;
 }
 
 function rangePosition(d: Reading) {
@@ -116,7 +98,7 @@ function PriceRange({ data: d, price, position }: { data: Reading; price: string
   });
   const expanded = marks.length > 0 && showLines;
   return (
-    <div className={styles.range}>
+    <section className={styles.range} aria-label="日线价格区间">
       <div className={styles.rangeTrack}
         role="meter"
         aria-label={price + "在区间内的位置"}
@@ -143,158 +125,34 @@ function PriceRange({ data: d, price, position }: { data: Reading; price: string
         )}
         {!expanded && <span>高 {d.high.toFixed(2)}</span>}
       </div>
-    </div>
+    </section>
   );
 }
 
-function Notes({ data: d }: { data: Reading }) {
-  const [basis, setBasis] = useState(false);
-  const price = d.closed ? "收盘价" : "快照价";
+function DailyFigures({ data: d }: { data: Reading }) {
+  const price = (value: number | null) => finite(value) ? value.toFixed(2) : "—";
+  const change = (value: number | null) => finite(value) ? fmtPct(value) : "—";
+  const amount = (value: number | null) => finite(value) ? value.toFixed(2) + "亿" : "—";
   const position = rangePosition(d);
+  const figures = [
+    [d.closed ? "收盘价" : "快照价", price(d.day.c)],
+    ["涨跌幅", change(d.change)], ["开盘涨幅", change(d.gap)],
+    ["5日线", price(d.ma5)], ["10日线", price(d.ma10)], ["20日线", price(d.ma20)],
+    ["成交额", amount(d.amount)], ["前5日均额", amount(d.priorAmount)], ["较均额", change(d.amountToMean)],
+    ["昨收", price(d.day.prev)], ["距高点", price(position != null ? d.high - d.day.c : null)],
+    ["距低点", price(position != null ? d.day.c - d.low : null)],
+  ];
   return (
-    <div className={styles.notes}>
-      <section>
-        <h3>
-          <ChartSpline aria-hidden="true" />
-          走势结构
-        </h3>
-        <p>
-          {finite(d.line) && finite(d.offset) ? (
-            <>
-              {price}在 <b>{d.span}</b> 日均线 <NumberText n={d.line} /> {d.above}
-              {d.offset !== 0 && (
-                <>
-                  ，偏离 <NumberText n={d.offset} signed />
-                </>
-              )}
-              。
-            </>
-          ) : (
-            <>
-              只有 <b>{d.count}</b> 根有效日线，暂不足以计算 <b>5</b> 日均线。
-            </>
+    <div className="grid grid-cols-3 gap-2 pb-3 text-ink2">
+      {figures.map(([label, value]) => (
+        <div key={label} className="min-w-0 break-words">
+          {label}
+          {label === "昨收" && d.differentBasis && (
+            <InfoTip label="昨收口径说明" content="昨收与前一根日线收盘价不同，涨跌幅按行情昨收计算。" />
           )}
-          {finite(d.ma5) && finite(d.last5) && (
-            <>
-              短期均线{d.ma5.toFixed(2) === d.last5.toFixed(2) ? "持平" : d.ma5 > d.last5 ? "向上" : "向下"}，
-              <b>5</b> 日均线为 <NumberText n={d.ma5} />。
-            </>
-          )}
-        </p>
-        <More>
-          {finite(d.ma5) ? (
-            <>
-              已知均线
-              {([d.ma5, d.ma10, d.ma20] as const).map(
-                (v, i) =>
-                  finite(v) && (
-                    <span key={i}>
-                      {" "}
-                      <b>{[5, 10, 20][i]}</b> 日 <NumberText n={v} />{" "}
-                    </span>
-                  )
-              )}
-              。
-              {finite(d.ma20) &&
-                finite(d.ma10) &&
-                (d.ma5 > d.ma10 && d.ma10 > d.ma20
-                  ? "短均线依次高于长均线。"
-                  : d.ma5 < d.ma10 && d.ma10 < d.ma20
-                    ? "短均线依次低于长均线。"
-                    : "短中期均线交错。")}
-            </>
-          ) : (
-            <>
-              还需要 <b>{5 - d.count}</b> 根有效日线才能比较短期均价。
-            </>
-          )}
-        </More>
-      </section>
-      <section>
-        <h3>
-          <Activity aria-hidden="true" />
-          量价关系
-        </h3>
-        <p>
-          {finite(d.amount) ? (
-            <>
-              {d.closed ? "全天" : "快照累计"}成交 <NumberText n={d.amount} /> 亿
-              {finite(d.amountChange) && (
-                <>
-                  ，较前一日
-                  <AmountChange value={d.amountChange} />
-                </>
-              )}
-              。
-            </>
-          ) : (
-            <>缺少有效成交额，暂不判断放量或缩量。</>
-          )}
-          {d.closed ? "收于" : "报"} <NumberText n={d.day.c} /> 元
-          {finite(d.change) && <>，较昨收 {d.change === 0 ? "持平" : <NumberText signed n={d.change} />}</>}
-          。
-          {d.differentBasis && (
-            <button
-              className={styles.info}
-              type="button"
-              aria-label="昨收口径说明"
-              aria-expanded={basis}
-              title="昨收与前一根日线收盘价不同"
-              onClick={() => setBasis(!basis)}
-            >
-              <Info size={13} />
-            </button>
-          )}
-        </p>
-        {basis && d.differentBasis && (
-          <More>
-            行情昨收 <NumberText n={d.day.prev} /> 元，与前一根日线收盘价不同。涨跌幅按行情昨收计算。
-          </More>
-        )}
-        <More>
-          {!d.closed ? (
-            "这根日线尚未确认收盘，暂不与全天成交额比较。"
-          ) : finite(d.amountToMean) && finite(d.priorAmount) ? (
-            <>
-              此前 <b>5</b> 日平均成交 <NumberText n={d.priorAmount} /> 亿， 本日较均值
-              <AmountChange value={d.amountToMean} />。
-            </>
-          ) : (
-            "需要本日和此前五个交易日的有效成交额才能比较。"
-          )}
-          {finite(d.gap) && (
-            <>
-              开盘较昨收 <NumberText signed n={d.gap} />。
-            </>
-          )}
-        </More>
-      </section>
-      <section>
-        <h3>
-          <ScanLine aria-hidden="true" />
-          波动区间
-        </h3>
-        <p>
-          {finite(d.low) && d.low === d.high ? (
-            <>
-              近 <b>{d.count}</b> 日最高价和最低价相同，均为 <NumberText n={d.low} /> 元。
-            </>
-          ) : position != null ? (
-            <>
-              近 <b>{d.count}</b> 日股价在 <NumberText n={d.low} /> 至 <NumberText n={d.high} /> 元之间波动，
-              {price}位于区间{position > 66.67 ? "上部" : position < 33.33 ? "下部" : "中部"}。
-            </>
-          ) : (
-            "暂缺有效的价格区间。"
-          )}
-        </p>
-        {position != null && (
-          <More>
-            {price} <NumberText n={d.day.c} /> 元，距区间最高价 <NumberText n={d.high - d.day.c} /> 元，
-            距最低价 <NumberText n={d.day.c - d.low} /> 元。
-          </More>
-        )}
-      </section>
+          <span className="font-mono-num block text-xs text-ink1">{value}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -321,7 +179,7 @@ export function CopilotStart({
     <>
       <div className={styles.summary}>
         <header className={styles.reading} data-bias={bias}>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <PulseOrb busy={busy || props.disabled} extreme={extreme} />
             <div className="min-w-0 flex-1">
               <div className={styles.readingMeta}>
@@ -330,7 +188,7 @@ export function CopilotStart({
                 <span className="font-mono-num">{code}</span>
                 {date && <time className="font-mono-num ml-auto" dateTime={date}>{date.replaceAll("-", ".")}</time>}
               </div>
-              <h2>{reading?.headline ?? (busy ? "正在读取日线…" : "暂时没有可用的日线")}</h2>
+              {(reading || busy) && <h2>{reading?.headline ?? "正在读取日线…"}</h2>}
             </div>
           </div>
           {reading && <Telemetry data={reading} direction={direction} />}
@@ -340,7 +198,7 @@ export function CopilotStart({
         </header>
         {failed && reading && (
           <p role="status" className={styles.warning}>
-            更新未成功，以下沿用上次读取的日线。
+            更新失败，沿用上次日线
           </p>
         )}
         {reading ? (
@@ -350,18 +208,13 @@ export function CopilotStart({
                 查看日线结构拆解 <ChevronDown size={13} />
                 <span className="ml-auto text-ink2">{reading.source} · {reading.adjustment}</span>
               </summary>
-              <Notes data={reading} />
+              <DailyFigures data={reading} />
             </details>
           </>
         ) : (
-          !busy && (
-            <div className={styles.blank}>
-              <p>读取到这只股票的有效日线后，这里会显示均线走势、成交额变化和区间位置。</p>
-              <button type="button" onClick={() => reload.current()}>
-                重新读取
-              </button>
-            </div>
-          )
+          !busy && <EmptyState title="暂无有效日线数据" action={
+            <button className="desk-button" type="button" onClick={() => reload.current()}>重新读取</button>
+          } />
         )}
         <CopilotPrompts {...props} name={name || code} disabled={props.disabled || (busy && !reading)} reading={reading} />
         {reading && renderHistory?.(reading)}

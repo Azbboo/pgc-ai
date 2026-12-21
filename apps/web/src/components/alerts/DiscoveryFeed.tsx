@@ -86,7 +86,7 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
   return (
     <section aria-label="发现与核验" className="my-2 space-y-2 text-xs leading-5 text-ink2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <div className={css.segments}>
+        <div className={css.segments + " [--control-tone:80%]"}>
           {(Object.keys(options) as Tab[]).map((k) => (
             <button
               key={k}
@@ -144,14 +144,14 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
       {!entries.length && (
         <p>
           {tab === "archive"
-            ? "处理线索后，可以在这里核对当时依据。"
+            ? "暂无处理记录"
             : tab === "overnight"
               ? period.start
-                ? "暂无能对应到本地板块或标的的隔夜事件。"
-                : "最近收盘日期不足，暂不推断隔夜影响。"
+                ? "暂无相关隔夜事件"
+                : "收盘记录不足，暂不判断"
               : data.limit === 0
-                ? "主动发现已关闭，可在提醒偏好中重新开启。"
-                : (data.day ? data.day + " · " : "") + "暂无符合条件的新线索。可查看板块观察或核对隔夜事件。"}
+                ? "主动发现已关闭，可在提醒偏好开启"
+                : <>{data.day && <time className="font-mono-num">{data.day} · </time>}暂无新线索</>}
         </p>
       )}
       {entries.map((entry) => (
@@ -192,7 +192,7 @@ function DiscoveryEntry({
     ? "/theme?" + new URLSearchParams({ sector: stripSectorPrefix(item.sector), level: "CONCEPT", day: item.day })
     : null;
   return (
-    <article className="rounded-xl bg-subtle px-3 py-2">
+    <article className="rounded-card bg-subtle px-3 py-2">
       <button
         className="flex w-full items-center gap-2 text-left"
         aria-expanded={open}

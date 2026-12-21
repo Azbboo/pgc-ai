@@ -1,6 +1,8 @@
 "use client";
 
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { InfoTip } from "@/components/shared/InfoTip";
+
+import { ArrowRight } from "lucide-react";
 import { reviewMetric } from "@/lib/reviewMetric";
 import type { EmotionHeaderData, EmotionPulseMetrics } from "@/types/terminal";
 import { ReviewSimpleEmotionChart } from "./ReviewSimpleEmotionChart";
@@ -61,6 +63,11 @@ export function ReviewPulse({
       <div data-mood={h.stage_key} className={"panel-card " + css.digest}>
         <header className={css.heading}>
           <h2>{mood}</h2>
+          <InfoTip label="情绪统计口径" content={[
+            h.one_liner !== h.tomorrow_expectation && h.one_liner,
+            p.coverage_note,
+            "仓位为历史情景参考，未考虑个人持仓。",
+          ].filter(Boolean).join("\n")} />
           {h.temperature != null && (
             <strong className="font-mono-num" title="市场情绪温度">
               {reviewMetric(h.temperature, 0, "°")}
@@ -103,34 +110,19 @@ export function ReviewPulse({
           </div>
         </dl>
         {!!h.tomorrow_expectation && (
-          <p className={css.clue} title={h.tomorrow_expectation}>
+          <p className={css.clue}>
             <ArrowRight size={14} />
-            <strong>次日观察</strong><span className="truncate">{h.tomorrow_expectation}</span>
+            <strong>次日观察</strong><span className="min-w-0 break-words">{h.tomorrow_expectation}</span>
           </p>
         )}
-        <details className={css.detail}>
-          <summary>
-            <span>
-              上涨占比 <b className="font-mono-num">{reviewMetric(p.red_ratio_pct, 0, "%")}</b>
-            </span>
-            <span>
-              情景仓位参考{" "}
-              <b className="font-mono-num">
-                {h.position_cap_pct == null ? "样本不足" : "≤ " + reviewMetric(h.position_cap_pct, 0, "%")}
-              </b>
-            </span>
-            <span>
-              统计说明 <ChevronDown size={12} />
-            </span>
-          </summary>
-          <p>{h.one_liner}</p>
-          {h.tomorrow_expectation && <p>次日观察　{h.tomorrow_expectation}</p>}
-          <p>{p.coverage_note}</p>
-          <p>
-            炸板率 {reviewMetric(p.break_rate_pct, 0, "%")}　昨日涨停样本{" "}
-            {reviewMetric(p.yes_sample_count, 0, " 家")}。仓位为历史情景参考，未考虑个人持仓。
-          </p>
-        </details>
+        <div className={css.detail}>
+          <span>上涨占比 <b className="font-mono-num">{reviewMetric(p.red_ratio_pct, 0, "%")}</b></span>
+          <span>炸板率 <b className="font-mono-num">{reviewMetric(p.break_rate_pct, 0, "%")}</b></span>
+          <span>昨日涨停样本 <b className="font-mono-num">{reviewMetric(p.yes_sample_count, 0, " 家")}</b></span>
+          <span>情景仓位参考 <b className="font-mono-num">
+            {h.position_cap_pct == null ? "样本不足" : "≤ " + reviewMetric(h.position_cap_pct, 0, "%")}
+          </b></span>
+        </div>
       </div>
       <ReviewSimpleEmotionChart cycle15d={h.cycle_15d ?? []} selectedIso={day} onSelectDate={select} />
     </section>

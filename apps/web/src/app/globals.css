@@ -50,6 +50,7 @@ time {
 }
 
 .panel-card {
+  border-radius: var(--card-radius);
   border: 1px solid var(--line);
   transition: border-color 160ms ease, box-shadow 200ms ease, background 200ms ease;
 }
@@ -347,6 +348,7 @@ time {
 }
 
 .desk-button {
+  border-radius: var(--subtle-radius);
   display: inline-flex;
   align-items: center;
   justify-content: center;

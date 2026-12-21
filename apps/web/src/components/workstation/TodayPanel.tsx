@@ -25,6 +25,7 @@ import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { useNotebook } from "@/hooks/useNotebook";
 import { request } from "@/lib/httpClient";
 import { useOverviewSectors } from "./useOverviewSectors";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { pulseValue, shortRegime } from "@/lib/marketPulse";
 import { expectedClose } from "@/lib/domesticSession";
@@ -178,15 +179,11 @@ function PersonalBrief({ priority, morning }: { priority: boolean; morning: bool
               }
             }}
           >
-            部分记录暂时无法读取，点击重试
+            部分记录读取失败，重试
           </button>
         )}
         {!entries.length && !agenda && !journal.isError && !book.isError && (
-          <p>
-            {pending || book.isPending
-              ? "正在核对个人记录…"
-              : "还没有个人待办。可从主动发现或板块观察中挑选线索。"}
-          </p>
+          <EmptyState title={pending || book.isPending ? "正在核对个人记录…" : "暂无个人待办"} />
         )}
         {entries.slice(0, all ? undefined : 3).map((e) => {
           const Icon =
@@ -308,7 +305,7 @@ export function TodayPanel() {
       <DayNumbers days={days.slice(Math.max(0, index - 19), index + 1)} />
       {history ? (
         <p role="status">
-          仅回看 <time>{asOf}</time> 的市场记录。点击板块查看当日成分。
+          回看 <time>{asOf}</time> 市场记录
         </p>
       ) : hidden ? (
         <p>隐私模式已隐藏个人记录</p>
@@ -369,15 +366,13 @@ export function TodayPanel() {
         );
       })}
       {!rows.length && (
-        <p role="status">
-          {query.isFetching ? (
-            "正在核对板块…"
-          ) : (
-            <button className={styles.retry} onClick={() => void query.refetch()}>
-              该日板块资料暂缺，重试 <RefreshCw size={13} />
-            </button>
-          )}
-        </p>
+        <div role="status">
+          <EmptyState title={query.isFetching ? "正在核对板块…" : "当日暂无板块资料"} action={
+            query.isFetching ? undefined : (
+              <button className={styles.retry} onClick={() => void query.refetch()}>重试 <RefreshCw size={13} /></button>
+            )
+          } />
+        </div>
       )}
     </section>
   );

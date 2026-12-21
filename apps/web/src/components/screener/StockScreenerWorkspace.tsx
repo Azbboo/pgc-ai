@@ -1,5 +1,7 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
+
 import { FetchingBar } from "@/components/shared/FetchingBar";
 import { useSheetField } from "@/hooks/useSheetField";
 
@@ -297,10 +299,10 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
               )}
 
               {historical && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail/60 px-2.5 py-1.5 text-[11px] text-ink2">
-                  <span>
-                    {showTimeline ? "盘中记录回看 · 次日表现仅供复盘" :
-                      (arena?.basis === "archived" ? "当日收盘留档" : "按内置规则重算 · 缺少当时留档") + " · 只使用截至当日的行情"}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail/60 px-3 py-1.5 text-[11px] text-ink2">
+                  <span className="inline-flex items-center">
+                    {showTimeline ? "盘中回看" : arena?.basis === "archived" ? "当日收盘留档" : "缺少留档 · 规则重算"}
+                    <InfoTip label="回看口径" content={showTimeline ? "次日表现仅供复盘。" : "仅使用截至当日的行情。"} />
                   </span>
                   <Link
                     className="text-optic"
@@ -358,7 +360,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
 
               {!showTimeline && arenaError && arena && (
                 <span role="status" className="px-3 py-1 text-xs text-gold">
-                  更新失败，暂时保留上次结果。可点击刷新重试。
+                  更新失败，沿用上次结果
                 </span>
               )}
               <div ref={resultsRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2 pt-1">
@@ -371,7 +373,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                     onOpenMobileNav={() => setMobileNavOpen(true)}
                   />
                 ) : arenaError && !arena ? (
-                  <div className="mx-auto max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+                  <div className="mx-auto max-w-md rounded-subtle border border-statusDanger/35 bg-statusDanger/10 p-4 text-center text-xs text-statusDanger">
                     <div className="font-mono-num tabular-nums font-semibold">{arenaError}</div>
                     {!day && origin && (
                       <button type="button" className="desk-button text-optic" onClick={() => changeDate(origin)}>
@@ -381,7 +383,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                     <button
                       type="button"
                       onClick={fetchArena}
-                      className="mt-3 rounded-md border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                      className="mt-3 rounded-subtle border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                     >
                       重新加载
                     </button>

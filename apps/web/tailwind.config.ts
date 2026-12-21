@@ -4,6 +4,8 @@ const config: Config = {
   content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
+      borderRadius: { card: "var(--card-radius)", subtle: "var(--subtle-radius)" },
+      spacing: { desk: "var(--desk-gap)" },
       colors: {
         app: "rgb(var(--bg-app-rgb) / <alpha-value>)",
         rail: "rgb(var(--bg-rail-rgb) / <alpha-value>)",

@@ -27,7 +27,7 @@ type Props = {
 };
 
 const stepButton =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink2 transition-colors hover:bg-panel hover:text-ink1 disabled:cursor-not-allowed disabled:opacity-35";
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-subtle text-ink2 transition-colors hover:bg-panel hover:text-ink1 disabled:cursor-not-allowed disabled:opacity-35";
 const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
 
 function useCalendarPlacement(right: boolean) {
@@ -123,7 +123,7 @@ export function SessionPicker(props: Props) {
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <div
         aria-label={variant ? "历史竞价日期回放" : "交易日期"}
-        className="pgc-session-picker inline-flex h-8 max-w-full items-center rounded-lg bg-subtle text-xs"
+        className="pgc-session-picker inline-flex h-8 max-w-full items-center rounded-subtle bg-subtle text-xs"
       >
         <button
           type="button"
@@ -139,7 +139,7 @@ export function SessionPicker(props: Props) {
           type="button"
           title={props.triggerTitle}
           aria-label={props.triggerLabel}
-          className="flex h-full min-w-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-ink1 transition-colors hover:bg-panel data-[state=open]:bg-panel max-sm:px-1"
+          className="flex h-full min-w-0 items-center gap-1.5 whitespace-nowrap rounded-subtle px-2 text-ink1 transition-colors hover:bg-panel data-[state=open]:bg-panel max-sm:px-1"
         >
           <CalendarDays className="shrink-0 text-optic" size={14} />
           <span className="font-mono-num font-semibold">{value}</span>
@@ -164,7 +164,7 @@ export function SessionPicker(props: Props) {
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/30" />
         <Dialog.Content
           ref={bind}
-          className="desk-scroll fixed z-[121] max-h-[calc(100dvh-16px)] w-[min(362px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-2xl bg-panel p-3 text-xs text-ink1 shadow-2xl"
+          className="desk-scroll fixed z-[121] max-h-[calc(100dvh-16px)] w-[min(362px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-card bg-panel p-3 text-xs text-ink1 shadow-2xl"
           onOpenAutoFocus={(e) => {
             if (button.current) {
               e.preventDefault();
@@ -185,7 +185,7 @@ export function SessionPicker(props: Props) {
                   key={sc.label}
                   aria-pressed={sc.active}
                   onClick={() => select(sc.date)}
-                  className="min-h-7 rounded-lg bg-subtle px-2 text-[11px] text-ink2 hover:text-optic aria-pressed:bg-optic/15 aria-pressed:text-optic max-sm:min-h-8"
+                  className="min-h-7 rounded-subtle bg-subtle px-2 text-[11px] text-ink2 hover:text-optic aria-pressed:bg-optic/15 aria-pressed:text-optic max-sm:min-h-8"
                 >
                   {sc.label}
                 </button>
@@ -265,7 +265,7 @@ export function SessionPicker(props: Props) {
                       onKeyDown={(event) => keyboard(event, day)}
                       onClick={() => select(day)}
                       className={
-                        "relative flex h-11 min-w-0 flex-col items-center justify-center rounded-lg transition-colors focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-optic " +
+                        "relative flex h-11 min-w-0 flex-col items-center justify-center rounded-subtle transition-colors focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-optic " +
                         (selected
                           ? "bg-optic text-[var(--control-ink)]"
                           : cell.empty
@@ -287,7 +287,7 @@ export function SessionPicker(props: Props) {
                         <span
                           className={
                             "mt-1 max-w-full leading-none " +
-                            (variant ? "text-[10px] " : "font-mono-num text-[9px] ") +
+                            (variant ? "text-[10px] " : "font-mono-num text-[11px] ") +
                             (selected ? "font-semibold" : (cell.tone ?? "text-ink2"))
                           }
                         >

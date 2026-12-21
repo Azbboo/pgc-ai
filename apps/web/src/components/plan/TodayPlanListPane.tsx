@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { PanelHeader } from "@/components/shared/PanelHeader";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { TodayPlanRow } from "./TodayPlanRow";
 import { filters, orders, type Filter, type Item, type Order, type Save } from "./model";
@@ -15,11 +17,9 @@ export function TodayPlanListPane({ rows, selected, select, filter, setFilter, o
   }, [selected, order, filter]);
   return (
     <aside className={css.listPane} aria-label="预案列表">
-      <div className={css.listTitle}>
-        <strong>今日清单 <span className="font-mono-num">{rows.length}</span></strong>
-        <small className="hidden lg:block">↑ ↓ 切股</small>
+      <PanelHeader title="今日清单" count={rows.length} actions={
         <PrecisionSelect<Order> aria-label="预案排序" options={orders} value={order} onChange={setOrder}/>
-      </div>
+      } />
       <div role="group" aria-label="预案筛选" className={css.filters}>
         {filters.map(([id, label]) => <button key={id} aria-pressed={filter === id}
           onClick={() => setFilter(id)}>{label}</button>)}
@@ -39,7 +39,8 @@ export function TodayPlanListPane({ rows, selected, select, filter, setFilter, o
         {rows.map((row) => <TodayPlanRow key={row.symbol} row={row} selected={row.symbol === selected}
           select={select} save={save} busy={busy} />)}
         {!rows.length && <li className={css.empty}>
-          {filter === "all" ? "还没有预案。搜索股票，或从 09:25 竞价导入。" : "暂无符合条件的股票"}
+          <EmptyState title={filter === "all" ? "暂无今日预案" : "暂无符合条件的股票"}
+            action={filter !== "all" ? <button onClick={() => setFilter("all")}>查看全部</button> : undefined} />
         </li>}
       </ul>
     </aside>

@@ -1,5 +1,7 @@
 "use client";
 
+import { InfoTip } from "@/components/shared/InfoTip";
+
 import { useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { SlotPlan, openSandbox } from "./SlotPlan";
@@ -125,7 +127,7 @@ function MemberPlans() {
         />
       ))}
       {active.length < 5 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-subtle/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card bg-subtle/50 p-4">
           <div className="min-w-0">
             <span className="flex items-center gap-2 font-semibold text-ink1">
               <span className="flex gap-1" aria-hidden>
@@ -166,34 +168,33 @@ function MemberPlans() {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-sm" />
-          <Dialog.Content className="desk-scroll fixed left-1/2 top-1/2 z-[121] max-h-[92dvh] w-[94vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-panel p-4 shadow-2xl outline-none">
+          <Dialog.Content className="desk-scroll fixed left-1/2 top-1/2 z-[121] max-h-[92dvh] w-[94vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card bg-panel p-4 shadow-2xl outline-none">
             <div className="flex items-center justify-between gap-2">
               <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">
                 <ShieldAlert className="h-4 w-4 text-optic" />
                 记录行为复盘
               </Dialog.Title>
+              <InfoTip label="行为复盘说明" content="仅比较交易行为，保留原盯盘计划。实际持仓需在「我的交易」单独记账。" />
               <Dialog.Close
                 disabled={saving}
                 aria-label="关闭复盘"
-                className="rounded p-2 text-ink2 hover:text-ink1"
+                className="ml-auto rounded-subtle p-2 text-ink2 hover:text-ink1"
               >
                 <X className="h-4 w-4" />
               </Dialog.Close>
             </div>
-            <Dialog.Description className="mt-3 text-xs leading-5 text-ink2">
-              仅用于比较交易行为，保留原盯盘计划。真实持仓请在「我的交易」单独记账。
-            </Dialog.Description>
+            <Dialog.Description className="sr-only">行为复盘保留原计划，不计入实际持仓。</Dialog.Description>
             {settleSlot && (
               <div className="mt-3 space-y-3 text-xs">
-                <div className="subtle-card p-2.5">
+                <div className="subtle-card p-3">
                   <span className="font-bold text-ink1">{settleSlot.name}</span>{" "}
                   <span className="font-mono-num text-ink2">{settleSlot.symbol.split(".")[0]}</span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setSettleMode("A_CORE_PULLBACK")}
-                    className={`rounded-md border py-2 text-xs font-semibold ${
+                    className={`rounded-subtle border py-2 text-xs font-semibold ${
                       settleMode === "A_CORE_PULLBACK"
                         ? "border-up/60 bg-up/15 text-up"
                         : "border-hairline bg-subtle text-ink2"
@@ -204,7 +205,7 @@ function MemberPlans() {
                   <button
                     type="button"
                     onClick={() => setSettleMode("B_CHASE_LAGGARD")}
-                    className={`rounded-md border py-2 text-xs font-semibold ${
+                    className={`rounded-subtle border py-2 text-xs font-semibold ${
                       settleMode === "B_CHASE_LAGGARD"
                         ? "border-down/60 bg-down/15 text-down"
                         : "border-hairline bg-subtle text-ink2"
@@ -221,7 +222,7 @@ function MemberPlans() {
                     onChange={(e) => setEntryPx(e.target.value)}
                     aria-label="买入价"
                     placeholder="买入价"
-                    className="font-mono-num min-h-10 min-w-0 rounded-lg bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+                    className="font-mono-num min-h-10 min-w-0 rounded-subtle bg-subtle px-3 py-1.5 text-xs text-ink1"
                   />
                   <input
                     type="number"
@@ -230,7 +231,7 @@ function MemberPlans() {
                     onChange={(e) => setExitPx(e.target.value)}
                     aria-label="卖出价"
                     placeholder="卖出价"
-                    className="font-mono-num min-h-10 min-w-0 rounded-lg bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+                    className="font-mono-num min-h-10 min-w-0 rounded-subtle bg-subtle px-3 py-1.5 text-xs text-ink1"
                   />
                 </div>
                 <input
@@ -238,13 +239,13 @@ function MemberPlans() {
                   onChange={(e) => setSettleNote(e.target.value)}
                   aria-label="操作备注"
                   placeholder="操作备注"
-                  className="w-full rounded border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+                  className="w-full rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink1"
                 />
                 <button
                   type="button"
                   onClick={submitConvert}
                   disabled={saving}
-                  className="w-full rounded-[5px] bg-optic py-2 text-xs font-semibold text-[var(--control-ink)]"
+                  className="w-full rounded-subtle bg-optic py-2 text-xs font-semibold text-[var(--control-ink)]"
                 >
                   {saving ? "保存中…" : "保存复盘并更新对比曲线"}
                 </button>

@@ -16,9 +16,6 @@ export function IndustrySample({
 }) {
   return (
     <div className="divide-y divide-hairline">
-      <p className="mb-3 text-[11px] leading-5 text-ink2">
-        当日题材记录不足，按现行行业分类回看。仅统计有 5 家以上有效行情的行业，按等权涨幅排序。
-      </p>
       {rows.map((row) => {
         const queue = {
           title: row.name + " · " + day,

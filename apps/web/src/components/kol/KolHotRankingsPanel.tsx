@@ -185,7 +185,7 @@ export function KolHotRankingsPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-num text-[10.5px] text-ink2">
+          <span className="font-mono-num text-[11px] text-ink2">
             真实点评 {payload?.total_reviews ?? 0} 条 · 方向 {payload?.total_directions ?? 0} · 个股{" "}
             {payload?.total_stocks ?? 0}
           </span>
@@ -216,7 +216,7 @@ export function KolHotRankingsPanel({
               <TrendingUp className="h-4 w-4 text-optic" />
               {selectedDirection ? `${selectedDirection} · 热议个股榜` : "热议个股共识榜"}
             </div>
-            <span className="font-mono-num text-[10.5px] text-ink2">
+            <span className="font-mono-num text-[11px] text-ink2">
               共 {filteredStocks.length} 只上榜标的
             </span>
           </div>
@@ -238,7 +238,7 @@ export function KolHotRankingsPanel({
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono-num inline-flex h-5 w-5 items-center justify-center rounded bg-panel text-[10.5px] font-bold text-ink1">
+                          <span className="font-mono-num inline-flex h-5 w-5 items-center justify-center rounded bg-panel text-[11px] font-bold text-ink1">
                             {st.rank}
                           </span>
                           <button
@@ -250,7 +250,7 @@ export function KolHotRankingsPanel({
                           >
                             {st.stock_name}
                           </button>
-                          <span className="font-mono-num text-[10.5px] text-ink2">{st.symbol}</span>
+                          <span className="font-mono-num text-[11px] text-ink2">{st.symbol}</span>
                           {st.latest_close > 0 && (
                             <span className="font-mono-num text-[11px] text-ink1">
                               {fmtPrice(st.latest_close)}{" "}
@@ -260,7 +260,7 @@ export function KolHotRankingsPanel({
                             </span>
                           )}
                           {st.consec_boards >= 2 && (
-                            <span className="font-mono-num rounded border border-up/50 bg-up/15 px-1 py-0.5 text-[9.5px] font-bold text-up">
+                            <span className="font-mono-num rounded border border-up/50 bg-up/15 px-1 py-0.5 text-[11px] font-bold text-up">
                               {st.consec_boards}板
                             </span>
                           )}
@@ -269,7 +269,7 @@ export function KolHotRankingsPanel({
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-ink2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink2">
                           <span className="font-mono-num font-semibold text-gold">
                             热度 {fmtPrice(st.consensus_score, 1)}
                           </span>
@@ -280,7 +280,7 @@ export function KolHotRankingsPanel({
                           {st.risk_flags.map((rf) => (
                             <span
                               key={rf}
-                              className="inline-flex items-center gap-0.5 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-purpleWarn"
+                              className="inline-flex items-center gap-0.5 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-1.5 py-0.5 text-[11px] font-semibold text-purpleWarn"
                             >
                               <AlertTriangle className="h-2.5 w-2.5" />
                               {rf}
@@ -294,7 +294,7 @@ export function KolHotRankingsPanel({
                           type="button"
                           data-preview-symbol={st.symbol}
                           onClick={() => inspectStock(st.symbol, stocksQueue)}
-                          className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/12 px-2 py-1 font-semibold text-optic hover:bg-optic/20"
+                          className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2 py-1 font-semibold text-optic hover:bg-optic/20"
                           title="查看K线与个股详情（支持一键切全屏看盘）"
                         >
                           <CandlestickChart className="h-3 w-3" />
@@ -371,7 +371,7 @@ export function KolHotRankingsPanel({
                             >
                               <span className="font-mono-num font-bold">{a.tier}</span>
                               <span>{a.author_name}</span>
-                              <span className={`rounded px-1 text-[9px] ${sm.cls}`}>{sm.label}</span>
+                              <span className={`rounded px-1 text-[11px] ${sm.cls}`}>{sm.label}</span>
                               {a.reliability_tag === "反向明灯" && (
                                 <span className="text-purpleWarn">·明灯</span>
                               )}
@@ -395,13 +395,13 @@ export function KolHotRankingsPanel({
                             >
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <div className="flex items-center gap-1.5">
-                                  <span className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${sm.cls}`}>
+                                  <span className={`rounded border px-1 py-0.5 text-[11px] font-bold ${sm.cls}`}>
                                     {sm.label}
                                   </span>
                                   <span className="font-semibold text-ink1">
                                     {rv.author_tier} · {rv.author_name}
                                   </span>
-                                  <span className="rounded bg-subtle px-1 py-0.5 text-[9.5px] text-ink2">
+                                  <span className="rounded bg-subtle px-1 py-0.5 text-[11px] text-ink2">
                                     {rv.source_platform}
                                   </span>
                                 </div>

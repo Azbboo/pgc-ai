@@ -53,7 +53,7 @@ describe("盘后当日成交与计划执行", () => {
     seed([fill(1, { at: "2026-12-10T10:00" })]);
     const html = render();
     expect(html).toContain("暂无已记录实盘成交");
-    expect(html).toContain("速记补录");
+    expect(html.match(/速记补录/g)).toHaveLength(1);
     expect(html).toContain("/trade?tab=fills");
     expect(html).not.toContain("测试股票");
     seed([fill(1)], "paper");
@@ -92,7 +92,7 @@ describe("盘后当日成交与计划执行", () => {
     seed([fill(1)]);
     performLocalLogout();
     const html = render();
-    expect(html).toContain("登录后可在盘后总览直接核对当日成交与计划执行偏离");
+    expect(html).toContain("登录后核对当日成交");
     expect(html).toContain(">登录</button>");
     expect(html).not.toMatch(/测试股票|速记补录|当日实盘执行速览/);
     expect(client.getQueryCache().getAll()).toHaveLength(1);

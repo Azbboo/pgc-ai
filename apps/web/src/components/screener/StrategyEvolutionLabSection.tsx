@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
+
 import { useMemo, useState } from "react";
 import {
   ArchiveX,
@@ -74,23 +76,23 @@ export function StrategyEvolutionLabSection({
     <div className="space-y-3">
       {/* Section 1: Pending Proposals */}
       <section className="panel-card p-3">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-3.5 w-3.5 text-gold" />
             <span className="text-xs font-bold text-ink1">
               {isAdmin ? "待审提案与历史对照" : "近期进化提案与动态"}
             </span>
             {pendingProposals.length > 0 && (
-              <span className="font-mono-num tabular-nums rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
+              <span className="font-mono-num tabular-nums rounded-subtle bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
                 {pendingProposals.length} 项待审
               </span>
             )}
           </div>
-          {focusedStrategy !== "ALL" && allPending.length > pendingProposals.length && (
+          {focusedStrategy !== "ALL" && pendingProposals.length > 0 && allPending.length > pendingProposals.length && (
             <button
               type="button"
               onClick={onClearFocus}
-              className="text-[10.5px] font-medium text-optic hover:underline"
+              className="text-[11px] font-medium text-optic hover:underline"
             >
               查看全部策略提案（共 {allPending.length} 项）
             </button>
@@ -98,15 +100,15 @@ export function StrategyEvolutionLabSection({
         </div>
 
         {pendingProposals.length === 0 ? (
-          <div className="rounded-md border border-dashed border-hairline bg-subtle/25 py-6 text-center text-[11px] text-ink2">
-            {focusedStrategy !== "ALL"
-              ? "当前选中策略暂无待审提案，可点击左栏「全部策略总览」查看其他策略动态。"
-              : isAdmin
-                ? "暂无待审建议。完成策略验证后，新提案会出现在这里。"
-                : "暂无待审的参数调整提案。"}
-          </div>
+          <EmptyState title={focusedStrategy !== "ALL" ? "当前策略暂无待审提案" : "暂无待审提案"}
+            action={focusedStrategy !== "ALL" ? (
+              <button className="desk-button" type="button" onClick={onClearFocus}>
+                查看全部策略提案（共 {allPending.length} 项）
+              </button>
+            ) : undefined}
+          />
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {pendingProposals.map((prop) => (
               <EvolutionProposalCard
                 key={prop.proposal_id}
@@ -122,30 +124,25 @@ export function StrategyEvolutionLabSection({
 
       {/* Section 2: Scoped Vertical Version Timeline */}
       <section className="panel-card p-3">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <GitBranch className="h-3.5 w-3.5 text-optic" />
             <span className="text-xs font-bold text-ink1">策略版本演进时间线</span>
-            <span className="font-mono-num tabular-nums rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+            <span className="font-mono-num tabular-nums rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
               {versionGroups.length} 套策略 · {versionGroups.reduce((s, g) => s + g.versions.length, 0)}{" "}
               个版本
             </span>
           </div>
-          {focusedStrategy === "ALL" && versionGroups.length > 0 && (
-            <span className="text-[10px] text-ink2">点击策略行展开版本演进链</span>
-          )}
         </div>
 
         {versionGroups.length === 0 ? (
-          <div className="rounded-md border border-dashed border-hairline py-6 text-center text-[11px] text-ink2">
-            暂无已记录的策略版本。
-          </div>
+          <EmptyState title="暂无策略版本" />
         ) : (
           <div className="space-y-1.5">
             {versionGroups.map((grp, grpIdx) => {
               const isOpen = expandedGroups[grp.strategy_id] ?? (focusedStrategy !== "ALL" || grpIdx === 0);
               return (
-                <div key={grp.strategy_id} className="overflow-hidden rounded-[var(--subtle-radius)] bg-subtle/60">
+                <div key={grp.strategy_id} className="overflow-hidden rounded-subtle bg-subtle/60">
                   <button
                     type="button"
                     aria-expanded={isOpen}
@@ -158,12 +155,12 @@ export function StrategyEvolutionLabSection({
                       ) : (
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink2" />
                       )}
-                      <span className="truncate text-[11.5px] font-bold text-ink1">{grp.strategy_name}</span>
-                      <span className="font-mono-num tabular-nums rounded bg-up/15 px-1.5 py-0.5 text-[9.5px] font-bold text-up">
+                      <span className="truncate text-xs font-bold text-ink1">{grp.strategy_name}</span>
+                      <span className="font-mono-num tabular-nums rounded-subtle bg-up/15 px-1.5 py-0.5 text-[11px] font-bold text-up">
                         当前 {grp.activeVersionTag}
                       </span>
                       {grp.shadowCount > 0 && (
-                        <span className="rounded bg-purpleWarn/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-purpleWarn">
+                        <span className="rounded-subtle bg-purpleWarn/15 px-1.5 py-0.5 text-[11px] font-semibold text-purpleWarn">
                           {grp.shadowCount} 影子跟测
                         </span>
                       )}
@@ -196,16 +193,16 @@ export function StrategyEvolutionLabSection({
                           return (
                             <li
                               key={v.version_id}
-                              className="relative flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline/70 bg-rail/60 px-2.5 py-2 text-[10.5px]"
+                              className="relative flex flex-wrap items-center justify-between gap-2 rounded-subtle border border-hairline/70 bg-rail/60 px-3 py-2 text-[11px]"
                             >
                               <span
                                 className={`absolute -left-[21px] top-3.5 h-2.5 w-2.5 rounded-full border-2 ${dotCls}`}
                               />
                               <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-mono-num tabular-nums font-bold text-optic">{v.version_tag}</span>
                                   <span
-                                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                    className={`rounded-subtle px-1.5 py-0.5 text-[11px] font-bold ${
                                       v.status === "ACTIVE"
                                         ? "bg-up/15 text-up"
                                         : v.status === "SHADOW"
@@ -229,18 +226,18 @@ export function StrategyEvolutionLabSection({
                                     </span>
                                   )}
                                 </div>
-                                <div className="mt-0.5 text-[10.5px] text-ink2">
+                                <div className="mt-0.5 text-[11px] text-ink2">
                                   {v.change_note || "基线默认规则版本"}
                                 </div>
                                 {shadowFwd && (
-                                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  <div className="mt-1 flex flex-wrap items-center gap-2">
                                     <span
-                                      className={`rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${shadowTone}`}
+                                      className={`rounded-subtle border px-1.5 py-0.5 text-[11px] font-semibold ${shadowTone}`}
                                     >
                                       {shadowFwd.verdict_label}
                                     </span>
                                     {shadowFwd.forward_picks > 0 && (
-                                      <span className="font-mono-num tabular-nums text-[9.5px] text-ink2">
+                                      <span className="font-mono-num tabular-nums text-[11px] text-ink2">
                                         可比日上涨占比 {Number(shadowFwd.shadow_win_rate ?? 0).toFixed(1)}% ·
                                         平均涨跌 {fmtPct(Number(shadowFwd.shadow_avg_close_pct ?? 0))} · 超额{" "}
                                         {Number(shadowFwd.excess_avg_close_pct ?? 0) >= 0 ? "+" : ""}
@@ -252,13 +249,13 @@ export function StrategyEvolutionLabSection({
                               </div>
 
                               {isAdmin && v.status === "SHADOW" && (
-                                <div className="flex shrink-0 items-center gap-1.5">
+                                <div className="flex shrink-0 items-center gap-2">
                                   <button
                                     type="button"
                                     disabled={actingId === v.version_id}
                                     title={shadowFwd?.verdict_label}
                                     onClick={() => onRollback(v.version_id)}
-                                    className="flex items-center gap-1 rounded bg-up px-2 py-1 text-[10px] font-bold text-white hover:opacity-90 disabled:opacity-40"
+                                    className="flex items-center gap-1 rounded-subtle bg-up px-2 py-1 text-[10px] font-bold text-white hover:opacity-90 disabled:opacity-40"
                                   >
                                     <CheckCircle2 className="h-3 w-3" />
                                     {shadowFwd?.verdict === "READY_TO_PROMOTE" ? "转正启用" : "核对转正条件"}
@@ -267,7 +264,7 @@ export function StrategyEvolutionLabSection({
                                     type="button"
                                     disabled={actingId === v.version_id}
                                     onClick={() => onRetireShadow(v.version_id)}
-                                    className="flex items-center gap-1 rounded border border-down/50 bg-down/10 px-2 py-1 text-[10px] font-semibold text-down hover:bg-down hover:text-white disabled:opacity-40"
+                                    className="flex items-center gap-1 rounded-subtle border border-down/50 bg-down/10 px-2 py-1 text-[10px] font-semibold text-down hover:bg-down hover:text-white disabled:opacity-40"
                                   >
                                     <ArchiveX className="h-3 w-3" />
                                     淘汰归档
@@ -282,7 +279,7 @@ export function StrategyEvolutionLabSection({
                                     type="button"
                                     disabled={actingId === v.version_id}
                                     onClick={() => onRollback(v.version_id)}
-                                    className="flex shrink-0 items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-40"
+                                    className="flex shrink-0 items-center gap-1 rounded-subtle border border-optic/50 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-40"
                                   >
                                     <RotateCcw className="h-3 w-3" />
                                     回滚启用
@@ -309,7 +306,7 @@ export function StrategyEvolutionLabSection({
             onClick={() => setShowResolved((v) => !v)}
             className="flex w-full items-center justify-between text-[11px] text-ink2 hover:text-ink1"
           >
-            <span className="flex items-center gap-1.5 font-semibold">
+            <span className="flex items-center gap-2 font-semibold">
               <History className="h-3.5 w-3.5 text-ink2" />
               已处理进化记录（{resolvedProposals.length}）
             </span>
@@ -321,11 +318,11 @@ export function StrategyEvolutionLabSection({
           </button>
 
           {showResolved && (
-            <div className="mt-2 flex flex-wrap gap-1.5 border-t border-hairline pt-2 text-[10px] text-ink2">
+            <div className="mt-2 flex flex-wrap gap-2 border-t border-hairline pt-2 text-[10px] text-ink2">
               {resolvedProposals.slice(0, 12).map((rp) => (
                 <span
                   key={rp.proposal_id}
-                  className="rounded border border-hairline bg-subtle/60 px-2 py-0.5"
+                  className="rounded-subtle border border-hairline bg-subtle/60 px-2 py-0.5"
                 >
                   {rp.strategy_name} <span className="font-mono-num tabular-nums">{rp.proposed_version_tag}</span> ·{" "}
                   <b

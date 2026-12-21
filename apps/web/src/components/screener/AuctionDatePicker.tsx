@@ -28,7 +28,7 @@ export interface AuctionDatePickerProps {
 
 function Preview({ day, item }: { day: string; item?: AuctionDateItem }) {
   return (
-    <div className="mt-2 grid min-h-[66px] gap-1 rounded-[var(--subtle-radius)] bg-subtle p-2.5 text-[11px]">
+    <div className="mt-2 grid min-h-[66px] gap-1 rounded-subtle bg-subtle p-3 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-mono-num tabular-nums font-semibold text-ink1">{day}</span>
         <span className="text-ink2">{weekday(day)}</span>
@@ -95,7 +95,7 @@ export function AuctionDatePicker({
           {item?.emotion_label && (
             <span
               className={
-                "hidden rounded px-1.5 py-1 text-[10px] font-semibold leading-none sm:inline " +
+                "hidden rounded-subtle px-1.5 py-1 text-[10px] font-semibold leading-none sm:inline " +
                 emotionBadgeTone(item.emotion_label).pill
               }
             >
@@ -103,7 +103,7 @@ export function AuctionDatePicker({
             </span>
           )}
           {selectedDate && (
-            <span className="inline-flex items-center gap-0.5 rounded bg-purpleWarn/15 px-1.5 py-1 text-[10px] font-semibold leading-none text-purpleWarn">
+            <span className="inline-flex items-center gap-0.5 rounded-subtle bg-purpleWarn/15 px-1.5 py-1 text-[10px] font-semibold leading-none text-purpleWarn">
               <History size={10} />
               回放
             </span>

@@ -178,7 +178,7 @@ export function catalystStrengthMeta(strength: string): { label: string; cls: st
   if (norm === "A" || norm === "MEDIUM" || norm === "MID" || norm === "中") {
     return { label: "重点关注", cls: "border-gold/45 bg-gold/15 text-gold" };
   }
-  return { label: "常规跟踪", cls: "border-optic/40 bg-optic/12 text-optic" };
+  return { label: "常规跟踪", cls: "border-optic/40 bg-optic/10 text-optic" };
 }
 
 /** Clean formatted renderer for War Room replies — turns ### headings, - bullets & **bold** into crisp UI (zero raw Markdown markers). */
@@ -215,7 +215,7 @@ export function FormattedWarRoomText({
           return (
             <div
               key={i}
-              className="flex items-center gap-1.5 pt-1 text-[12.5px] font-bold text-ink1"
+              className="flex items-center gap-1.5 pt-1 text-[13px] font-bold text-ink1"
             >
               <span className="h-3 w-1 shrink-0 rounded-full bg-optic" />
               <span>{renderInline(title)}</span>

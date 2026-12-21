@@ -19,8 +19,8 @@ import { AdminLlmRoutingPanel, OrderButtons } from "./AdminLlmRoutingPanel";
 
 const conflictMessage = "另一窗口已更新模型配置，当前草稿基于旧版本，请先加载最新配置后再核对保存";
 type Pending = { row: Profile; base: Draft };
-const primary = "inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-2 font-semibold text-[var(--control-ink)] disabled:opacity-40";
-const button = "rounded-md border border-hairline px-2 py-1.5 hover:border-optic disabled:opacity-40";
+const primary = "inline-flex items-center gap-2 rounded-subtle bg-optic px-3 py-2 font-semibold text-[var(--control-ink)] disabled:opacity-40";
+const button = "rounded-subtle border border-hairline px-2 py-1.5 hover:border-optic disabled:opacity-40";
 
 export function AdminLlmHubCard() {
   const owner = useAuthStore((s) => s.authUser?.user_id);
@@ -121,12 +121,12 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
   }
 
   return (
-    <section className="min-w-0 space-y-4 rounded-xl border border-hairline bg-panel p-4 text-xs text-ink1">
+    <section className="min-w-0 space-y-4 panel-card p-4 text-xs text-ink1">
       <div className="flex flex-wrap items-center gap-2">
         <Waypoints size={17} className="text-optic" />
         <h2 className="text-sm font-bold">研究模型与多协议路由</h2>
         {query.data && (
-          <span className="rounded-full bg-subtle px-2 py-1 text-[11px] text-ink2">
+          <span className="rounded-subtle bg-subtle px-2 py-1 text-[11px] text-ink2">
             {query.data.llm_configured ? "已配置" : "未配置"}
           </span>
         )}
@@ -140,7 +140,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
       ) : (
         <fieldset className="min-w-0 space-y-4" disabled={saving || loadingLatest || !!checking}>
           {conflict && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-gold/30 bg-gold/10 p-3 text-ink1">
+            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-subtle border border-gold/30 bg-gold/10 p-3 text-ink1">
               <span>{conflictMessage}</span>
               <button type="button" className={button} disabled={saving || loadingLatest} onClick={() => void reload()}>
                 {loadingLatest ? "正在加载…" : "加载最新配置"}
@@ -148,7 +148,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
             </div>
           )}
           {!profiles.length && (
-            <p className="rounded-lg bg-subtle p-3 text-ink2">尚未添加模型档案。可先添加模型并测试连接，现有单模型配置继续生效。</p>
+            <p className="rounded-subtle bg-subtle p-3 text-ink2">尚未添加模型档案。可先添加模型并测试连接，现有单模型配置继续生效。</p>
           )}
           <ol className="divide-y divide-hairline">
             {profiles.map((row, index) => {
@@ -213,7 +213,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
         <Dialog.Root open onOpenChange={() => setDeleting(undefined)}>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
-            <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,380px)] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-panel p-5 text-ink1 shadow-xl">
+            <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,380px)] -translate-x-1/2 -translate-y-1/2 rounded-card bg-panel p-4 text-ink1 shadow-xl">
               <Dialog.Title className="break-all text-sm font-semibold">删除「{readable(deleting.row.display_name)}」？</Dialog.Title>
               <Dialog.Description className="my-3 text-xs leading-5 text-ink2">将一并移除相关场景绑定与备援顺序。保存全部配置后生效。</Dialog.Description>
               <div className="flex justify-end gap-2 text-xs">

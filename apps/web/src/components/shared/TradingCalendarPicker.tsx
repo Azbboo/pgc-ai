@@ -13,7 +13,7 @@ function DayPreview({ day }: { day: RollingDayPulse }) {
   const change = pulseValue(day, "shPct");
   const limits = pulseValue(day, "zt");
   return (
-    <div className="mt-2 grid gap-1 rounded-xl bg-subtle p-2.5 text-[11px]">
+    <div className="mt-2 grid gap-1 rounded-subtle bg-subtle p-3 text-[11px]">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono-num font-semibold">{day.iso}</span>
         <span className="text-ink2">{weekday(day.iso)}</span>
@@ -81,7 +81,7 @@ export function TradingCalendarPicker({ align = "left" }: { align?: "left" | "ri
         <>
           <span
             className={
-              "font-mono-num hidden rounded px-1.5 py-0.5 text-[10px] font-semibold sm:inline " +
+              "font-mono-num hidden rounded-subtle px-1.5 py-0.5 text-[10px] font-semibold sm:inline " +
               (change == null || change === 0
                 ? "text-ink2"
                 : change > 0
@@ -92,7 +92,7 @@ export function TradingCalendarPicker({ align = "left" }: { align?: "left" | "ri
             {change == null ? "—" : fmtPct(change)}
           </span>
           {index < last && (
-            <span className="hidden items-center gap-0.5 rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold md:inline-flex">
+            <span className="hidden items-center gap-0.5 rounded-subtle bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold md:inline-flex">
               <History size={10} />
               历史
             </span>

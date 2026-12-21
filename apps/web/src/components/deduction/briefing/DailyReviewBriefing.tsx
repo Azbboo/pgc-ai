@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Copy, TrendingUp } from "lucide-react";
+import { PanelHeader } from "@/components/shared/PanelHeader";
 import { copyTextSafe } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { HotmoneyReviewPayload } from "@/types/review";
@@ -41,9 +42,8 @@ export function DailyReviewBriefing({ data, historical, onSelectDate, actions, m
 
   if (actions.hidden) {
     return (
-      <div data-briefing={day} className={css.briefing}>
+      <div aria-label="每日盘后实战简报" data-briefing={day} className={css.briefing}>
         <header className={css.head}>
-          <h1>每日盘后实战简报</h1>
           <button type="button" disabled>一键复制简报</button>
         </header>
         <SOPWizard tradeDate={day} />
@@ -51,11 +51,10 @@ export function DailyReviewBriefing({ data, historical, onSelectDate, actions, m
     );
   }
   return (
-    <div data-briefing={day} className={css.briefing}>
+    <div aria-label="每日盘后实战简报" data-briefing={day} className={css.briefing}>
       <header className={css.head}>
         <div>
           <time>{day}</time>
-          <h1>每日盘后实战简报</h1>
           <b>{data.emotion_header.stage_label || "情绪待补"}</b>
           {camps?.has_lhb_data && <span>{camps.dominant_style}</span>}
         </div>
@@ -75,12 +74,11 @@ export function DailyReviewBriefing({ data, historical, onSelectDate, actions, m
       <Heading index="04" title="次日 3+1 分层关注池" />
       <BriefingFocusPool key={day} data={data.focus_watchlist} actions={actions} />
       <section className="panel-card mt-3 min-w-0">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-          <h3 className="text-sm font-bold">次日计划 · 观察与执行清单</h3>
+        <PanelHeader title="次日计划 · 观察与执行清单" actions={
           <Link href={"/screener?mode=auction&day=" + day} className={css.link}>
             <TrendingUp size={14} />查看当日集合竞价
           </Link>
-        </header>
+        } />
         <SOPWizard tradeDate={day} playScript={data.play_script} blocked={actions.avoid} />
       </section>
       <Heading index="05" title="当日回撤跌停与实盘成交纪律" />

@@ -223,7 +223,7 @@ export function PrecisionSelect<T extends Key>({
           popover="manual"
           onKeyDown={keyDown}
           onFocus={(event) => event.stopPropagation()}
-          className={`${styles.menu} fixed z-[120] rounded-lg p-1 font-mono-num text-xs ${menuClassName}`}
+          className={`${styles.menu} fixed z-[120] rounded-card p-1 font-mono-num text-xs ${menuClassName}`}
         >
           {searchable && (
             <div className={styles.search}>

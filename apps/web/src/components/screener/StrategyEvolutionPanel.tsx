@@ -90,7 +90,7 @@ export function StrategyEvolutionPanel({
   const loading = performance.isFetching || evolution.isFetching || log.isFetching;
   const changing = performance.isPlaceholderData || log.isPlaceholderData;
   const loadError = performance.isError || evolution.isError || log.isError
-    ? "策略验真数据加载失败，请点击重试" : null;
+    ? "策略战绩读取失败，重试" : null;
   const [runningEvo, setRunningEvo] = useState(false);
   const [review, setReview] = useState<ReviewTarget>();
 
@@ -206,15 +206,15 @@ export function StrategyEvolutionPanel({
       />
 
       {/* Right Pane: Compact 1-Line Toolbar + 3 Underline Sub-Tabs */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--desk-round)] border border-hairline bg-panel">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-card border border-hairline bg-panel">
         {/* 1-Line Compact Status Toolbar */}
-        <div className="shrink-0 border-b border-hairline bg-panel/80 px-3 py-2">
+        <div className="pgc-workspace-bar [&>div]:w-full">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setMobileRailOpen(true)}
-                className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] font-medium text-ink1 hover:border-optic lg:hidden"
+                className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-1 text-[11px] font-medium text-ink1 hover:border-optic lg:hidden"
               >
                 <ListFilter className="h-3 w-3 text-optic" />
                 策略榜
@@ -222,11 +222,11 @@ export function StrategyEvolutionPanel({
 
               <StrategyReport strategies={arenaStrategies ?? []} active={focusedStrategy} />
               <span className="truncate text-xs font-bold text-ink1">回测 · {kpis.scopeTitle}</span>
-              <span className="font-mono-num tabular-nums rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+              <span className="font-mono-num tabular-nums rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
                 {kpis.scopeBadge}
               </span>
               {evo?.latest_trade_date && (
-                <span className="font-mono-num tabular-nums hidden text-[10.5px] text-ink2 sm:inline">
+                <span className="font-mono-num tabular-nums hidden text-[11px] text-ink2 sm:inline">
                   回测至 {evo.latest_trade_date} · 近 {evo.history_days} 交易日
                 </span>
               )}
@@ -234,7 +234,7 @@ export function StrategyEvolutionPanel({
                 <button
                   type="button"
                   onClick={() => setBriefExpanded((v) => !v)}
-                  className="inline-flex items-center gap-0.5 rounded border border-hairline bg-subtle/70 px-1.5 py-0.5 text-[10px] text-ink2 hover:border-optic/50 hover:text-ink1"
+                  className="inline-flex items-center gap-0.5 rounded-subtle border border-hairline bg-subtle/70 px-1.5 py-0.5 text-[10px] text-ink2 hover:border-optic/50 hover:text-ink1"
                 >
                   每日归因简报
                   {briefExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
@@ -242,15 +242,15 @@ export function StrategyEvolutionPanel({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               {poolToggle}
-              <div className="flex items-center gap-0.5 rounded-[5px] border border-hairline bg-rail p-0.5 text-[10.5px]">
+              <div className="flex items-center gap-0.5 rounded-subtle border border-hairline bg-rail p-0.5 text-[11px]">
                 {[20, 45, 60].map((d) => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => setWindowDays(d)}
-                    className={`font-mono-num tabular-nums rounded-[5px] px-2 py-0.5 font-medium transition-colors ${
+                    className={`font-mono-num tabular-nums rounded-subtle px-2 py-0.5 font-medium transition-colors ${
                       windowDays === d ? "bg-optic font-bold text-[var(--control-ink)]" : "text-ink2 hover:text-ink1"
                     }`}
                   >
@@ -264,7 +264,7 @@ export function StrategyEvolutionPanel({
                   type="button"
                   disabled={runningEvo || changing}
                   onClick={handleRunEvolution}
-                  className="flex items-center gap-1 rounded-[5px] bg-gold px-2.5 py-1 text-[11px] font-bold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
+                  className="flex items-center gap-1 rounded-subtle bg-gold px-3 py-1 text-[11px] font-bold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3 w-3 ${runningEvo ? "animate-spin" : ""}`} />
                   {runningEvo ? "验真进化中..." : "立即验真进化"}
@@ -274,7 +274,7 @@ export function StrategyEvolutionPanel({
           </div>
 
           {briefExpanded && evo?.overall_brief && (
-            <div className="mt-2 rounded-[5px] border border-optic/30 bg-rail/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-ink1">
+            <div className="mt-2 rounded-subtle border border-optic/30 bg-rail/80 px-3 py-1.5 text-[11px] leading-relaxed text-ink1">
               {evo.overall_brief}
             </div>
           )}
@@ -282,8 +282,7 @@ export function StrategyEvolutionPanel({
 
         {/* 3 Clean Underline Sub-Tabs */}
         <UnderlineTabs
-          size="sm"
-          className="shrink-0 bg-rail/60 px-3"
+          className="pgc-workspace-bar"
           ariaLabel="策略验真与进化子视图"
           activeKey={subTab}
           onChange={setSubTab}
@@ -308,11 +307,6 @@ export function StrategyEvolutionPanel({
               tone: "gold",
             },
           ]}
-          rightSlot={
-            <span className="hidden text-[10px] text-ink2 md:inline">
-              每日 15:25 自动核算次日表现与策略归因
-            </span>
-          }
         />
 
         {/* Scrollable Content Stage */}
@@ -321,20 +315,20 @@ export function StrategyEvolutionPanel({
         )}
         <div inert={changing && !loadError} className="flex-1 space-y-3 overflow-y-auto p-3">
           {loadError && !perf ? (
-            <div className="panel-card rounded-[var(--desk-round)] border border-hairline bg-panel flex flex-col items-center justify-center gap-2 py-14 text-center">
+            <div className="panel-card flex flex-col items-center justify-center gap-2 py-14 text-center">
               <AlertTriangle className="h-5 w-5 text-gold" />
               <div className="text-xs font-semibold text-ink1">{loadError}</div>
               <button
                 type="button"
                 onClick={() => void loadAll()}
-                className="rounded-[5px] bg-optic px-3 py-1 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
+                className="rounded-subtle bg-optic px-3 py-1 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
               >
                 重新加载
               </button>
             </div>
           ) : loading && !perf ? (
             <div className="py-16 text-center text-xs text-ink2">
-              正在核算全市场策略 T+1 / T+3 / T+5 实盘表现与 100 万模拟仓净值...
+              正在核算策略表现与模拟净值…
             </div>
           ) : subTab === "overview" ? (
             <>

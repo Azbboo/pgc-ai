@@ -44,16 +44,16 @@ export function ThemeRotationHeatmap({ dates, matrix, activeTradeDate }: Props) 
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[10px] text-ink2">
           <span className="flex items-center gap-1">
-            <i className="inline-block h-2.5 w-2.5 rounded-xs bg-up/85" /> +3 高潮
+            <i className="inline-block h-2.5 w-2.5 rounded-subtle bg-up/85" /> +3 高潮
           </span>
           <span className="flex items-center gap-1">
-            <i className="inline-block h-2.5 w-2.5 rounded-xs bg-gold/40" /> +1 修复
+            <i className="inline-block h-2.5 w-2.5 rounded-subtle bg-gold/40" /> +1 修复
           </span>
           <span className="flex items-center gap-1">
-            <i className="inline-block h-2.5 w-2.5 rounded-xs bg-down/45" /> -1 分化
+            <i className="inline-block h-2.5 w-2.5 rounded-subtle bg-down/45" /> -1 分化
           </span>
           <span className="flex items-center gap-1">
-            <i className="inline-block h-2.5 w-2.5 rounded-xs bg-purpleWarn/65" /> -2 退潮急杀
+            <i className="inline-block h-2.5 w-2.5 rounded-subtle bg-purpleWarn/65" /> -2 退潮急杀
           </span>
         </div>
       </div>

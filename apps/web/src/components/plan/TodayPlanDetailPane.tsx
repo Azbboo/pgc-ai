@@ -22,7 +22,7 @@ function Archive({ row }: { row: Item }) {
       <h3>加入来源</h3>
       <div>{row.sources.map((source) => <span className={css.source} key={source}>{source}</span>)}
         <time>{row.added_at ? planTime(row.added_at) : "加入时间未记录"}</time></div>
-      <p>{row.note || "暂未填写观察逻辑"}</p>
+      <p>{row.note || "暂无观察逻辑"}</p>
       <SelectionEvidence plan={asPlan(row)}/>
       {row.book?.terms.scenarios.map((s, i) => <article key={s.label}>
         <strong>{i === row.book?.terms.primary ? "跟踪中 · " : ""}{s.label}</strong>
@@ -61,7 +61,7 @@ export function TodayPlanDetailPane({ row, day, back, save, busy, tab, setTab }:
     <section className={css.detail} aria-label="个股详情">
       <div className={css.stockHead}>
         <button className={css.back} onClick={back}><ArrowLeft size={15}/>清单</button>
-        <h2>{row.name}</h2><span>{code(symbol)}</span>
+        <h2>{row.name}</h2><span className="font-mono-num">{code(symbol)}</span>
         <span>{row.industry}</span>
         <strong data-tone={tone(row.cur_pct_chg)}>{number(row.cur_price)}</strong>
         <b data-tone={tone(row.cur_pct_chg)}>{pct(row.cur_pct_chg)}</b>

@@ -1,5 +1,8 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
+import { PanelHeader } from "@/components/shared/PanelHeader";
+
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Plus } from "lucide-react";
@@ -8,7 +11,7 @@ import { request } from "@/lib/httpClient";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 const ledger = "/trade?tab=fills";
-const guestHint = "登录后可在盘后总览直接核对当日成交与计划执行偏离";
+const guestHint = "登录后核对当日成交";
 const linked = (f: Fill) => Boolean(f.plan || f.plan_snapshot);
 
 export function ReviewDayFillsCard({ tradeDate }: { tradeDate: string }) {
@@ -17,11 +20,12 @@ export function ReviewDayFillsCard({ tradeDate }: { tradeDate: string }) {
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch || s.hideSymbols);
   if (hidden) return null;
   if (!owner || !token) return (
-    <div className="panel-card flex items-center justify-between gap-3 px-4 py-3 text-xs text-ink2">
-      {guestHint}
-      <button type="button" className="desk-button shrink-0 !text-optic" onClick={() => useTerminalStore.getState().openGuestAuthGate(guestHint)}>
-        登录
-      </button>
+    <div className="panel-card">
+      <EmptyState title={guestHint} action={
+        <button type="button" className="desk-button !text-optic" onClick={() => useTerminalStore.getState().openGuestAuthGate(guestHint)}>
+          登录
+        </button>
+      } />
     </div>
   );
   return <MemberDayFills tradeDate={tradeDate} owner={owner} token={token} />;
@@ -59,24 +63,31 @@ function MemberDayFills({ tradeDate, owner, token }: { tradeDate: string; owner:
       chartPlan: "fill:" + tradeDate + ":" + symbol, chartAlertVersion: null,
     });
   }
+  const addFill = (
+    <button type="button" className="desk-button gap-1 !text-optic" onClick={() => useTerminalStore.getState().setQuickFillOpen(true)}>
+      <Plus size={13} />速记补录
+    </button>
+  );
+  const empty = !journal.isPending && !journal.isError && journal.data.account === "actual" && !total;
   return (
     <section aria-label="当日成交与计划执行" className="panel-card min-w-0 break-words px-3 pb-3 text-xs text-ink2">
-      <header className="flex min-h-9 flex-wrap items-center gap-x-2 border-b border-hairline">
-        <h3 className="mr-auto text-sm font-bold text-ink1">当日实盘执行速览 · <time>{tradeDate}</time></h3>
-        <button type="button" className="desk-button gap-1 !text-optic" onClick={() => useTerminalStore.getState().setQuickFillOpen(true)}>
-          <Plus size={13} />速记补录
-        </button>
-        <Link href={ledger} className="inline-flex items-center gap-1 text-optic hover:underline">
-          完整账本复盘 <ArrowUpRight size={13} />
-        </Link>
-      </header>
+      <div className="-mx-3">
+        <PanelHeader title="当日实盘执行速览" badge={<time>{tradeDate}</time>} actions={
+          <>
+            {!empty && addFill}
+            <Link href={ledger} className="inline-flex items-center gap-1 text-optic hover:underline">
+              完整账本复盘 <ArrowUpRight size={13} />
+            </Link>
+          </>
+        } />
+      </div>
       {journal.isPending ? <p role="status" className="mt-3">正在核对实盘成交…</p>
         : journal.isError || journal.data.account !== "actual" ? (
           <button type="button" className="mt-3 text-gold" onClick={() => void journal.refetch()}>
             暂时无法读取实盘成交，点击重试
           </button>
         ) : !total ? (
-          <p className="mt-3 leading-5"><time>{tradeDate}</time> 暂无已记录实盘成交 · 可点右上「速记补录」录入或保持空仓纪律</p>
+          <EmptyState title="暂无已记录实盘成交" action={addFill} />
         ) : (
           <>
             <dl className="grid grid-cols-2 gap-2 border-b border-hairline py-2 sm:grid-cols-4">
@@ -98,13 +109,13 @@ function MemberDayFills({ tradeDate, owner, token }: { tradeDate: string; owner:
                   <time>{f.at.slice(11, 16)}</time>
                   <strong className="text-ink1">{f.name}</strong>
                   <span className="font-mono-num">{f.symbol.split(".")[0]}</span>
-                  <span className={f.side === "buy" ? "rounded bg-up/10 px-1 text-up" : "rounded bg-down/10 px-1 text-down"}>
+                  <span className={f.side === "buy" ? "rounded-subtle bg-up/10 px-1 text-up" : "rounded-subtle bg-down/10 px-1 text-down"}>
                     {f.side === "buy" ? "买入" : "卖出"}
                   </span>
                   <span className="font-mono-num tabular-nums text-ink1">
                     {amount(f.price, false, Math.round(f.price * 100) / 100 === f.price ? 2 : 4)} × {amount(f.quantity, false, 0)} 股
                   </span>
-                  <span className={linked(f) ? "rounded bg-optic/10 px-1 text-optic" : "rounded bg-gold/10 px-1 text-gold"}>
+                  <span className={linked(f) ? "rounded-subtle bg-optic/10 px-1 text-optic" : "rounded-subtle bg-gold/10 px-1 text-gold"}>
                     {linked(f) ? "关联计划" : "计划外"}
                   </span>
                   {f.discipline && <span>{disciplineLabels[f.discipline]}</span>}

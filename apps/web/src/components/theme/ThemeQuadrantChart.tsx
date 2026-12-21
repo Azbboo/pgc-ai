@@ -86,12 +86,12 @@ export function ThemeQuadrantChart({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2 text-ink2">
           {active && (
             <>
               <span className="font-bold text-ink1">{active.theme_name}</span>
-              <span className="rounded border border-up/40 bg-up/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-up">
+              <span className="rounded border border-up/40 bg-up/10 px-1.5 py-0.5 text-[11px] font-semibold text-up">
                 {active.quadrant_tag || "活跃题材"}
               </span>
               <span className="font-mono-num">

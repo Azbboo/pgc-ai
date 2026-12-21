@@ -1,5 +1,7 @@
 "use client";
 
+import { WorkspaceBar } from "@/components/shared/WorkspaceBar";
+
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 import Link from "next/link";
@@ -184,17 +186,18 @@ export function DeductionWorkspace() {
   if (specialist) {
     return (
       <div className="pgc-workspace-frame flex min-h-0 w-full flex-col lg:h-full">
-        <header className="pgc-workbar flex h-9 shrink-0 items-center gap-2 px-2 text-xs">
-          <button className="desk-button !text-optic" onClick={() => setPrimaryTab("overview")}>
-            <ArrowLeft size={14} />返回复盘简报
-          </button>
-          <h2 className="truncate border-l border-hairline pl-3 font-semibold">
-            {tab === "clips" ? (
-              <>观点剪藏<span className="hidden sm:inline"> · 外部复盘拆解与作者追踪</span></>
-            ) : "旧版入口"}
-          </h2>
-          <Link href="/trade" className="desk-button ml-auto shrink-0">我的交易账本 <ArrowUpRight size={13} /></Link>
-        </header>
+        <WorkspaceBar
+          className="text-xs"
+          left={<>
+            <button className="desk-button !text-optic" onClick={() => setPrimaryTab("overview")}>
+              <ArrowLeft size={14} />返回复盘简报
+            </button>
+            <h2 className="truncate border-l border-hairline pl-3 font-semibold">
+              {tab === "clips" ? <>观点剪藏<span className="hidden sm:inline"> · 外部复盘拆解与作者追踪</span></> : "旧版入口"}
+            </h2>
+          </>}
+          right={<Link href="/trade" className="desk-button">我的交易账本 <ArrowUpRight size={13} /></Link>}
+        />
         <div className="min-h-0 flex-1 overflow-y-auto">
           {hidden ? cover : tab === "clips" ? (
             <ForumClipWorkspace tradeDate={tradeDate} onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)} />
@@ -212,7 +215,7 @@ export function DeductionWorkspace() {
         items={topTabs}
         activeKey={primaryTab}
         onChange={setPrimaryTab}
-        className={css.toolbar}
+        className={"pgc-workspace-bar " + css.toolbar}
         rightSlot={
           <div className={css.tools}>
             <ReviewDestinations day={tradeDate} />
@@ -248,20 +251,20 @@ export function DeductionWorkspace() {
       {primaryTab === "overview" && (
         <div inert={changing} data-preview-day={cutoff} ref={overview} className="min-h-0 flex-1 overflow-y-auto">
           {!panoramic ? (
-            <div className="mx-auto max-w-2xl p-6">
+            <div className="mx-auto max-w-2xl p-4">
               {loadError ? (
-                <div className="rounded-[var(--desk-round)] border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+                <div className="rounded-card border border-statusDanger/35 bg-statusDanger/10 p-4 text-center text-xs text-statusDanger">
                   <div className="font-semibold">{loadError}</div>
                   <button
                     type="button"
                     onClick={() => tradeDate && void review.refetch()}
-                    className="mt-3 rounded-[5px] border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                    className="mt-3 rounded-subtle border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                   >
                     重新加载
                   </button>
                 </div>
               ) : (
-                <PanelCardSkeleton cards={3} label="正在汇总大盘情绪、核心主线与明日计划..." />
+                <PanelCardSkeleton cards={3} label="正在汇总当日复盘…" />
               )}
             </div>
           ) : (
@@ -320,7 +323,7 @@ export function DeductionWorkspace() {
               {loadError}
             </button>
           ) : (
-            <div className="p-6">
+            <div className="p-4">
               <PanelCardSkeleton cards={2} label="正在加载当日龙虎榜明细..." />
             </div>
           )}
@@ -335,7 +338,7 @@ function LedgerHandoff() {
   const slots = stored === "slots";
   const [expanded, setExpanded] = useState(false);
   return (
-    <section className="mx-auto max-w-[1160px] space-y-4 p-4 md:p-6">
+    <section className="mx-auto max-w-[1160px] space-y-4 p-4">
       <h2 className="text-base font-semibold">「账本与剪藏」已拆分为两个独立入口</h2>
       <div className="grid gap-3 md:grid-cols-2">
         {[
@@ -344,7 +347,7 @@ function LedgerHandoff() {
           { href: "/review?tab=clips", title: "打开观点剪藏", Icon: ClipboardPaste,
             hint: "粘贴外部复盘文字或截图，拆解核心标的并跟踪作者历史兑现率。" },
         ].map(({ href, title, hint, Icon }) => (
-          <Link key={href} href={href} className="panel-card p-5 hover:border-optic/50 active:bg-subtle">
+          <Link key={href} href={href} className="panel-card p-4 hover:border-optic/50 active:bg-subtle">
             <span className="flex items-center gap-2 text-sm font-semibold text-optic">
               <Icon size={17} />{title}<ArrowUpRight className="ml-auto" size={15} />
             </span>

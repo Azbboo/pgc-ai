@@ -1,8 +1,8 @@
-.toolbar { border-radius: var(--desk-round); background: var(--bg-panel); }
+.toolbar { border-radius: var(--desk-round) var(--desk-round) 0 0; }
 .tools, .destinations, .destinations a, .more, .export, .title, .footer, .footer label, .download, .shortcuts a, .subBar, .subTabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .tools, .subBar, .export, .more, .footer { font-size: 12px; }
 .tools { min-width: 0; }
@@ -12,7 +12,7 @@
   min-height: 32px;
   white-space: nowrap;
   color: var(--ink-2);
-  padding-inline: 9px;
+  padding-inline: 8px;
 }
 .destinations a { gap: 3px; }
 .destinations svg { opacity: .7; }
@@ -24,7 +24,7 @@
   background: var(--bg-panel);
   border-radius: var(--desk-round);
   justify-content: space-between;
-  padding: 6px;
+  padding: 8px;
   margin-block: var(--desk-gap);
   flex-wrap: wrap;
 }
@@ -42,11 +42,11 @@
   box-shadow: 0 24px 108px #0005;
   border-radius: var(--desk-round);
   color: var(--ink-1);
-  padding: 14px;
+  padding: 12px;
   background: var(--bg-panel);
 }
 .shortcuts { overflow-y: auto; }
-.shortcuts a { border-radius: var(--subtle-radius); font-size: 14px; padding: 11px 9px; justify-content: space-between; }
+.shortcuts a { border-radius: var(--subtle-radius); font-size: 14px; padding: 12px 8px; justify-content: space-between; }
 .shortcuts svg { color: var(--ink-2); }
 .title { justify-content: space-between; padding-left: 5px; }
 .title h2 { font-size: 15px; font-weight: 600; }
@@ -65,7 +65,6 @@
 }
 @media (max-width: 1023px) {
   .export span { display: none; }
-  .toolbar { margin-top: 1px; }
   .tools { gap: 4px; }
 }
 @media (max-width: 830px) {

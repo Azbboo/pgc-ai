@@ -112,6 +112,7 @@ describe("副驾驶日线读数和价格标尺", () => {
   it("没有有效日线时只展示重试入口，不生成读数或标尺", () => {
     const { html, values } = render(null);
     expect(values).toEqual([]);
+    expect(html).toContain("暂无有效日线数据");
     expect(html).toContain("重新读取");
     expect(html).not.toContain('role="meter"');
   });
@@ -140,7 +141,8 @@ describe("副驾驶提问", () => {
       <CopilotStart symbol={quote.symbol} name={quote.name} disabled={false} onAsk={ask} />
     );
     expect(html).toMatch(/role="meter".*<details class="[^"]+"><summary>查看日线结构拆解/);
-    expect(html).not.toMatch(/展开日线解读|量价怎么看/);
+    expect(html).not.toMatch(/展开日线解读|量价怎么看|走势结构|量价关系|波动区间/);
+    expect(html).toMatch(/10日线.*11.00.*前5日均额.*10.00亿/);
     const labels = ["给出入场与防守点位", ...copilotPrompts(reading)];
     for (const label of labels) {
       const match = spy.mock.calls.find(([tag, , ...children]) =>

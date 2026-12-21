@@ -1,5 +1,8 @@
 "use client";
 
+import { EmptyState } from "@/components/shared/EmptyState";
+
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AdvisorDegradedBanner } from "@/components/advisor/AdvisorDegradedBanner";
 import { readable, type AdvisorDegradedInfo } from "@/components/advisor/advisorTypes";
@@ -102,7 +105,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
       `【明日盘前交易计划 · 复盘日 ${tradeDate}】`,
       `一、大盘情绪定性：${sopRegime}`,
       `二、聚焦主线题材：${sopTheme}`,
-      `三、明日重点关注：${sopPicks.join(" / ") || "请从左侧主线或游资榜点击「+计划」加入"}`,
+      `三、明日重点关注：${sopPicks.join(" / ") || "暂无关注标的"}`,
       `四、盯盘低吸与止损计划：`,
       slotLines || "  (暂无已锁定的盯盘计划)",
     ].join("\n");
@@ -215,21 +218,21 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 p-3.5 text-xs xl:grid-cols-12">
-      <div className="min-w-0 space-y-2.5 xl:col-span-7">
+    <div className="grid grid-cols-1 gap-4 p-3 text-xs xl:grid-cols-12">
+      <div className="min-w-0 space-y-2 xl:col-span-7">
         {/* Header + Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 font-bold text-ink1">
+          <span className="flex items-center gap-2 font-bold text-ink1">
             <Swords className="h-3.5 w-3.5 text-up" />
             游资盘面研判与明日剧本
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {playScript && (
               <button
                 type="button"
                 onClick={handleSyncFromScript}
                 title="只同步当日情绪定性与主线"
-                className="flex items-center gap-1 rounded-[5px] border border-hairline bg-panel px-2 py-1 text-[10.5px] font-medium text-ink1 hover:border-optic/60 hover:text-optic"
+                className="flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-[11px] font-medium text-ink1 hover:border-optic/60 hover:text-optic"
               >
                 <RefreshCw className="h-3 w-3" />
                 同步定性
@@ -239,7 +242,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
               type="button"
               disabled={generating}
               onClick={handleAiGenerate}
-              className="flex items-center gap-1 rounded-[5px] bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-subtle bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Sparkles className="h-3 w-3" />
               {generating ? "推演中..." : "深度推演"}
@@ -253,9 +256,9 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
       </div>
       {/* Quick Emotion Regime Presets & Mainline Edit */}
       <div className="min-w-0 space-y-2 border-t border-hairline pt-3 xl:col-span-5 xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">
-        <div className="flex items-center gap-1.5 font-bold text-ink1">
+        <div className="flex items-center gap-2 font-bold text-ink1">
           <ClipboardList className="h-3.5 w-3.5 text-optic" />
-          个人明日执行计划（可保存至账户）
+          个人明日执行计划
         </div>
 
         <div>
@@ -265,7 +268,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
                 key={label}
                 type="button"
                 onClick={() => setSopFields({ sopRegime: REGIME_PRESETS[idx] })}
-                className={`rounded border px-2 py-0.5 text-[10px] transition-colors ${
+                className={`rounded-subtle border px-2 py-0.5 text-[10px] transition-colors ${
                   sopRegime === REGIME_PRESETS[idx]
                     ? "border-optic bg-optic/15 font-semibold text-optic"
                     : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -280,7 +283,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
             value={sopRegime}
             onChange={(e) => setSopFields({ sopRegime: e.target.value })}
             placeholder="大盘情绪定性与明日总仓位上限"
-            className="w-full rounded-[5px] border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
+            className="w-full rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
           />
         </div>
 
@@ -288,26 +291,25 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
           maxLength={128}
           value={sopTheme}
           onChange={(e) => setSopFields({ sopTheme: e.target.value })}
-          placeholder="明日聚焦核心主线（如：芯片 + 算力 + 机器人）"
-          className="w-full rounded-[5px] border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
+          placeholder="明日聚焦主线"
+          className="w-full rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
         />
 
         {/* Interactive Picked Watch Symbols */}
-        <div className="rounded-[5px] border border-hairline bg-subtle/50 p-2">
-          <div className="mb-1 flex items-center justify-between text-[10.5px]">
+        <div className="rounded-subtle border border-hairline bg-subtle/50 p-2">
+          <div className="mb-1 flex items-center justify-between text-[11px]">
             <span className="font-semibold text-ink1">明日重点关注池（{sopPicks.length} 只）</span>
-            <span className="text-[10px] text-ink2">从主线、信号或龙虎榜加入</span>
           </div>
           {sopPicks.length === 0 ? (
-            <div className="py-1.5 text-center text-[10.5px] text-ink2">
-              暂未加入标的，可点左侧龙头或上方风向标快捷加入
-            </div>
+            <EmptyState title="暂无关注标的" action={
+              <Link className="desk-button" href={`/review?tab=hotmoney&day=${tradeDate}`}>查看龙虎榜</Link>
+            } />
           ) : (
             <div className="flex flex-wrap gap-1">
               {sopPicks.map((sym) => (
                 <span
                   key={sym}
-                  className="font-mono-num inline-flex items-center gap-1 rounded border border-optic/35 bg-optic/10 px-1.5 py-0.5 text-[10.5px] font-medium text-optic"
+                  className="font-mono-num inline-flex items-center gap-1 rounded-subtle border border-optic/35 bg-optic/10 px-1.5 py-0.5 text-[11px] font-medium text-optic"
                 >
                   <button
                     type="button"
@@ -333,8 +335,8 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
 
         {/* Editable / Copyable Plan Text */}
         <div>
-          <div className="mb-1 flex items-center justify-between text-[10.5px] text-ink2">
-            <span>盘前执行纪要（可直接编辑或一键复制）</span>
+          <div className="mb-1 flex items-center justify-between text-[11px] text-ink2">
+            <span>盘前执行纪要</span>
             {aiDraft && (
               <button type="button" onClick={() => setAiDraft("")} className="text-[10px] text-optic hover:underline">
                 恢复当日剧本汇总
@@ -345,7 +347,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
             rows={7}
             value={aiDraft || buildPlanText()}
             onChange={(e) => setAiDraft(e.target.value)}
-            className="font-mono-num w-full rounded-[5px] border border-hairline bg-subtle p-2 text-[10.5px] leading-relaxed text-ink1 outline-none focus:border-optic"
+            className="font-mono-num w-full rounded-subtle border border-hairline bg-subtle p-2 text-[11px] leading-relaxed text-ink1 outline-none focus:border-optic"
           />
         </div>
 
@@ -353,7 +355,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
           <button
             type="button"
             onClick={handleSave}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-[5px] border border-optic/50 bg-optic/15 py-1.5 text-xs font-semibold text-optic hover:bg-optic/25"
+            className="flex flex-1 items-center justify-center gap-2 rounded-subtle border border-optic/50 bg-optic/15 py-1.5 text-xs font-semibold text-optic hover:bg-optic/25"
           >
             <Check className="h-3.5 w-3.5" />
             保存明日计划
@@ -361,7 +363,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
           <button
             type="button"
             onClick={handleCopy}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-[5px] bg-gold py-1.5 text-xs font-bold text-[var(--gold-ink)] hover:brightness-105"
+            className="flex flex-1 items-center justify-center gap-2 rounded-subtle bg-gold py-1.5 text-xs font-bold text-[var(--gold-ink)] hover:brightness-105"
           >
             <ClipboardCopy className="h-3.5 w-3.5" />
             复制全文

@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/httpClient";
 import { changeTodayPlan, todayPlanQuery } from "@/lib/todayPlan";
 import { mainlandSymbol } from "@/stores/stockPreview";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { TodayPlanDetailPane } from "./TodayPlanDetailPane";
 import { TodayPlanListPane } from "./TodayPlanListPane";
 import { TodayPlanToolbar } from "./TodayPlanToolbar";
@@ -25,11 +26,10 @@ export function TodayPlanWorkspace() {
   const gate = useTerminalStore((s) => s.openGuestAuthGate);
   const params = useSearchParams();
   const day = params.get("day") || null;
-  if (hidden) return <p className={css.empty}>隐私遮挡中，关闭后可核对个人预案。</p>;
+  if (hidden) return <p className={css.empty}>个人预案已隐藏</p>;
   if (!token || !owner || owner === "user-demo-trader") {
-    return <section className={css.guest}>
-      <LockKeyhole size={22}/><h1>今日预案作战台</h1>
-      <p>登录个人账户后，可添加观察股、核对 09:25 竞价，记录买区和防守价。</p>
+    return <section className={"pgc-workspace-frame panel-card " + css.guest}>
+      <LockKeyhole size={22}/><h1>今日预案</h1>
       <button className={css.primary} onClick={() => gate("登录后可管理今日预案")}>登录个人账户</button>
     </section>;
   }
@@ -132,7 +132,7 @@ function Desk({ owner, token, day, requested }: {
     ? <button onClick={refresh}>未能读取今日预案，点击重试</button> : "正在核对今日预案…"}</div>;
   const showDetail = !small || (detail && current);
   return (
-    <div className={css.desk}>
+    <div className={"pgc-workspace-frame panel-card " + css.desk}>
       {(!small || !showDetail) && <TodayPlanToolbar data={data} save={save} busy={busy}
         refresh={refresh} refreshing={isFetching}/>}
       <div className={css.body}>
@@ -141,8 +141,7 @@ function Desk({ owner, token, day, requested }: {
         {showDetail && (current
           ? <TodayPlanDetailPane key={current.symbol} row={current} day={data.trade_date} tab={tab}
               setTab={setTab} save={save} busy={busy} back={() => show(false)}/>
-          : <section className={css.empty}><ListChecks size={26}/><h2>选择一只股票核对预案</h2>
-              <p>先看竞价和盘中强弱，再在图上核对买区、防守和目标。</p></section>)}
+          : <EmptyState icon={<ListChecks size={16} />} title="暂无个股预案" />)}
       </div>
     </div>
   );

@@ -67,7 +67,7 @@ export function ScreenerModeBar({
         <div
           role="group"
           aria-label="选股视图"
-          className={"flex items-center gap-0.5 rounded-[5px] border border-hairline bg-rail p-0.5 text-xs" +
+          className={"flex items-center gap-0.5 rounded-subtle border border-hairline bg-rail p-0.5 text-xs" +
             (!historical ? " max-sm:order-last max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center" : "")}
         >
           {(
@@ -85,13 +85,13 @@ export function ScreenerModeBar({
               aria-pressed={displayMode === id}
               className={
                 (id === "split" ? "hidden sm:flex" : "flex") +
-                " h-6 items-center gap-1 rounded-[3px] px-2 text-ink2 max-sm:px-1.5 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
+                " h-6 items-center gap-1 rounded-subtle px-2 text-ink2 max-sm:px-1.5 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
               }
             >
               <Icon size={13} className="max-sm:hidden" />
               {label}
               {id === "timeline" && Number.isFinite(triggered) && triggered > 0 && (
-                <span className="font-mono-num tabular-nums rounded bg-subtle px-1 text-[10px]">{triggered}</span>
+                <span className="font-mono-num tabular-nums rounded-subtle bg-subtle px-1 text-[10px]">{triggered}</span>
               )}
             </button>
           ))}
@@ -105,7 +105,7 @@ export function ScreenerModeBar({
           onClick={onRefresh}
           aria-label="刷新"
           title="刷新"
-          className="flex size-8 shrink-0 items-center justify-center rounded-[5px] text-ink2 hover:bg-subtle hover:text-optic max-sm:ml-auto"
+          className="flex size-8 shrink-0 items-center justify-center rounded-subtle text-ink2 hover:bg-subtle hover:text-optic max-sm:ml-auto"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
@@ -115,7 +115,7 @@ export function ScreenerModeBar({
   );
   if (flight) {
     return (
-      <div className="pgc-screen-modes flex min-h-[34px] shrink-0 flex-wrap items-center justify-between gap-1 bg-panel px-2 max-sm:px-1">
+      <div className="pgc-screen-modes pgc-workspace-bar justify-between text-xs">
         {dayControl}
         {tools}
       </div>
@@ -123,8 +123,7 @@ export function ScreenerModeBar({
   }
   return (
     <UnderlineTabs
-      size="sm"
-      className="pgc-screen-modes bg-panel"
+      className="pgc-screen-modes pgc-workspace-bar"
       ariaLabel="选股工作台模式"
       activeKey={mode}
       onChange={handleModeChange}
@@ -168,7 +167,7 @@ export function PoolToggle({
       type="button"
       onClick={onTogglePool}
       aria-expanded={!poolCollapsed}
-      className="flex h-7 items-center gap-1 whitespace-nowrap rounded-[5px] border border-hairline bg-rail px-2 text-xs text-ink2 hover:text-ink1 aria-expanded:text-optic max-sm:px-1"
+      className="flex h-7 items-center gap-1 whitespace-nowrap rounded-subtle border border-hairline bg-rail px-2 text-xs text-ink2 hover:text-ink1 aria-expanded:text-optic max-sm:px-1"
     >
       <Icon size={14} className="max-sm:hidden" />
       待买预案 <span className="font-mono-num tabular-nums">({poolCount})</span>
