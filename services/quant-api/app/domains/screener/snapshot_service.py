@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -17,6 +16,7 @@ from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
 from app.domains.market.theme_observations import symbols as theme_symbols
 from app.domains.screener.daily_batch import daily_batch, matching_day, save_batch
+from app.domains.screener.day_batches import fetch_days
 from app.domains.screener.dual_engine_hydrator import hydrate_dual_engine_wide_tables
 from app.domains.screener.wide_table_hydrator import (
     hydrate_daily_auction,
@@ -83,8 +83,10 @@ def ensure_screener_window(
     days: int = 10,
     force: bool = False,
     settings: Settings | None = None,
+    *,
+    refresh_latest: bool = False,
 ) -> dict[str, Any]:
-    """Hydrate up to 60 real trading days of full-market `daily` + `limit_pool` + `thememembers_jx` + `market_pulse_daily` into DuckDB."""
+    """Hydrate up to 250 real trading days of full-market `daily` + `limit_pool` + `thememembers_jx` + `market_pulse_daily` into DuckDB."""
     if getattr(db, "read_only", False):
         return {"synced": False, "reason": "read_only_olap"}
     cfg = settings or get_settings()
@@ -113,9 +115,10 @@ def ensure_screener_window(
         latest_td = trade_dates[-1]
         refresh_today, mark_closed_final = _should_refresh_latest_td(latest_td, existing_daily_dates, cfg)
 
+        refresh_today = refresh_today or refresh_latest
         missing_daily = trade_dates if force else [d for d in trade_dates if d not in existing_daily_dates]
         missing_limit = trade_dates if force else [d for d in trade_dates if d not in existing_limit_dates]
-        missing_pulse = [d for d in trade_dates if d not in existing_pulse_dates]
+        missing_pulse = trade_dates if force else [d for d in trade_dates if d not in existing_pulse_dates]
         if not force and refresh_today:
             if latest_td not in missing_daily:
                 missing_daily.append(latest_td)
@@ -123,8 +126,6 @@ def ensure_screener_window(
                 missing_limit.append(latest_td)
             if latest_td not in missing_pulse:
                 missing_pulse.append(latest_td)
-        if force and latest_td not in missing_pulse:
-            missing_pulse.append(latest_td)
 
         def _fetch_daily_day(td_iso: str) -> tuple[str, list[dict[str, Any]], float, float]:
             started = time.time()
@@ -167,9 +168,7 @@ def ensure_screener_window(
             if latest_td in missing_daily:
                 _last_today_sync_meta.clear()
                 get_redis_runtime(cfg).delete_key(f"pgc:screener:last_sync:{latest_td}")
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                results = list(pool.map(_fetch_daily_day, missing_daily))
-            for td_iso, rows, started, received in results:
+            for td_iso, rows, started, received in fetch_days(_fetch_daily_day, missing_daily):
                 daily = daily_batch(td_iso, rows)
                 receipt_id = save_batch(
                     db, daily, started=started, received=received,
@@ -188,9 +187,7 @@ def ensure_screener_window(
                 daily_synced += 1
 
         if missing_limit:
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                l_results = list(pool.map(_fetch_limit_day, missing_limit))
-            for td_iso, rows in l_results:
+            for td_iso, rows in fetch_days(_fetch_limit_day, missing_limit):
                 if not rows:
                     continue
                 d_obj = date.fromisoformat(td_iso)
@@ -231,7 +228,7 @@ def ensure_screener_window(
         has_members = int(
             db.fetch_scalar("SELECT COUNT(*) FROM theme_members_cache WHERE trade_date = ?", [latest_td]) or 0
         )
-        if has_members == 0 or force:
+        if has_members == 0 or force or refresh_latest:
             ad = get_meoz_adapter(cfg)
             try:
                 m_rows = ad.query("thememembers_jx", params={"tradedate": latest_td.replace("-", "")}, task_id="tm-sync")
@@ -253,7 +250,7 @@ def ensure_screener_window(
             finally:
                 ad.close()
 
-        # Hydrate unified emotion & extended 120d wide tables (valuation, auction, theme flow, KPL members)
+        # Hydrate unified emotion & extended 250d wide tables (valuation, auction, theme flow, KPL members)
         existing_emo_dates = {
             str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM market_emotion_daily")
         }
@@ -264,19 +261,21 @@ def ensure_screener_window(
         existing_val_dates = {
             str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM daily_valuation")
         }
-        missing_val = [d for d in trade_dates if d not in existing_val_dates]
+        missing_val = trade_dates if force else [d for d in trade_dates if d not in existing_val_dates]
         if refresh_today and latest_td not in missing_val:
             missing_val.append(latest_td)
 
         existing_auc_dates = {
             str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM daily_auction")
         }
-        missing_auc = [d for d in trade_dates if d not in existing_auc_dates]
+        missing_auc = trade_dates if force else [d for d in trade_dates if d not in existing_auc_dates]
+        if refresh_latest and latest_td not in missing_auc:
+            missing_auc.append(latest_td)
 
         existing_tflow_dates = {
             str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM theme_daily_flow")
         }
-        missing_tflow = [d for d in trade_dates if d not in existing_tflow_dates]
+        missing_tflow = trade_dates if force else [d for d in trade_dates if d not in existing_tflow_dates]
         if refresh_today and latest_td not in missing_tflow:
             missing_tflow.append(latest_td)
 
@@ -296,7 +295,7 @@ def ensure_screener_window(
                 ad_wide,
                 trade_dates,
                 latest_td=latest_td,
-                full_history=(target_days >= 30),
+                full_history=(target_days >= 30), force=force, refresh_latest=refresh_latest,
                 settings=cfg,
             )
         finally:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ ensure_quant_api_importable()
 
 from app.config import Settings  # noqa: E402
 from app.domains.market.directory_service import sync_directory_if_stale  # noqa: E402
+from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
 from app.services.market_data_service import ensure_starter_directory  # noqa: E402
 from app.services.screener_service import ensure_screener_window  # noqa: E402
@@ -101,6 +103,7 @@ def run_wide_backfill_once(
     settings: Settings,
     *,
     days: int = 120,
+    force: bool = False,
     publish_path: str = "",
 ) -> dict[str, Any]:
     """Incrementally backfill up to 250-day wide OHLCV / QFQ / screener snapshots and publish DuckDB once."""
@@ -109,7 +112,13 @@ def run_wide_backfill_once(
     action_label = "backfill_250d" if target_days >= 200 else "backfill_120d"
     if not settings.has_meoz_api_key():
         return {"skipped": True, "reason": "meoz_key_missing", "target_days": target_days}
-    window_res = ensure_screener_window(db, days=target_days, force=True, settings=settings)
+    try:
+        window_res = ensure_screener_window(
+            db, days=target_days, force=force, settings=settings, refresh_latest=True,
+        )
+    finally:
+        clear_bundle_cache()
+        gc.collect()
     published = False
     if publish_path.strip():
         published = bool(publish_duckdb_snapshot(db, publish_path.strip()))

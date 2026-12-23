@@ -14,13 +14,13 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
 from app.domains.market.directory_service import normalize_symbol
+from app.domains.screener.day_batches import fetch_days
 from app.domains.screener.fundamental_sector_hydrator import (
     hydrate_sector_member_map,
     hydrate_stock_fundamental_risk,
@@ -68,20 +68,25 @@ def _safe_adapter_call(
     cfg: Settings,
     apiname: str,
     fn: Callable[[], list[dict[str, Any]]],
-) -> tuple[list[dict[str, Any]], bool]:
-    """Run a MeoZ call with 6h Redis 403 block memory so missing entitlements degrade cleanly."""
+) -> tuple[list[dict[str, Any]], bool | None]:
+    """Return None for a blocked endpoint, False for a transient failure, True for success."""
     rt = get_redis_runtime(cfg)
     if rt.get_json(_cap_block_key(apiname)):
-        return [], False
+        return [], None
     try:
         rows = fn()
         return (rows if isinstance(rows, list) else []), True
     except MeoZForbiddenError:
         rt.set_json(_cap_block_key(apiname), {"blocked": True}, ttl_seconds=_CAP_BLOCK_TTL)
         logger.info("MeoZ endpoint %s returned 403; cached 6h graceful downgrade.", apiname)
-        return [], False
+        return [], None
     except MeoZError as exc:
-        logger.debug("MeoZ dual-engine query %s failed: %s", apiname, exc)
+        if exc.status_code in (400, 422):
+            warning_key = f"pgc:meoz:warning:{apiname}:{exc.status_code}"
+            if rt.acquire_single_flight(warning_key, ttl_seconds=300):
+                logger.warning("MeoZ query %s rejected (status %s)", apiname, exc.status_code)
+        else:
+            logger.debug("MeoZ dual-engine query %s failed (status %s)", apiname, exc.status_code)
         return [], False
 
 
@@ -106,9 +111,7 @@ def hydrate_adj_factors(
         return td_iso, rows
 
     written = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(_fetch, sorted(missing_dates)))
-    for td_iso, rows in results:
+    for td_iso, rows in fetch_days(_fetch, sorted(missing_dates)):
         if not rows:
             continue
         d_obj = date.fromisoformat(td_iso)
@@ -214,37 +217,34 @@ def hydrate_etf_daily_flow(
     meta_by_sym = {sym: (name, super_id, sub) for sym, name, super_id, sub in CURATED_SECTOR_ETFS}
     etf_syms = list(meta_by_sym.keys())
 
-    # Preload latest known share_wan per ETF for share-delta calculation
-    prev_shares: dict[str, float] = {}
-    for r in db.fetchall_dicts(
-        """
-        SELECT etf_symbol, share_wan FROM (
-            SELECT etf_symbol, share_wan, ROW_NUMBER() OVER (PARTITION BY etf_symbol ORDER BY trade_date DESC) AS rn
-            FROM etf_daily_flow
-        ) t WHERE rn = 1
-        """
-    ):
-        prev_shares[str(r["etf_symbol"]).upper()] = safe_float(r.get("share_wan"), 0.0)
-
     written = 0
     for td_iso in sorted(missing_dates):
         daily_rows, ok_d = _safe_adapter_call(
             cfg, "etf_daily", lambda d=td_iso: adapter.fetch_etf_daily(d, symbols=etf_syms, task_id=f"wide-etfd-{d}")
         )
-        share_rows, _ok_s = _safe_adapter_call(
+        if ok_d is None:
+            break
+        share_rows, ok_s = _safe_adapter_call(
             cfg, "etf_share_size", lambda d=td_iso: adapter.fetch_etf_share_size(d, symbols=etf_syms, task_id=f"wide-etfs-{d}")
         )
+        if ok_s is None:
+            break
         if not ok_d and not share_rows:
             continue
+        # A gap can be older than the latest stored quote. Never use future shares as a baseline.
+        prev_shares = dict(db.fetchall_tuples(
+            """SELECT etf_symbol, arg_max(share_wan, trade_date) FROM etf_daily_flow
+               WHERE trade_date < ? AND share_wan > 0 GROUP BY etf_symbol""", [td_iso],
+        ))
         share_map: dict[str, dict[str, Any]] = {}
         for sr in share_rows:
-            sym = normalize_symbol(str(sr.get("symbol") or sr.get("ts_code") or ""))
+            sym = normalize_symbol(str(sr.get("code") or sr.get("symbol") or sr.get("ts_code") or ""))
             if sym in meta_by_sym:
                 share_map[sym] = sr
         d_obj = date.fromisoformat(td_iso)
         batch: list[tuple[Any, ...]] = []
         for dr in daily_rows:
-            sym = normalize_symbol(str(dr.get("symbol") or dr.get("ts_code") or ""))
+            sym = normalize_symbol(str(dr.get("code") or dr.get("symbol") or dr.get("ts_code") or ""))
             if sym not in meta_by_sym:
                 continue
             etf_name, super_id, sub_name = meta_by_sym[sym]
@@ -254,7 +254,7 @@ def hydrate_etf_daily_flow(
             sr = share_map.get(sym, {})
             raw_share = safe_float(sr.get("fd_share") or sr.get("total_share") or sr.get("share"), 0.0)
             share_wan = round(raw_share / 1e4, 2) if raw_share > 1e7 else round(raw_share, 2)
-            raw_chg = sr.get("share_chg") or sr.get("chg_share")
+            raw_chg = sr.get("share_chg") if sr.get("share_chg") is not None else sr.get("chg_share")
             if raw_chg is not None:
                 chg_v = safe_float(raw_chg, 0.0)
                 share_chg_wan = round(chg_v / 1e4, 2) if abs(chg_v) > 1e6 else round(chg_v, 2)
@@ -262,8 +262,6 @@ def hydrate_etf_daily_flow(
                 share_chg_wan = round(share_wan - prev_shares[sym], 2)
             else:
                 share_chg_wan = 0.0
-            if share_wan > 0.0:
-                prev_shares[sym] = share_wan
             est_net_yi = round(share_chg_wan * close_p / 1e4, 4) if close_p > 0 else 0.0
             batch.append((d_obj, sym, etf_name, super_id, sub_name, close_p, pct, amt_yi, share_wan, share_chg_wan, est_net_yi))
         if batch:
@@ -393,28 +391,33 @@ def hydrate_dual_engine_wide_tables(
     *,
     latest_td: str,
     full_history: bool = False,
+    force: bool = False,
+    refresh_latest: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, int]:
     """Orchestrate incremental hydration of all ADR-007 Phase 1 wide tables."""
     if getattr(db, "read_only", False) or not trade_dates or not latest_td:
         return {"adj": 0, "benchmarks": 0, "etf": 0, "capital_flow": 0, "fundamental": 0, "sector_map": 0}
     cfg = settings or get_settings()
-    target_dates = sorted(set(trade_dates)) if full_history else sorted(set(trade_dates[-10:]))
+    target_dates = sorted(set(trade_dates)) if full_history or force else sorted(set(trade_dates[-10:]))
     adj_dates = sorted(set(trade_dates))
 
+    def needed(day: str, existing: set[str]) -> bool:
+        return force or day not in existing or (refresh_latest and day == latest_td)
+
     existing_adj = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM stock_adj_factors")}
-    missing_adj = [d for d in adj_dates if d not in existing_adj]
+    missing_adj = [d for d in adj_dates if needed(d, existing_adj)]
 
     existing_bench = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM index_benchmark_daily")}
-    missing_bench = [d for d in target_dates if d not in existing_bench]
+    missing_bench = [d for d in target_dates if needed(d, existing_bench)]
     if latest_td not in missing_bench:
         missing_bench.append(latest_td)
 
     existing_etf = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM etf_daily_flow")}
-    missing_etf = [d for d in target_dates if d not in existing_etf]
+    missing_etf = [d for d in target_dates if needed(d, existing_etf)]
 
     existing_cf = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM stock_capital_flow_daily")}
-    missing_cf = [d for d in (target_dates if full_history else target_dates[-5:]) if d not in existing_cf]
+    missing_cf = [d for d in (target_dates if full_history or force else target_dates[-5:]) if needed(d, existing_cf)]
 
     summary = {
         "adj": hydrate_adj_factors(db, adapter, missing_adj, settings=cfg) if adapter else 0,
@@ -425,20 +428,22 @@ def hydrate_dual_engine_wide_tables(
         "sector_map": 0,
     }
 
-    has_fund = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_fundamental_risk WHERE as_of_date = ?", [latest_td]) or 0)
-    if has_fund == 0 or full_history:
+    has_fund = int(db.fetch_scalar(
+        "SELECT COUNT(*) FROM stock_fundamental_risk WHERE as_of_date = ? AND roe_pct IS NOT NULL", [latest_td],
+    ) or 0)
+    if has_fund == 0 or force or refresh_latest:
         summary["fundamental"] = hydrate_stock_fundamental_risk(db, adapter, latest_td, settings=cfg)
 
     has_map = int(db.fetch_scalar("SELECT COUNT(*) FROM sector_member_map WHERE trade_date = ?", [latest_td]) or 0)
-    if has_map == 0 or full_history:
+    if has_map == 0 or force or refresh_latest:
         summary["sector_map"] = hydrate_sector_member_map(db, latest_td, adapter=adapter, settings=cfg)
 
     try:
         has_uni = int(db.fetch_scalar("SELECT COUNT(*) FROM sector_universe_daily WHERE trade_date = ?", [latest_td]) or 0)
-        if has_uni == 0 or full_history:
+        if has_uni == 0 or full_history or force or refresh_latest:
             summary["sector_universe"] = refresh_sector_universe(
                 db,
-                days=min(120, len(trade_dates)) if full_history else min(30, max(10, len(trade_dates))),
+                days=len(trade_dates) if full_history else min(30, max(10, len(trade_dates))),
                 end_trade_date=latest_td,
             )
     except Exception as exc:

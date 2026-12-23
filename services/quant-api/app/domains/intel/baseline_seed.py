@@ -1,5 +1,5 @@
 """PGC-AI v5.0 Intelligence Service:
-- Dual-track sync (MeoZ official intel + lightweight public Taoguba/Fupanla adapters)
+- Dual-track sync (MeoZ official intel + lightweight public Taoguba adapter)
 - Controlled background scheduler (5-min intraday refresh + 17:35 post-market LHB archive)
 - Explicit offline development fixtures
 - Hot-rank board, per-stock LHB/crowding/catalyst/anomaly dossier, daily LHB list & theme catalysts
@@ -13,10 +13,7 @@ import threading
 from datetime import UTC, date, datetime
 
 from app.config import Settings, get_settings
-from app.connectors.intel_sources import (
-    FupanlaPublicAdapter,
-    TaogubaPublicAdapter,
-)
+from app.connectors.intel_sources import TaogubaPublicAdapter
 from app.domains.market import completed, sessions
 from app.services.market_data_service import get_latest_real_trade_date
 from app.storage.duckdb_client import DuckDBClient
@@ -24,10 +21,7 @@ from app.storage.duckdb_client import DuckDBClient
 logger = logging.getLogger("pgc_ai.intel_service")
 
 _sync_lock = threading.Lock()
-_last_intraday_sync_ts: float = 0.0
-_last_postmarket_date: str = ""
 _taoguba_adapter = TaogubaPublicAdapter(cooldown_seconds=180.0)
-_fupanla_adapter = FupanlaPublicAdapter(cooldown_seconds=180.0)
 
 
 def _latest_db_trade_date(db: DuckDBClient, settings: Settings | None = None) -> str:
@@ -67,162 +61,16 @@ def ensure_intel_baseline_if_empty(db: DuckDBClient, settings: Settings | None =
 
     if hot_cnt == 0:
         baseline_hot = [
-            (
-                td_obj,
-                "meoz_hot",
-                "600410.SH",
-                "600410",
-                "华胜天成",
-                2,
-                16,
-                97.5,
-                "华为智算+算力核心",
-                "全网人气榜",
-                now,
-            ),
-            (
-                td_obj,
-                "taoguba",
-                "600410.SH",
-                "600410",
-                "华胜天成",
-                1,
-                12,
-                98.2,
-                "早盘先手人气总龙",
-                "淘股吧人气",
-                now,
-            ),
-            (
-                td_obj,
-                "meoz_hot",
-                "603366.SH",
-                "603366",
-                "日出东方",
-                3,
-                -1,
-                95.1,
-                "玄学高标·一致分歧",
-                "全网人气榜",
-                now,
-            ),
-            (
-                td_obj,
-                "taoguba",
-                "603366.SH",
-                "603366",
-                "日出东方",
-                2,
-                0,
-                96.4,
-                "高位人气抱团预警",
-                "淘股吧人气",
-                now,
-            ),
-            (
-                td_obj,
-                "meoz_hot",
-                "300502.SZ",
-                "300502",
-                "新易盛",
-                6,
-                19,
-                91.8,
-                "光模块趋势中军",
-                "全网人气榜",
-                now,
-            ),
-            (
-                td_obj,
-                "meoz_hot",
-                "688256.SH",
-                "688256",
-                "寒武纪",
-                8,
-                14,
-                89.6,
-                "国产算力芯片中军",
-                "全网人气榜",
-                now,
-            ),
-            (
-                td_obj,
-                "taoguba",
-                "603960.SH",
-                "603960",
-                "克来机电",
-                9,
-                21,
-                88.0,
-                "人形机器人首板共振",
-                "淘股吧人气",
-                now,
-            ),
-            (
-                td_obj,
-                "meoz_hot",
-                "300033.SZ",
-                "300033",
-                "同花顺",
-                11,
-                9,
-                85.4,
-                "金融科技成交放大",
-                "全网人气榜",
-                now,
-            ),
-            (
-                td_obj,
-                "fupanla",
-                "688981.SH",
-                "688981",
-                "中芯国际",
-                12,
-                11,
-                84.0,
-                "国产半导体产能催化",
-                "复盘啦热股",
-                now,
-            ),
-            (
-                td_obj,
-                "taoguba",
-                "002242.SZ",
-                "002242",
-                "九阳股份",
-                14,
-                -6,
-                80.5,
-                "纯谐音炒作·谨防核按钮",
-                "淘股吧人气",
-                now,
-            ),
-            (
-                td_obj,
-                "meoz_hot",
-                "002050.SZ",
-                "002050",
-                "三花智控",
-                18,
-                13,
-                77.2,
-                "机器人执行器低位放量",
-                "全网人气榜",
-                now,
-            ),
-            (
-                td_obj,
-                "fupanla",
-                "300308.SZ",
-                "300308",
-                "中际旭创",
-                22,
-                10,
-                74.8,
-                "CPO业绩催化回流",
-                "复盘啦热股",
-                now,
-            ),
+            (td_obj, "meoz_hot", "600410.SH", "600410", "华胜天成", 2, 16, 97.5, "华为智算+算力核心", "全网人气榜", now),
+            (td_obj, "taoguba", "600410.SH", "600410", "华胜天成", 1, 12, 98.2, "早盘先手人气总龙", "淘股吧人气", now),
+            (td_obj, "meoz_hot", "603366.SH", "603366", "日出东方", 3, -1, 95.1, "玄学高标·一致分歧", "全网人气榜", now),
+            (td_obj, "taoguba", "603366.SH", "603366", "日出东方", 2, 0, 96.4, "高位人气抱团预警", "淘股吧人气", now),
+            (td_obj, "meoz_hot", "300502.SZ", "300502", "新易盛", 6, 19, 91.8, "光模块趋势中军", "全网人气榜", now),
+            (td_obj, "meoz_hot", "688256.SH", "688256", "寒武纪", 8, 14, 89.6, "国产算力芯片中军", "全网人气榜", now),
+            (td_obj, "taoguba", "603960.SH", "603960", "克来机电", 9, 21, 88.0, "人形机器人首板共振", "淘股吧人气", now),
+            (td_obj, "meoz_hot", "300033.SZ", "300033", "同花顺", 11, 9, 85.4, "金融科技成交放大", "全网人气榜", now),
+            (td_obj, "taoguba", "002242.SZ", "002242", "九阳股份", 14, -6, 80.5, "纯谐音炒作·谨防核按钮", "淘股吧人气", now),
+            (td_obj, "meoz_hot", "002050.SZ", "002050", "三花智控", 18, 13, 77.2, "机器人执行器低位放量", "全网人气榜", now),
         ]
         db.executemany(
             """

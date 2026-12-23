@@ -569,37 +569,33 @@ class MeoZAdapter:
     def fetch_suspended_stocks(self, trade_date: str, *, task_id: str = "sync-suspend") -> list[dict[str, Any]]:
         return self.query("suspend", params={"tradedate": _compact_td(trade_date)}, task_id=task_id)
 
+    def _finance_pages(self, api: str, trade_date: str, task_id: str) -> list[dict[str, Any]]:
+        cutoff = _compact_td(trade_date)
+        year = int(cutoff[:4])
+        periods = [f"{y}{end}" for y in (year, year - 1) for end in ("1231", "0930", "0630", "0331")]
+        for period in [p for p in periods if p <= cutoff][:2]:
+            rows = []
+            for offset in range(0, 20000, 2000):
+                page = self.query(api, params={"period": period, "limit": 2000, "offset": offset},
+                                  task_id=task_id, force_history=True)
+                rows.extend(page)
+                if len(page) < 2000:
+                    break
+            if rows:
+                return rows
+        return []
+
     def fetch_finance_indicator_batch(self, trade_date: str, *, task_id: str = "sync-fin-ind") -> list[dict[str, Any]]:
-        return self.query(
-            "finance_indicator",
-            params={"tradedate": _compact_td(trade_date)},
-            task_id=task_id,
-            force_history=True,
-        )
+        return self._finance_pages("finance_indicator", trade_date, task_id)
 
     def fetch_finance_forecast_batch(self, trade_date: str, *, task_id: str = "sync-fin-fc") -> list[dict[str, Any]]:
-        return self.query(
-            "finance_forecast",
-            params={"tradedate": _compact_td(trade_date)},
-            task_id=task_id,
-            force_history=True,
-        )
+        return self._finance_pages("finance_forecast", trade_date, task_id)
 
     def fetch_finance_disclosure_batch(self, trade_date: str, *, task_id: str = "sync-fin-disc") -> list[dict[str, Any]]:
-        return self.query(
-            "finance_disclosure_date",
-            params={"tradedate": _compact_td(trade_date)},
-            task_id=task_id,
-            force_history=True,
-        )
+        return self._finance_pages("finance_disclosure_date", trade_date, task_id)
 
     def fetch_finance_holder_number_batch(self, trade_date: str, *, task_id: str = "sync-fin-holders") -> list[dict[str, Any]]:
-        return self.query(
-            "finance_holder_number",
-            params={"tradedate": _compact_td(trade_date)},
-            task_id=task_id,
-            force_history=True,
-        )
+        return self._finance_pages("finance_holder_number", trade_date, task_id)
 
     def fetch_theme_industry(self, trade_date: str, *, task_id: str = "sync-theme-ind") -> list[dict[str, Any]]:
         return self.query("theme_industry", params={"tradedate": _compact_td(trade_date)}, task_id=task_id)

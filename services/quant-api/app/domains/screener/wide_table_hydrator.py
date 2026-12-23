@@ -1,10 +1,9 @@
-"""Incremental 120-day wide-table hydrator for ADR-006 single-source DuckDB OLAP."""
+"""Incremental 250-day wide-table hydrator for ADR-006 single-source DuckDB OLAP."""
 
 from __future__ import annotations
 
 import json
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any
 
@@ -12,6 +11,7 @@ from app.connectors.meoz_adapter import MeoZAdapter, MeoZError
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.market.emotion_cycle import _compute_day_temp_and_stage
 from app.domains.market.pulse_fields import local_pulses, observed
+from app.domains.screener.day_batches import fetch_days
 from app.domains.screener.theme_hydrator import (
     hydrate_theme_daily_flow as hydrate_theme_daily_flow,
 )
@@ -141,7 +141,7 @@ def hydrate_unified_emotion_daily(
     emo_by_date: dict[str, dict[str, Any]] = {}
     if adapter is not None:
         try:
-            emo_rows = adapter.fetch_emoindic_daily(recentdays=min(130, max(20, len(ordered_dates))))
+            emo_rows = adapter.fetch_emoindic_daily(recentdays=min(260, max(20, len(ordered_dates))))
             for er in emo_rows:
                 td_iso = _to_iso_date(er.get("tradedate") or er.get("trade_date"))
                 if td_iso:
@@ -300,9 +300,7 @@ def hydrate_daily_valuation(db: DuckDBClient, adapter: MeoZAdapter, missing_date
             return td_iso, []
 
     written = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(_fetch, missing_dates))
-    for td_iso, rows in results:
+    for td_iso, rows in fetch_days(_fetch, missing_dates):
         if not rows:
             continue
         d_obj = date.fromisoformat(td_iso)
@@ -372,9 +370,7 @@ def hydrate_daily_auction(
         return td_iso, auc_rows, kp_rows, nuke_syms
 
     written = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(_fetch, missing_dates))
-    for td_iso, auc_rows, kp_rows, nuke_syms in results:
+    for td_iso, auc_rows, kp_rows, nuke_syms in fetch_days(_fetch, missing_dates):
         if not auc_rows and not kp_rows:
             continue
         kp_map: dict[str, dict[str, Any]] = {}

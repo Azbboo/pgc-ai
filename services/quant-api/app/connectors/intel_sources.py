@@ -10,7 +10,6 @@ Track A (Primary Stable Foundation):
 
 Track B (Lightweight Public Community Adapters with Circuit Breakers):
   - `TaogubaPublicAdapter`: public read-only hot-stock popularity list
-  - `FupanlaPublicAdapter`: public read-only board/limit summary
   Strictly public, short timeout (4.5s), rate-limited with 180s failure cooldown,
   never bypasses auth/paywalls/CAPTCHAs, degrades gracefully to empty list on error.
 """
@@ -30,13 +29,18 @@ from app.config import Settings, get_settings
 from app.connectors.lhb_bundle import _pick_first, parse_lhb_bundle
 from app.connectors.lhb_bundle import _to_yi as _to_yi
 from app.connectors.lhb_bundle import classify_lhb_seat as classify_lhb_seat
-from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.connectors.meoz_adapter import MeoZError, MeoZForbiddenError, get_meoz_adapter
 from app.domains.market.sessions import now_cn
 from app.domains.review.seat_registry import aliases_for_day, normalize_seat_pattern
+from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import normalize_symbol
 from app.utils.math_safe import safe_float
 
 logger = logging.getLogger("pgc_ai.intel_sources")
+
+
+def _cap_block_key(apiname: str) -> str:
+    return f"pgc:meoz:cap:blocked:{apiname}"
 
 
 def _extract_6digit_code(raw: str) -> str:
@@ -54,30 +58,48 @@ class MeoZIntelFetcher:
         if not self.settings.has_meoz_api_key():
             return []
         td_compact = trade_date_iso.replace("-", "")
+        rt = get_redis_runtime(self.settings)
+        blocked = _cap_block_key("hotstock")
+        if rt.get_json(blocked):
+            return []
         ad = get_meoz_adapter(self.settings)
+        rows = []
         try:
-            rows = ad.query("hotstock", params={"tradedate": td_compact}, task_id=f"intel-hot-{td_compact}")
-        except MeoZError:
-            try:
-                rows = ad.query("hotstock", params={}, task_id=f"intel-hot-latest-{td_compact}")
-            except MeoZError:
-                return []
+            for kind in ("wc&renqi", "dfcf&guba", "xq&resou"):
+                params = {"type": kind}
+                if kind == "wc&renqi":
+                    params["tradedate"] = td_compact
+                try:
+                    page = ad.query("hotstock", params=params, task_id=f"intel-hot-{td_compact}")
+                except MeoZForbiddenError:
+                    rt.set_json(blocked, {"blocked": True}, ttl_seconds=6 * 3600)
+                    logger.warning("hotstock returned 403, pausing refresh for six hours")
+                    break
+                except MeoZError as exc:
+                    logger.warning("hotstock %s failed (status %s)", kind, exc.status_code)
+                    continue
+                rows.extend({**item, "_position": n} for n, item in enumerate(page, 1))
         finally:
             ad.close()
 
         dedup: dict[str, dict[str, Any]] = {}
-        for idx, r in enumerate(rows):
-            raw_sym = str(_pick_first(r, ("symbol", "ts_code", "code", "stock_code"), ""))
+        for r in rows:
+            raw_sym = str(_pick_first(r, ("s", "symbol", "ts_code", "code", "stock_code"), ""))
             sym = normalize_symbol(raw_sym)
             if len(sym) < 6 or not _extract_6digit_code(sym.split(".")[0]):
                 continue
             code = sym.split(".")[0]
-            name = str(_pick_first(r, ("name", "stock_name", "sec_name"), code))[:32]
-            raw_rank = max(1, int(safe_float(_pick_first(r, ("rank", "hot_rank", "rank_num", "order"), idx + 1), idx + 1)))
+            name = str(_pick_first(r, ("n", "name", "stock_name", "sec_name"), code))[:32]
+            raw_rank = max(1, int(safe_float(_pick_first(r, ("rank", "hot_rank", "rank_num", "order"), r["_position"]), r["_position"])))
             rank_chg = int(safe_float(_pick_first(r, ("rank_change", "change", "rank_chg", "chg_rank"), 0), 0))
-            heat_score = round(safe_float(_pick_first(r, ("hot_value", "heat", "score", "popularity"), max(10, 100 - idx)), 0.0), 1)
+            heat_score = round(safe_float(_pick_first(r, ("value", "heat_score", "hot_value", "heat", "score", "popularity"), 0), 0.0), 1)
             tag = str(_pick_first(r, ("tag", "concept", "reason", "hot_tag", "source"), ""))[:64]
             prev = dedup.get(sym)
+            if prev:
+                if name == code:
+                    name = prev["name"]
+                elif prev["name"] == code:
+                    prev["name"] = name
             if prev is None or (raw_rank, -heat_score) < (prev["_raw_rank"], -prev["heat_score"]):
                 dedup[sym] = {
                     "source": "meoz_hot",
@@ -385,78 +407,6 @@ class TaogubaPublicAdapter(_PublicCommunityCircuitBreaker):
                     "rank_change": rank_chg,
                     "heat_score": heat,
                     "heat_tag": gn,
-                }
-        ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:30]
-        return [
-            {
-                "source": x["source"],
-                "source_label": x["source_label"],
-                "symbol": x["symbol"],
-                "code": x["code"],
-                "name": x["name"],
-                "rank_num": rank_idx,
-                "rank_change": x["rank_change"],
-                "heat_score": x["heat_score"],
-                "heat_tag": x["heat_tag"],
-            }
-            for rank_idx, x in enumerate(ordered, start=1)
-        ]
-
-
-class FupanlaPublicAdapter(_PublicCommunityCircuitBreaker):
-    """Lightweight read-only adapter for public Fupanla-style board/popularity summary.
-
-    Gracefully returns [] on any network/rate-limit/schema drift without impacting the workstation.
-    """
-
-    PUBLIC_BOARD_URL = "https://www.fupanla.com/api/public/hot-stocks"
-
-    def fetch_hot_ranks(self) -> list[dict[str, Any]]:
-        if self.is_open():
-            return []
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-            "Accept": "application/json",
-        }
-        try:
-            with httpx.Client(timeout=4.0, verify=certifi.where(), follow_redirects=False) as client:
-                resp = client.get(self.PUBLIC_BOARD_URL, headers=headers)
-                if resp.status_code != 200:
-                    self.trip()
-                    return []
-                payload = resp.json()
-        except Exception as exc:
-            logger.debug("Fupanla public fetch degraded gracefully: %s", type(exc).__name__)
-            self.trip()
-            return []
-
-        raw_list = payload.get("data") if isinstance(payload, dict) else (payload if isinstance(payload, list) else None)
-        if not isinstance(raw_list, list):
-            return []
-
-        dedup: dict[str, dict[str, Any]] = {}
-        for idx, item in enumerate(raw_list[:40]):
-            if not isinstance(item, dict):
-                continue
-            code = _extract_6digit_code(str(item.get("code") or item.get("symbol") or ""))
-            if not code:
-                continue
-            sym = normalize_symbol(code)
-            name = str(item.get("name") or code)[:32]
-            raw_rank = max(1, int(safe_float(item.get("rank") or (idx + 1), idx + 1)))
-            rank_chg = int(safe_float(item.get("rank_change") or 0, 0))
-            tag = str(item.get("reason") or item.get("theme") or "")[:64]
-            if sym not in dedup or raw_rank < dedup[sym]["_raw_rank"]:
-                dedup[sym] = {
-                    "source": "fupanla",
-                    "source_label": "复盘啦热股",
-                    "symbol": sym,
-                    "code": code,
-                    "name": name,
-                    "_raw_rank": raw_rank,
-                    "rank_change": rank_chg,
-                    "heat_score": round(max(10.0, 96.0 - idx * 2.0), 1),
-                    "heat_tag": tag,
                 }
         ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:30]
         return [

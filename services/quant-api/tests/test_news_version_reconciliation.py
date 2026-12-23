@@ -370,8 +370,7 @@ def _sync_local_copy(writer, monkeypatch, day, title, body):
         m.setattr(sync, "datetime", Mock())
         sync.datetime.now.return_value = utc("08:10").replace(day=16)
         m.setattr(sync.MeoZIntelFetcher, "fetch_hot_stocks", lambda *a: [])
-        for source in (sync._taoguba_adapter, sync._fupanla_adapter):
-            m.setattr(source, "fetch_hot_ranks", Mock(return_value=[]))
+        m.setattr(sync._taoguba_adapter, "fetch_hot_ranks", Mock(return_value=[]))
         assert sync.sync_intraday_intel(writer, settings, force=True)["news_count"] == 1
 
 

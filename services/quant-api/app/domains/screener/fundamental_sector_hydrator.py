@@ -17,6 +17,7 @@ from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.market.industry_history import industries_at
+from app.domains.market.pulse_fields import observed
 from app.domains.sector.super_sectors import (
     resolve_super_sector_for_industry,
     resolve_super_sector_for_theme_name,
@@ -56,7 +57,7 @@ def _safe_adapter_call(
         logger.info("MeoZ endpoint %s returned 403; cached 6h graceful downgrade.", apiname)
         return [], False
     except MeoZError as exc:
-        logger.debug("MeoZ query %s failed: %s", apiname, exc)
+        logger.warning("MeoZ query %s failed (status %s)", apiname, exc.status_code)
         return [], False
 
 
@@ -98,7 +99,7 @@ def hydrate_stock_fundamental_risk(
     if adapter is not None:
         st_rows, _ = _safe_adapter_call(cfg, "st", lambda: adapter.fetch_st_stocks(as_of_date))
         for r in st_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
+            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             if sym:
                 s = _slot(sym)
                 s["is_st_official"] = True
@@ -107,7 +108,7 @@ def hydrate_stock_fundamental_risk(
 
         susp_rows, _ = _safe_adapter_call(cfg, "suspend", lambda: adapter.fetch_suspended_stocks(as_of_date))
         for r in susp_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
+            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             if sym:
                 s = _slot(sym)
                 s["is_suspended"] = True
@@ -116,23 +117,23 @@ def hydrate_stock_fundamental_risk(
 
         fi_rows, _ = _safe_adapter_call(cfg, "finance_indicator", lambda: adapter.fetch_finance_indicator_batch(as_of_date))
         for r in fi_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
+            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             if not sym:
                 continue
             s = _slot(sym)
-            s["report_period"] = str(r.get("end_date") or r.get("report_period") or s["report_period"])[:16]
-            if r.get("roe") is not None:
-                s["roe_pct"] = round(safe_float(r.get("roe"), 0.0), 2)
-            rev_yoy = r.get("or_yoy") if r.get("or_yoy") is not None else r.get("rev_yoy")
-            if rev_yoy is not None:
-                s["rev_yoy_pct"] = round(safe_float(rev_yoy, 0.0), 2)
-            np_yoy = r.get("netprofit_yoy") if r.get("netprofit_yoy") is not None else r.get("net_profit_yoy")
-            if np_yoy is not None:
-                s["net_profit_yoy_pct"] = round(safe_float(np_yoy, 0.0), 2)
+            s["report_period"] = str(r.get("period") or r.get("end_date") or r.get("report_period") or s["report_period"])[:16]
+            for field, keys in (
+                ("roe_pct", ("equity_roe", "net_roe", "du_return_on_equity", "roe")),
+                ("rev_yoy_pct", ("inc_revenue_rate", "or_yoy", "rev_yoy")),
+                ("net_profit_yoy_pct", ("inc_net_profit_rate", "netprofit_yoy", "net_profit_yoy")),
+            ):
+                value = observed(*(r.get(key) for key in keys))
+                if value is not None:
+                    s[field] = round(value, 2)
 
         fc_rows, _ = _safe_adapter_call(cfg, "finance_forecast", lambda: adapter.fetch_finance_forecast_batch(as_of_date))
         for r in fc_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
+            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             if not sym:
                 continue
             s = _slot(sym)
@@ -150,18 +151,18 @@ def hydrate_stock_fundamental_risk(
 
         disc_rows, _ = _safe_adapter_call(cfg, "finance_disclosure_date", lambda: adapter.fetch_finance_disclosure_batch(as_of_date))
         for r in disc_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
+            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             dd = _to_iso_date(r.get("actual_date") or r.get("pre_date") or r.get("disclosure_date"))
             if sym and dd:
                 _slot(sym)["next_disclosure_date"] = date.fromisoformat(dd)
 
         hd_rows, _ = _safe_adapter_call(cfg, "finance_holder_number", lambda: adapter.fetch_finance_holder_number_batch(as_of_date))
         for r in hd_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
+            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             if not sym:
                 continue
             s = _slot(sym)
-            hn = int(safe_float(r.get("holder_num") or r.get("holders"), 0))
+            hn = int(safe_float(r.get("shareholder") or r.get("holder_num") or r.get("holders"), 0))
             if hn > 0:
                 s["holder_num"] = hn
             chg = r.get("holder_num_chg_pct") if r.get("holder_num_chg_pct") is not None else r.get("chg_pct")

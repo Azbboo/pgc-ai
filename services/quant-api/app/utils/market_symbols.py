@@ -20,9 +20,9 @@ def normalize_symbol(raw: str, market: str = "CN_A") -> str:
     if len(s) == 6 and s.isdigit():
         if s.startswith(("92", "8", "43")):
             return f"{s}.BJ"
-        if s.startswith(("6", "90")):
+        if s.startswith(("5", "6", "90")):
             return f"{s}.SH"
-        if s.startswith(("0", "3", "20")):
+        if s.startswith(("0", "3", "15", "16", "18", "20")):
             return f"{s}.SZ"
         return f"{s}.BJ"
     return s

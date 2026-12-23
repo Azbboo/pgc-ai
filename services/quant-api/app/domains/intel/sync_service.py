@@ -11,7 +11,6 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.connectors.intel_sources import MeoZIntelFetcher
 from app.domains.intel.baseline_seed import (
-    _fupanla_adapter,
     _latest_db_trade_date,
     _sync_lock,
     _taoguba_adapter,
@@ -30,7 +29,7 @@ def sync_intraday_intel(
     settings: Settings | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Sync live hot popularity ranks (MeoZ + public Taoguba/Fupanla) and catalyst news."""
+    """Sync live hot popularity ranks (MeoZ + public Taoguba) and catalyst news."""
     global _last_intraday_sync_ts
     if getattr(db, "read_only", False):
         return {"synced": False, "reason": "read_only_olap"}
@@ -64,12 +63,17 @@ def sync_intraday_intel(
             if tgb:
                 hot_rows.extend(tgb)
                 sources_ok.append("淘股吧人气")
-            fpl = _fupanla_adapter.fetch_hot_ranks()
-            if fpl:
-                hot_rows.extend(fpl)
-                sources_ok.append("复盘啦热股")
 
         if hot_rows:
+            unnamed = [r for r in hot_rows if not r.get("name") or r["name"] in (r["symbol"], r["code"])]
+            if unnamed:
+                symbols = sorted({r["symbol"] for r in unnamed})
+                marks = ",".join("?" for _ in symbols)
+                names = dict(db.fetchall_tuples(
+                    f"SELECT symbol, name FROM stock_directory WHERE symbol IN ({marks})", symbols,
+                ))
+                for item in unnamed:
+                    item["name"] = names.get(item["symbol"]) or item["code"]
             db.executemany(
                 """
                 INSERT OR REPLACE INTO intel_hot_ranks
@@ -146,14 +150,15 @@ def sync_postmarket_intel(
         return {"synced": False, "reason": "read_only_olap", "trade_date": trade_date or ""}
     cfg = settings or get_settings()
     td_iso = trade_date or _latest_db_trade_date(db, cfg)
+    has_hot = db.fetch_scalar("SELECT COUNT(*) FROM intel_hot_ranks WHERE trade_date = ?", [td_iso])
     if not force and _last_postmarket_date == td_iso:
         existing_lhb = int(
             db.fetch_scalar("SELECT COUNT(*) FROM intel_lhb_summary WHERE trade_date = ?", [td_iso]) or 0
         )
-        if existing_lhb > 0:
+        if existing_lhb > 0 and has_hot:
             return {"synced": False, "reason": "already_archived", "trade_date": td_iso}
 
-    intraday_res = sync_intraday_intel(db, settings=cfg, force=force)
+    intraday_res = sync_intraday_intel(db, settings=cfg, force=force or not has_hot)
     with _sync_lock:
         td_obj = date.fromisoformat(td_iso)
         now = datetime.now(UTC).replace(tzinfo=None)
