@@ -168,7 +168,7 @@ def load_evolution_feedback_context(db: DuckDBClient) -> dict[str, Any]:
             SELECT action_verdict, emotion_stage, verdict_outcome, t1_close_pct
             FROM agent_decision_ledger
             WHERE audit_status IN ('T1_DONE', 'T3_DONE') AND user_id='' AND market='CN_A'
-              AND t1_close_pct IS NOT NULL
+              AND ABS(t1_close_pct) <= 35
             ORDER BY trade_date DESC
             LIMIT 200
             """

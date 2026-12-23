@@ -28,6 +28,9 @@ from app.domains.trading_agent.decision_settlement import (
     settle_pending_ledger_entries as settle_pending_ledger_entries,
 )
 from app.domains.trading_agent.funnel_synthesis import parse_report
+from app.domains.trading_agent.ledger_cleanup import (
+    invalidate_anomalous_ledger_entries as invalidate_anomalous_ledger_entries,
+)
 from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.llm_route import route_metadata
 from app.storage.duckdb_client import DuckDBClient
@@ -94,7 +97,7 @@ def extract_episodic_memories_from_settled(db: DuckDBClient) -> dict[str, Any]:
         SELECT l.* FROM agent_decision_ledger l
         LEFT JOIN agent_episodic_memories m ON m.source_decision_id = l.decision_id
         WHERE l.audit_status IN ('T1_DONE', 'T3_DONE')
-          AND m.memory_id IS NULL AND l.market='CN_A' AND l.t1_close_pct IS NOT NULL
+          AND m.memory_id IS NULL AND l.market='CN_A' AND ABS(l.t1_close_pct) <= 35
           AND (
               (l.verdict_outcome = 'LOSS' AND COALESCE(l.t1_close_pct, 0) <= -4.5)
               OR (l.verdict_outcome = 'VETO_SAVED' AND l.t1_close_pct < 0)
@@ -176,6 +179,7 @@ def get_ledger_scorecard(
         """
         SELECT * FROM agent_decision_ledger
         WHERE market='CN_A' AND (user_id = '' OR user_id = ?)
+          AND audit_status <> 'INVALID_REF' AND (t1_close_pct IS NULL OR ABS(t1_close_pct) <= 35)
         ORDER BY trade_date DESC, created_at DESC
         LIMIT ?
         """,
@@ -331,7 +335,7 @@ async def enrich_postmarket_memories_with_llm(
         WHERE m.is_active = TRUE AND m.lesson_type = 'MISTAKE'
           AND m.scope='PLATFORM' AND m.user_id='' AND l.user_id=''
           AND m.market='CN_A' AND l.market='CN_A' AND m.trade_date=l.trade_date
-          AND l.audit_status IN ('T1_DONE','T3_DONE') AND l.t1_close_pct IS NOT NULL
+          AND l.audit_status IN ('T1_DONE','T3_DONE') AND ABS(l.t1_close_pct) <= 35
         ORDER BY m.created_at DESC
         LIMIT ?
         """,

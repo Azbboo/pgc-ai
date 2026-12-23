@@ -221,6 +221,7 @@ async def test_golden_06_offline_zero_key_postmarket_and_intraday_gate(demo_mark
     assert res["slot_kind"] == "POSTMARKET_1730"
     assert res["catalysts_count"] >= 1
     assert res["picks_count"] >= 1
+    assert isolated_db.fetch_scalar("SELECT COUNT(*) FROM agent_decision_ledger") == 0
 
     # Verify materiality gate rejects pure noise headline
     score, passed, _ = evaluate_materiality("早安：今日交易所例行提示", "无重大事项")

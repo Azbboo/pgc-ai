@@ -5,6 +5,7 @@ from math import isfinite
 from typing import Any
 
 from app.domains.market import sessions
+from app.engines.call_auction.seal_state_machine import board_limit_pct
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -33,7 +34,7 @@ def _observations(db: DuckDBClient, keys: set[Key]) -> tuple[dict[Key, Row], set
     pairs = ",".join("(?,?)" for _ in keys)
     terms = f"(symbol,trade_date) IN ({pairs})"
     bars = db.fetchall_dicts(
-        f"""SELECT symbol,trade_date,open,high,close,prev_close FROM screener_daily_snapshot
+        f"""SELECT symbol,trade_date,open,high,low,close,prev_close FROM screener_daily_snapshot
             WHERE {terms}""",
         args,
     )
@@ -53,14 +54,34 @@ def _change(factor: float) -> float | None:
     return round(result, 2) if factor > 0 and isfinite(result) else None
 
 
-def _returns(ref: float, base: Row, bars: list[Row]) -> tuple[float, float, float, float | None] | None:
+class InvalidReference(ValueError):
+    """The evidence conflicts with the recorded price, as opposed to being incomplete."""
+
+
+def outside_reference_range(ref: float, base: Row) -> bool:
+    low, high = safe_float(base.get("low")), safe_float(base.get("high"))
+    return low > 0 and high > 0 and not low * .97 <= ref <= high * 1.03
+
+
+def exchange_move_matches(first: Row, end: float, threshold: float) -> bool:
+    previous, close = safe_float(first.get("prev_close")), safe_float(first.get("close"))
+    move = _change(close / previous) if close > 0 and previous > 0 else None
+    return move is not None and abs(move) > threshold and abs(move - end) <= .01
+
+
+def _returns(ref: float, base: Row, bars: list[Row], symbol: str) -> tuple[float, float, float, float | None] | None:
     first = bars[0]
+    previous = safe_float(first.get("prev_close"))
+    bound = board_limit_pct(symbol) + 5.0
+    if ref <= 0 or outside_reference_range(ref, base) or (
+        not base and previous > 0 and abs(ref / previous - 1) > bound / 100 + 1e-12
+    ):
+        raise InvalidReference("参考价与当日成交区间不符，已剔除计分")
     op, high, close = (safe_float(first.get(k)) for k in ("open", "high", "close"))
     if min(ref, op, close) <= 0 or high < max(op, close):
         return None
     # Use the exchange's previous close to chain across distributions when D0 is available.
     d0 = safe_float(base.get("close"))
-    previous = safe_float(first.get("prev_close"))
     scale = (d0 / ref) / previous if d0 > 0 and previous > 0 else 1 / ref
     opening, top, end = (_change(price * scale) for price in (op, high, close))
     if opening is None or top is None or end is None:
@@ -76,6 +97,10 @@ def _returns(ref: float, base: Row, bars: list[Row]) -> tuple[float, float, floa
             factor *= price / prev
         else:
             third = _change(factor)
+    if max(abs(opening), abs(top), abs(end)) > bound and not exchange_move_matches(first, end, bound):
+        raise InvalidReference("次日涨跌幅与实际行情不符，已剔除计分")
+    if third is not None and abs(third) > 125:
+        raise InvalidReference("三日涨跌幅异常，已剔除计分")
     return opening, top, end, third
 
 
@@ -105,7 +130,7 @@ def settle_pending_ledger_entries(db: DuckDBClient) -> dict[str, int]:
             """SELECT decision_id,trade_date,symbol,action_verdict,ref_price,audit_status
                FROM agent_decision_ledger
                WHERE audit_status IN ('PENDING','T1_DONE') AND market='CN_A'
-                 AND ref_price>0 AND trade_date<? AND decision_id>?
+                 AND trade_date<? AND decision_id>?
                ORDER BY decision_id LIMIT 200""",
             [until, cursor],
         )
@@ -123,11 +148,27 @@ def settle_pending_ledger_entries(db: DuckDBClient) -> dict[str, int]:
             status = row["audit_status"]
             if not dates or (status == "T1_DONE" and len(dates) < 3):
                 continue
-            result = _returns(
-                safe_float(row["ref_price"]),
-                observations.get((sym, sd), {}),
-                [observations.get((sym, d), {}) for d in dates],
-            )
+            try:
+                result = _returns(
+                    safe_float(row["ref_price"]),
+                    observations.get((sym, sd), {}),
+                    [observations.get((sym, d), {}) for d in dates],
+                    sym,
+                )
+            except InvalidReference as exc:
+                with db.oltp_transaction() as tx:
+                    invalidated = tx.execute_returning_dicts(
+                        """UPDATE agent_decision_ledger SET audit_status='INVALID_REF', verdict_outcome='INVALID',
+                           t1_open_pct=NULL, t1_high_pct=NULL, t1_close_pct=NULL, t3_close_pct=NULL,
+                           audit_note=?, audited_at=? WHERE decision_id=? AND audit_status=? RETURNING decision_id""",
+                        [str(exc), now, row["decision_id"], status],
+                    )
+                    if invalidated and status == "T1_DONE":
+                        tx.execute(
+                            "UPDATE agent_episodic_memories SET is_active=FALSE WHERE source_decision_id=? AND is_active",
+                            [row["decision_id"]],
+                        )
+                continue
             if not result:
                 continue
             opening, high, close, third = result

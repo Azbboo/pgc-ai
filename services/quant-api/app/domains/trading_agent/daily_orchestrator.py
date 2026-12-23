@@ -382,37 +382,23 @@ async def run_scheduled_slot(
             )
 
         # Record S/A/AVOID decisions into immutable decision ledger for T+1/T+3 verification
+        demo = (settings or get_settings()).allow_market_demo_seed()
         for p in picks:
-            if p["grade"] in ("S", "A"):
-                record_decision_ledger_entry(
-                    db,
-                    run_id=run_id,
-                    pick_id=p["pick_id"],
-                    trade_date=td_iso,
-                    symbol=p["symbol"],
-                    name=p["name"],
-                    action_verdict="BUY_PLAN",
-                    primary_persona="catalyst_logic" if style_mode == "event_lurk" else "emotion_cycle",
-                    arbitration_rule_id=p["arbitration_rule_id"],
-                    emotion_stage=gate["emotion_stage"],
-                    ref_price=safe_float((p.get("quant_facts") or {}).get("price"), 0.0),
-                    stop_price=safe_float(p.get("stop_price"), 0.0),
-                )
-            elif p["grade"] == "AVOID":
-                record_decision_ledger_entry(
-                    db,
-                    run_id=run_id,
-                    pick_id=p["pick_id"],
-                    trade_date=td_iso,
-                    symbol=p["symbol"],
-                    name=p["name"],
-                    action_verdict="HARD_VETO",
-                    primary_persona="emotion_cycle",
-                    arbitration_rule_id=p["arbitration_rule_id"],
-                    emotion_stage=gate["emotion_stage"],
-                    ref_price=safe_float((p.get("quant_facts") or {}).get("price"), 0.0),
-                    stop_price=safe_float(p.get("stop_price"), 0.0),
-                )
+            facts = p.get("quant_facts") or {}
+            ref_price = round(safe_float(facts.get("price")), 2)
+            if demo or ref_price <= 0 or p["grade"] not in ("S", "A", "AVOID"):
+                continue
+            if str(facts.get("price_source") or facts.get("source") or "").lower() in {"seed", "demo", "offline_seed"}:
+                continue
+            avoid = p["grade"] == "AVOID"
+            record_decision_ledger_entry(
+                db, run_id=run_id, pick_id=p["pick_id"], trade_date=td_iso,
+                symbol=p["symbol"], name=p["name"],
+                action_verdict="HARD_VETO" if avoid else "BUY_PLAN",
+                primary_persona="catalyst_logic" if not avoid and style_mode == "event_lurk" else "emotion_cycle",
+                arbitration_rule_id=p["arbitration_rule_id"], emotion_stage=gate["emotion_stage"],
+                ref_price=ref_price, stop_price=safe_float(p.get("stop_price")),
+            )
 
         run_kind_map = {
             "PREMARKET_0845": "SCHEDULED_PREMARKET",
