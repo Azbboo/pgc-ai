@@ -206,8 +206,10 @@ def load_evolution_feedback_context(db: DuckDBClient) -> dict[str, Any]:
         mem_rows = db.fetchall_dicts(
             """
             SELECT emotion_stage, COUNT(*) AS cnt
-            FROM agent_episodic_memories
-            WHERE is_active = TRUE AND lesson_type = 'MISTAKE'
+            FROM agent_episodic_memories m
+            WHERE NOT EXISTS (SELECT 1 FROM agent_decision_ledger d
+                  WHERE d.decision_id=m.source_decision_id AND d.audit_status='INVALID_REF')
+              AND is_active = TRUE AND lesson_type = 'MISTAKE'
               AND market='CN_A' AND scope='PLATFORM' AND user_id=''
             GROUP BY emotion_stage
             """

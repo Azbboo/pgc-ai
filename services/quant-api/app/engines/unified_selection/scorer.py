@@ -313,8 +313,10 @@ def build_layer3_overlay(
         mem_rows = db.fetchall_dicts(
             """
             SELECT title
-            FROM agent_episodic_memories
-            WHERE is_active=TRUE AND market='CN_A' AND scope='PLATFORM' AND user_id=''
+            FROM agent_episodic_memories m
+            WHERE NOT EXISTS (SELECT 1 FROM agent_decision_ledger d
+                  WHERE d.decision_id=m.source_decision_id AND d.audit_status='INVALID_REF')
+              AND is_active=TRUE AND market='CN_A' AND scope='PLATFORM' AND user_id=''
               AND trade_date<=? AND (pattern_tag LIKE ? OR title LIKE ?)
             ORDER BY weight DESC, created_at DESC
             LIMIT 3

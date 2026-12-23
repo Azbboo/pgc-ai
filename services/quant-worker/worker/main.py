@@ -136,7 +136,7 @@ def _handle_worker_command(
         elif action == "intel_refresh":
             mode = str(cmd.get("mode") or "intraday")
             if mode == "intraday":
-                result = sync_intraday_intel(db, settings=api_settings, force=True)
+                result = sync_intraday_intel(db, settings=api_settings, force=True, trade_date=cmd.get("trade_date"))
             else:
                 result = sync_postmarket_intel(
                     db, settings=api_settings, trade_date=cmd.get("trade_date"), force=True

@@ -20,6 +20,7 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
 from app.domains.market.directory_service import normalize_symbol
+from app.domains.screener import flow_repair
 from app.domains.screener.day_batches import fetch_days
 from app.domains.screener.fundamental_sector_hydrator import (
     hydrate_sector_member_map,
@@ -215,7 +216,12 @@ def hydrate_etf_daily_flow(
         return 0
     cfg = settings or get_settings()
     meta_by_sym = {sym: (name, super_id, sub) for sym, name, super_id, sub in CURATED_SECTOR_ETFS}
-    etf_syms = list(meta_by_sym.keys())
+    etf_syms = list(meta_by_sym)
+
+    def fetch_shares(day):
+        return _safe_adapter_call(
+            cfg, "etf_share_size", lambda: adapter.fetch_etf_share_size(day, symbols=etf_syms, task_id=f"wide-etfs-{day}")
+        )
 
     written = 0
     for td_iso in sorted(missing_dates):
@@ -224,9 +230,7 @@ def hydrate_etf_daily_flow(
         )
         if ok_d is None:
             break
-        share_rows, ok_s = _safe_adapter_call(
-            cfg, "etf_share_size", lambda d=td_iso: adapter.fetch_etf_share_size(d, symbols=etf_syms, task_id=f"wide-etfs-{d}")
-        )
+        share_rows, ok_s = fetch_shares(td_iso)
         if ok_s is None:
             break
         if not ok_d and not share_rows:
@@ -236,36 +240,41 @@ def hydrate_etf_daily_flow(
             """SELECT etf_symbol, arg_max(share_wan, trade_date) FROM etf_daily_flow
                WHERE trade_date < ? AND share_wan > 0 GROUP BY etf_symbol""", [td_iso],
         ))
-        share_map: dict[str, dict[str, Any]] = {}
-        for sr in share_rows:
-            sym = normalize_symbol(str(sr.get("code") or sr.get("symbol") or sr.get("ts_code") or ""))
-            if sym in meta_by_sym:
-                share_map[sym] = sr
+        share_map = flow_repair.by_symbol(share_rows)
+        prices = flow_repair.by_symbol(daily_rows)
+        old = {r["etf_symbol"]: r for r in db.fetchall_dicts(
+            "SELECT * FROM etf_daily_flow WHERE trade_date=?", [td_iso],
+        )}
         d_obj = date.fromisoformat(td_iso)
         batch: list[tuple[Any, ...]] = []
-        for dr in daily_rows:
-            sym = normalize_symbol(str(dr.get("code") or dr.get("symbol") or dr.get("ts_code") or ""))
-            if sym not in meta_by_sym:
+        changed = {}
+        for sym in meta_by_sym:
+            dr, sr, saved = prices.get(sym), share_map.get(sym, {}), old.get(sym, {})
+            if not dr and not (saved and sr and not ok_d):
                 continue
-            etf_name, super_id, sub_name = meta_by_sym[sym]
-            close_p = round(safe_float(dr.get("close"), 0.0), 4)
-            pct = round(safe_float(dr.get("pct_chg"), 0.0), 3)
-            amt_yi = _to_yi(dr.get("amount"))
-            sr = share_map.get(sym, {})
-            raw_share = safe_float(sr.get("fd_share") or sr.get("total_share") or sr.get("share"), 0.0)
-            share_wan = round(raw_share / 1e4, 2) if raw_share > 1e7 else round(raw_share, 2)
-            raw_chg = sr.get("share_chg") if sr.get("share_chg") is not None else sr.get("chg_share")
-            if raw_chg is not None:
-                chg_v = safe_float(raw_chg, 0.0)
-                share_chg_wan = round(chg_v / 1e4, 2) if abs(chg_v) > 1e6 else round(chg_v, 2)
-            elif share_wan > 0.0 and prev_shares.get(sym, 0.0) > 0.0:
-                share_chg_wan = round(share_wan - prev_shares[sym], 2)
+            if dr:
+                close_p = round(safe_float(dr.get("close")), 4)
+                pct, amt_yi = round(safe_float(dr.get("pct_chg")), 3), _to_yi(dr.get("amount"))
             else:
-                share_chg_wan = 0.0
-            est_net_yi = round(share_chg_wan * close_p / 1e4, 4) if close_p > 0 else 0.0
-            batch.append((d_obj, sym, etf_name, super_id, sub_name, close_p, pct, amt_yi, share_wan, share_chg_wan, est_net_yi))
-        if batch:
-            db.executemany(
+                close_p, pct, amt_yi = saved["close"], saved["pct_chg"], saved["amount_yi"]
+            share = flow_repair.shares(sr)
+            if not ok_s or share is None:
+                share, delta, net = (saved.get(k) for k in ("share_wan", "share_chg_wan", "est_net_inflow_yi"))
+            else:
+                delta = flow_repair.reported_change(sr)
+                if delta is None:
+                    delta = round(share - prev_shares[sym], 2) if sym in prev_shares else 0.0
+                net = round(delta * close_p / 1e4, 4) if close_p else None
+                if share != saved.get("share_wan"):
+                    changed[sym] = share
+            batch.append((d_obj, sym, *meta_by_sym[sym], close_p, pct, amt_yi, share, delta, net))
+        updates = flow_repair.successor_changes(db, td_iso, changed, fetch_shares)
+        if updates is None:
+            break
+        if not batch:
+            continue
+        with getattr(db, "olap", db).oltp_transaction() as tx:
+            tx.executemany(
                 """
                 INSERT OR REPLACE INTO etf_daily_flow
                 (trade_date, etf_symbol, etf_name, super_sector_id, sub_sector_name,
@@ -274,6 +283,11 @@ def hydrate_etf_daily_flow(
                 """,
                 batch,
             )
+            if updates:
+                tx.executemany(
+                    "UPDATE etf_daily_flow SET share_chg_wan=?,est_net_inflow_yi=? WHERE trade_date=? AND etf_symbol=?",
+                    updates,
+                )
             written += len(batch)
     return written
 
@@ -294,6 +308,7 @@ def hydrate_stock_capital_flow(
         l2_rows, ok_l2 = _safe_adapter_call(
             cfg, "level2_money_flow_history", lambda d=td_iso: adapter.fetch_level2_money_flow(d, task_id=f"wide-l2-{d}")
         )
+        ok_kp = True  # No fallback request is necessary when the primary feed returned data.
         if not ok_l2 or not l2_rows:
             l2_rows, ok_kp = _safe_adapter_call(
                 cfg, "fundflow_kp", lambda d=td_iso: adapter.fetch_fundflow_kp(d, task_id=f"wide-ffkp-{d}")
@@ -353,6 +368,9 @@ def hydrate_stock_capital_flow(
             if ok_mg:
                 slot["flags"].add("margin")
 
+        flow_repair.retain_failed_flows(
+            db, td_iso, merged, {"l2": ok_l2, "kp": ok_kp, "nb": ok_nb, "margin": ok_mg}
+        )
         d_obj = date.fromisoformat(td_iso)
         batch = [
             (
@@ -413,7 +431,9 @@ def hydrate_dual_engine_wide_tables(
     if latest_td not in missing_bench:
         missing_bench.append(latest_td)
 
-    existing_etf = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM etf_daily_flow")}
+    existing_etf = {str(r["trade_date"])[:10] for r in db.fetchall_dicts(
+        "SELECT trade_date FROM etf_daily_flow GROUP BY trade_date HAVING count(share_wan) = count(*)"
+    )}
     missing_etf = [d for d in target_dates if needed(d, existing_etf)]
 
     existing_cf = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM stock_capital_flow_daily")}

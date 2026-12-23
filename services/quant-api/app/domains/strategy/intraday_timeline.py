@@ -176,35 +176,36 @@ def settle_intraday_timeline_outcomes(
     now = now_cn or sessions.now_cn()
     today = now.date().isoformat()
     cutoff = now.date() - timedelta(days=int(now.strftime("%H:%M") < "15:01"))
+    days = db.fetchall_tuples(
+        "SELECT DISTINCT trade_date FROM strategy_intraday_signals WHERE trade_date <= ?", [cutoff],
+    )
+    if not days:
+        return {"skipped": False, "closed": 0, "t1_closed": 0}
+    pairs = ",".join("(?,?)" for _ in days)
+    schedule = [value for (day,) in days for value in (day, sessions.domestic_day(day))]
     pending = db.fetchall_dicts(
-        """
-        WITH days AS (
-            SELECT DISTINCT trade_date FROM screener_daily_snapshot
-            WHERE trade_date <= ? AND close > 0 AND isfinite(close)
-        ), next_day AS (
-            SELECT t.trade_date, min(d.trade_date) AS next_td
-            FROM (SELECT DISTINCT trade_date FROM strategy_intraday_signals
-                  WHERE t1_close_price IS NULL AND trade_date < ?) t
-            JOIN days d ON d.trade_date > t.trade_date GROUP BY t.trade_date
-        )
+        f"""
+        WITH next_day(trade_date, next_td) AS (VALUES {pairs})
         SELECT s.*, q.close AS official_price, q.pct_chg AS official_pct, n.close AS next_price,
                n.prev_close AS next_prev_close
         FROM strategy_intraday_signals s
-        LEFT JOIN next_day d ON d.trade_date = s.trade_date
+        JOIN next_day d ON d.trade_date = s.trade_date
         LEFT JOIN screener_daily_snapshot q ON q.trade_date = s.trade_date AND q.symbol = s.symbol
              AND q.close > 0 AND isfinite(q.close)
         LEFT JOIN screener_daily_snapshot n ON n.trade_date = d.next_td AND n.symbol = s.symbol
-             AND n.close > 0 AND isfinite(n.close)
-        WHERE s.trade_date <= ? AND
-            (s.close_price IS NULL OR (s.t1_close_price IS NULL AND n.close > 0)
-             OR (q.close > 0 AND (q.close <> s.close_price OR q.pct_chg <> s.close_pct_chg)))
-        """, [cutoff, cutoff, cutoff],
+             AND n.trade_date <= ? AND n.close > 0 AND isfinite(n.close)
+        WHERE s.close_price IS NULL OR q.close <> s.close_price OR q.pct_chg <> s.close_pct_chg
+           OR (q.close > 0 AND n.prev_close > 0 AND s.first_price > 0 AND
+               (s.t1_close_price IS DISTINCT FROM n.close OR s.t1_after_trigger_pct IS NULL OR
+                abs(s.t1_after_trigger_pct - (q.close / s.first_price * (n.close / n.prev_close) - 1) * 100) > .005))
+        """, [*schedule, cutoff],
     )
     changed = []
     closed = next_closed = 0
     for raw in pending:
         row = decode_row(raw)
         price, pct = safe_float(row.pop("official_price")), safe_float(row.pop("official_pct"))
+        official = price
         t1 = safe_float(row.pop("next_price"))
         previous = safe_float(row.pop("next_prev_close"))
         # A morning outage must never turn the last morning print into an official close.
@@ -217,17 +218,14 @@ def settle_intraday_timeline_outcomes(
             update_extremes(row, price, "")
             closed += 1
             amended = True
-        if t1 > 0 and row["t1_close_price"] is None:
-            first = safe_float(row["first_price"])
-            change = after_pct(t1, first)
-            if price > 0 and previous > 0 and first > 0:
-                factor = (price / first) * (t1 / previous)
-                pct_change = (factor - 1.0) * 100.0
-                if isfinite(pct_change):
-                    change = round(pct_change, 2)
-            row.update(t1_close_price=t1, t1_after_trigger_pct=change)
-            next_closed += 1
-            amended = True
+        first = safe_float(row["first_price"])
+        if min(official, first, t1, previous) > 0:
+            change = round(((official / first) * (t1 / previous) - 1) * 100, 2)
+            stored = row["t1_after_trigger_pct"]
+            if isfinite(change) and (row["t1_close_price"] != t1 or stored is None or abs(stored - change) > .010000001):
+                row.update(t1_close_price=t1, t1_after_trigger_pct=change)
+                next_closed += 1
+                amended = True
         if amended:
             row["updated_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
             changed.append(row)

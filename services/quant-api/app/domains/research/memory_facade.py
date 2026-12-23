@@ -61,6 +61,8 @@ def legacy_archive(db: DuckDBClient, owner: str) -> list[Row]:
         """SELECT m.memory_id,m.title,m.lesson_text,m.trade_date,m.emotion_stage
            FROM agent_episodic_memories m
            WHERE m.scope='USER' AND m.user_id=? AND m.is_active=TRUE
+             AND NOT EXISTS (SELECT 1 FROM agent_decision_ledger l
+                             WHERE l.decision_id=m.source_decision_id AND l.audit_status='INVALID_REF')
              AND NOT EXISTS (SELECT 1 FROM user_issued_memory_keys k
                              WHERE k.user_id=m.user_id AND k.memory_id=m.memory_id)
            ORDER BY m.created_at DESC,m.memory_id""",
@@ -77,6 +79,8 @@ def public_cases(db: DuckDBClient, owner: str | None, stage: str, today: date, *
            FROM agent_episodic_memories m
            WHERE m.is_active=TRUE AND m.market='CN_A' AND m.scope='PLATFORM' AND m.user_id=''
              AND m.trade_date<=? AND (NOT ? OR m.emotion_stage=?)
+             AND NOT EXISTS (SELECT 1 FROM agent_decision_ledger l
+                             WHERE l.decision_id=m.source_decision_id AND l.audit_status='INVALID_REF')
              AND NOT EXISTS (SELECT 1 FROM user_issued_memory_keys k
                              WHERE k.user_id=? AND k.memory_id=m.memory_id)
              AND NOT EXISTS (SELECT 1 FROM agent_decision_ledger d

@@ -135,7 +135,7 @@ def intel_manual_refresh(
             "message": "已通知后台服务立即刷新情报缓存",
         }
     elif body.mode == "intraday":
-        res = sync_intraday_intel(db, settings=settings, force=True)
+        res = sync_intraday_intel(db, settings=settings, force=True, trade_date=body.trade_date)
     else:
         res = sync_postmarket_intel(db, settings=settings, trade_date=body.trade_date, force=True)
     finish_manual(get_redis_runtime(settings), "intel_refresh", res, t0)

@@ -28,6 +28,7 @@ def sync_intraday_intel(
     db: DuckDBClient,
     settings: Settings | None = None,
     force: bool = False,
+    trade_date: str | None = None,
 ) -> dict[str, Any]:
     """Sync live hot popularity ranks (MeoZ + public Taoguba) and catalyst news."""
     global _last_intraday_sync_ts
@@ -35,11 +36,13 @@ def sync_intraday_intel(
         return {"synced": False, "reason": "read_only_olap"}
     cfg = settings or get_settings()
     now_ts = time.time()
-    if not force and (now_ts - _last_intraday_sync_ts) < 240.0:
+    latest = _latest_db_trade_date(db, cfg)
+    td_iso = date.fromisoformat(trade_date).isoformat() if trade_date else latest
+    historical = td_iso < latest
+    if not force and not historical and (now_ts - _last_intraday_sync_ts) < 240.0:
         return {"synced": False, "reason": "cached_ttl"}
 
     with _sync_lock:
-        td_iso = _latest_db_trade_date(db, cfg)
         td_obj = date.fromisoformat(td_iso)
         now = datetime.now(UTC).replace(tzinfo=None)
 
@@ -49,17 +52,17 @@ def sync_intraday_intel(
         sources_ok: list[str] = []
 
         if cfg.has_meoz_api_key():
-            mh = fetcher.fetch_hot_stocks(td_iso)
+            mh = fetcher.fetch_hot_stocks(trade_date=td_iso, historical=True) if historical else fetcher.fetch_hot_stocks(td_iso)
             if mh:
                 hot_rows.extend(mh)
                 sources_ok.append("全网人气榜")
-            nw = fetcher.fetch_theme_reasons_and_news(td_iso)
+            nw = [] if historical else fetcher.fetch_theme_reasons_and_news(td_iso)
             if nw:
                 news_rows.extend(nw)
                 sources_ok.append("盘中快讯与涨停逻辑")
 
             # Lightweight public community adapters only when online mode is active
-            tgb = _taoguba_adapter.fetch_hot_ranks()
+            tgb = [] if historical else _taoguba_adapter.fetch_hot_ranks()
             if tgb:
                 hot_rows.extend(tgb)
                 sources_ok.append("淘股吧人气")
@@ -122,17 +125,21 @@ def sync_intraday_intel(
                 ],
             )
 
-        if cfg.allow_market_demo_seed():
+        if td_iso == latest and cfg.allow_market_demo_seed():
             snap_cnt = int(
                 db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date = ?", [td_iso]) or 0
             )
             if snap_cnt == 0:
                 ensure_intel_baseline_if_empty(db, settings=cfg)
-        _last_intraday_sync_ts = time.time()
+        if not historical:
+            _last_intraday_sync_ts = time.time()
+        hot_count = int(db.fetch_scalar(
+            "SELECT COUNT(*) FROM intel_hot_ranks WHERE trade_date=? AND updated_at=?", [td_obj, now],
+        ) or 0) if hot_rows else 0
         return {
-            "synced": True,
+            "synced": bool(hot_count or news_rows),
             "trade_date": td_iso,
-            "hot_count": len(hot_rows),
+            "hot_count": hot_count,
             "news_count": len(news_rows),
             "sources": sources_ok or ["本地缓存"],
         }
@@ -149,7 +156,7 @@ def sync_postmarket_intel(
     if getattr(db, "read_only", False):
         return {"synced": False, "reason": "read_only_olap", "trade_date": trade_date or ""}
     cfg = settings or get_settings()
-    td_iso = trade_date or _latest_db_trade_date(db, cfg)
+    td_iso = date.fromisoformat(trade_date).isoformat() if trade_date else _latest_db_trade_date(db, cfg)
     has_hot = db.fetch_scalar("SELECT COUNT(*) FROM intel_hot_ranks WHERE trade_date = ?", [td_iso])
     if not force and _last_postmarket_date == td_iso:
         existing_lhb = int(
@@ -158,7 +165,7 @@ def sync_postmarket_intel(
         if existing_lhb > 0 and has_hot:
             return {"synced": False, "reason": "already_archived", "trade_date": td_iso}
 
-    intraday_res = sync_intraday_intel(db, settings=cfg, force=force or not has_hot)
+    intraday_res = sync_intraday_intel(db, settings=cfg, force=force or not has_hot, trade_date=td_iso)
     with _sync_lock:
         td_obj = date.fromisoformat(td_iso)
         now = datetime.now(UTC).replace(tzinfo=None)
@@ -278,7 +285,7 @@ def sync_postmarket_intel(
                 ],
             )
 
-        if cfg.allow_market_demo_seed():
+        if cfg.allow_market_demo_seed() and td_iso == _latest_db_trade_date(db, cfg):
             snap_cnt = int(
                 db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date = ?", [td_iso]) or 0
             )
@@ -286,8 +293,9 @@ def sync_postmarket_intel(
                 ensure_intel_baseline_if_empty(db, settings=cfg)
         _last_postmarket_date = td_iso
         return {
-            "synced": True,
+            "synced": bool(intraday_res.get("synced") or lhb_summary or lhb_seats or anom_rows),
             "trade_date": td_iso,
+            "hot_count": intraday_res.get("hot_count", 0),
             "lhb_count": len(lhb_summary),
             "seat_count": len(lhb_seats),
             "anomaly_count": len(anom_rows),

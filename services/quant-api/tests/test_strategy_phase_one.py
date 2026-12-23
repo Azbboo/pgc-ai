@@ -76,3 +76,33 @@ def test_missing_flow_does_not_invent_a_zero_or_block_defensive_rotation(flags):
         assert not picks(b, sid)
         flows[SYM]["main_net_yi"] = 0
         assert picks(b, sid)
+
+
+@pytest.mark.parametrize("kind,status,bonus", [
+    ("absent", "COMPLETE", None), ("missing", "COMPLETE", 0), (None, "COMPLETE", 0),
+    (0, "UNBUYABLE", 6), (1, "COMPLETE", 1),
+])
+def test_only_confirmed_zero_breaks_lock_and_earn_the_full_bonus(kind, status, bonus):
+    b = market()
+    b.industry_map.clear()
+    b.capital_flow_by_date.clear()
+    b.symbol_sectors_by_date.clear()
+    lp = dict(SEALED, name="测试股份", amount_yi=10, fd_amount_yi=2, first_time="09:45")
+    lp.pop("open_times", None)
+    b.limits_by_date[TD] = {SYM: lp}
+    neutral, = picks(b, "first_board")
+    if kind != "missing":
+        lp["open_times"] = kind
+    if kind == "absent":
+        b.limits_by_date[TD] = {}
+    b.limits_by_date[PREV] = b.limits_by_date[TD]
+    b.bars_by_sym[SYM][PREV].update(open=10.3, high=11, low=10, close=11, prev_close=10, pct_chg=10)
+    assert compute_pick_outcome(b, SYM, PREV, 11, strategy_id="first_board")["outcome_status"] == status
+    b.bars_by_sym[SYM][PREV].update(open=10, high=10, low=10, close=10, pct_chg=0)
+    b.limits_by_date[PREV] = {}
+    found = picks(b, "first_board")
+    if bonus is None:
+        assert not found
+    else:
+        assert found[0]["score"] == neutral["score"] + bonus
+        assert bool(picks(b, "first_board", zero_break_only=True)) == (kind == 0)

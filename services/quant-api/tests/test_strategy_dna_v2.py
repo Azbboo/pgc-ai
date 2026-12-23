@@ -286,7 +286,7 @@ def test_original_rules_and_scores_are_unchanged():
         if sid == "first_board":
             b.industry_map["同行"] = "银行"
             b.limits_by_date[TD] = {SYM: {**SEALED, "name": "测试股份", "amount_yi": 10., "fd_amount_yi": 2.,
-                                         "first_time": "09:45"}, "同行": {**SEALED, "limit_times": 2}}
+                                         "first_time": "09:45", "open_times": 0}, "同行": {**SEALED, "limit_times": 2}}
         elif sid == "hotmoney_resonance":
             b.lhb_by_date[TD] = {SYM: {"seat_profile": "机构", "net_yi": 1}}
         elif sid == "broken_board_rebound":

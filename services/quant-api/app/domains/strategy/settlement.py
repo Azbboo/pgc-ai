@@ -1,6 +1,7 @@
 """Separate fixed quote observations from the first executable sale, at the requested close."""
 from typing import Any
 
+from app.domains.strategy.outcome_store import visible_execution
 from app.domains.strategy.repository import _parse_json
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
@@ -49,7 +50,8 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
     else:
         saved_status, saved_ret = row.get("outcome_status"), row.get("split_trail_ret_pct")
         saved_exit_day = str(factors.get("exit_trade_date") or row.get("exit_trade_date") or "")[:10]
-        saved_reason = row.get("exit_reason")
+        saved = {key: row.get(key) for key in (*_NEXT, "exit_reason", "holding_days")}
+        saved.update(outcome_status=saved_status, split_trail_ret_pct=saved_ret, exit_trade_date=saved_exit_day)
         cutoff = bundle.dates[-1] if bundle.dates else ""
         buy = entry_day(bundle, day, mode)
         row.pop("_archived_settlement", None)
@@ -72,7 +74,8 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
             row["_archived_settlement"] = True
         else:
             row.update(dict.fromkeys(_NEXT))
-            if buy and buy in quotes:
+            confirmed = saved_status == "COMPLETE" and saved_ret is not None and saved_exit_day > day
+            if buy and buy in quotes and not (confirmed and buy >= saved_exit_day):
                 out = compute_pick_outcome(
                     bundle, sym, day, 0, strategy_id=sid, entry_mode=mode, version_tag=version.get("version_tag"),
                 )
@@ -80,14 +83,10 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
                 row["entry_close"] = out.get("canonical_entry_price")
                 if not opening:
                     row["t0_o2c_pct"] = None
-            elif mode == "NEXT_OPEN":
+            elif mode == "NEXT_OPEN" and (not confirmed or saved_exit_day > cutoff):
                 row["entry_close"] = None
-            if saved_status == "COMPLETE" and saved_exit_day > day:
-                if saved_exit_day > cutoff:
-                    row.update(outcome_status="PENDING", exit_trade_date=None, split_trail_ret_pct=None, exit_reason=None)
-                elif saved_ret is not None and safe_float(quotes.get(saved_exit_day, {}).get("close")) <= 0:
-                    row.update(outcome_status="COMPLETE", exit_trade_date=saved_exit_day,
-                               split_trail_ret_pct=saved_ret, exit_reason=saved_reason)
+            if confirmed:
+                row.update(visible_execution(saved, row, cutoff, buy, factors))
     unresolved = row.get("outcome_status") in {"PENDING", "UNBUYABLE"}
     row["primary_pct"] = None if unresolved else row.get("split_trail_ret_pct")
     row["is_big_noodle"] = is_big_loss(row["primary_pct"])

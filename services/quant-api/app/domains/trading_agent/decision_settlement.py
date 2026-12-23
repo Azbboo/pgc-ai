@@ -11,6 +11,7 @@ from app.utils.math_safe import safe_float
 
 Row = dict[str, Any]
 Key = tuple[str, date]
+Changes = tuple[float | None, float | None, float | None, float | None]
 
 
 def _targets(day: date, end: date) -> list[date]:
@@ -34,7 +35,7 @@ def _observations(db: DuckDBClient, keys: set[Key]) -> tuple[dict[Key, Row], set
     pairs = ",".join("(?,?)" for _ in keys)
     terms = f"(symbol,trade_date) IN ({pairs})"
     bars = db.fetchall_dicts(
-        f"""SELECT symbol,trade_date,open,high,low,close,prev_close FROM screener_daily_snapshot
+        f"""SELECT symbol,trade_date,name,open,high,low,close,prev_close FROM screener_daily_snapshot
             WHERE {terms}""",
         args,
     )
@@ -71,7 +72,7 @@ def exchange_move_matches(first: Row, end: float, threshold: float) -> bool:
 
 def market_changes(
     ref: float, base: Row, bars: list[Row], *, allow_unanchored: bool = False,
-) -> tuple[float | None, float | None, float | None, float | None]:
+) -> Changes:
     """Chain the entry-day move with each session's exchange-adjusted move, rounding only at checkpoints."""
     if not bars or ref <= 0:
         return None, None, None, None
@@ -79,7 +80,7 @@ def market_changes(
     d0, previous = safe_float(base.get("close")), safe_float(first.get("prev_close"))
     if d0 > 0 and previous > 0:
         initial = d0 / ref
-    elif allow_unanchored:
+    elif allow_unanchored and not base:
         initial, previous = 1.0, ref
     else:
         return None, None, None, None
@@ -104,34 +105,59 @@ def return_mismatch(stored: Any, expected: float | None) -> bool:
     return stored is not None and expected is not None and abs(safe_float(stored, float("inf")) - expected) > .5 + 1e-9
 
 
-def _returns(ref: float, base: Row, bars: list[Row], symbol: str) -> tuple[float, float, float, float | None] | None:
-    first = bars[0]
+def _unrestricted(bar: Row) -> bool:
+    return str(bar.get("name") or "").strip().upper().startswith(("N", "C"))
+
+
+def _verified_leg(bar: Row, bound: float) -> bool:
+    prev, close = safe_float(bar.get("prev_close")), safe_float(bar.get("close"))
+    return prev > 0 and close > 0 and (_unrestricted(bar) or abs(close / prev - 1) * 100 <= bound)
+
+
+def validate_returns(
+    ref: float, base: Row, bars: list[Row], symbol: str, stored_end: Any = None, stored_third: Any = None,
+) -> Changes:
+    """Apply the same evidence and fallback bounds during settlement and historical repair."""
+    first = bars[0] if bars else {}
     previous = safe_float(first.get("prev_close"))
-    bound = board_limit_pct(symbol) + 5.0
+    limit = board_limit_pct(symbol)
+    bound = limit + 2.0
     if ref <= 0 or outside_reference_range(ref, base) or (
-        not base and previous > 0 and abs(ref / previous - 1) > bound / 100 + 1e-12
+        not base and previous > 0 and abs(ref / previous - 1) > (limit + 5) / 100 + 1e-12
     ):
         raise InvalidReference("参考价与当日成交区间不符，已剔除计分")
-    op, high, close = (safe_float(first.get(k)) for k in ("open", "high", "close"))
-    if min(op, close) <= 0 or high < max(op, close):
-        return None
-    opening, top, end, third = market_changes(ref, base, bars, allow_unanchored=True)
-    if opening is None or top is None or end is None:
-        return None
-    # A session limit applies to the D1 move alone. An unrestricted close can exceed it.
-    if base and previous > 0:
-        daily_open, daily_high, daily_close = (_change(price / previous) for price in (op, high, close))
-        if daily_open is None or daily_high is None or daily_close is None:
-            return None
-        abnormal = max(abs(daily_open), abs(daily_high)) > bound and abs(daily_close) <= bound
-    elif not base:
-        abnormal = max(abs(opening), abs(top), abs(end)) > bound and not exchange_move_matches(first, end, bound)
-    else:
-        abnormal = False
-    if abnormal:
-        raise InvalidReference("次日涨跌幅与实际行情不符，已剔除计分")
-    if not base and third is not None and abs(third) > 125:
+    values = market_changes(ref, base, bars, allow_unanchored=not base)
+    _, _, end, third = values
+    anchored = bool(base) or abs(previous - ref) < .005
+    if anchored and return_mismatch(stored_end, end):
+        raise InvalidReference("次日收益与实际行情不符，已剔除计分")
+    if base or (anchored and third is not None and all(_verified_leg(b, bound) for b in bars)):
+        if return_mismatch(stored_third, third):
+            raise InvalidReference("三日收益与实际行情不符，已剔除计分")
+    elif max(abs(safe_float(stored_third)), abs(third or 0)) > 80:
         raise InvalidReference("三日涨跌幅异常，已剔除计分")
+    if not base and not _unrestricted(first):
+        for value in (end, stored_end):
+            if value is not None and abs(value) > bound and not exchange_move_matches(first, value, bound):
+                raise InvalidReference("次日涨跌幅与实际行情不符，已剔除计分")
+    if end is None or _unrestricted(first):
+        return values
+    # The daily bound applies only to exchange-day prices, never to a compounded return.
+    anchor = previous if base else ref
+    daily = [abs(price / anchor - 1) * 100 for key in ("open", "high", "low")
+             if (price := safe_float(first.get(key))) > 0]
+    close_move = abs(safe_float(first.get("close")) / anchor - 1) * 100
+    if max(daily, default=0) > limit + 5.0 + 1e-9 and close_move <= limit + 5.0:
+        raise InvalidReference("次日涨跌幅与实际行情不符，已剔除计分")
+    return values
+
+
+def _returns(
+    ref: float, base: Row, bars: list[Row], symbol: str, stored_end: float | None = None,
+) -> tuple[float, float, float, float | None] | None:
+    opening, top, end, third = validate_returns(ref, base, bars, symbol, stored_end)
+    if opening is None or top is None or end is None or top < max(opening, end):
+        return None
     return opening, top, end, third
 
 
@@ -182,12 +208,8 @@ def settle_pending_ledger_entries(db: DuckDBClient) -> dict[str, int]:
             base = observations.get((sym, sd), {})
             bars = [observations.get((sym, d), {}) for d in dates]
             try:
-                result = _returns(safe_float(row["ref_price"]), base, bars, sym)
-                if (
-                    status == "T1_DONE" and result and safe_float(base.get("close")) > 0
-                    and safe_float(bars[0].get("prev_close")) > 0 and return_mismatch(row["t1_close_pct"], result[2])
-                ):
-                    raise InvalidReference("次日收益与实际行情不符，已剔除计分")
+                result = _returns(safe_float(row["ref_price"]), base, bars, sym,
+                                  row["t1_close_pct"] if status == "T1_DONE" else None)
             except InvalidReference as exc:
                 with db.oltp_transaction() as tx:
                     invalidated = tx.execute_returning_dicts(
@@ -196,7 +218,7 @@ def settle_pending_ledger_entries(db: DuckDBClient) -> dict[str, int]:
                            audit_note=?, audited_at=? WHERE decision_id=? AND audit_status=? RETURNING decision_id""",
                         [str(exc), now, row["decision_id"], status],
                     )
-                    if invalidated and status == "T1_DONE":
+                    if invalidated:
                         tx.execute(
                             "UPDATE agent_episodic_memories SET is_active=FALSE WHERE source_decision_id=? AND is_active",
                             [row["decision_id"]],

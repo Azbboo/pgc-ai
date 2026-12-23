@@ -167,3 +167,51 @@ def test_full_and_trimmed_every_signal_and_score_are_identical(db):
             if expected:
                 hits.add(sid)
     assert "consumer_dividend_rotation" in hits
+
+
+def test_nonempty_first_evaluation_session_uses_prior_benchmark_etf_and_auction_inputs(db):
+    populate(db)
+    td = DATES[-120]
+    db.execute("UPDATE screener_daily_snapshot SET vol=160 WHERE trade_date=? AND symbol=?", [td, SYM])
+    db.execute("UPDATE screener_daily_snapshot SET high=11 WHERE trade_date=? AND symbol=?", [DATES[-121], SYM])
+    db.execute("UPDATE daily_auction SET auc_to_pre_vol_pct=5,open_bid_pct=.5 WHERE trade_date=?", [td])
+    db.execute("UPDATE index_benchmark_daily SET close=3100 WHERE trade_date=?", [DATES[-140]])
+    db.execute("UPDATE sector_universe_daily SET etf_net_5d_yi=NULL")
+    db.execute("DELETE FROM theme_kpl_members")
+    full = load_market_history_bundle(db, max_days=185, as_of=DATES[-1])
+    lean = load_market_history_bundle(db, max_days=185, eval_days=120, as_of=DATES[-1])
+    for sid in ("sector_resonance_trend", "r08_weak_to_strong", "auction_hunter"):
+        args = sid, STRATEGY_BY_ID[sid]["default_params"], td
+        expected = evaluate_strategy_on_date(full, *args)
+        assert [pick["symbol"] for pick in expected] == [SYM], sid
+        assert evaluate_strategy_on_date(lean, *args) == expected, sid
+        if sid == "sector_resonance_trend":
+            assert expected[0]["factors"]["rs_20d_pct"] == 7.23
+            assert expected[0]["factors"]["etf_net_5d_yi"] == 10
+
+
+def test_missing_break_count_remains_null_through_snapshot_and_both_history_loaders(db, monkeypatch):
+    from app.domains.strategy.bundle_loader import load_performance_bundle
+
+    td = DATES[-1]
+    adapter = Mock()
+    rows = [
+        dict(symbol=f"60000{n}.SH", tradedate=td, type="u", **attrs)
+        for n, attrs in enumerate(({}, {"open_times": None}, {"open_times": 0}, {"open_times": 1}), 1)
+    ]
+    adapter.query.side_effect = lambda api, **kwargs: rows if api == "limit_pool" else []
+    db.executemany(
+        "INSERT INTO screener_daily_snapshot VALUES (?,?,'样本',10,11,10,11,10,10,100,10,1)",
+        [(td, row["symbol"]) for row in rows],
+    )
+    monkeypatch.setattr(snapshot_service, "get_recent_real_trade_dates", lambda **kw: [td])
+    monkeypatch.setattr(snapshot_service, "_should_refresh_latest_td", lambda *args: (False, True))
+    monkeypatch.setattr(snapshot_service, "get_meoz_adapter", lambda cfg: adapter)
+    for name in ("hydrate_unified_emotion_daily", "hydrate_daily_valuation", "hydrate_daily_auction",
+                 "hydrate_theme_daily_flow", "hydrate_theme_kpl_members", "hydrate_dual_engine_wide_tables"):
+        monkeypatch.setattr(snapshot_service, name, Mock())
+    snapshot_service.ensure_screener_window(db, settings=Mock())
+    syms = [row["symbol"] for row in rows]
+    for bundle in (load_market_history_bundle(db, max_days=1, as_of=td),
+                   load_performance_bundle(db, dates=[td], symbols=set(syms))):
+        assert [bundle.limits_by_date[td][sym]["open_times"] for sym in syms] == [None, None, 0, 1]

@@ -84,7 +84,7 @@ def _fetch_live_limit_pool_cached(
                 "limit_times": int(safe_float(r.get("limit_times"), 1)),
                 "fd_amount_yi": round(safe_float(r.get("fd_amount"), 0.0) / 1e8, 2),
                 "first_time": fmt_hhmm(str(r.get("first_time") or "")) or "",
-                "open_times": int(safe_float(r.get("open_times"), 0)),
+                "open_times": int(n) if (n := safe_float(r.get("open_times"), -1)) >= 0 else None,
                 "close": round(safe_float(r.get("close"), 0.0), 2),
                 "pct_chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
                 "amount_yi": round(safe_float(r.get("amount"), 0.0) / 1e8, 2),

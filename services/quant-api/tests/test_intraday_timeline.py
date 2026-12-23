@@ -189,7 +189,7 @@ def test_redis_loss_olap_transaction_restart_close_and_next_session(db):
     assert restored[0]["events"] == rows[0]["events"]
     upsert_timeline_rows_db(dual, tick("13:02", restored, 10.1))
     quote(db, DAY, A, 10.5, 5)
-    quote(db, "2026-12-09", A, 9.9, -5.71)
+    quote(db, "2026-12-09", A, 9.9, -5.71, previous=10.5)
     quote(db, "2026-12-10", A, 12, 21.21)
     assert settle_intraday_timeline_outcomes(dual, cfg, now_cn=cn("14:59"))["closed"] == 0
     assert settle_intraday_timeline_outcomes(dual, cfg, now_cn=cn("15:01"))["closed"] == 1
@@ -455,3 +455,35 @@ def test_arena_absent_list_cap_and_priority(db):
     assert len(absent) == 60
     assert absent[0]["status"] == "LIMIT_UP" and absent[1]["first_seen_at"] == "10:12"
     assert arena["intraday_timeline_meta"]["total_triggered"] == 65
+
+
+@pytest.mark.parametrize("nan_only", [True, False])
+def test_whole_market_gap_is_not_a_holiday(db, nan_only):
+    upsert_timeline_rows_db(db, tick("10:11", price=10))
+    quote(db, DAY, A, 10, 0)
+    if nan_only:
+        quote(db, "2026-12-09", A, float("nan"), 0, previous=10)
+    quote(db, "2026-12-10", A, 11, 10, previous=10)
+    assert settle_intraday_timeline_outcomes(db)["t1_closed"] == 0
+    assert load_timeline_rows_db(db, DAY)[0]["t1_close_price"] is None
+
+
+@pytest.mark.parametrize("missing", ["close", "previous"])
+def test_missing_and_corrected_distribution_anchors(db, missing):
+    upsert_timeline_rows_db(db, tick("15:00", price=10))
+    if missing != "close":
+        quote(db, DAY, A, 10.5, 5)
+    quote(db, "2026-12-09", A, 5.1, 2, previous=0 if missing == "previous" else 5)
+    assert settle_intraday_timeline_outcomes(db)["t1_closed"] == 0
+    assert load_timeline_rows_db(db, DAY)[0]["t1_after_trigger_pct"] is None
+    if missing == "close":
+        quote(db, DAY, A, 10.5, 5)
+    else:
+        db.execute("UPDATE screener_daily_snapshot SET prev_close=5 WHERE trade_date='2026-12-09'")
+    for expected, correction in [(7.1, ""), (2, "close=10"), (-49, "prev_close=10")]:
+        if correction:
+            day = DAY if correction == "close=10" else "2026-12-09"
+            db.execute(f"UPDATE screener_daily_snapshot SET {correction} WHERE trade_date=?", [day])
+        assert settle_intraday_timeline_outcomes(db)["t1_closed"] == 1
+        assert load_timeline_rows_db(db, DAY)[0]["t1_after_trigger_pct"] == expected
+        assert settle_intraday_timeline_outcomes(db)["t1_closed"] == 0

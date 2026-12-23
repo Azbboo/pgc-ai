@@ -274,3 +274,94 @@ def test_no_base_cleanup_threshold_without_exchange_evidence(sample, stored, inv
     did = decision(db)
     db.execute("UPDATE agent_decision_ledger SET audit_status='T1_DONE', t1_close_pct=?", [stored])
     assert invalidate_anomalous_ledger_entries(db)["decision_ids"] == ([did] if invalid else [])
+
+
+def test_d1_previous_close_is_required_for_a_known_entry_session(sample):
+    db, _ = sample
+    seed_entry(db, SYMBOL, DAY, T1, 10, 10, 10.5, 10.5, 5.1, 5)
+    db.execute("UPDATE screener_daily_snapshot SET prev_close=0 WHERE trade_date=?", [T1])
+    assert settle_pending_ledger_entries(db)["settled_t1"] == 0
+    assert db.fetchall_tuples("SELECT audit_status,t1_close_pct FROM agent_decision_ledger") == [("PENDING", None)]
+    assert not extract_episodic_memories_from_settled(db)["memories_created"]
+    assert not invalidate_anomalous_ledger_entries(db)["decision_ids"]
+    db.execute("UPDATE screener_daily_snapshot SET prev_close=5 WHERE trade_date=?", [T1])
+    assert settle_pending_ledger_entries(db)["settled_t1"] == 1
+    assert db.fetch_scalar("SELECT t1_close_pct FROM agent_decision_ledger") == 7.1
+
+
+def test_missing_base_does_not_invalidate_three_supported_limit_moves(sample):
+    db, _ = sample
+    sym = "920001.BJ"
+    record_decision_ledger_entry(
+        db, run_id="run", trade_date=DAY, symbol=sym, name="样本", action_verdict="BUY_PLAN", ref_price=10
+    )
+    db.executemany(
+        """INSERT INTO screener_daily_snapshot VALUES (?,?,'样本',?,?,?,?,?,30,100,10,1)""",
+        [(td, sym, px, px, px, px, prev) for td, px, prev in
+         [(T1, 13, 10), ("2026-12-08", 16.90, 13), ("2026-12-09", 21.97, 16.90)]],
+    )
+    assert settle_pending_ledger_entries(db)["settled_t3"] == 1
+    assert db.fetchall_tuples("SELECT t1_close_pct,t3_close_pct FROM agent_decision_ledger") == [(30, 119.7)]
+    assert not invalidate_anomalous_ledger_entries(db)["decision_ids"]
+    db.execute("UPDATE agent_decision_ledger SET t3_close_pct=110")
+    assert invalidate_anomalous_ledger_entries(db)["decision_ids"]
+
+
+@pytest.mark.parametrize("name,valid", [("N新股", True), ("C新股", True), ("普通股", False)])
+def test_unrestricted_intraday_high_uses_the_sessions_own_name(sample, name, valid):
+    db, _ = sample
+    quote(db, DAY)
+    quote(db, T1, 10.5)
+    db.execute("UPDATE screener_daily_snapshot SET name=?,high=16 WHERE trade_date=?", [name, T1])
+    decision(db)
+    assert settle_pending_ledger_entries(db)["settled_t1"] == int(valid)
+    assert db.fetchall_tuples("SELECT audit_status,t1_high_pct FROM agent_decision_ledger") == [
+        ("T1_DONE", 60) if valid else ("INVALID_REF", None)
+    ]
+
+
+def test_invalidated_after_candidate_read_cannot_create_active_memory(sample, monkeypatch):
+    db, _ = sample
+    quote(db, DAY)
+    quote(db, T1, 11)
+    decision(db)
+    settle_pending_ledger_entries(db)
+    read = db.fetchall_dicts
+
+    def invalidate_after_query(sql, *args):
+        results = read(sql, *args)
+        if "SELECT l.* FROM agent_decision_ledger" in sql:
+            assert len(results) == 1
+            db.execute("UPDATE agent_decision_ledger SET audit_status='INVALID_REF'")
+        return results
+
+    monkeypatch.setattr(db, "fetchall_dicts", invalidate_after_query)
+    assert not extract_episodic_memories_from_settled(db)["memories_created"]
+    assert not db.fetch_scalar("SELECT count(*) FROM agent_episodic_memories WHERE is_active")
+
+
+def test_existing_invalid_source_is_filtered_reconciled_and_cannot_be_reactivated(sample):
+    from fastapi import HTTPException
+
+    from app.domains.trading_agent.ledger_memory_service import (
+        list_episodic_memories,
+        update_episodic_memory_status,
+    )
+
+    db, _ = sample
+    did = decision(db)
+    db.execute("""INSERT INTO agent_episodic_memories(memory_id,source_decision_id,scope,user_id,
+               lesson_type,emotion_stage,is_active) VALUES ('m',?,'PLATFORM','','MISTAKE','启动',TRUE)""", [did])
+    assert list_episodic_memories(db)
+    assert load_evolution_feedback_context(db)["mistake_memories_by_stage"]
+    db.execute("UPDATE agent_decision_ledger SET audit_status='INVALID_REF'")
+    assert not list_episodic_memories(db)
+    assert not load_evolution_feedback_context(db)["mistake_memories_by_stage"]
+    expected = {"decision_ids": [], "memory_ids": ["m"]}
+    assert invalidate_anomalous_ledger_entries(db, dry_run=True) == expected
+    assert invalidate_anomalous_ledger_entries(db) == expected
+    with pytest.raises(HTTPException) as error:
+        update_episodic_memory_status(db, memory_id="m", user_id="", is_admin=True, is_active=True)
+    assert error.value.status_code == 409
+    assert not db.fetch_scalar("SELECT is_active FROM agent_episodic_memories")
+    assert invalidate_anomalous_ledger_entries(db) == {"decision_ids": [], "memory_ids": []}

@@ -14,6 +14,14 @@ from datetime import date, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.connectors.finance_history import (
+    compact_date,
+    disclosures,
+    publication,
+    published_rows,
+    report_period,
+    symbol_of,
+)
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.market.industry_history import industries_at
@@ -33,25 +41,15 @@ _NEGATIVE_FORECAST_TOKENS = ("首亏", "续亏", "略减", "预减", "增亏", "
 _CNINFO_MAJOR_RISK_TOKENS = ("减持", "立案", "退市", "警示", "ST", "冻结", "违约", "诉讼")
 
 
-def _to_iso_date(raw: Any) -> str:
-    txt = str(raw or "").replace("-", "").strip()[:8]
-    if len(txt) == 8 and txt.isdigit():
-        return f"{txt[:4]}-{txt[4:6]}-{txt[6:8]}"
-    return ""
-
-
-def _report_period(row: dict[str, Any]) -> str:
-    return str(row.get("report_date") or row.get("period") or row.get("end_date") or row.get("report_period") or "")[:16]
-
-
-def _snapshot_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    # Earlier quarters arrive first. Replace a whole row so missing new fields cannot inherit stale values.
-    result = {}
-    for row in rows:
-        symbol = normalize_symbol(str(row.get("symbol") or row.get("ts_code") or row.get("code") or ""))
-        if symbol:
-            result[symbol] = row
-    return result
+_SOURCE_FIELDS = {
+    "st": ("is_st_official",),
+    "suspend": ("is_suspended",),
+    "finance_indicator": ("report_period", "roe_pct", "rev_yoy_pct", "net_profit_yoy_pct"),
+    "finance_forecast": ("forecast_type", "forecast_profit_min_pct", "forecast_profit_max_pct"),
+    "finance_disclosure_date": ("next_disclosure_date",),
+    "finance_holder_number": ("holder_num", "holder_num_chg_pct"),
+}
+_TAG_SOURCE = {"官方ST风险": "st", "停牌": "suspend", "业绩预警": "finance_forecast", "公告风险": "announcements"}
 
 
 def _safe_adapter_call(
@@ -110,8 +108,13 @@ def hydrate_stock_fundamental_risk(
             },
         )
 
+    cutoff = compact_date(as_of_date)
+    ok: dict[str, bool] = {}
+    indicators: dict[str, dict[str, Any]] = {}
+    missing_evidence: set[str] = set()
+    coverage: dict[str, set[str]] = {}
     if adapter is not None:
-        st_rows, _ = _safe_adapter_call(cfg, "st", lambda: adapter.fetch_st_stocks(as_of_date))
+        st_rows, ok["st"] = _safe_adapter_call(cfg, "st", lambda: adapter.fetch_st_stocks(as_of_date))
         for r in st_rows:
             sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             if sym:
@@ -120,7 +123,7 @@ def hydrate_stock_fundamental_risk(
                 if "官方ST风险" not in s["risk_tags"]:
                     s["risk_tags"].append("官方ST风险")
 
-        susp_rows, _ = _safe_adapter_call(cfg, "suspend", lambda: adapter.fetch_suspended_stocks(as_of_date))
+        susp_rows, ok["suspend"] = _safe_adapter_call(cfg, "suspend", lambda: adapter.fetch_suspended_stocks(as_of_date))
         for r in susp_rows:
             sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             if sym:
@@ -129,10 +132,18 @@ def hydrate_stock_fundamental_risk(
                 if "停牌" not in s["risk_tags"]:
                     s["risk_tags"].append("停牌")
 
-        fi_rows, _ = _safe_adapter_call(cfg, "finance_indicator", lambda: adapter.fetch_finance_indicator_batch(as_of_date))
-        for sym, r in _snapshot_rows(fi_rows).items():
+        disc_rows, ok["finance_disclosure_date"] = _safe_adapter_call(
+            cfg, "finance_disclosure_date", lambda: adapter.fetch_finance_disclosure_batch(as_of_date)
+        )
+        evidence = disclosures(disc_rows, cutoff)
+        fi_rows, ok["finance_indicator"] = _safe_adapter_call(cfg, "finance_indicator", lambda: adapter.fetch_finance_indicator_batch(as_of_date))
+        coverage["finance_indicator"] = {symbol_of(row) for row in fi_rows}
+        indicators = published_rows(fi_rows, cutoff, evidence)
+        if not ok["finance_disclosure_date"]:
+            missing_evidence = {symbol_of(row) for row in fi_rows if not publication(row)}
+        for sym, r in indicators.items():
             s = _slot(sym)
-            s["report_period"] = _report_period(r)
+            s["report_period"] = report_period(r)
             for field, keys in (
                 ("roe_pct", ("equity_roe", "net_roe", "du_return_on_equity", "roe")),
                 ("rev_yoy_pct", ("inc_revenue_rate", "or_yoy", "rev_yoy")),
@@ -142,13 +153,10 @@ def hydrate_stock_fundamental_risk(
                 if value is not None:
                     s[field] = round(value, 2)
 
-        fc_rows, _ = _safe_adapter_call(cfg, "finance_forecast", lambda: adapter.fetch_finance_forecast_batch(as_of_date))
-        for r in fc_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
-            if not sym:
-                continue
+        fc_rows, ok["finance_forecast"] = _safe_adapter_call(cfg, "finance_forecast", lambda: adapter.fetch_finance_forecast_batch(as_of_date))
+        for sym, r in published_rows(fc_rows, cutoff).items():
             s = _slot(sym)
-            s["report_period"] = s["report_period"] or _report_period(r)
+            s["report_period"] = s["report_period"] or report_period(r)
             ftype = str(r.get("type") or r.get("forecast_type") or "").strip()[:32]
             s["forecast_type"] = ftype
             if r.get("p_change_min") is not None:
@@ -161,26 +169,19 @@ def hydrate_stock_fundamental_risk(
                 if tag not in s["risk_tags"]:
                     s["risk_tags"].append(tag)
 
-        disc_rows, _ = _safe_adapter_call(cfg, "finance_disclosure_date", lambda: adapter.fetch_finance_disclosure_batch(as_of_date))
-        revisions: dict[str, float] = {}
-        for r in disc_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
-            dd = _to_iso_date(r.get("actual_date") or r.get("pre_date") or r.get("disclosure_date"))
-            if not sym or not dd:
+        for (sym, _period), r in sorted(evidence.items()):
+            dd = compact_date(r.get("actual_date") or r.get("pre_date") or r.get("disclosure_date"))
+            if not dd:
                 continue
-            revision = observed(r.get("revision_no"))
-            if sym in revisions and (revision is None or revision < revisions[sym]):
-                continue
-            if revision is not None:
-                revisions[sym] = revision
             s = _slot(sym)
-            s["report_period"] = s["report_period"] or _report_period(r)
+            s["report_period"] = s["report_period"] or report_period(r)
             s["next_disclosure_date"] = date.fromisoformat(dd)
 
-        hd_rows, _ = _safe_adapter_call(cfg, "finance_holder_number", lambda: adapter.fetch_finance_holder_number_batch(as_of_date))
-        for sym, r in _snapshot_rows(hd_rows).items():
+        hd_rows, ok["finance_holder_number"] = _safe_adapter_call(cfg, "finance_holder_number", lambda: adapter.fetch_finance_holder_number_batch(as_of_date))
+        coverage["finance_holder_number"] = {symbol_of(row) for row in hd_rows}
+        for sym, r in published_rows(hd_rows, cutoff).items():
             s = _slot(sym)
-            s["report_period"] = s["report_period"] or _report_period(r)
+            s["report_period"] = s["report_period"] or report_period(r)
             hn = int(safe_float(r.get("shareholder") or r.get("holder_num") or r.get("holders"), 0))
             if hn > 0:
                 s["holder_num"] = hn
@@ -195,12 +196,13 @@ def hydrate_stock_fundamental_risk(
             """
             SELECT title, symbols_json
             FROM intel_raw_items
-            WHERE category = 'ANNOUNCEMENT' AND trade_date >= ?
+            WHERE category = 'ANNOUNCEMENT' AND trade_date BETWEEN ? AND ?
             ORDER BY trade_date DESC
             LIMIT 300
             """,
-            [since_d],
+            [since_d, d_obj],
         )
+        ok["announcements"] = True
         for ar in ann_rows:
             title = str(ar.get("title") or "")
             hit = next((tok for tok in _CNINFO_MAJOR_RISK_TOKENS if tok in title), None)
@@ -220,11 +222,37 @@ def hydrate_stock_fundamental_risk(
     except Exception:
         pass
 
+    # A failed sub-feed cannot revoke values verified in a prior refresh of the same date.
+    if adapter is not None or records:
+        for old in db.fetchall_dicts("SELECT * FROM stock_fundamental_risk WHERE as_of_date=?", [d_obj]):
+            sym = old["symbol"]
+            if sym not in records and not any(ok.get(src) for src in _SOURCE_FIELDS):
+                continue
+            slot = _slot(sym)
+            for source, fields in _SOURCE_FIELDS.items():
+                # Absence removes an ST/suspension flag. A missing company in a financial
+                # snapshot cannot replace a prior verified row with null metrics.
+                absent = source in coverage and sym not in coverage[source]
+                if not ok.get(source) or absent or (
+                    source == "finance_indicator" and sym in missing_evidence
+                    and (sym not in indicators or (old["report_period"] or "") > report_period(indicators[sym]))
+                ):
+                    slot.update({key: old[key] for key in fields})
+            try:
+                tags = json.loads(old.get("risk_tags_json") or "[]")
+            except (TypeError, ValueError):
+                tags = []
+            for tag in tags:
+                source = next((src for prefix, src in _TAG_SOURCE.items() if tag.startswith(prefix)), "")
+                if not ok.get(source) and tag not in slot["risk_tags"]:
+                    slot["risk_tags"].append(tag)
+            if old["major_risk_flag"] and not tags and not (old["is_st_official"] or old["is_suspended"]):
+                slot["unattributed_risk"] = True
     if not records:
         return 0
     batch = []
     for sym, s in records.items():
-        major_flag = bool(s["is_st_official"] or s["is_suspended"] or s["risk_tags"])
+        major_flag = bool(s["is_st_official"] or s["is_suspended"] or s["risk_tags"] or s.get("unattributed_risk"))
         batch.append(
             (
                 d_obj,

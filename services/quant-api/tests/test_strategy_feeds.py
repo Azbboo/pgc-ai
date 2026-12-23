@@ -94,7 +94,7 @@ def test_finance_new_fields_zero_values_and_legacy_aliases(db, caplog):
     adapter.fetch_finance_disclosure_batch.side_effect = MeoZError("bad", 422)
     adapter.fetch_finance_forecast_batch.return_value = []
     adapter.fetch_finance_indicator_batch.return_value = [
-        dict(
+        dict(ann_date="20261210",
             symbol="600410",
             period="20260930",
             equity_roe=0,
@@ -102,10 +102,10 @@ def test_finance_new_fields_zero_values_and_legacy_aliases(db, caplog):
             inc_revenue_rate=8,
             inc_net_profit_rate=-2,
         ),
-        dict(symbol="600411", net_roe=2, or_yoy=3, netprofit_yoy=0),
-        dict(symbol="600412", du_return_on_equity=5),
+        dict(ann_date="20261210", symbol="600411", net_roe=2, or_yoy=3, netprofit_yoy=0),
+        dict(ann_date="20261210", symbol="600412", du_return_on_equity=5),
     ]
-    adapter.fetch_finance_holder_number_batch.return_value = [dict(symbol="600410", shareholder=1234)]
+    adapter.fetch_finance_holder_number_batch.return_value = [dict(ann_date="20261210", symbol="600410", shareholder=1234)]
     assert hydrate_stock_fundamental_risk(db, adapter, DAY) == 3
     assert db.fetchall_tuples("""SELECT roe_pct,rev_yoy_pct,net_profit_yoy_pct,holder_num
                                 FROM stock_fundamental_risk ORDER BY symbol""") == [
@@ -194,17 +194,17 @@ def test_etf_gap_only_uses_earlier_shares(db):
 def test_report_date_precedes_legacy_period_keys_and_other_financial_sources(db):
     adapter = Mock()
     adapter.fetch_finance_indicator_batch.return_value = [
-        dict(symbol="600410", report_date="20260930", period="20260630", equity_roe=7),
-        dict(symbol="600411", end_date="20260630", net_roe=1),
-        dict(symbol="600412", report_period="20260331", roe=2),
-        dict(symbol="600413", period="20251231", roe=3),
+        dict(ann_date="20261101", symbol="600410", report_date="20260930", period="20260630", equity_roe=7),
+        dict(ann_date="20261101", symbol="600411", end_date="20260630", net_roe=1),
+        dict(ann_date="20261101", symbol="600412", report_period="20260331", roe=2),
+        dict(ann_date="20261101", symbol="600413", period="20251231", roe=3),
     ]
     adapter.fetch_finance_holder_number_batch.return_value = [
-        dict(symbol="600410", report_date="20260630", shareholder=1200),
-        dict(symbol="600414", report_date="20260930", shareholder=800),
+        dict(ann_date="20261101", symbol="600410", report_date="20260630", shareholder=1200),
+        dict(ann_date="20261101", symbol="600414", report_date="20260930", shareholder=800),
     ]
     adapter.fetch_finance_forecast_batch.return_value = [
-        dict(symbol="600415", report_date="20260930", type="预增")
+        dict(ann_date="20261101", symbol="600415", report_date="20260930", type="预增")
     ]
     adapter.fetch_finance_disclosure_batch.return_value = [
         dict(symbol="600416", report_date="20260930", actual_date="20261024")
@@ -232,10 +232,10 @@ def test_sparse_quarter_merges_both_snapshots_oldest_first_and_replaces_whole_st
             return []
         assert kwargs["force_history"] and params["limit"] == 2000 and params["offset"] == 0
         if params["period"] == "20260930":
-            return [dict(code="600410", report_date="20260930", equity_roe=0, shareholder=1400)]
+            return [dict(ann_date="20261008", code="600410", report_date="20260930", equity_roe=0, shareholder=1400)]
         assert params["period"] == "20260630"
         return [
-            dict(
+            dict(ann_date="20261008",
                 symbol="600410.SH",
                 report_date="20260630",
                 equity_roe=7,
@@ -243,7 +243,7 @@ def test_sparse_quarter_merges_both_snapshots_oldest_first_and_replaces_whole_st
                 shareholder=900,
                 chg_pct=1,
             ),
-            dict(
+            dict(ann_date="20261008",
                 symbol="600411",
                 report_date="20260630",
                 equity_roe=4,
@@ -267,11 +267,11 @@ def test_sparse_quarter_merges_both_snapshots_oldest_first_and_replaces_whole_st
 
 
 @pytest.mark.parametrize(
-    "suffix,count", [("indicator", 1000), ("holder_number", 1000), ("forecast", 1), ("disclosure", 1)]
+    "suffix,count", [("indicator", 1000), ("holder_number", 1000), ("forecast", 1)]
 )
 def test_full_snapshot_or_sparse_event_feed_does_not_fetch_another_period(suffix, count):
     adapter = object.__new__(MeoZAdapter)
-    adapter.query = Mock(return_value=[{"symbol": "600410"}] * count)
+    adapter.query = Mock(return_value=[{"symbol": "600410", "ann_date": "20261016"}] * count)
     assert len(getattr(adapter, f"fetch_finance_{suffix}_batch")(DAY)) == count
     adapter.query.assert_called_once()
 

@@ -383,16 +383,16 @@ def test_dual_engine_hydrators_403_downgrade_and_consumer_super_sector_rollup(tm
             return []
 
         def fetch_finance_indicator_batch(self, td_iso: str, task_id: str = "") -> list[dict[str, Any]]:
-            return [{"symbol": "600814.SH", "end_date": "20260930", "roe": 12.4, "or_yoy": 15.2, "netprofit_yoy": 18.6}]
+            return [{"symbol": "600814.SH", "ann_date": td_iso, "end_date": "20260930", "roe": 12.4, "or_yoy": 15.2, "netprofit_yoy": 18.6}]
 
         def fetch_finance_forecast_batch(self, td_iso: str, task_id: str = "") -> list[dict[str, Any]]:
-            return [{"symbol": "600467.SH", "type": "首亏", "p_change_min": -120.0, "p_change_max": -90.0}]
+            return [{"symbol": "600467.SH", "ann_date": td_iso, "type": "首亏", "p_change_min": -120.0, "p_change_max": -90.0}]
 
         def fetch_finance_disclosure_batch(self, td_iso: str, task_id: str = "") -> list[dict[str, Any]]:
             return []
 
         def fetch_finance_holder_number_batch(self, td_iso: str, task_id: str = "") -> list[dict[str, Any]]:
-            return [{"symbol": "600814.SH", "holder_num": 32500, "chg_pct": -6.8}]
+            return [{"symbol": "600814.SH", "ann_date": td_iso, "holder_num": 32500, "chg_pct": -6.8}]
 
         def fetch_theme_industry(self, td_iso: str, task_id: str = "") -> list[dict[str, Any]]:
             return []

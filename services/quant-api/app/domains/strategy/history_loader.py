@@ -122,7 +122,7 @@ def _load_market_history_bundle_unlocked(
             "limit_times": int(ltimes_raw or 1),
             "fd_amount_yi": safe_float(fd_raw),
             "first_time": intern(str(ft_raw or "15:00")),
-            "open_times": int(ot_raw or 0),
+            "open_times": int(ot_raw) if ot_raw is not None else None,
             "close": safe_float(c_v),
             "pct_chg": safe_float(pct_v),
             "amount_yi": safe_float(amt_v),

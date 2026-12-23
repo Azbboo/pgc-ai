@@ -205,7 +205,7 @@ def ensure_screener_window(
                         int(safe_float(r.get("limit_times"), 1)),
                         round(raw_fd / 1e8, 2),
                         fmt_hhmm(str(r.get("first_time") or "")),
-                        int(safe_float(r.get("open_times"), 0)),
+                        int(n) if (n := safe_float(r.get("open_times"), -1)) >= 0 else None,
                         round(safe_float(r.get("close"), 0.0), 2),
                         round(safe_float(r.get("pct_chg"), 0.0), 2),
                         round(raw_amt / 1e8, 2),

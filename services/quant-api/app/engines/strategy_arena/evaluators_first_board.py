@@ -18,7 +18,7 @@ from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 def _classify_seal_and_break_risk(
     *,
     fd_ratio: float,
-    open_t: int,
+    open_t: int | None,
     sec_zt: int,
     sec_brk: int,
     sec_break_rate: float,
@@ -27,6 +27,8 @@ def _classify_seal_and_break_risk(
     """Classify intraday seal stability & broken-board risk tier for a sealed first-board stock."""
     if fd_ratio < 0.05:
         seal_status = "薄封防炸"
+    elif open_t is None:
+        seal_status = "开板次数待核实"
     elif open_t > 0 and fd_ratio >= 0.10:
         seal_status = "回封强承接"
     elif open_t > 0:
@@ -38,7 +40,7 @@ def _classify_seal_and_break_risk(
 
     if (
         fd_ratio < 0.05
-        or open_t >= 2
+        or (open_t is not None and open_t >= 2)
         or (sec_brk >= 2 and sec_brk >= sec_zt)
         or market_break_rate >= 35.0
     ):
@@ -88,10 +90,10 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         ftime = str(lp.get("first_time") or "15:00")[:5] or "15:00"
         if before_time and ftime > before_time:
             continue
-        open_t = int(lp.get("open_times") or 0)
-        if zero_brk and open_t > 0:
+        open_t = int(lp["open_times"]) if lp.get("open_times") is not None else None
+        if zero_brk and open_t != 0:
             continue
-        if open_t > max_open_times:
+        if open_t is not None and open_t > max_open_times:
             continue
         fd_yi = safe_float(lp.get("fd_amount_yi"), 0.0)
         amt = safe_float(lp.get("amount_yi"), 0.0)
@@ -169,7 +171,7 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
             score += 6.0
         elif open_t == 1:
             score += 1.0 if fd_ratio >= 0.10 else -5.0
-        else:
+        elif open_t is not None:
             score -= 12.0
 
         score += min(14.0, sec_zt * 3.0)
@@ -209,8 +211,9 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         sweet = hours_after <= 1.5 and sec_zt >= 2 and open_t == 0 and fd_ratio >= 0.10 and break_risk == "低"
         levels = _make_trade_levels(c, ma5, ma10)
 
+        breaks = f"炸板 {open_t} 次" if open_t is not None else "开板次数待核实"
         reason = (
-            f"{ftime} 真实换手首封（高开 {open_pct:+.1f}%，炸板 {open_t} 次），"
+            f"{ftime} 真实换手首封（高开 {open_pct:+.1f}%，{breaks}），"
             f"封成比 {fd_ratio_pct:.1f}%（{seal_status}），站稳20日线且启动前10日仅 {pre_10d_pct:+.1f}%，"
             + (f"所属「{ind}」{sec_zt} 家涨停助攻" if has_ind else "当日行业记录缺失，未计板块助攻")
         )

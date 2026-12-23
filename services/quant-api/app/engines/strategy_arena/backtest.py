@@ -44,10 +44,16 @@ def _saved_exit(pick: dict[str, Any], bundle: MarketHistoryBundle, buy_day: str)
     """An incomplete snapshot cannot change the exit date of a settled order."""
     day = pick.get("exit_trade_date")
     net = pick.get("split_trail_ret_pct")
-    if (pick.get("outcome_status") != "COMPLETE" or net is None or not day or day <= buy_day
+    if (pick.get("outcome_status") != "COMPLETE" or net is None or not day
             or day not in bundle.date_to_idx or buy_day not in bundle.date_to_idx):
         return None
-    return dict(exit_trade_date=day, net_ret_pct=net, hold_days=bundle.date_to_idx[day]-bundle.date_to_idx[buy_day])
+    # A missing market day can collapse the apparent next open onto a confirmed sale.
+    missing_buy = (day == buy_day and entry_mode_for(pick) == "NEXT_OPEN"
+                   and str(pick["trade_date"])[:10] < day)
+    if day <= buy_day and not missing_buy:
+        return None
+    duration = bundle.date_to_idx[day] - bundle.date_to_idx[buy_day]
+    return dict(exit_trade_date=day, net_ret_pct=net, hold_days=pick.get("holding_days") or max(1, duration))
 
 
 def simulate_dual_track_metrics(
@@ -148,7 +154,7 @@ def simulate_dual_track_metrics(
                 continue
             stored = safe_float(p.get("canonical_entry_price") or p.get("entry_close") or p.get("price"))
             ep = resolve_canonical_entry_price(bundle, sym, td, stored, strategy_id=strategy_id, entry_mode=mode)
-            if saved and ep <= 0:
+            if saved and (ep <= 0 or day == saved["exit_trade_date"]):
                 ep = stored
             if ep <= 0:
                 continue

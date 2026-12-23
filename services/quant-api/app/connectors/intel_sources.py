@@ -54,10 +54,10 @@ class MeoZIntelFetcher:
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
 
-    def fetch_hot_stocks(self, trade_date_iso: str) -> list[dict[str, Any]]:
+    def fetch_hot_stocks(self, trade_date: str, *, historical: bool = False) -> list[dict[str, Any]]:
         if not self.settings.has_meoz_api_key():
             return []
-        td_compact = trade_date_iso.replace("-", "")
+        td_compact = trade_date.replace("-", "")
         rt = get_redis_runtime(self.settings)
         blocked = _cap_block_key("hotstock")
         if rt.get_json(blocked):
@@ -65,7 +65,7 @@ class MeoZIntelFetcher:
         ad = get_meoz_adapter(self.settings)
         rows = []
         try:
-            for kind in ("wc&renqi", "dfcf&guba", "xq&resou"):
+            for kind in (("wc&renqi",) if historical else ("wc&renqi", "dfcf&guba", "xq&resou")):
                 params = {"type": kind}
                 if kind == "wc&renqi":
                     params["tradedate"] = td_compact

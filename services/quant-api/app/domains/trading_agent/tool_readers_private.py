@@ -87,7 +87,7 @@ def load_private_stock_context(db, user_id: str, symbol: str):
                                  WHERE k.user_id=m.user_id AND k.memory_id=m.memory_id)
                  AND (COALESCE(m.source_decision_id,'')='' OR EXISTS
                      (SELECT 1 FROM agent_decision_ledger d WHERE d.decision_id=m.source_decision_id
-                      AND d.user_id=m.user_id AND d.symbol=?))
+                      AND d.audit_status<>'INVALID_REF' AND d.user_id=m.user_id AND d.symbol=?))
                ORDER BY m.weight DESC,m.created_at DESC LIMIT 6""",
             [user_id, symbol],
         )

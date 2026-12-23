@@ -31,6 +31,7 @@ from app.domains.trading_agent.funnel_synthesis import parse_report
 from app.domains.trading_agent.ledger_cleanup import (
     invalidate_anomalous_ledger_entries as invalidate_anomalous_ledger_entries,
 )
+from app.infra.oltp_store import PostgresOLTPStore
 from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.llm_route import route_metadata
 from app.storage.duckdb_client import DuckDBClient
@@ -90,6 +91,16 @@ def record_decision_ledger_entry(
     return did
 
 
+def _valid_source(tx, decision_id: str, *, settled: bool = False) -> bool:
+    if not decision_id:
+        return not settled
+    lock = " FOR UPDATE" if isinstance(getattr(tx, "oltp", tx), PostgresOLTPStore) else ""
+    row = tx.fetchone_dict(
+        "SELECT audit_status FROM agent_decision_ledger WHERE decision_id=?" + lock, [decision_id]
+    )
+    return bool(row and (row["audit_status"] in ("T1_DONE", "T3_DONE") if settled else row["audit_status"] != "INVALID_REF"))
+
+
 def extract_episodic_memories_from_settled(db: DuckDBClient) -> dict[str, Any]:
     """Distill settled extreme LOSS / VETO_SAVED / WIN cases into anti-drift episodic lesson cards."""
     rows = db.fetchall_dicts(
@@ -135,31 +146,36 @@ def extract_episodic_memories_from_settled(db: DuckDBClient) -> dict[str, Any]:
             lesson = f"入选时市场处于「{stage}」。单个样本无法验证策略是否有效，可与同期未入选股票对照。"
             weight = 1.1
 
-        db.execute(
-            """
-            INSERT INTO agent_episodic_memories (
-                memory_id, scope, user_id, market, source_decision_id, lesson_type,
-                emotion_stage, index_regime, persona_id, pattern_tag, title, lesson_text,
-                weight, is_active, trade_date, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, TRUE, ?, ?)
-            """,
-            [
-                f"mem_{uuid.uuid4().hex[:12]}",
-                scope,
-                uid,
-                str(r.get("market") or "CN_A"),
-                str(r["decision_id"]),
-                ltype,
-                stage,
-                str(r.get("primary_persona") or "emotion_cycle"),
-                str(r.get("action_verdict") or ""),
-                title[:120],
-                lesson[:480],
-                weight,
-                r["trade_date"],
-                now,
-            ],
-        )
+        with db.oltp_transaction() as tx:
+            if not _valid_source(tx, r["decision_id"], settled=True):
+                continue
+            if tx.fetch_scalar("SELECT 1 FROM agent_episodic_memories WHERE source_decision_id=?", [r["decision_id"]]):
+                continue
+            tx.execute(
+                """
+                INSERT INTO agent_episodic_memories (
+                    memory_id, scope, user_id, market, source_decision_id, lesson_type,
+                    emotion_stage, index_regime, persona_id, pattern_tag, title, lesson_text,
+                    weight, is_active, trade_date, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, TRUE, ?, ?)
+                """,
+                [
+                    f"mem_{uuid.uuid4().hex[:12]}",
+                    scope,
+                    uid,
+                    str(r.get("market") or "CN_A"),
+                    str(r["decision_id"]),
+                    ltype,
+                    stage,
+                    str(r.get("primary_persona") or "emotion_cycle"),
+                    str(r.get("action_verdict") or ""),
+                    title[:120],
+                    lesson[:480],
+                    weight,
+                    r["trade_date"],
+                    now,
+                ],
+            )
         created += 1
 
     return {"memories_created": created}
@@ -253,8 +269,10 @@ def list_episodic_memories(db: DuckDBClient, *, user_id: str = "", limit: int = 
         uid = ""
     rows = db.fetchall_dicts(
         """
-        SELECT * FROM agent_episodic_memories
-        WHERE market='CN_A' AND ((scope='PLATFORM' AND user_id='')
+        SELECT * FROM agent_episodic_memories m
+        WHERE NOT EXISTS (SELECT 1 FROM agent_decision_ledger d
+                  WHERE d.decision_id=m.source_decision_id AND d.audit_status='INVALID_REF')
+          AND market='CN_A' AND ((scope='PLATFORM' AND user_id='')
             OR (scope='USER' AND user_id<>'' AND user_id=?))
         ORDER BY (scope='USER') DESC, is_active DESC, weight DESC, created_at DESC
         LIMIT ?
@@ -298,10 +316,13 @@ def update_episodic_memory_status(
 
     new_active = bool(row["is_active"]) if is_active is None else bool(is_active)
     new_weight = safe_float(row.get("weight"), 1.0) if weight is None else float(weight)
-    db.execute(
-        "UPDATE agent_episodic_memories SET is_active = ?, weight = ? WHERE memory_id = ? AND scope=? AND user_id=?",
-        [new_active, new_weight, memory_id, row["scope"], row["user_id"]],
-    )
+    with db.oltp_transaction() as tx:
+        if new_active and not _valid_source(tx, row.get("source_decision_id")):
+            raise HTTPException(status_code=409, detail="来源决策已失效，无法启用该记忆")
+        tx.execute(
+            "UPDATE agent_episodic_memories SET is_active = ?, weight = ? WHERE memory_id = ? AND scope=? AND user_id=?",
+            [new_active, new_weight, memory_id, row["scope"], row["user_id"]],
+        )
     updated = (
         db.fetchone_dict("SELECT * FROM agent_episodic_memories WHERE memory_id = ?", [memory_id]) or row
     )

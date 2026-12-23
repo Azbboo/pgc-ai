@@ -1,4 +1,5 @@
 """Incremental settlement writes. Only an explicit rescan can replace a final execution."""
+import json
 from datetime import date, datetime
 from typing import Any
 
@@ -60,22 +61,31 @@ def preserve_execution(old: Row | None, factors: Row, fresh: Row) -> Row | None:
         return None
     result = {**old, "exit_trade_date": exit_day, "t0_o2c_pct": factors.get("t0_o2c_pct"),
               "is_big_noodle": is_big_loss(old["split_trail_ret_pct"])}
-    if fresh.get("exit_trade_date") == exit_day:
-        for key in LONG_FIELDS:
-            if fresh.get(key) is not None:
-                result[key] = fresh[key]
+    result.update({key: fresh[key] for key in LONG_FIELDS if fresh.get(key) is not None})
     return result
 
 
-def visible_execution(retained: Row, fresh: Row, cutoff: str, buy_day: str) -> Row:
-    """Keep durable fills separate from observations available at the simulation cutoff."""
-    result = retained.copy()
-    for key in ("next_trade_date", "next_open_pct", "next_high_pct", "next_close_pct", "t0_o2c_pct", *LONG_FIELDS):
-        if fresh.get(key) is None:
-            result[key] = None
-    if not buy_day or buy_day > cutoff or (result.get("exit_trade_date") or "") > cutoff:
+def visible_execution(retained: Row, fresh: Row, cutoff: str, buy_day: str, factors: Row) -> Row:
+    """The durable fill survives quote repairs. Observations belong only to the current window."""
+    result = {**retained, **{key: fresh.get(key) for key in LONG_FIELDS}}
+    metadata = factors.copy()
+    future_buy = not buy_day or buy_day > cutoff
+    if future_buy:
+        result.update(entry_close=None, canonical_entry_price=None, t0_o2c_pct=None)
+        metadata.update(entry_price=None, close_price=None, t0_o2c_pct=None)
+        for key in ("entry_close", "canonical_entry_price", "entry_trade_date"):
+            metadata.pop(key, None)
+    if future_buy or not result.get("next_trade_date") or result["next_trade_date"] > cutoff:
+        result.update(next_trade_date=None, next_open_pct=None, next_high_pct=None, next_close_pct=None)
+        for key in ("next_trade_date", "next_open_pct", "next_high_pct", "next_close_pct"):
+            metadata.pop(key, None)
+    if future_buy or (result.get("exit_trade_date") or "") > cutoff:
         result.update(outcome_status="PENDING", exit_trade_date=None, split_trail_ret_pct=None,
-                      exit_reason=None, is_big_noodle=False)
+                      exit_reason=None, holding_days=None, is_big_noodle=False)
+        metadata.update(exit_trade_date=None)
+        for key in ("exit_reason", "holding_days", "split_trail_ret_pct"):
+            metadata.pop(key, None)
+    result["factors_json"] = json.dumps(metadata, ensure_ascii=False)
     return result
 
 

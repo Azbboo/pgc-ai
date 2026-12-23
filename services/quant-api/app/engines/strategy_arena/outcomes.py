@@ -49,7 +49,7 @@ def locked_entry(bundle: MarketHistoryBundle, sym: str, day: str, opening: bool)
         return True
     lp = bundle.limits_by_date.get(day, {}).get(sym)
     return bool(lp and lp.get("limit_type") == "u" and not lp.get("is_break")
-                and int(lp.get("open_times") or 0) == 0 and (raw_c <= 0 or locked_close))
+                and lp.get("open_times") is not None and int(lp["open_times"]) == 0 and (raw_c <= 0 or locked_close))
 
 
 def resolve_canonical_entry_price(

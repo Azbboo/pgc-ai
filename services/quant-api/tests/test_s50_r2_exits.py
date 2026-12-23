@@ -1,4 +1,5 @@
 """Opening settlement, exact lower limits and incremental outcome updates."""
+import json
 from copy import deepcopy
 from dataclasses import replace
 
@@ -185,7 +186,12 @@ def test_short_incremental_summary_hides_future_execution_and_observations(db, m
         assert pick["t3_close_pct"] is None and pick["max_dd_20d_pct"] is None
         assert result["metrics"]["verified_picks"] == int(day == SELL)
         assert result["metrics"]["avg_t3_pct"] == result["metrics"]["avg_t20_pct"] == 0
+        factors = json.loads(pick["factors_json"])
+        if day < BUY:
+            assert pick["entry_close"] is factors["entry_price"] is factors["close_price"] is None
+            assert factors["t0_o2c_pct"] is None
         if day < SELL:
+            assert factors["exit_trade_date"] is None
             assert pick["next_close_pct"] is None and pick["outcome_status"] == "PENDING"
             assert pick["split_trail_ret_pct"] is None and pick["exit_trade_date"] is None
         assert state(db) == original
@@ -230,3 +236,43 @@ def test_restored_intermediate_quote_realigns_mature_horizons(db, market):
     new, = db.fetchall_tuples("SELECT t3_close_pct,split_trail_ret_pct FROM strategy_pick_outcomes")
     assert old[0] != new[0] == round((11.37/10.2-1)*100, 2)
     assert old[1] == new[1]
+
+
+@pytest.mark.parametrize("future_close", [9.77, 11.37])
+def test_repaired_sale_day_recomputes_only_visible_horizons(db, market, future_close):
+    signal, buy, sale, resume = DAYS[19:23]  # October 20–23, followed by the weekend.
+    cutoff, future = "2026-10-26", "2026-10-27"
+    market.seat_profiles_by_date = {signal: market.seat_profiles_by_date[SIGNAL]}
+    market.auction_by_date = {buy: market.auction_by_date[BUY]}
+    bars = market.bars_by_sym[SYM]
+    for actual, source in ((buy, BUY), (sale, SELL), (resume, RESUME)):
+        bars[actual].update(bars[source], trade_date=actual)
+    for weekend in ("2026-10-24", "2026-10-25"):
+        del bars[weekend], market.bars_by_date[weekend]
+    market.dates = sorted(bars)
+    market.date_to_idx = {day: n for n, day in enumerate(market.dates)}
+    bars[cutoff]["close"] = 10.50
+    bars[future]["close"] = future_close
+    gap = deepcopy(market)
+    del gap.bars_by_sym[SYM][sale]
+    save(db, gap)
+    assert db.fetch_scalar("SELECT t3_close_pct FROM strategy_pick_outcomes") == round((future_close / 10.2 - 1) * 100, 2)
+    result = repository._persist_version_picks_and_outcomes(db, cut(market, cutoff), VER)
+    pick, = result["picks"]
+    assert pick["exit_trade_date"] == resume
+    assert pick["t3_close_pct"] == result["metrics"]["avg_t3_pct"] == 2.94
+    assert db.fetch_scalar("SELECT t3_close_pct FROM strategy_pick_outcomes") == 2.94
+
+
+@pytest.mark.parametrize("peer_quote", [True, False])
+def test_missing_purchase_bar_keeps_confirmed_sale_only_when_visible(db, market, peer_quote):
+    save(db, market)
+    db.execute("DELETE FROM screener_daily_snapshot WHERE symbol=? AND trade_date=?", [SYM, BUY])
+    if peer_quote:
+        db.execute("INSERT INTO screener_daily_snapshot VALUES (?,'600008.SH','同业',10,10,10,10,10,0,100,10,1)", [BUY])
+    assert ledger(db, as_of=BUY)["items"][0]["primary_pct"] is None
+    row, = ledger(db, as_of=SELL)["items"]
+    assert (row["outcome_status"], row["exit_trade_date"], row["primary_pct"]) == ("COMPLETE", SELL, 5.57)
+    card = performance.get_strategy_performance_payload(db, strategy_id=SID, as_of=SELL)
+    strategy = next(x for x in card["leaderboard"] if x["strategy_id"] == SID)
+    assert (strategy["verified_picks"], strategy["avg_close_pct"]) == (1, 5.57)

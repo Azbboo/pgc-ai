@@ -4,14 +4,11 @@ from datetime import date
 from typing import Any
 
 from app.domains.trading_agent.decision_settlement import (
+    InvalidReference,
     _observations,
     _targets,
-    exchange_move_matches,
-    market_changes,
-    outside_reference_range,
-    return_mismatch,
+    validate_returns,
 )
-from app.engines.call_auction.seal_state_machine import board_limit_pct
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -26,21 +23,9 @@ def _anomalies(db: DuckDBClient, rows: list[dict[str, Any]]) -> list[str]:
         ref = safe_float(row["ref_price"])
         base = bars.get((sym, day), {})
         forward = [bars.get((sym, d), {}) for d in schedule[day]]
-        if base:
-            _, _, end, third = market_changes(ref, base, forward)
-            bad = (
-                outside_reference_range(ref, base)
-                or return_mismatch(row["t1_close_pct"], end)
-                or return_mismatch(row["t3_close_pct"], third)
-            )
-        else:
-            limit = board_limit_pct(sym) + 2.0
-            end = safe_float(row["t1_close_pct"])
-            first = forward[0] if forward else {}
-            bad = abs(safe_float(row["t3_close_pct"])) > 80 or (
-                abs(end) > limit and not exchange_move_matches(first, end, limit)
-            )
-        if bad:
+        try:
+            validate_returns(ref, base, forward, sym, row["t1_close_pct"], row["t3_close_pct"])
+        except InvalidReference:
             invalid.append(row["decision_id"])
     return invalid
 
@@ -91,4 +76,13 @@ def invalidate_anomalous_ledger_entries(db: DuckDBClient, *, dry_run: bool = Fal
                     changed,
                 )
         memories.extend(m["memory_id"] for m in active)
+    orphaned = """WHERE is_active AND source_decision_id IN (
+        SELECT decision_id FROM agent_decision_ledger WHERE audit_status='INVALID_REF' AND market='CN_A')"""
+    if dry_run:
+        active = db.fetchall_dicts("SELECT memory_id FROM agent_episodic_memories " + orphaned)
+    else:
+        active = db.execute_returning_dicts(
+            "UPDATE agent_episodic_memories SET is_active=FALSE " + orphaned + " RETURNING memory_id"
+        )
+    memories.extend(m["memory_id"] for m in active)
     return {"decision_ids": sorted(decisions), "memory_ids": sorted(memories)}

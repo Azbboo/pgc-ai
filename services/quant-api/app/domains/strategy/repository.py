@@ -397,7 +397,7 @@ def _persist_version_picks_and_outcomes(
         retained = outcome_store.preserve_execution(old, f_obj, out)
         if retained is not None:
             outcome_store.queue_outcome(outcome_batch, (date.fromisoformat(td), vid, sid, sym), old, retained, now)
-            visible = outcome_store.visible_execution(retained, out, bundle.dates[-1], entry_day(bundle, td, entry_mode))
+            visible = outcome_store.visible_execution(retained, out, bundle.dates[-1], entry_day(bundle, td, entry_mode), f_obj)
             combined_for_sim.append({**sp, **visible})
             continue
         opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
