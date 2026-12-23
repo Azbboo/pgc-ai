@@ -23,6 +23,7 @@ def _load_market_history_bundle_unlocked(
     *,
     max_days: int,
     as_of: str | None = None,
+    eval_days: int | None = None,
 ) -> MarketHistoryBundle:
     str_pool: dict[str, str] = {}
 
@@ -44,6 +45,11 @@ def _load_market_history_bundle_unlocked(
     if not dates:
         return MarketHistoryBundle([], {}, {}, {}, {}, {}, {}, {}, {})
 
+    # Prices, adjustment factors, limits and market state span the entire structural warmup.
+    start = 0 if eval_days is None else max(0, len(dates) - max(1, eval_days))
+    signal_td = dates[start]
+    prior_td = dates[max(0, start - 1)]  # Auction industry and last published membership.
+    seats_td = dates[max(0, start - 2)]  # Three-session net buys use summary, seats and turnover.
     min_td = dates[0]
     date_to_idx = {d: i for i, d in enumerate(dates)}
 
@@ -134,7 +140,7 @@ def _load_market_history_bundle_unlocked(
         FROM intel_lhb_summary
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, dates[-1]],
+        [seats_td, dates[-1]],
     )
     lhb_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in lhb_rows:
@@ -150,7 +156,7 @@ def _load_market_history_bundle_unlocked(
         WHERE trade_date BETWEEN ? AND ?
         GROUP BY trade_date, UPPER(symbol)
         """,
-        [min_td, dates[-1]],
+        [signal_td, dates[-1]],
     )
     hot_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in hot_rows:
@@ -169,7 +175,7 @@ def _load_market_history_bundle_unlocked(
         FROM daily_valuation
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, dates[-1]],
+        [seats_td, dates[-1]],
     )
     valuation_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for td_raw, sym_raw, cmv, fmv, tmv, tr, trf, vr, pe, pb, ps, dv in val_rows:
@@ -198,12 +204,15 @@ def _load_market_history_bundle_unlocked(
         FROM theme_daily_flow
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, dates[-1]],
+        [signal_td, dates[-1]],
     )
     theme_flow_by_date = index_theme_flow_with_name_aliases(tf_rows)
     del tf_rows
 
-    extras = load_adr007_bundle_extras(db, min_td, dates[-1], intern=intern)
+    extras = load_adr007_bundle_extras(
+        db, signal_td, dates[-1], intern=intern, members_from=prior_td,
+        benchmark_from=dates[max(0, start - 20)], etf_from=dates[max(0, start - 4)],
+    )
     symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = {}
     seen_sym_th: dict[tuple[str, str], set[tuple[str, str]]] = {}
     for td, sym_map in extras["symbol_sectors_by_date"].items():
@@ -261,7 +270,7 @@ def _load_market_history_bundle_unlocked(
         FROM daily_auction
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, dates[-1]],
+        [signal_td, dates[-1]],
     )
     auction_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for td_raw, sym_raw, name_raw, mp, apc, aa, av, avr, atp, atpa, anet, abuy, asell, knf, obp, turnover in auc_rows:
@@ -291,7 +300,7 @@ def _load_market_history_bundle_unlocked(
     try:
         tick_rows = db.fetchall_dicts(
             "SELECT * FROM daily_auction_tick_features WHERE trade_date BETWEEN ? AND ? AND tick_count > 0",
-            [min_td, dates[-1]],
+            [signal_td, dates[-1]],
         )
     except CatalogException:
         tick_rows = []  # Older read-only archives have no tick features.
@@ -309,7 +318,7 @@ def _load_market_history_bundle_unlocked(
         FROM daily_auction_fd_frames
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, dates[-1]],
+        [signal_td, dates[-1]],
     )
     fd_frames_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for td_raw, sym_raw, z20, z25, sstate, fdr in fd_rows:
@@ -335,6 +344,7 @@ def _load_market_history_bundle_unlocked(
 
     bundle = MarketHistoryBundle(
         dates=dates,
+        evaluation_days=eval_days,
         date_to_idx=date_to_idx,
         bars_by_date=bars_by_date,
         bars_by_sym=bars_by_sym,
@@ -359,5 +369,5 @@ def _load_market_history_bundle_unlocked(
         sector_universe_by_date=extras["sector_universe_by_date"],
         symbol_sectors_by_date=extras["symbol_sectors_by_date"],
     )
-    bundle.seat_profiles_by_date = load_seat_profiles(db, bundle)
+    bundle.seat_profiles_by_date = load_seat_profiles(db, bundle, since=seats_td)
     return bundle

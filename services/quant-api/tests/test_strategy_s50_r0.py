@@ -1,6 +1,5 @@
 """Regression boundaries for dated sector coverage, auction parameters and daily structures."""
 
-import pytest
 
 from app.domains.auction.active_params import filter_auction_candidates_by_params
 from app.engines.call_auction import eval_r03_leader_relay_auction
@@ -21,10 +20,12 @@ HUNTER = "auction_hunter"
 DIP = "mainline_leader_dip"
 
 
-@pytest.mark.parametrize("sid", ["trend_core_dip_v2", "sector_resonance_trend", "inst_vcp_breakout"])
-def test_trend_strategies_remain_in_main_tree(sid):
-    assert not STRATEGY_BY_ID[sid].get("is_observation_demoted")
-    assert get_strategy_guide(sid)["category"] == "trend_rotation"
+def test_five_active_strategies_and_twelve_under_observation():
+    active = {sid for sid, spec in STRATEGY_BY_ID.items() if not spec.get("is_observation_demoted")}
+    assert active == {"trend_core_dip_v2", "consumer_dividend_rotation", "first_board", "vol_breakout", "r08_weak_to_strong"}
+    assert len(STRATEGY_BY_ID) - len(active) == 12
+    for sid in ("sector_resonance_trend", "inst_vcp_breakout"):
+        assert get_strategy_guide(sid)["category"] == "observation"
 
 
 def test_hunter_replay_uses_dated_coverage_and_independent_dna():

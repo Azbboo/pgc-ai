@@ -174,3 +174,59 @@ def test_realized_net_survives_missing_close_entry_quotes(market):
     assert (result["verified_picks"], result["avg_close_pct"], result["big_noodle_rate"]) == (1, -2.25, 0)
     cell = next(c for c in result["stage_matrix"] if c["stage_key"] == "start")
     assert (cell["count"], cell["noodle_rate"]) == (1, 0)
+
+
+def test_short_incremental_summary_hides_future_execution_and_observations(db, market):
+    save(db, market)
+    original = state(db)
+    for day in (SIGNAL, BUY, SELL):
+        result = repository._persist_version_picks_and_outcomes(db, cut(market, day), VER)
+        pick, = result["picks"]
+        assert pick["t3_close_pct"] is None and pick["max_dd_20d_pct"] is None
+        assert result["metrics"]["verified_picks"] == int(day == SELL)
+        assert result["metrics"]["avg_t3_pct"] == result["metrics"]["avg_t20_pct"] == 0
+        if day < SELL:
+            assert pick["next_close_pct"] is None and pick["outcome_status"] == "PENDING"
+            assert pick["split_trail_ret_pct"] is None and pick["exit_trade_date"] is None
+        assert state(db) == original
+
+
+def test_legacy_close_never_substitutes_for_a_missing_locked_sale(market):
+    from app.domains.strategy.settlement import prepare_pick
+    from app.engines.strategy_arena import simulate_dual_track_metrics
+
+    del market.bars_by_sym[SYM][BUY]
+    row = dict(symbol=SYM, trade_date=SIGNAL, entry_close=10, next_trade_date=BUY, next_close_pct=-10,
+               emotion_stage="start", rank_idx=1, score=80, outcome_status="COMPLETE")
+    metrics = simulate_dual_track_metrics(market, [row.copy()], strategy_id="first_board")
+    assert (metrics["verified_picks"], metrics["avg_close_pct"]) == (1, 7.68)
+    prepare_pick(row, {"strategy_id": "first_board"}, market)
+    assert not row.get("_archived_settlement") and row["next_close_pct"] is None
+
+
+def test_missing_sale_preserves_fill_only_after_saved_day_and_buy_rejection(market):
+    from app.domains.strategy.settlement import prepare_pick
+
+    del market.bars_by_sym[SYM][SELL]
+    row = dict(symbol=SYM, trade_date=SIGNAL, entry_close=10, factors_json='{"exit_trade_date":"' + SELL + '"}',
+               outcome_status="COMPLETE", split_trail_ret_pct=5.57, exit_reason="原始平仓")
+    early = row.copy()
+    prepare_pick(early, VER, cut(market, BUY))
+    assert early["outcome_status"] == "PENDING" and early["primary_pct"] is None
+    rejected = dict(row, outcome_status="UNBUYABLE")
+    prepare_pick(rejected, VER, market)
+    assert rejected["outcome_status"] == "UNBUYABLE" and rejected["primary_pct"] is None
+    prepare_pick(row, VER, market)
+    assert (row["exit_trade_date"], row["primary_pct"], row["exit_reason"]) == (SELL, 5.57, "原始平仓")
+
+
+def test_restored_intermediate_quote_realigns_mature_horizons(db, market):
+    market.bars_by_sym[SYM][DAYS[24]].update(close=11.37)
+    gap = deepcopy(market)
+    del gap.bars_by_sym[SYM][RESUME]
+    save(db, gap)
+    old, = db.fetchall_tuples("SELECT t3_close_pct,split_trail_ret_pct FROM strategy_pick_outcomes")
+    refresh(db, market)
+    new, = db.fetchall_tuples("SELECT t3_close_pct,split_trail_ret_pct FROM strategy_pick_outcomes")
+    assert old[0] != new[0] == round((11.37/10.2-1)*100, 2)
+    assert old[1] == new[1]

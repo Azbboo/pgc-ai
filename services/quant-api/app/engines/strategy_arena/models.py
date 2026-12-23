@@ -305,3 +305,4 @@ class EvalContext:
     ind_break_map: dict[str, int] = field(default_factory=dict)
     market_break_rate: float | None = None
     dna_cache: dict[tuple[int, str], dict[str, Any]] = field(default_factory=dict, repr=False)
+    has_main_flow_source: bool | None = None

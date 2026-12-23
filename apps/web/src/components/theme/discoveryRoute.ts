@@ -135,7 +135,7 @@ export function readScreen(params: Params, morning: boolean) {
     selectionId: option<StrategyArenaSelectionId>(
       params.get("scene"),
       strategies,
-      sector ? "sector_resonance_trend" : params.get("scene") ? "r08_weak_to_strong" : "opportunities"
+      params.get("scene") ? "r08_weak_to_strong" : "opportunities"
     ),
     scope: option(params.get("scope"), ["focus", "core", "all"] as const, sector ? "all" : "focus"),
     displayMode: option(params.get("display"), ["chart", "table", "split", "timeline"] as const, "split"),

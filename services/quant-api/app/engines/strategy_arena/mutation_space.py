@@ -150,12 +150,12 @@ PARAM_KNOBS_BY_STRATEGY: dict[str, tuple[KnobSpec, ...]] = {
         NumericKnob("max_scumbag_rate", "近20日冲高回落占比上限", 0.0, 0.30, 0.05, 0.1, "%(ratio)", 2, higher_is_tighter=False),
     ),
     "consumer_dividend_rotation": (
-        NumericKnob("min_rs_1d", "当日逆势超额下限", 0.2, 2.6, 0.4, 0.8, "%", 1, higher_is_tighter=True),
+        NumericKnob("min_rs_1d", "当日逆势超额下限", 0.2, 2.6, 0.4, 0.5, "%", 1, higher_is_tighter=True),
         NumericKnob("min_dv_ratio", "股息率加分下限", 1.0, 3.5, 0.5, 2.0, "%", 1, higher_is_tighter=True),
         NumericKnob("min_amount_yi", "最低成交额", 1.0, 4.0, 0.5, 2.0, "亿", 1, higher_is_tighter=True),
         NumericKnob("max_market_med_pct", "市场涨跌中位数上限", -0.5, 0.6, 0.1, 0.3, "%", higher_is_tighter=False),
         NumericKnob("max_scumbag_rate", "近20日冲高回落占比上限", 0.0, 0.30, 0.05, 0.05, "%(ratio)", 2, higher_is_tighter=False),
-        NumericKnob("min_mf_ratio", "主力净买占比下限", 0.01, 0.10, 0.01, 0.02, "%(ratio)", 2),
+        NumericKnob("min_mf_ratio", "主力净买占比下限", 0.0, 0.10, 0.01, 0.0, "%(ratio)", 2),
     ),
 }
 

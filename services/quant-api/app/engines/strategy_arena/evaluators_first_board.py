@@ -123,11 +123,12 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         if open_pct > max_open_pct:
             continue
 
-        ind = bundle.industry_map.get(sym, "A股")
-        sec_zt = ind_zt_map.get(ind, 1)
-        if sec_zt < min_sec_zt:
+        ind = bundle.industry_map.get(sym) or "A股"
+        has_ind = ind != "A股"
+        sec_zt = ind_zt_map.get(ind, 1) if has_ind else 0
+        if has_ind and sec_zt < min_sec_zt:
             continue
-        sec_brk = ind_break_map.get(ind, 0)
+        sec_brk = ind_break_map.get(ind, 0) if has_ind else 0
         sec_break_rate = round(safe_div(sec_brk, max(1, sec_zt + sec_brk), 0.0) * 100.0, 1)
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
@@ -211,7 +212,7 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         reason = (
             f"{ftime} 真实换手首封（高开 {open_pct:+.1f}%，炸板 {open_t} 次），"
             f"封成比 {fd_ratio_pct:.1f}%（{seal_status}），站稳20日线且启动前10日仅 {pre_10d_pct:+.1f}%，"
-            f"所属「{ind}」{sec_zt} 家涨停助攻"
+            + (f"所属「{ind}」{sec_zt} 家涨停助攻" if has_ind else "当日行业记录缺失，未计板块助攻")
         )
         if sec_brk > 0:
             reason += f"（同板块有 {sec_brk} 家炸板注意分歧）"

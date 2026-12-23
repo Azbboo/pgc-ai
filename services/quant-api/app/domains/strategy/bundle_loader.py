@@ -282,6 +282,9 @@ def load_adr007_bundle_extras(
     max_td: str,
     *,
     intern: Callable[[str], str] | None = None,
+    members_from: str | None = None,
+    benchmark_from: str | None = None,
+    etf_from: str | None = None,
 ) -> dict[str, Any]:
     """Load ADR-007 wide tables (benchmarks, ETF flow, capital flow, fundamental risk, unified sectors)."""
     _intern = intern or (lambda s: s)
@@ -294,7 +297,7 @@ def load_adr007_bundle_extras(
         FROM index_benchmark_daily
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, max_td],
+        [benchmark_from or min_td, max_td],
     ):
         benchmark_by_date.setdefault(_intern(str(r["td"])[:10]), {})[_intern(str(r["symbol"]).upper())] = r
 
@@ -308,7 +311,7 @@ def load_adr007_bundle_extras(
         FROM etf_daily_flow
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, max_td],
+        [etf_from or min_td, max_td],
     ):
         etf_flow_by_date.setdefault(_intern(str(r["td"])[:10]), []).append(r)
 
@@ -372,7 +375,7 @@ def load_adr007_bundle_extras(
         WHERE next_date IS NULL OR next_date > ?
         ORDER BY as_of_date
         """,
-        [max_td, min_td],
+        [max_td, members_from or min_td],
     ):
         item = dict(r)
         try:
@@ -412,7 +415,7 @@ def load_adr007_bundle_extras(
         FROM sector_member_map
         WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td, max_td],
+        [members_from or min_td, max_td],
     )
     for td_raw, level_raw, sc_raw, sn_raw, ps_raw, sym_raw, src_raw in sec_rows:
         td = _intern(str(td_raw)[:10])

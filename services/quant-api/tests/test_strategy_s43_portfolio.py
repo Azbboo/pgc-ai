@@ -188,9 +188,12 @@ def _add_thursday_quote(db):
 
 
 @pytest.mark.parametrize("change,net,equity", [(5., 4.8, 103.36), (-5., -5.2, 96.36)])
-def test_later_quote_cannot_undo_an_archived_settlement(ledger, change, net, equity):
+def test_later_quote_cannot_undo_a_recorded_sale(ledger, change, net, equity):
     db, _ = ledger
     save_signal(db, MULTI, FRI, A, WED, change)
+    # A confirmed sale has an exit date and net return, independent of a closing observation.
+    db.execute("UPDATE strategy_daily_picks SET factors_json=?", ['{"exit_trade_date":"' + WED + '"}'])
+    db.execute("UPDATE strategy_pick_outcomes SET outcome_status='COMPLETE', split_trail_ret_pct=?", [net])
     settled = performance.get_strategy_performance_payload(db, as_of=WED)
     prefix = settled["equity_series"][0]["points"]
     assert [p["trade_date"] for p in prefix] == [FRI, MON, TUE, WED]
@@ -231,11 +234,12 @@ def test_ledger_alone_reconstructs_sessions_through_observable_settlement(ledger
 
     _add_thursday_quote(db)
     recovered = performance.get_strategy_performance_payload(db, as_of=THU)
-    assert recovered["end_date"] == THU and recovered["leaderboard"][0]["verified_picks"] == 1
+    # This archive has only next_close_pct. Once any later bar exists it cannot prove a sale.
+    assert recovered["end_date"] == THU and recovered["leaderboard"][0]["verified_picks"] == 0
     curve = recovered["equity_series"][0]["points"]
     assert [p["trade_date"] for p in curve] == [FRI, MON, TUE, WED, THU]
-    assert curve == later["equity_series"][0]["points"]
-    assert (curve[3]["day_signal_pct"], curve[3]["disc_equity_wan"]) == (net, equity)
+    assert all(p["day_signal_pct"] == 0 and p["disc_equity_wan"] == 100 for p in curve)
+    assert db.fetch_scalar("SELECT next_close_pct FROM strategy_pick_outcomes WHERE symbol=?", [A]) == change
 
 
 @pytest.mark.parametrize("change,net,equity", [(5., 4.8, 103.36), (-5., -5.2, 96.36)])

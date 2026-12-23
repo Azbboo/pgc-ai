@@ -83,13 +83,14 @@ def test_revisions_observe_shanghai_midnight_and_tied_timestamps():
     assert len(known) == 1 and known[0]["trader_name"] == "当日修改"
 
 
-def test_absent_settings_table_does_not_abort_the_alias_transaction():
+@pytest.mark.parametrize("writing", [False, True])
+def test_absent_settings_table_does_not_abort_the_alias_transaction(writing):
     class EmptySnapshot:
         def fetchone_dict(self, sql, params):
             return conn.execute(sql, params).fetchone()
 
     with connect(":memory:") as conn:
         conn.execute("BEGIN TRANSACTION")
-        assert seat_revisions.read_revisions(EmptySnapshot(), writing=True) is None
+        assert seat_revisions.read_revisions(EmptySnapshot(), writing=writing) is None
         assert conn.execute("SELECT 1").fetchone() == (1,)
         conn.execute("ROLLBACK")

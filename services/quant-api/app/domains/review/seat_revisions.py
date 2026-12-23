@@ -26,7 +26,7 @@ def read_revisions(db: Any, *, writing: bool = False) -> list[Row] | None:
             store.execute("""INSERT INTO platform_settings(setting_key,value_json) VALUES(?,?)
                            ON CONFLICT(setting_key) DO NOTHING""", [KEY, "[]"])
             store.fetch_scalar("SELECT setting_key FROM platform_settings WHERE setting_key=? FOR UPDATE", [KEY])
-    elif writing and not store.fetchone_dict(
+    elif not store.fetchone_dict(
         """SELECT 1 AS available FROM information_schema.tables
            WHERE table_catalog=current_database() AND table_schema=current_schema() AND table_name=?""",
         ["platform_settings"],

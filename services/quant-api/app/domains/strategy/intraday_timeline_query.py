@@ -53,7 +53,10 @@ def _default_trade_date(db: DuckDBClient, now: datetime) -> str:
     today = now.date()
     if now.strftime("%H:%M") >= "09:20" and sessions.session_day(today):
         return today.isoformat()
-    latest = db.fetch_scalar("SELECT max(trade_date) FROM daily_quotes WHERE trade_date <= ?", [today])
+    latest = db.fetch_scalar(
+        "SELECT max(trade_date) FROM screener_daily_snapshot WHERE trade_date <= ? AND close > 0 AND isfinite(close)",
+        [today],
+    )
     if not latest:
         try:
             latest = db.fetch_scalar(

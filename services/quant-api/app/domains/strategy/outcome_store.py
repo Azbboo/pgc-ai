@@ -62,8 +62,20 @@ def preserve_execution(old: Row | None, factors: Row, fresh: Row) -> Row | None:
               "is_big_noodle": is_big_loss(old["split_trail_ret_pct"])}
     if fresh.get("exit_trade_date") == exit_day:
         for key in LONG_FIELDS:
-            if old[key] is None and fresh.get(key) is not None:
+            if fresh.get(key) is not None:
                 result[key] = fresh[key]
+    return result
+
+
+def visible_execution(retained: Row, fresh: Row, cutoff: str, buy_day: str) -> Row:
+    """Keep durable fills separate from observations available at the simulation cutoff."""
+    result = retained.copy()
+    for key in ("next_trade_date", "next_open_pct", "next_high_pct", "next_close_pct", "t0_o2c_pct", *LONG_FIELDS):
+        if fresh.get(key) is None:
+            result[key] = None
+    if not buy_day or buy_day > cutoff or (result.get("exit_trade_date") or "") > cutoff:
+        result.update(outcome_status="PENDING", exit_trade_date=None, split_trail_ret_pct=None,
+                      exit_reason=None, is_big_noodle=False)
     return result
 
 

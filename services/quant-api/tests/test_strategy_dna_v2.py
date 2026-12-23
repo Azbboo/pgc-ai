@@ -178,7 +178,7 @@ def test_positive_and_stock_history_traps(sid):
         if "min_mf_ratio" in STRATEGY_BY_ID[sid]["default_params"]:
             assert not picks(b, sid, min_mf_ratio=.07)
             b.capital_flow_by_date[TD] = {"其他": {"main_net_yi": .5}}
-            assert not picks(b, sid)
+            assert bool(picks(b, sid)) == (STRATEGY_BY_ID[sid]["default_params"]["min_mf_ratio"] <= 0)
             b.capital_flow_by_date.clear()
             assert picks(b, sid)
     else:
@@ -350,12 +350,12 @@ def test_overlay_copies_on_write_and_keeps_limit_pool_raw(monkeypatch):
         assert getattr(eff, key)[today] is getattr(b, key)[TD]
 
 
-@pytest.mark.parametrize("old", ["v1.1-custom", "v2.0"])
-def test_promote_baseline_once_then_respect_manual_rollback(old):
+@pytest.mark.parametrize("old", ["v1.1-a1db", "v2.0"])
+@pytest.mark.parametrize("sid", ["first_board_pullback", "first_board", "consumer_dividend_rotation"])
+def test_promote_baseline_once_then_respect_manual_rollback(old, sid):
     db = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     try:
         assert set(BUILTIN_UPGRADES) == set(LEGACY_V1_PARAMS) == set(DAILY + AUCTIONS) | {"first_board", "broken_board_rebound", "auction_hunter", "hotmoney_resonance"}
-        sid = "first_board_pullback"
         for key, tag in ((sid, old), ("vol_breakout", "v1.0")):
             db.execute(
                 """INSERT INTO strategy_versions
@@ -364,6 +364,7 @@ def test_promote_baseline_once_then_respect_manual_rollback(old):
             )
         initial = ensure_default_strategy_versions(db)
         active = {v["strategy_id"]: v["version_id"] for v in initial if v["status"] == "ACTIVE"}
+        assert active[sid] == f"{sid}@v2.1"
         for key in DAILY + AUCTIONS:
             assert active[key] == f"{key}@" + BUILTIN_UPGRADES[key]["version_tag"]
         db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE strategy_id=?", [sid])
@@ -380,7 +381,7 @@ def test_metadata_guides_knobs_and_exit_levels():
     assert demoted == {
         "weak_to_strong", "first_board_pullback", "r09_anti_nuke", "chan_structure_buy", "breakout_pullback_vcp",
         "mainline_leader_dip", "hotmoney_resonance", "broken_board_rebound",
-        "auction_hunter", "r03_leader_relay",
+        "auction_hunter", "r03_leader_relay", "sector_resonance_trend", "inst_vcp_breakout",
     }
     for sid, spec in STRATEGY_BY_ID.items():
         p = spec["default_params"]

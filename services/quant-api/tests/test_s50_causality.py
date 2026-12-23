@@ -91,7 +91,7 @@ def test_sync_and_queue_score_same_window_without_narrowing_cache(monkeypatch, s
         return dict(picks=[], metrics={})
 
     def read(db, max_days=60, **kwargs):
-        assert max_days >= 185
+        assert max_days >= 185 and kwargs["eval_days"] == 120
         return shared
 
     for mod in [verification_service, lifecycle_service]:

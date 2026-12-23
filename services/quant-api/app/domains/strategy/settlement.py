@@ -47,23 +47,31 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
         if opening and entry > 0 and close > 0:
             row["t0_o2c_pct"] = round(safe_pct_change(close, entry), 2)
     else:
+        saved_status, saved_ret = row.get("outcome_status"), row.get("split_trail_ret_pct")
+        saved_exit_day = str(factors.get("exit_trade_date") or row.get("exit_trade_date") or "")[:10]
+        saved_reason = row.get("exit_reason")
+        cutoff = bundle.dates[-1] if bundle.dates else ""
+        buy = entry_day(bundle, day, mode)
+        row.pop("_archived_settlement", None)
         row.update(dict.fromkeys([*_HORIZONS, "max_dd_20d_pct", "split_trail_ret_pct", "exit_trade_date",
                                   "exit_reason", "t0_o2c_pct"]))
         row["outcome_status"] = "PENDING"
         nxt = row["next_trade_date"]
         quotes = bundle.bars_by_sym.get(sym, {})
-        # Older archives without bars may establish a dated settlement only. A later
-        # quote must never reopen it or imply that another horizon is observable.
-        archived = not opening and "exit_trade_date" not in factors and nxt and day < nxt <= bundle.dates[-1] and not any(
-            day < d <= nxt and safe_float(b.get("close")) > 0 for d, b in quotes.items()
+        # Only a legacy archive with no forward prices may supply a dated observation.
+        archived = (
+            not opening and not saved_exit_day and "exit_trade_date" not in factors and nxt and day < nxt <= cutoff
+            and not any(d > day and safe_float(b.get("close")) > 0 for d, b in quotes.items())
         )
         # Hold only the archived observation for the historical performance series.
         # Without a sale, the ledger must never derive realized profit from a close.
-        if archived and row.get("next_close_pct") is not None:
+        if saved_status == "UNBUYABLE" and buy and buy <= cutoff:
+            row.update(dict.fromkeys(_NEXT))
+            row["outcome_status"] = "UNBUYABLE"
+        elif archived and row.get("next_close_pct") is not None:
             row["_archived_settlement"] = True
         else:
             row.update(dict.fromkeys(_NEXT))
-            buy = entry_day(bundle, day, mode)
             if buy and buy in quotes:
                 out = compute_pick_outcome(
                     bundle, sym, day, 0, strategy_id=sid, entry_mode=mode, version_tag=version.get("version_tag"),
@@ -74,6 +82,12 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
                     row["t0_o2c_pct"] = None
             elif mode == "NEXT_OPEN":
                 row["entry_close"] = None
+            if saved_status == "COMPLETE" and saved_exit_day > day:
+                if saved_exit_day > cutoff:
+                    row.update(outcome_status="PENDING", exit_trade_date=None, split_trail_ret_pct=None, exit_reason=None)
+                elif saved_ret is not None and safe_float(quotes.get(saved_exit_day, {}).get("close")) <= 0:
+                    row.update(outcome_status="COMPLETE", exit_trade_date=saved_exit_day,
+                               split_trail_ret_pct=saved_ret, exit_reason=saved_reason)
     unresolved = row.get("outcome_status") in {"PENDING", "UNBUYABLE"}
     row["primary_pct"] = None if unresolved else row.get("split_trail_ret_pct")
     row["is_big_noodle"] = is_big_loss(row["primary_pct"])

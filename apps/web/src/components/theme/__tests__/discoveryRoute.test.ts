@@ -49,10 +49,11 @@ describe("从市场到研究的日期与筛选范围", () => {
     expect(read("sector=H001&level=INDUSTRY&observed=2026-11-23")).toMatchObject({
       mode: "radar",
       origin: "2026-11-23",
-      selectionId: "sector_resonance_trend",
+      selectionId: "opportunities",
       scope: "all",
       drillSector: { code: "H001", level: "INDUSTRY" },
     });
+    expect(read("sector=H001&scene=sector_resonance_trend").selectionId).toBe("sector_resonance_trend");
     expect(read("mode=auction&day=2026-11-23").mode).toBe("auction");
     expect(
       read("day=2026-11-23&scene=first_board&display=table&scope=core&sort=amount_yi&direction=asc")

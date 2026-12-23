@@ -105,13 +105,13 @@ def simulate_dual_track_metrics(
             exit_td = str(p.get("next_trade_date") or "")[:10]
             archive_ready = observed and exit_td > td and (not bundle.dates or exit_td <= bundle.dates[-1])
             sym_bars = bundle.bars_by_sym.get(sym) or {}
-            # Quotes arriving after the archived settlement cannot reopen the trade.
+            # Legacy close-only observations are usable only when no later quote survives.
             has_forward_bars = archive_ready and any(
-                td < d <= exit_td and safe_float(b.get("close")) > 0 for d, b in sym_bars.items()
+                d > td and safe_float(b.get("close")) > 0 for d, b in sym_bars.items()
             )
             if _pending(p):
                 ex = None
-            elif archive_ready and (ep <= 0 or not has_forward_bars):
+            elif archive_ready and not has_forward_bars:
                 ex = {
                     "exit_trade_date": exit_td,
                     "net_ret_pct": safe_float(p["next_close_pct"]) - archive_cost,

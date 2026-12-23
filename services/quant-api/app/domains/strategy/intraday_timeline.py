@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from math import isfinite
 
 from app.config import Settings, get_settings
 from app.domains.market import sessions
@@ -178,18 +179,22 @@ def settle_intraday_timeline_outcomes(
     pending = db.fetchall_dicts(
         """
         WITH days AS (
-            SELECT DISTINCT trade_date FROM daily_quotes WHERE trade_date <= ?
+            SELECT DISTINCT trade_date FROM screener_daily_snapshot
+            WHERE trade_date <= ? AND close > 0 AND isfinite(close)
         ), next_day AS (
             SELECT t.trade_date, min(d.trade_date) AS next_td
             FROM (SELECT DISTINCT trade_date FROM strategy_intraday_signals
                   WHERE t1_close_price IS NULL AND trade_date < ?) t
             JOIN days d ON d.trade_date > t.trade_date GROUP BY t.trade_date
         )
-        SELECT s.*, q.close AS official_price, q.pct_chg AS official_pct, n.close AS next_price
+        SELECT s.*, q.close AS official_price, q.pct_chg AS official_pct, n.close AS next_price,
+               n.prev_close AS next_prev_close
         FROM strategy_intraday_signals s
         LEFT JOIN next_day d ON d.trade_date = s.trade_date
-        LEFT JOIN daily_quotes q ON q.trade_date = s.trade_date AND q.symbol = s.symbol
-        LEFT JOIN daily_quotes n ON n.trade_date = d.next_td AND n.symbol = s.symbol
+        LEFT JOIN screener_daily_snapshot q ON q.trade_date = s.trade_date AND q.symbol = s.symbol
+             AND q.close > 0 AND isfinite(q.close)
+        LEFT JOIN screener_daily_snapshot n ON n.trade_date = d.next_td AND n.symbol = s.symbol
+             AND n.close > 0 AND isfinite(n.close)
         WHERE s.trade_date <= ? AND
             (s.close_price IS NULL OR (s.t1_close_price IS NULL AND n.close > 0)
              OR (q.close > 0 AND (q.close <> s.close_price OR q.pct_chg <> s.close_pct_chg)))
@@ -201,6 +206,7 @@ def settle_intraday_timeline_outcomes(
         row = decode_row(raw)
         price, pct = safe_float(row.pop("official_price")), safe_float(row.pop("official_pct"))
         t1 = safe_float(row.pop("next_price"))
+        previous = safe_float(row.pop("next_prev_close"))
         # A morning outage must never turn the last morning print into an official close.
         if price <= 0 and row["last_seen_at"] >= "15:00":
             price, pct = row["latest_price"], row["latest_pct_chg"]
@@ -212,7 +218,14 @@ def settle_intraday_timeline_outcomes(
             closed += 1
             amended = True
         if t1 > 0 and row["t1_close_price"] is None:
-            row.update(t1_close_price=t1, t1_after_trigger_pct=after_pct(t1, row["first_price"]))
+            first = safe_float(row["first_price"])
+            change = after_pct(t1, first)
+            if price > 0 and previous > 0 and first > 0:
+                factor = (price / first) * (t1 / previous)
+                pct_change = (factor - 1.0) * 100.0
+                if isfinite(pct_change):
+                    change = round(pct_change, 2)
+            row.update(t1_close_price=t1, t1_after_trigger_pct=change)
             next_closed += 1
             amended = True
         if amended:

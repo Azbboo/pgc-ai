@@ -3,7 +3,7 @@
 from typing import Any
 
 from app.engines.strategy_arena.models import STRATEGY_BY_ID, EvalContext
-from app.engines.strategy_arena.observed import main_flow
+from app.engines.strategy_arena.observed import has_main_source, main_flow
 from app.engines.strategy_arena.stock_dna import close_position, scan_dna
 from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS
 from app.utils.math_safe import safe_div, safe_float
@@ -73,8 +73,15 @@ def daily_evidence(
     amount = safe_float(bar.get("raw_amount_yi", bar.get("amount_yi")))
     net = main_flow(flows.get(sym), amount)
     ratio = safe_div(net, amount) if net is not None else None
-    if flows and "min_mf_ratio" in params and (ratio is None or ratio < params["min_mf_ratio"]):
-        return None
+    minimum = params.get("min_mf_ratio")
+    if minimum is not None:
+        if ratio is not None and ratio < minimum:
+            return None
+        if ratio is None and minimum > 0:
+            if ctx.has_main_flow_source is None:
+                ctx.has_main_flow_source = any(map(has_main_source, flows.values()))
+            if ctx.has_main_flow_source:
+                return None
     dna = scan_dna(ctx, sym)
     if not passes_dna(dna, params):
         return None

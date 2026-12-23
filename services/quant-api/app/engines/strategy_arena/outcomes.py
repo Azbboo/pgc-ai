@@ -39,10 +39,17 @@ def locked_entry(bundle: MarketHistoryBundle, sym: str, day: str, opening: bool)
         if not price and auc.get("is_locked_yizi"):
             return True
         return is_locked_yizi(sym, safe_float(auc.get("auc_pct_chg")), safe_float(seal), price=price, prior=prior)
-    prices = [safe_float(bar.get(k)) for k in ("open", "high", "low", "close")]
-    return price > 0 and max(prices) == min(prices) and is_locked_yizi(
-        sym, safe_float(bar.get("pct_chg")), price=price, prior=prior,
-    )
+    raw_o = round(price, 2)
+    raw_c = safe_float(bar.get("raw_close")) or round(safe_float(bar.get("close")) / ratio, 2)
+    pct = safe_float(bar.get("pct_chg"))
+    if prior <= 0 and raw_c > 0 and pct > -100:
+        prior = round(raw_c / (1 + pct / 100), 2)
+    locked_close = raw_c > 0 and is_locked_yizi(sym, pct, price=raw_c, prior=prior)
+    if locked_close and raw_o > 0 and is_locked_yizi(sym, pct, price=raw_o, prior=prior):
+        return True
+    lp = bundle.limits_by_date.get(day, {}).get(sym)
+    return bool(lp and lp.get("limit_type") == "u" and not lp.get("is_break")
+                and int(lp.get("open_times") or 0) == 0 and (raw_c <= 0 or locked_close))
 
 
 def resolve_canonical_entry_price(

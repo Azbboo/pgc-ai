@@ -39,7 +39,7 @@ def test_arena_returns_categories_guides_hit_counts_and_pure_chinese(screener_cl
     assert {s["strategy_id"] for s in obs_items} == {
         "weak_to_strong", "first_board_pullback", "r09_anti_nuke", "chan_structure_buy", "breakout_pullback_vcp",
         "mainline_leader_dip", "hotmoney_resonance", "broken_board_rebound",
-        "auction_hunter", "r03_leader_relay",
+        "auction_hunter", "r03_leader_relay", "sector_resonance_trend", "inst_vcp_breakout",
     }
     assert all(s["category"] == "observation" for s in obs_items)
 

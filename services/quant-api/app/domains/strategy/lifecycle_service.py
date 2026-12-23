@@ -20,7 +20,12 @@ from app.domains.strategy.verification_service import (
     compute_shadow_forward_eval,
 )
 from app.engines.strategy_arena import get_strategy_track
-from app.engines.strategy_arena.evolution import RESCAN_DAYS, verification_history_days, verification_window
+from app.engines.strategy_arena.evolution import (
+    RESCAN_DAYS,
+    TREND_WINDOW_DAYS,
+    verification_history_days,
+    verification_window,
+)
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
 from app.storage.duckdb_client import DuckDBClient
@@ -164,7 +169,7 @@ def _rescan_or_enqueue_version(
     if not ver_obj:
         raise ValueError("暂无可复核的行情或版本")
     bundle = verification_window(
-        load_market_history_bundle(db, max_days=verification_history_days(), use_cache=False),
+        load_market_history_bundle(db, max_days=verification_history_days(), use_cache=False, eval_days=TREND_WINDOW_DAYS),
         ver_obj["strategy_id"], RESCAN_DAYS,
     )
     if not bundle.dates:

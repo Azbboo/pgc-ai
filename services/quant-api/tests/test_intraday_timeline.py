@@ -159,11 +159,20 @@ def test_bad_snapshot_and_lunch_do_not_change_any_observation(at, size):
     assert json.dumps(original) == before
 
 
-def quote(db, day, sym, close, pct):
+def quote(db, day, sym, close, pct, previous=0):
     db.execute(
-        """INSERT INTO daily_quotes VALUES (?, ?, '样本', 10, 88, 1, ?, 10, ?, 1, 1,
-           1, 1, 1, 1, 1, 1, 0, 0, 0)""", [day, sym, close, pct],
+        """INSERT INTO screener_daily_snapshot VALUES (?, ?, '样本', 10, 88, 1, ?, ?, ?, 1, 1, 1)""",
+        [day, sym, close, previous, pct],
     )
+
+
+def test_next_close_adjusted_for_overnight_distribution(db):
+    upsert_timeline_rows_db(db, tick("10:11", price=10))
+    quote(db, DAY, A, 10.5, 5)
+    quote(db, "2026-12-09", A, 5.1, 2, previous=5)
+    assert settle_intraday_timeline_outcomes(db, now_cn=cn("15:02", "2026-12-09"))["t1_closed"] == 1
+    row, = load_timeline_rows_db(db, DAY)
+    assert row["t1_close_price"] == 5.1 and row["t1_after_trigger_pct"] == 7.1
 
 
 def test_redis_loss_olap_transaction_restart_close_and_next_session(db):
@@ -201,6 +210,7 @@ def test_no_stale_close_or_t2_substitution_and_read_only_skip(db):
     rows = tick("11:31")
     upsert_timeline_rows_db(db, rows)
     quote(db, "2026-12-09", B, 10, 0)
+    quote(db, "2026-12-09", A, float("nan"), 0)
     quote(db, "2026-12-10", A, 10, 0)
     assert settle_intraday_timeline_outcomes(db)["t1_closed"] == 0
     row = load_timeline_rows_db(db, DAY)[0]

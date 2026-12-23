@@ -364,8 +364,10 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
     *STRUCTURE_PRESETS,
 ]
 
-# Only the seven S50 candidates subject to the out-of-sample promotion test.
+# Five active strategies and twelve observation slots, including three catalog defaults.
 _OBSERVATION = {
+    "sector_resonance_trend": "板块起势后个股延续性仍需跟踪，暂列观察。",
+    "inst_vcp_breakout": "放量突破后的次日承接仍需跟踪，暂列观察。",
     "chan_structure_buy": "长窗口样本外单笔平均亏损，短窗口仅平仓一笔，暂列观察。",
     "breakout_pullback_vcp": "长短两个窗口的样本外单笔净均益均为负，暂列观察。",
     "mainline_leader_dip": "样本外单笔净均益尚未转正，短窗口仅平仓十四笔，暂列观察。",

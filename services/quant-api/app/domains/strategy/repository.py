@@ -240,7 +240,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
 
 def load_market_history_bundle(
     db: DuckDBClient, max_days: int = SCAN_HISTORY_DAYS, use_cache: bool = True, *, initialize: bool = True,
-    as_of: str | None = None,
+    as_of: str | None = None, eval_days: int | None = None,
 ) -> MarketHistoryBundle:
     """Load up to `max_days` trading days of quotes, limit-pools, market pulse, LHB & hot ranks into RAM.
 
@@ -264,7 +264,7 @@ def load_market_history_bundle(
         adj_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_adj_factors") or 0)
         cache_sig = (
             id(db), getattr(getattr(db, "olap", db), "snapshot_version", None),
-            int(max_days), as_of,
+            int(max_days), as_of, eval_days,
             snap_cnt,
             int(lim_sig.get("cnt") or 0),
             int(lim_sig.get("brk_cnt") or 0),
@@ -283,7 +283,7 @@ def load_market_history_bundle(
             _last_bundle_cache = None
             gc.collect()
 
-        bundle = _load_market_history_bundle_unlocked(db, max_days=max_days, as_of=as_of)
+        bundle = _load_market_history_bundle_unlocked(db, max_days=max_days, as_of=as_of, eval_days=eval_days)
         _last_bundle_cache = (now, cache_sig, bundle)
         return bundle
 
@@ -397,7 +397,8 @@ def _persist_version_picks_and_outcomes(
         retained = outcome_store.preserve_execution(old, f_obj, out)
         if retained is not None:
             outcome_store.queue_outcome(outcome_batch, (date.fromisoformat(td), vid, sid, sym), old, retained, now)
-            combined_for_sim.append({**sp, **retained})
+            visible = outcome_store.visible_execution(retained, out, bundle.dates[-1], entry_day(bundle, td, entry_mode))
+            combined_for_sim.append({**sp, **visible})
             continue
         opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
         if opening:

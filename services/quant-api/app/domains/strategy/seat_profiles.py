@@ -73,7 +73,9 @@ def _profile(sym: str, rows: list[Row], aliases: list[Row], bar: Row, val: Row, 
                 has_quant_dominant=total > 0 and quant >= total * 0.4, is_buy1_solo=solo)
 
 
-def load_seat_profiles(db: DuckDBClient, bundle: MarketHistoryBundle) -> dict[str, dict[str, Row]]:
+def load_seat_profiles(
+    db: DuckDBClient, bundle: MarketHistoryBundle, *, since: str | None = None,
+) -> dict[str, dict[str, Row]]:
     if not bundle.dates:
         return {}
     try:
@@ -81,7 +83,7 @@ def load_seat_profiles(db: DuckDBClient, bundle: MarketHistoryBundle) -> dict[st
             """SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, UPPER(side) AS side,
                       seat_idx, seat_name, hot_money_tag, buy_yi, sell_yi, net_yi
                FROM intel_lhb_seats WHERE trade_date BETWEEN ? AND ?
-               ORDER BY trade_date, symbol, side, seat_idx""", [bundle.dates[0], bundle.dates[-1]],
+               ORDER BY trade_date, symbol, side, seat_idx""", [since or bundle.dates[0], bundle.dates[-1]],
         )
         if not rows:
             return {}
@@ -95,6 +97,8 @@ def load_seat_profiles(db: DuckDBClient, bundle: MarketHistoryBundle) -> dict[st
             by_day[r["td"]][r["symbol"]].append(r)
     profiles: dict[str, dict[str, Row]] = {}
     for i, day in enumerate(bundle.dates):
+        if day not in by_day:
+            continue
         known = identities_at(aliases, revisions, str(review_day_cutoff(day)))
         for sym, seats in by_day.get(day, {}).items():
             p = _profile(sym, seats, known, bundle.bars_by_sym.get(sym, {}).get(day, {}),
