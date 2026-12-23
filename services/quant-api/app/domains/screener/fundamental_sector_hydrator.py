@@ -40,6 +40,20 @@ def _to_iso_date(raw: Any) -> str:
     return ""
 
 
+def _report_period(row: dict[str, Any]) -> str:
+    return str(row.get("report_date") or row.get("period") or row.get("end_date") or row.get("report_period") or "")[:16]
+
+
+def _snapshot_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    # Earlier quarters arrive first. Replace a whole row so missing new fields cannot inherit stale values.
+    result = {}
+    for row in rows:
+        symbol = normalize_symbol(str(row.get("symbol") or row.get("ts_code") or row.get("code") or ""))
+        if symbol:
+            result[symbol] = row
+    return result
+
+
 def _safe_adapter_call(
     cfg: Settings,
     apiname: str,
@@ -116,12 +130,9 @@ def hydrate_stock_fundamental_risk(
                     s["risk_tags"].append("停牌")
 
         fi_rows, _ = _safe_adapter_call(cfg, "finance_indicator", lambda: adapter.fetch_finance_indicator_batch(as_of_date))
-        for r in fi_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
-            if not sym:
-                continue
+        for sym, r in _snapshot_rows(fi_rows).items():
             s = _slot(sym)
-            s["report_period"] = str(r.get("period") or r.get("end_date") or r.get("report_period") or s["report_period"])[:16]
+            s["report_period"] = _report_period(r)
             for field, keys in (
                 ("roe_pct", ("equity_roe", "net_roe", "du_return_on_equity", "roe")),
                 ("rev_yoy_pct", ("inc_revenue_rate", "or_yoy", "rev_yoy")),
@@ -137,6 +148,7 @@ def hydrate_stock_fundamental_risk(
             if not sym:
                 continue
             s = _slot(sym)
+            s["report_period"] = s["report_period"] or _report_period(r)
             ftype = str(r.get("type") or r.get("forecast_type") or "").strip()[:32]
             s["forecast_type"] = ftype
             if r.get("p_change_min") is not None:
@@ -150,18 +162,25 @@ def hydrate_stock_fundamental_risk(
                     s["risk_tags"].append(tag)
 
         disc_rows, _ = _safe_adapter_call(cfg, "finance_disclosure_date", lambda: adapter.fetch_finance_disclosure_batch(as_of_date))
+        revisions: dict[str, float] = {}
         for r in disc_rows:
             sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
             dd = _to_iso_date(r.get("actual_date") or r.get("pre_date") or r.get("disclosure_date"))
-            if sym and dd:
-                _slot(sym)["next_disclosure_date"] = date.fromisoformat(dd)
+            if not sym or not dd:
+                continue
+            revision = observed(r.get("revision_no"))
+            if sym in revisions and (revision is None or revision < revisions[sym]):
+                continue
+            if revision is not None:
+                revisions[sym] = revision
+            s = _slot(sym)
+            s["report_period"] = s["report_period"] or _report_period(r)
+            s["next_disclosure_date"] = date.fromisoformat(dd)
 
         hd_rows, _ = _safe_adapter_call(cfg, "finance_holder_number", lambda: adapter.fetch_finance_holder_number_batch(as_of_date))
-        for r in hd_rows:
-            sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or r.get("code") or ""))
-            if not sym:
-                continue
+        for sym, r in _snapshot_rows(hd_rows).items():
             s = _slot(sym)
+            s["report_period"] = s["report_period"] or _report_period(r)
             hn = int(safe_float(r.get("shareholder") or r.get("holder_num") or r.get("holders"), 0))
             if hn > 0:
                 s["holder_num"] = hn

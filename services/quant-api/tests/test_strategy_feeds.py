@@ -189,3 +189,106 @@ def test_etf_gap_only_uses_earlier_shares(db):
                ('2026-12-16','159928.SZ',150), ('2026-12-18','159928.SZ',400)""")
     assert dual.hydrate_etf_daily_flow(db, adapter, [DAY]) == 1
     assert db.fetch_scalar("SELECT share_chg_wan FROM etf_daily_flow WHERE trade_date=?", [DAY]) == 50
+
+
+def test_report_date_precedes_legacy_period_keys_and_other_financial_sources(db):
+    adapter = Mock()
+    adapter.fetch_finance_indicator_batch.return_value = [
+        dict(symbol="600410", report_date="20260930", period="20260630", equity_roe=7),
+        dict(symbol="600411", end_date="20260630", net_roe=1),
+        dict(symbol="600412", report_period="20260331", roe=2),
+        dict(symbol="600413", period="20251231", roe=3),
+    ]
+    adapter.fetch_finance_holder_number_batch.return_value = [
+        dict(symbol="600410", report_date="20260630", shareholder=1200),
+        dict(symbol="600414", report_date="20260930", shareholder=800),
+    ]
+    adapter.fetch_finance_forecast_batch.return_value = [
+        dict(symbol="600415", report_date="20260930", type="预增")
+    ]
+    adapter.fetch_finance_disclosure_batch.return_value = [
+        dict(symbol="600416", report_date="20260930", actual_date="20261024")
+    ]
+    assert hydrate_stock_fundamental_risk(db, adapter, DAY) == 7
+    assert db.fetchall_tuples("SELECT report_period FROM stock_fundamental_risk ORDER BY symbol") == [
+        (period,)
+        for period in ("20260930", "20260630", "20260331", "20251231", "20260930", "20260930", "20260930")
+    ]
+    assert (
+        str(
+            db.fetch_scalar(
+                "SELECT next_disclosure_date FROM stock_fundamental_risk WHERE symbol='600416.SH'"
+            )
+        )
+        == "2026-10-24"
+    )
+
+
+def test_sparse_quarter_merges_both_snapshots_oldest_first_and_replaces_whole_stock(db):
+    adapter = object.__new__(MeoZAdapter)
+
+    def query(api, *, params, **kwargs):
+        if api not in {"finance_indicator", "finance_holder_number"}:
+            return []
+        assert kwargs["force_history"] and params["limit"] == 2000 and params["offset"] == 0
+        if params["period"] == "20260930":
+            return [dict(code="600410", report_date="20260930", equity_roe=0, shareholder=1400)]
+        assert params["period"] == "20260630"
+        return [
+            dict(
+                symbol="600410.SH",
+                report_date="20260630",
+                equity_roe=7,
+                inc_revenue_rate=9,
+                shareholder=900,
+                chg_pct=1,
+            ),
+            dict(
+                symbol="600411",
+                report_date="20260630",
+                equity_roe=4,
+                inc_revenue_rate=8,
+                shareholder=800,
+                chg_pct=2,
+            ),
+        ]
+
+    adapter.query = Mock(side_effect=query)
+    assert hydrate_stock_fundamental_risk(db, adapter, "2026-10-09") == 2
+    for kind in ("finance_indicator", "finance_holder_number"):
+        assert [
+            call.kwargs["params"]["period"] for call in adapter.query.call_args_list if call.args[0] == kind
+        ] == ["20260930", "20260630"]
+    assert db.fetchall_tuples("""SELECT symbol,report_period,roe_pct,rev_yoy_pct,holder_num,holder_num_chg_pct
+                                 FROM stock_fundamental_risk ORDER BY symbol""") == [
+        ("600410.SH", "20260930", 0, None, 1400, None),
+        ("600411.SH", "20260630", 4, 8, 800, 2),
+    ]
+
+
+@pytest.mark.parametrize(
+    "suffix,count", [("indicator", 1000), ("holder_number", 1000), ("forecast", 1), ("disclosure", 1)]
+)
+def test_full_snapshot_or_sparse_event_feed_does_not_fetch_another_period(suffix, count):
+    adapter = object.__new__(MeoZAdapter)
+    adapter.query = Mock(return_value=[{"symbol": "600410"}] * count)
+    assert len(getattr(adapter, f"fetch_finance_{suffix}_batch")(DAY)) == count
+    adapter.query.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "revisions,expected",
+    [
+        ([("2", "20261023"), ("1", "20261007")], "2026-10-23"),
+        ([("2", "20261023"), ("10", "20261012")], "2026-10-12"),
+        ([(None, "20261023"), (None, "20261007")], "2026-10-07"),
+    ],
+)
+def test_disclosure_revision_precedence_is_numeric_with_legacy_order_fallback(db, revisions, expected):
+    adapter = Mock()
+    adapter.fetch_finance_disclosure_batch.return_value = [
+        dict(symbol="600410", report_date="20260930", revision_no=number, pre_date=day)
+        for number, day in revisions
+    ]
+    assert hydrate_stock_fundamental_risk(db, adapter, DAY) == 1
+    assert str(db.fetch_scalar("SELECT next_disclosure_date FROM stock_fundamental_risk")) == expected

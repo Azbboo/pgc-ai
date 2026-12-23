@@ -573,6 +573,8 @@ class MeoZAdapter:
         cutoff = _compact_td(trade_date)
         year = int(cutoff[:4])
         periods = [f"{y}{end}" for y in (year, year - 1) for end in ("1231", "0930", "0630", "0331")]
+        min_rows = 1000 if api in {"finance_indicator", "finance_holder_number"} else 1
+        snapshot: list[dict[str, Any]] = []
         for period in [p for p in periods if p <= cutoff][:2]:
             rows = []
             for offset in range(0, 20000, 2000):
@@ -581,9 +583,10 @@ class MeoZAdapter:
                 rows.extend(page)
                 if len(page) < 2000:
                     break
-            if rows:
-                return rows
-        return []
+            snapshot = rows + snapshot  # Previous quarter first, early reporters override it by symbol.
+            if len(snapshot) >= min_rows:
+                break
+        return snapshot
 
     def fetch_finance_indicator_batch(self, trade_date: str, *, task_id: str = "sync-fin-ind") -> list[dict[str, Any]]:
         return self._finance_pages("finance_indicator", trade_date, task_id)
