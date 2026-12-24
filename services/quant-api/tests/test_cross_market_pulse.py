@@ -308,7 +308,7 @@ def test_long_weekend_preserves_previous_us_close_and_excludes_stale_rows(db):
 def test_second_wave_requires_cooling_and_confirmation():
     p = dict(
         avg_pct=1.5,
-        red_ratio_pct=70,
+        red_ratio_pct=75,
         rs_1d_pct=1.2,
         rs_5d_pct=7.99,
         rs_20d_pct=16,
@@ -325,11 +325,13 @@ def test_second_wave_requires_cooling_and_confirmation():
     assert stage == "FERMENTING"
     assert reasons[0] == "近二十日累计偏强，短线回调降温后二次放量共振"
     assert classify(dict(p, mf_net_yi=0.01, strategy_cluster_cnt=0))[0] == "FERMENTING"
+    assert classify(dict(p, red_ratio_pct=90, mf_net_yi=0, strategy_cluster_cnt=0))[0] == "FERMENTING"
     for change in (
         dict(rs_5d_pct=8),
-        dict(vol_ratio_5d=2.4),
+        dict(vol_ratio_5d=2.4, red_ratio_pct=74),
+        dict(vol_ratio_5d=1.5, avg_pct=0.9, red_ratio_pct=80),
         dict(avg_pct=-1, red_ratio_pct=44),
-        dict(red_ratio_pct=69.99),
+        dict(red_ratio_pct=74.99),
         dict(strategy_cluster_cnt=2),
         dict(avg_pct=0.5, rs_1d_pct=0.4),
     ):

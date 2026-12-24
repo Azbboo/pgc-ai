@@ -37,7 +37,7 @@ def active_subtheme(p):
     )
 
 
-def classify(p, previous_flow=None):
+def classify(p, previous_flow=None, *, rs5_pre=None):
     avg, rs20 = p["avg_pct"], p["rs_20d_pct"]
     if avg is None or rs20 is None:
         return "NEUTRAL", 0, ["行情样本不足，等待确认"]
@@ -59,10 +59,24 @@ def classify(p, previous_flow=None):
     reasons = [text for yes, _, text in evidence if yes]
     score = min(100, 30 * strong + 20 * quiet + 10 * (red >= 58) + sum(w for yes, w, _ in evidence if yes))
     if rs20 >= 16:
-        rs5 = p["rs_5d_pct"] or 0
-        short_overheated = rs5 >= 8 or (p["vol_ratio_5d"] or 0) >= 2.4 or (avg <= -1 and red < 45)
-        wave2_reignite = strong and red >= 70 and rs5 < 8 and (flow > 0 or hits >= 3)
-        if wave2_reignite and not short_overheated:
+        vr5 = p["vol_ratio_5d"] or 0
+        rs5_ref = rs5_pre if rs5_pre is not None else p.get("rs5_pre")
+        if rs5_ref is None:
+            rs5_ref = p["rs_5d_pct"] or 0
+        pre_overextended = rs5_ref >= 8.0
+        intraday_distribution = (
+            (avg <= -1.0 and red < 45)
+            or (vr5 >= 1.5 and (avg < 1.0 or red < 55))
+            or (vr5 >= 2.4 and red < 75)
+        )
+        wave2_reignite = (
+            strong
+            and red >= 75
+            and not pre_overextended
+            and not intraday_distribution
+            and (flow > 0 or hits >= 3 or red >= 90)
+        )
+        if wave2_reignite:
             return "FERMENTING", score, ["近二十日累计偏强，短线回调降温后二次放量共振", *reasons]
         return "CROWDED", score, ["近二十日超额达到十六个百分点，注意拥挤", *reasons]
     if strong and red >= 70 and (p["rs_5d_pct"] or 0) >= 6 and p["zt_cnt"] >= 2:
@@ -141,7 +155,7 @@ def compute_pulses(db, day, *, cutoff_cn=None):
     news = catalyst_counts(db, day, at)
     hits = strategy_hits(db, day, at.strftime("%H:%M") if live else None)
     trends = {t["subtheme_code"]: t for t in us_trends(db, day, at)}
-    output, prior = [], {}
+    output, prior, pre_rs5 = [], {}, {}
     for t in CATALOG:
         pool = members[t.code]
         series = [[history[d][s] for s in pool if s in history[d]] for d in dates]
@@ -150,6 +164,11 @@ def compute_pulses(db, day, *, cutoff_cn=None):
         flows = [_sum(g, "flow") for g in series[:5]]
         volumes = [_sum(g, "vol") for g in series[:6]]
         prior[t.code] = flows[1] if len(flows) > 1 else None
+        pre_rs5[t.code] = (
+            observed(round(_compound(avg[1:6]) - _compound(bench[1:6]), 4))
+            if len(avg) >= 6 and len(bench) >= 6 and None not in avg[1:6] and None not in bench[1:6]
+            else None
+        )
         excess = {}
         for n in (1, 5, 20):
             value = None
@@ -209,7 +228,7 @@ def compute_pulses(db, day, *, cutoff_cn=None):
         code = p["subtheme_code"]
         p["rank_today"] = rank if p["member_count"] else None
         p["rank_delta_3d"] = ranks[code] - rank if ranks.get(code) and p["member_count"] else None
-        p["stage"], p["early_ignition_score"], reasons = classify(p, prior[code])
+        p["stage"], p["early_ignition_score"], reasons = classify(p, prior[code], rs5_pre=pre_rs5[code])
         p["signal_reasons_json"] = json.dumps(reasons, ensure_ascii=False)
     return output
 
