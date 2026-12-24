@@ -22,6 +22,7 @@ from app.engines.strategy_arena import (
     simulate_dual_track_metrics,
     simulate_trade_exit_on_bundle,
 )
+from tests.strategy_activation_samples import activate_fixture_versions
 from tests.test_strategy_dna_v2 import DAYS, SYM, market, picks
 from tests.test_strategy_p2_wave2 import GROWTH
 from tests.test_strategy_wave2_exits import DIP, VOL, until
@@ -107,6 +108,7 @@ def test_touch_is_inclusive_but_support_requires_a_real_break(scale):
 def test_suspension_archive_distinguishes_frozen_null_from_missing(db, frozen, reason, net):
     version = next(v for v in repository.ensure_default_strategy_versions(db)
                    if v["strategy_id"] == DIP and v["status"] == "ACTIVE")
+    activate_fixture_versions(db)
     days = [(date(2026, 1, 1) + timedelta(days=i)).isoformat() for i in range(205)]
     signal = days[-51]
     # Across 185 sessions only ten valid bars remain at the signal. A longer

@@ -53,7 +53,7 @@ from app.engines.strategy_arena.models import (
 )
 from app.engines.strategy_arena.observed import main_flow, market_break_rate
 from app.engines.strategy_arena.selection import legacy_rules
-from app.engines.strategy_arena.signal_prices import original
+from app.engines.strategy_arena.signal_prices import decision_prices, original
 from app.utils.math_safe import safe_float
 
 STRATEGY_EVALUATORS: dict[str, Callable[[EvalContext], list[dict[str, Any]]]] = {
@@ -90,15 +90,18 @@ def evaluate_strategy_on_date(
     if date_idx is None:
         return []
 
-    day_bars = bundle.bars_by_date.get(trade_date, [])
     if not params and strategy_id in STRATEGY_BY_ID:
         params = STRATEGY_BY_ID[strategy_id]["default_params"]
     auction = strategy_id in AUCTION_STRATEGY_IDS or params.get("entry_mode") == "AUCTION_OPEN"
     if auction and date_idx == 0:
         return []
-    if not day_bars and not (auction and bundle.auction_by_date.get(trade_date)):
+    if not bundle.bars_by_date.get(trade_date) and not (auction and bundle.auction_by_date.get(trade_date)):
         return []
 
+    asof_idx = date_idx - int(auction)
+    asof = bundle.dates[asof_idx]
+    bundle = decision_prices(bundle, asof)
+    day_bars = bundle.bars_by_date.get(trade_date, [])
     original_rules = strategy_id in {"auction_hunter", "first_board", "broken_board_rebound", "hotmoney_resonance"}
     if original_rules and trade_date in bundle.intraday_fallbacks:
         bundle = replace(bundle, **bundle.intraday_fallbacks[trade_date])
@@ -111,8 +114,6 @@ def evaluate_strategy_on_date(
             histories[sym] = {**histories.get(sym, {}), trade_date: b}
         bundle = replace(bundle, bars_by_sym=histories, bars_by_date={**bundle.bars_by_date, trade_date: day_bars})
 
-    asof_idx = date_idx - 1 if auction else date_idx
-    asof = bundle.dates[asof_idx]
     pulse = bundle.pulse_by_date.get(asof)
     prev_pulse = bundle.pulse_by_date.get(bundle.dates[asof_idx - 1]) if asof_idx > 0 else None
     emo_row = bundle.emotion_by_date.get(asof)
@@ -181,6 +182,8 @@ def evaluate_strategy_on_date(
     dynamic = profile.mode == "split_trail" and not legacy_rules(strategy_id, params)
     for p in picks:
         p.setdefault("strategy_track", track)
+        if "insufficient_history" in p:
+            p["factors"]["insufficient_history"] = bool(p["insufficient_history"])
         sym = str(p.get("symbol") or "").upper()
         if (bundle.industry_map.get(sym) or "").strip() in {"", "A股", "其他", "未知", "--", "未分类"}:
             p["sector_zt_count"] = None
@@ -243,7 +246,7 @@ def evaluate_strategy_on_date(
     # The hunter finalizer already ordered by tail, score, sector, unrounded yuan and symbol.
     # Its projection only has rounded amounts. Keep the original order through filtering and slicing.
     if strategy_id != "auction_hunter":
-        picks.sort(key=lambda x: (bool(x.get("factors", {}).get("tail_hard_block")), -x["score"], -x["amount_yi"]))
+        picks.sort(key=lambda x: (bool(x.get("factors", {}).get("tail_hard_block")), -x["score"], -x["amount_yi"], x["symbol"]))
     if params.get("require_leadership"):
         limit = min(limit, int(params["max_daily_picks"]), 4)
     for idx, p in enumerate(picks[:limit], start=1):
@@ -275,8 +278,12 @@ def ranked_scan(
             params["_soft_score"] = True
         idx = bundle.date_to_idx.get(day, -1) - int(sid in AUCTION_STRATEGY_IDS or params.get("entry_mode") == "AUCTION_OPEN")
         if idx not in contexts:
-            contexts[idx] = on_date(scan, bundle.dates[idx]) if idx >= 0 and not scan.intraday_fallbacks else scan
+            context = decision_prices(scan, bundle.dates[idx]) if idx >= 0 else scan
+            contexts[idx] = on_date(context, bundle.dates[idx]) if idx >= 0 and not scan.intraday_fallbacks else context
         picks = evaluate(contexts[idx], sid, params, day, limit=48)
+        if params.get("entry_mode"):
+            for pick in picks:
+                pick.setdefault("factors", {}).setdefault("entry_mode", params["entry_mode"])
         if legacy:
             native[sid] = picks
         else:

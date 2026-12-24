@@ -14,7 +14,7 @@ from app.utils.math_safe import clamp, safe_float
 from .as_of import industries_on
 from .board_scale import board_scale_for_symbol
 from .exit_risk import signal_atr_fraction
-from .models import AUCTION_STRATEGY_IDS, MarketHistoryBundle
+from .models import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID, MarketHistoryBundle
 from .observed import main_flow
 from .stock_dna import compute_stock_dna
 
@@ -24,6 +24,11 @@ WEIGHTS = dict(low_atr_14=.45, dna_score=.20, raw_score=.15, mf_pct_board=.10,
                etf_inflow_3d5d=.05, lhb_real=.03, s56_us=.02)
 SMALL = {"sector_resonance_trend", "inst_vcp_breakout", "mainline_leader_dip",
          "chan_structure_buy", "breakout_pullback_vcp"}
+
+
+def clean_industry(value: object) -> str:
+    label = str(value or "").strip()
+    return "未分类" if label in {"", "其他", "未知", "--", "A股"} else label
 
 
 def risk_track(sid: str) -> str:
@@ -109,7 +114,7 @@ def _seats(row: Row) -> tuple[float | None, bool]:
     return (1. if net > 0 else .5), False
 
 
-def _context(bundle: MarketHistoryBundle, day: str, sym: str, industry: str):
+def _context(bundle: MarketHistoryBundle, day: str, sym: str, industry: str, published: str):
     members = bundle.symbol_sectors_by_date.get(day, {}).get(sym, ())
     groups = {r.get("sector_code") for r in members if r.get("level") == "SUPER" and r.get("sector_code")}
     fallback = resolve_super_sector_for_industry(industry)
@@ -118,11 +123,25 @@ def _context(bundle: MarketHistoryBundle, day: str, sym: str, industry: str):
     concepts = {str(r["sector_code"]) for r in members if r.get("level") == "CONCEPT" and r.get("sector_code")}
     labels = {r.get("sector_name") for r in members} | {name for _, name in bundle.symbol_themes_by_date.get(day, {}).get(sym, [])}
     mapped = {t.code for t in CATALOG if sym.split(".")[0] in t.anchors or labels.intersection(t.concepts)}
-    pulse = bundle.cross_strength_by_date.get(day, {})
+    pulse = bundle.cross_strength_by_date.get(published, {})
     return groups, sorted(concepts | mapped), max((pulse[c] for c in mapped if c in pulse), default=None)
 
 
-def _score_group(bundle: MarketHistoryBundle, day: str, rows: dict[str, list[Row]], auction: bool) -> None:
+def clock(sid: str, mode: str | None = None) -> str:
+    if sid in AUCTION_STRATEGY_IDS:
+        return "AUCTION_OPEN"
+    return mode or STRATEGY_BY_ID.get(sid, {}).get("default_params", {}).get("entry_mode") or "CLOSE"
+
+
+class Samples(list):
+    """Keep the clock alongside full samples even when the strategy overrides its usual entry."""
+    def __init__(self, values, phase):
+        super().__init__(values)
+        self.phase = phase
+
+
+def _score_group(bundle: MarketHistoryBundle, day: str, rows: dict[str, list[Row]], phase: str) -> None:
+    auction = phase == "AUCTION_OPEN"
     idx = bundle.date_to_idx[day]
     cutoff = idx - int(auction)
     if cutoff < 0 or not any(rows.values()):
@@ -132,7 +151,9 @@ def _score_group(bundle: MarketHistoryBundle, day: str, rows: dict[str, list[Row
     # The one-session API projection does not include yesterday's capital table.
     # Stay neutral at 09:25 in *all* projections, including long historical replays.
     mf = {} if auction else board_ranks(bundle, asof)
-    etfs = bundle.opening_etf_ranks.get(asof) or etf_ranks(bundle, asof)
+    # End-of-day publications may only inform a subsequent order.
+    published = day if phase == "NEXT_OPEN" and day != bundle.intraday_day else (bundle.dates[idx-1] if idx else "")
+    etfs = (bundle.opening_etf_ranks.get(published) or etf_ranks(bundle, published)) if published else {}
     symbols = {p["symbol"] for picks in rows.values() for p in picks}
     atrs = {sym: v for sym in symbols if (v := signal_atr_fraction(bundle, sym, cutoff)) > 0}
     pool = bundle.atr_reference.get(asof)
@@ -153,10 +174,10 @@ def _score_group(bundle: MarketHistoryBundle, day: str, rows: dict[str, list[Row
                 memo[key] = compute_stock_dna(bundle, sym, idx, scale_mode=mode)
             dna = memo[key]
             quality = observed(dna.get("dna_score")) if dna.get("depth", 0) >= 5 else None
-            industry = industries.get(sym) or p.get("industry") or "未分类"
-            groups, themes, cross = _context(bundle, asof, sym, industry)
+            industry = clean_industry(industries.get(sym, p.get("industry")))
+            groups, themes, cross = _context(bundle, asof, sym, industry, published)
             inflows = [etfs[s] for s in sorted(groups) if s in etfs]
-            seats, noise = _seats(bundle.seat_profiles_by_date.get(asof, {}).get(sym, {}))
+            seats, noise = _seats(bundle.seat_profiles_by_date.get(published, {}).get(sym, {}))
             raw = observed(p.get("score"))
             values = dict(
                 low_atr_14=1 - volatility[sym] if sym in volatility else None,
@@ -170,6 +191,7 @@ def _score_group(bundle: MarketHistoryBundle, day: str, rows: dict[str, list[Row
             # Existing exit contracts store ATR in percentage points, never fractional units.
             f.update(raw_score=raw, s_raw=round(fsum(w * scaled[k] for k, w in WEIGHTS.items()), 10),
                      factor_breakdown=breakdown, score_as_of=asof, score_track=risk_track(sid),
+                     score_clock=phase, published_through=published or None,
                      score_dna=quality, seat_noise=noise, risk_industry=industry, risk_themes=themes,
                      atr_14_pct=atrs[sym] * 100 if sym in atrs else None)
 
@@ -177,30 +199,34 @@ def _score_group(bundle: MarketHistoryBundle, day: str, rows: dict[str, list[Row
 def score_day(bundle: MarketHistoryBundle, day: str, candidates: dict[str, list[Row]], history: History) -> None:
     """Score a complete day before slicing. History belongs to this scan, never a process singleton."""
     idx = bundle.date_to_idx[day]
-    window = bundle.dates[max(0, idx - 24):idx]
-    tracks = defaultdict(list)
+    window = bundle.dates[max(0, idx - 25):idx]
+    tracks, reference = defaultdict(list), defaultdict(list)
+    groups = defaultdict(dict)
+    for sid, picks in candidates.items():
+        first = picks[0] if picks else {}
+        mode = first.get("entry_mode") or (first.get("factors") or {}).get("entry_mode")
+        phase = clock(sid, mode)
+        if day == bundle.intraday_day and phase == "CLOSE":
+            phase = "INTRADAY"
+        groups[phase][sid] = picks
+
     today = {}
-    opening = AUCTION_STRATEGY_IDS | {"broken_board_rebound"} | {
-        sid for sid, picks in candidates.items() if picks and
-        (picks[0].get("factors") or {}).get("entry_mode") == "AUCTION_OPEN"
-    }
-    for auction in (True, False):
-        group = {sid: picks for sid, picks in candidates.items() if (sid in opening) == auction}
-        if auction and not idx:
+    for phase, group in groups.items():
+        if phase == "AUCTION_OPEN" and not idx:
             continue
-        _score_group(bundle, day, group, auction)
+        _score_group(bundle, day, group, phase)
         for sid, picks in group.items():
-            today[sid] = [p["factors"]["s_raw"] for p in picks]
-            tracks[auction, risk_track(sid)].extend(today[sid])
-    # A partial rescan can use contemporaneous frozen peers of the same track.
-    for sid, values in history.get(day, {}).items():
-        if sid not in today:
-            tracks[sid in opening, risk_track(sid)].extend(values)
-    for pool in tracks.values():
+            today[sid] = Samples((p["factors"]["s_raw"] for p in picks), phase)
+    for d in window:
+        for sid, values in history.get(d, {}).items():
+            reference[getattr(values, "phase", clock(sid)), risk_track(sid)].extend(values)
+    for sid, values in (history.get(day, {}) | today).items():
+        tracks[getattr(values, "phase", clock(sid)), risk_track(sid)].extend(values)
+    for pool in (*tracks.values(), *reference.values()):
         pool.sort()
     for sid, samples in today.items():
-        rolling = sorted([v for d in window for v in history.get(d, {}).get(sid, [])] + samples)
-        peers = tracks[sid in opening, risk_track(sid)]
+        key = samples.phase, risk_track(sid)
+        rolling, peers = reference[key], tracks[key]
         picks = candidates[sid]
         for p in picks:
             f = p["factors"]
@@ -212,7 +238,9 @@ def score_day(bundle: MarketHistoryBundle, day: str, candidates: dict[str, list[
                 g, reason = "B", "竞价尾段砸盘降档"
             f.update(percentile_score=score, s_veto_reason=reason)
             p.update(score=score, grade=g)
-        picks.sort(key=lambda p: (bool(p["factors"].get("tail_hard_block")), -p["score"]))
+        # Hunter ties already carry the exact, unrounded auction order.
+        picks.sort(key=lambda p: (bool(p["factors"].get("tail_hard_block")), -p["score"],
+                                  "" if sid == "auction_hunter" else p["symbol"]))
         for rank, p in enumerate(picks, 1):
             p["rank_idx"] = rank
         if picks:

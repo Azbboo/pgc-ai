@@ -104,8 +104,9 @@ def test_bug_a_live_intraday_preserves_adr006_and_adr007_wide_tables(tmp_path) -
         symbol_sectors_by_date={td: {"600814.SH": [{"level": "SUPER", "sector_code": "SUPER_CONSUMER"}]}},
     )
 
+    live_day = "2026-12-07"
     fake_live_lp = {
-        "trade_date": td,
+        "trade_date": live_day,
         "fetched_at": "10:15:00",
         "limits": {
             "600814.SH": {
@@ -135,7 +136,7 @@ def test_bug_a_live_intraday_preserves_adr006_and_adr007_wide_tables(tmp_path) -
 
     assert meta["is_live"] is True
     assert eff.emotion_by_date == bundle.emotion_by_date
-    assert eff.valuation_by_date == bundle.valuation_by_date
+    assert eff.valuation_by_date == {**bundle.valuation_by_date, live_day: bundle.valuation_by_date[td]}
     assert eff.theme_flow_by_date == bundle.theme_flow_by_date
     assert eff.symbol_themes_by_date == bundle.symbol_themes_by_date
     assert eff.auction_by_date == bundle.auction_by_date
@@ -145,8 +146,8 @@ def test_bug_a_live_intraday_preserves_adr006_and_adr007_wide_tables(tmp_path) -
     assert eff.etf_flow_by_date == bundle.etf_flow_by_date
     assert eff.capital_flow_by_date == bundle.capital_flow_by_date
     assert eff.fundamental_risk_by_sym == bundle.fundamental_risk_by_sym
-    assert eff.sector_universe_by_date == bundle.sector_universe_by_date
-    assert eff.symbol_sectors_by_date == bundle.symbol_sectors_by_date
+    assert eff.sector_universe_by_date == {**bundle.sector_universe_by_date, live_day: bundle.sector_universe_by_date[td]}
+    assert eff.symbol_sectors_by_date == {**bundle.symbol_sectors_by_date, live_day: bundle.symbol_sectors_by_date[td]}
     db.close()
 
 

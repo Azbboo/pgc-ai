@@ -130,10 +130,14 @@ def ledger(monkeypatch):
 
 
 def save_signal(db, sid, entry, sym, settlement, change):
+    if sid == HUNTER:
+        db.execute("""INSERT INTO screener_daily_snapshot
+                      (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,amount_yi)
+                      VALUES (?,?,'竞价样本',10,10,10,10,10,0,2)""", [entry, sym])
     db.execute(
         """INSERT OR IGNORE INTO strategy_versions
-           (version_id,strategy_id,strategy_name,version_tag,status,params_json,summary_json)
-           VALUES (?,?,'样本','v2.0','ACTIVE','{"max_daily_picks":1}','{}')""", [sid, sid],
+           (version_id,strategy_id,strategy_name,version_tag,status,params_json,summary_json,created_at,promoted_at)
+           VALUES (?,?,'样本','v2.0','ACTIVE','{"max_daily_picks":1}','{}','2025-01-01','2025-01-01')""", [sid, sid],
     )
     db.execute(
         """INSERT INTO strategy_daily_picks

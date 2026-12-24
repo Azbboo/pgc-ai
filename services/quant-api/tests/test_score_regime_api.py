@@ -7,6 +7,7 @@ from app.domains.strategy.portfolio_schemas import StrategyPerformanceResponse
 from app.domains.strategy.score_inputs import score_history
 from app.main import create_app
 from app.storage.duckdb_client import get_db
+from tests.strategy_activation_samples import activate_fixture_versions
 from tests.test_strategy_tracking import SID, VERSION
 from tests.test_strategy_tracking import db as db
 
@@ -15,6 +16,7 @@ def test_arena_and_portfolio_are_optional_and_dated(db, public_workspace):
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     client = TestClient(app)
+    activate_fixture_versions(db)
     days = ["2026-12-21", "2026-12-22", "2026-12-23"]
     for day, close in zip(days, [10, 10.2, 11], strict=True):
         db.execute("""INSERT INTO screener_daily_snapshot VALUES
@@ -26,7 +28,7 @@ def test_arena_and_portfolio_are_optional_and_dated(db, public_workspace):
     assert score_history(db, days, {SID: {"version_id": VERSION}}) == {days[0]: {SID: [.7, .9]}}
     assert not score_history(db, days, {SID: {"version_id": "other"}})
     api = "/api/v1/strategy/"
-    arena = client.get(api + "arena", params={"trade_date": days[1]}).json()
+    arena = client.get(api + "arena", params={"trade_date": days[1], "strategy_id": SID}).json()
     assert arena["market_regime"]["trade_date"] == days[1]
     assert arena["market_regime"]["gross_cap"] > 0
     assert "stage_key" in arena["emotion"]

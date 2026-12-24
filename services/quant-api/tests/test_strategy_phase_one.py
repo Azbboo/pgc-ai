@@ -79,10 +79,10 @@ def test_missing_flow_does_not_invent_a_zero_or_block_defensive_rotation(flags):
 
 
 @pytest.mark.parametrize("kind,status,bonus", [
-    ("absent", "COMPLETE", None), ("missing", "COMPLETE", 0), (None, "COMPLETE", 0),
+    ("absent", "UNBUYABLE", None), ("missing", "UNBUYABLE", 0), (None, "UNBUYABLE", 0),
     (0, "UNBUYABLE", 6), (1, "COMPLETE", 1),
 ])
-def test_only_confirmed_zero_breaks_lock_and_earn_the_full_bonus(kind, status, bonus):
+def test_sealed_close_requires_reopening_evidence_but_only_confirmed_zero_earns_bonus(kind, status, bonus):
     b = market()
     b.industry_map.clear()
     b.capital_flow_by_date.clear()

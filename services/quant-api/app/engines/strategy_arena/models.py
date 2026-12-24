@@ -88,6 +88,9 @@ class MarketHistoryBundle:
     cross_strength_by_date: dict[str, dict[str, float]] = field(default_factory=dict)
     score_history: dict[str, dict[str, list[float]]] = field(default_factory=dict, repr=False)
 
+    decision_anchor: str = ""
+    intraday_day: str = ""
+
     # Set only on a short-lived shallow copy shared by one multi-strategy scan.
     scan_dna_cache: dict[tuple[int, str, str], dict[str, Any]] | None = field(default=None, repr=False, compare=False)
     # Only synthetic day entries. Keep native inputs for strategies using observed data.
@@ -190,6 +193,11 @@ def _compute_symbol_rolling_stats(
     if not hist:
         return {}
 
+    if not bundle.decision_anchor and hist[-1][1].get("qfq_ratio", 1.) != 1.:
+        from .signal_prices import through_signal
+
+        bars = through_signal([b for _, b in hist])
+        hist = [(d, b) for (d, _), b in zip(hist, bars, strict=True)]
     cur_td, cur = hist[-1]
     prev_bars = [b for _, b in hist[:-1]]
     closes = [safe_float(b["close"]) for _, b in hist if safe_float(b["close"]) > 0]

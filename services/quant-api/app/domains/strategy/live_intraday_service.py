@@ -194,6 +194,18 @@ def _bars_fingerprint(bars: dict[str, dict[str, Any]]) -> str:
     return digest.hexdigest()
 
 
+def intraday_inputs(bundle: MarketHistoryBundle, live_td: str) -> dict[str, Any]:
+    fallback_fields = ("valuation_by_date", "sector_universe_by_date", "symbol_sectors_by_date")
+    # The historical cache may already contain an end-of-day refresh for this date.
+    daily = (*fallback_fields, "lhb_by_date", "hot_by_date", "seat_profiles_by_date", "cross_strength_by_date",
+             "etf_flow_by_date", "capital_flow_by_date", "benchmark_by_date", "theme_flow_by_date",
+             "symbol_themes_by_date", "opening_etf_ranks")
+    published = {key: {d: v for d, v in getattr(bundle, key).items() if d < live_td} for key in daily}
+    originals = {k: published[k] for k in fallback_fields}
+    overlays = {**published, **{k: with_previous_day(v, live_td) for k, v in originals.items()}}
+    return dict(intraday_day=live_td, intraday_fallbacks={live_td: originals}, **overlays)
+
+
 def overlay_live_intraday_data(
     bundle: MarketHistoryBundle,
     *,
@@ -241,8 +253,8 @@ def overlay_live_intraday_data(
             bars_by_date = dict(bundle.bars_by_date)
             bars_by_sym = dict(bundle.bars_by_sym)
 
-            pulse_by_date = dict(bundle.pulse_by_date)
-            emotion_by_date = dict(bundle.emotion_by_date)
+            pulse_by_date = {d: v for d, v in bundle.pulse_by_date.items() if d < live_td}
+            emotion_by_date = {d: v for d, v in bundle.emotion_by_date.items() if d < live_td}
             if live_bars_map or live_td not in bars_by_date:
                 # A limits-only update has no daily OHLC. Keep the observed pool,
                 # never create candles or carry the last close's emotion forward.
@@ -255,18 +267,13 @@ def overlay_live_intraday_data(
                 idx = date_to_idx[live_td]
                 previous = pulse_by_date.get(dates[idx - 1], {}) if idx else {}
                 pulse_by_date[live_td] = intraday_pulse(live_td, observed_bars, live_limits, previous)
-                emotion_by_date.pop(live_td, None)
 
-            fallback_fields = ("valuation_by_date", "sector_universe_by_date", "symbol_sectors_by_date")
-            overlays = {key: with_previous_day(getattr(bundle, key), live_td) for key in fallback_fields}
-            originals = {key: getattr(bundle, key) for key, value in overlays.items() if value is not getattr(bundle, key)}
             eff_bundle = replace(
                 bundle, dates=dates, date_to_idx=date_to_idx,
                 bars_by_date=bars_by_date, bars_by_sym=bars_by_sym, limits_by_date=limits_by_date,
                 pulse_by_date=pulse_by_date, emotion_by_date=emotion_by_date,
                 atr_reference={d: values for d, values in bundle.atr_reference.items() if d != live_td},
-                intraday_fallbacks={live_td: originals} if originals else {},
-                **overlays,
+                **intraday_inputs(bundle, live_td),
             )
             is_live = True
             updated_at = str(live_lp.get("fetched_at") or cn_now.strftime("%H:%M:%S"))

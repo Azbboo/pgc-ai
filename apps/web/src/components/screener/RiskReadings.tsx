@@ -23,7 +23,7 @@ function scoreTip(grade: string, factors: Record<string, unknown>) {
     if (typeof item?.score !== "number" || !Number.isFinite(item.score)) return "";
     return `${label} ${Math.round(item.score)}${item.missing ? "（缺数按中性）" : ""}`;
   });
-  return [headline, reason, "近25日同策略占六成，当日同类占四成。同类不足四只时只看前者。", ...parts].filter(Boolean).join("\n");
+  return [headline, reason, "同类策略按相同时点比较，前25个交易日占六成，当日占四成。当日不足四只时只看前者。", ...parts].filter(Boolean).join("\n");
 }
 
 type ScoreProps = Pick<StrategyArenaPickItem, "grade" | "score" | "factors"> & { className: string };

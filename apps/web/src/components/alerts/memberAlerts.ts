@@ -1,5 +1,6 @@
 "use client";
 
+import type { OmitApiFields } from "@/lib/contractFields";
 import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components, ApiAlertAction, ApiAlertSettings, ApiPreferenceChange } from "@pgc-ai/api-contract";
@@ -41,7 +42,7 @@ export type InboxItem = Schema["AlertItem"] & {
 };
 type Inbox = Schema["AlertInbox"];
 type Summary = Pick<Inbox, "unread" | "as_of"> & { policy: Policy };
-export type Coverage = Omit<Schema["WatchCoverage"], "intervals" | "rules"> & {
+export type Coverage = OmitApiFields<Schema["WatchCoverage"], "intervals" | "rules"> & {
   intervals: CheckInterval[];
   rules: (Schema["CheckedRule"] & { rule_type: MonitorRule["rule_type"] })[];
 };

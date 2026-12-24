@@ -13,15 +13,14 @@ from .backtest import entry_mode_for
 from .exit_risk import risk_inputs, signal_atr_fraction
 from .exit_simulator import COST_ONE_WAY, get_exit_profile, simulate_trade_exit_on_bundle
 from .models import AUCTION_STRATEGY_IDS, EMOTION_CAP_MAP, MarketHistoryBundle
-from .outcomes import entry_day, locked_entry, resolve_canonical_entry_price
-from .scoring import risk_track
+from .outcomes import entry_day, resolve_canonical_entry_price, traded, unbuyable
+from .scoring import clean_industry, risk_track
 
 Row = dict[str, Any]
 ACTIVE_5 = frozenset({"vol_breakout", "first_board", "r08_weak_to_strong",
                       "trend_core_dip_v2", "consumer_dividend_rotation"})
 SHADOW_CORE8 = ACTIVE_5 | {"sector_resonance_trend", "inst_vcp_breakout", "mainline_leader_dip"}
 SLOTS = 10
-UNKNOWN = {"", "未分类", "其他", "未知", "--", "A股"}
 
 
 def atr_scale(atr: float | None) -> float:
@@ -73,7 +72,7 @@ def _rank(rows: list[Row], baseline: bool) -> list[Row]:
 def _allowed(positions: list[Holding], symbol: str, industry: str, themes: set[str]) -> bool:
     if any(p.symbol == symbol for p in positions):
         return False
-    if industry not in UNKNOWN and sum(p.industry == industry for p in positions) >= 2:
+    if industry != "未分类" and sum(p.industry == industry for p in positions) >= 2:
         return False
     return all(sum(theme in p.themes for p in positions) < 2 for theme in themes)
 
@@ -88,8 +87,9 @@ def _orders(bundle, picks, allowed):
             continue
         mode = entry_mode_for(p) or ("AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else "CLOSE")
         buy_day = entry_day(bundle, p["trade_date"], mode)
-        if buy_day:
-            orders[buy_day, mode in {"NEXT_OPEN", "AUCTION_OPEN"}].append({**p, "entry_mode": mode})
+        opening = mode in {"NEXT_OPEN", "AUCTION_OPEN"}
+        if buy_day and not unbuyable(bundle, p["symbol"], buy_day, opening, p.get("outcome_status")):
+            orders[buy_day, opening].append({**p, "entry_mode": mode})
     return orders
 
 
@@ -100,12 +100,9 @@ def _enter(bundle, day, opening, rows, positions, cash, cap, weights, baseline):
             break
         sym, sid, signal = row["symbol"], row["strategy_id"], row["trade_date"]
         f = row.get("factors") or {}
-        industry = str(f.get("risk_industry") or row.get("industry") or "")
+        industry = clean_industry(f.get("risk_industry", row.get("industry")))
         themes = set(f.get("risk_themes") or ())
         if not baseline and not _allowed(positions, sym, industry, themes):
-            continue
-        bar = bundle.bars_by_sym.get(sym, {}).get(day)
-        if not bar or locked_entry(bundle, sym, day, opening):
             continue
         mode = row["entry_mode"]
         price = resolve_canonical_entry_price(bundle, sym, signal, 0, strategy_id=sid, entry_mode=mode)
@@ -141,7 +138,7 @@ def _close(bundle, positions, cash, cap, weights, day, baseline):
     for p in positions:
         bar = bundle.bars_by_sym.get(p.symbol, {}).get(day, {})
         close = safe_float(bar.get("close"))
-        if close <= 0:
+        if close <= 0 or not traded(bar):
             continue
         p.mark = close
         if p.bought == day:
@@ -189,8 +186,9 @@ def simulate_global_portfolio(
                 cap = EMOTION_CAP_MAP.get(stage, 0) / 100
             if opening:
                 for p in positions:
-                    mark = safe_float(bundle.bars_by_sym.get(p.symbol, {}).get(day, {}).get("open"))
-                    if mark > 0:
+                    bar = bundle.bars_by_sym.get(p.symbol, {}).get(day, {})
+                    mark = safe_float(bar.get("open"))
+                    if traded(bar) and mark > 0:
                         p.mark = mark
             else:
                 cash = _close(bundle, positions, cash, cap, weights, day, baseline)

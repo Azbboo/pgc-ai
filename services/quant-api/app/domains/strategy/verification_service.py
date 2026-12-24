@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -253,19 +254,19 @@ def _run_track_verification(
 ) -> dict[str, Any]:
     bundle = load_market_history_bundle(
         db,
-        max_days=track_history_days(track, days),
+        max_days=track_history_days(track, days) + (25 if run_evolution else 0),
         use_cache=False,
-        eval_days=track_eval_days(track, days),
+        eval_days=track_eval_days(track, days) + (25 if run_evolution else 0),
         skip_tables=track_skip_tables(track),
     )
     if not bundle.dates:
         return {"empty": True}
-
     latest_td = bundle.dates[-1]
     short_span = min(len(bundle.dates), days)
     start_date = bundle.dates[-short_span]
     active_results: dict[str, dict[str, Any]] = {}
     shadow_results: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    bundle = replace(bundle, evaluation_days=track_eval_days(track, days))
     scans = prepare_scans(db, bundle, track_versions, force_rescan)
     for v in track_versions:
         window = verification_window(bundle, v["strategy_id"], days)
@@ -275,7 +276,6 @@ def _run_track_verification(
             active_results[v["strategy_id"]] = {"version": v, **res}
         elif v["status"] == "SHADOW":
             shadow_results.append((v, res))
-
     for sv, sres in shadow_results:
         act_pack = active_results.get(sv["strategy_id"])
         fwd = compute_shadow_forward_eval(

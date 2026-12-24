@@ -92,7 +92,7 @@ def test_institution_streak_requires_adjacent_trading_days_and_positive_net():
 
 def test_v1_summary_rollback_does_not_switch_to_tomorrows_open():
     b = market()
-    b.lhb_by_date[TD] = {SYM: {"seat_profile": "机构", "net_yi": 1}}
+    b.lhb_by_date[PREV] = {SYM: {"seat_profile": "机构", "net_yi": 1}}
     assert not picks(b, SID)
     old, = evaluate_strategy_on_date(b, SID, LEGACY_V1_PARAMS[SID], TD)
     assert old["price"] == 10.4 and "entry_mode" not in old["factors"]

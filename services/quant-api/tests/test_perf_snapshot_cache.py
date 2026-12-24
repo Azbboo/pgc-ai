@@ -300,8 +300,8 @@ def test_warmup_folds_same_generation_and_repeats_after_reload(tmp_path, monkeyp
 def test_performance_as_of_excludes_later_settlements_and_future_days(db):
     db.execute(
         """INSERT INTO strategy_versions
-           (version_id,strategy_id,strategy_name,version_tag,params_json,summary_json)
-           VALUES ('v','vol_breakout','样本','v1','{}','{}')"""
+           (version_id,strategy_id,strategy_name,version_tag,params_json,summary_json,created_at)
+           VALUES ('v','vol_breakout','样本','v1','{}','{}','2026-12-08')"""
     )
     db.executemany(
         """INSERT INTO strategy_daily_picks(trade_date,version_id,strategy_id,symbol,name,factors_json)

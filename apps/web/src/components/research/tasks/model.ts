@@ -1,3 +1,4 @@
+import type { OmitApiFields } from "@/lib/contractFields";
 import type { components } from "@pgc-ai/api-contract";
 import type { ResearchEvent, ResearchPreferences } from "@/lib/researchNotesApi";
 import type { Scope as Carry } from "@/stores/researchBridge";
@@ -122,7 +123,7 @@ type Analysis = Omit<Schema["ResearchAnalysis"], "roles"> & {
   roles: (Schema["RoleAnalysis"] & { role: Role })[];
 };
 // Stored snapshots contain open dictionaries for events and prices.
-type Evidence = Omit<Schema["ReportEvidence"], "events" | "quotes"> & {
+type Evidence = OmitApiFields<Schema["ReportEvidence"], "events" | "quotes"> & {
   events: ResearchEvent[];
   quotes: {
     symbol: string;
@@ -136,7 +137,7 @@ type Evidence = Omit<Schema["ReportEvidence"], "events" | "quotes"> & {
     sessions: number;
   }[];
 };
-export type Report = Omit<Schema["ResearchReport"], "analysis" | "evidence"> & {
+export type Report = OmitApiFields<Schema["ResearchReport"], "analysis" | "evidence"> & {
   scope: Scope;
   provider: Provider;
   depth: Depth;

@@ -62,6 +62,7 @@ def _legacy_groups(db, bundle, picks):
 
 
 def portfolio_summary(db, bundle, dates, versions):
+    # Performance resolves the activation window once, before querying the ledger.
     picks = []
     for version, rows in versions:
         sid = version["strategy_id"]

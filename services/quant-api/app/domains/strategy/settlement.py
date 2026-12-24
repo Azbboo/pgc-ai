@@ -10,7 +10,7 @@ from app.engines.strategy_arena import (
     compute_pick_outcome,
 )
 from app.engines.strategy_arena.exit_risk import risk_inputs
-from app.engines.strategy_arena.outcomes import entry_day, is_big_loss
+from app.engines.strategy_arena.outcomes import entry_day, execution_mode, is_big_loss
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
 Row = dict[str, Any]
@@ -39,10 +39,14 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
     mode = (version.get("params") or {}).get("entry_mode") or factors.get("entry_mode") or (
         "AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else "CLOSE"
     )
+    mode = execution_mode(str(row["trade_date"])[:10], mode, factors)
     row["entry_mode"] = mode
     row["factors"] = risk_inputs(factors) | {
-        k: factors[k] for k in ("risk_industry", "risk_themes", "tail_hard_block", "insufficient_history") if k in factors
+        k: factors[k] for k in ("risk_industry", "risk_themes", "tail_hard_block",
+                                "insufficient_history", "published_through") if k in factors
     }
+    if "insufficient_history" in factors:
+        row["insufficient_history"] = factors["insufficient_history"]
     day = row["trade_date"] = str(row["trade_date"])[:10]
     row["next_trade_date"] = str(row["next_trade_date"])[:10] if row.get("next_trade_date") else None
     opening = mode in ("NEXT_OPEN", "AUCTION_OPEN")

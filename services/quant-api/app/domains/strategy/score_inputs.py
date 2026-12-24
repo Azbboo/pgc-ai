@@ -6,7 +6,7 @@ from collections import deque
 from duckdb import CatalogException
 
 from app.domains.market.pulse_fields import observed
-from app.engines.strategy_arena.scoring import History
+from app.engines.strategy_arena.scoring import History, Samples, clock
 
 
 def atr_reference(bars_by_sym, days):
@@ -47,8 +47,9 @@ def score_history(db, dates: list[str], versions: dict[str, dict], *, keep_exist
     if not dates:
         return {}
     result: History = {}
-    for d, sid, vid, raw in db.fetchall_tuples(
-        """SELECT trade_date, strategy_id, version_id, try(json_extract(factors_json, '$.score_samples'))
+    for d, sid, vid, raw, phase in db.fetchall_tuples(
+        """SELECT trade_date, strategy_id, version_id, try(json_extract(factors_json, '$.score_samples')),
+                  try(json_extract_string(factors_json, '$.score_clock'))
            FROM strategy_daily_picks WHERE rank_idx=1 AND trade_date BETWEEN ? AND ?""",
         [dates[0], dates[-1]],
     ):
@@ -60,7 +61,10 @@ def score_history(db, dates: list[str], versions: dict[str, dict], *, keep_exist
             continue
         values = json.loads(raw) if isinstance(raw, str) else raw
         if isinstance(values, list):
-            result.setdefault(str(d)[:10], {})[sid] = [x for v in values if (x := observed(v)) is not None]
+            mode = (versions[sid].get("params") or {}).get("entry_mode")
+            result.setdefault(str(d)[:10], {})[sid] = Samples(
+                (x for v in values if (x := observed(v)) is not None), phase or clock(sid, mode),
+            )
     return result
 
 
@@ -70,7 +74,7 @@ def daily_batches(db, bundle, versions, *, force: bool, limit: int, evaluate):
 
     days = bundle.evaluation_dates
     first = bundle.date_to_idx[days[0]]
-    history = score_history(db, bundle.dates[max(0, first - 24):], versions, keep_existing=True)
+    history = score_history(db, bundle.dates[max(0, first - 25):], versions, keep_existing=True)
     ready = {sid: {} for sid in versions}
     for day in days:
         todo = {sid: ver for sid, ver in versions.items()
@@ -94,7 +98,7 @@ def with_history(db, bundle, day: str, versions: dict[str, dict]):
     end = bundle.date_to_idx[day]
     defaults = {s: {"version_id": s + "@" + BUILTIN_UPGRADES.get(s, {}).get("version_tag", "v1.0")}
                 for s in STRATEGY_BY_ID}
-    history = score_history(db, bundle.dates[max(0, end - 24):end], defaults | versions)
+    history = score_history(db, bundle.dates[max(0, end - 25):end], defaults | versions)
     return replace(bundle, score_history=history)
 
 

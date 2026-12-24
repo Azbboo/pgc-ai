@@ -1,3 +1,4 @@
+import type { OmitApiFields } from "@/lib/contractFields";
 import type { components } from "@pgc-ai/api-contract";
 import type { PlanRecord, Quoted } from "./planModel";
 import { parseReplay } from "@/components/replay/model";
@@ -76,7 +77,7 @@ export type DisciplineCheck = {
   findings?: { symbol: string; message: string; rule_type: string }[];
   new?: { event_id: string; interrupt: boolean; message: string; sound: boolean; desktop: boolean }[];
 };
-export type Daily = Omit<Schema["DayReview"], "versions">;
+export type Daily = OmitApiFields<Schema["DayReview"], "versions">;
 export type DailyVersion = Daily & { review_seq: number; reviewed_at: string };
 export type DailyRecord = Daily & { review_seq?: number; reviewed_at?: string; versions?: DailyVersion[] };
 type PositionDetails = "since" | "book_ids" | "brought_forward" | "factor_day" | "industry";

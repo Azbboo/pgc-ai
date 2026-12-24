@@ -231,7 +231,7 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
         if evidence is None:
             continue
         mf_net = evidence["main_net_yi"] or 0.0
-        etf_5d = safe_float(sec_row.get("etf_net_5d_yi"), _etf_inflow_for_super(bundle, date_idx, super_code))
+        etf_5d = _etf_inflow_for_super(bundle, date_idx - 1, super_code)
         sec_name = str(sec_row.get("sector_name") or ("大消费" if super_code == "SUPER_CONSUMER" else "红利防御"))
 
         score = 60.0

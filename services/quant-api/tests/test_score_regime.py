@@ -66,7 +66,7 @@ def test_score_window_and_auction_clock():
     assert initial["grade"] == "S"
     assert initial["factors"]["factor_breakdown"]["lhb_real"]["missing"]
     b.bars_by_sym[sym]["030"].update(high=99)
-    history.update({"005": {sid: [1.] * 500}, "031": {sid: [1.] * 500}})
+    history.update({"004": {sid: [1.] * 500}, "031": {sid: [1.] * 500}})
     assert run() == initial
     b.seat_profiles_by_date["029"] = {sym: dict(has_quant_dominant=True)}
     assert run()["grade"] == "A" and "席位" in run()["factors"]["s_veto_reason"]
@@ -83,10 +83,11 @@ def test_route_cutoffs_and_tracks():
     assert state["emotion_percentile"] > .95 and .65 <= state["gross_cap"] <= .85
     assert state["track_weights"]["defensive"] == pytest.approx(.2)
     b.emotion_by_date["061"]["up_cnt"] = 999999
-    b.emotion_by_date["000"]["up_cnt"] = 999999
     b.benchmark_by_date["061"]["000300.SH"]["close"] = 999999
     assert route(b.dates, b.emotion_by_date, b.benchmark_by_date, "060") == state
-    assert emotion_percentile([{"zt_cnt": 1}, {"zt_cnt": 2}]) > .5
+    b.emotion_by_date["000"]["up_cnt"] = 999999
+    assert route(b.dates, b.emotion_by_date, b.benchmark_by_date, "060")["emotion_percentile"] < 1.
+    assert emotion_percentile([{"zt_cnt": 1}, {"zt_cnt": 2}]) == 1.
     assert {risk_track(s) for s in STRATEGY_BY_ID} == set(state["track_weights"])
     for idx in b.benchmark_by_date.values():
         for row in idx.values():
@@ -109,7 +110,7 @@ def test_midrank_formula_separates_auction_and_tracks():
     old = {"029": {"first_board": [0.] * 6}}
     score_day(b, "030", rows, old)
     # Four first-board signals plus one close peer. Opening and trend picks are separate.
-    assert rows["first_board"][0]["score"] == pytest.approx(100 * (.6 * .95 + .4 * .9))
+    assert rows["first_board"][0]["score"] == pytest.approx(100 * (.6 * 1 + .4 * .9))
     assert rows["r08_weak_to_strong"][0]["score"] == 50
     assert rows["inst_vcp_breakout"][0]["score"] == 50
 
@@ -135,7 +136,7 @@ def test_noisy_seats_veto_despite_verified_net(tag):
     b = market()
     sym, sid = "600001.SH", "first_board"
     b.bars_by_sym[sym] = {d: dict(open=10, high=10.2, low=9.8, prev_close=10, close=10) for d in b.dates}
-    b.seat_profiles_by_date["030"] = {sym: {tag: True, "high_inst_net_yi": 2}}
+    b.seat_profiles_by_date["029"] = {sym: {tag: True, "high_inst_net_yi": 2}}
     rows = {sid: [dict(symbol=sym, score=95)]}
     score_day(b, "030", rows, {"029": {sid: [.01] * 20}})
     p = rows[sid][0]

@@ -247,7 +247,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         if not legacy:
             evidence["struct_low"] = safe_float(original(bar).get("low"))
         mf_net = evidence["main_net_yi"] or 0.0
-        etf_5d = safe_float(sec_row.get("etf_net_5d_yi"), _etf_inflow_for_super(bundle, date_idx, super_code))
+        etf_5d = _etf_inflow_for_super(bundle, date_idx - 1, super_code)
 
         score = 60.0
         if sec_stage == "EMERGING":

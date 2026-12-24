@@ -141,7 +141,7 @@ def test_full_and_trimmed_every_signal_and_score_are_identical(db):
         ("auction", 0),
         ("auction_tick_features", 0),
         ("fd_frames", 0),
-        ("hot", 0),
+        ("hot", 1),
         ("capital_flow", 0),
         ("theme_flow", 0),
         ("sector_universe", 0),
@@ -149,7 +149,7 @@ def test_full_and_trimmed_every_signal_and_score_are_identical(db):
         ("valuation", 2),
         ("lhb", 2),
         ("seat_profiles", 2),
-        ("etf_flow", 4),
+        ("etf_flow", 5),
         ("benchmark", 20),
     ):
         field = key + "_by_date"

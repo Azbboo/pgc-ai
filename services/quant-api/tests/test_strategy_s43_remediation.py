@@ -56,7 +56,7 @@ def test_original_strategies_ignore_synthetic_sector_and_valuation_at_ten(monkey
         b.limits_by_date[TD] = {SYM: {**SEALED, "name": "测试股份", "amount_yi": 10., "fd_amount_yi": 2.,
                                       "first_time": "09:45"}, "同行": {**SEALED, "limit_times": 2}}
     elif sid == "hotmoney_resonance":
-        b.lhb_by_date[TD] = {SYM: {"seat_profile": "机构", "net_yi": 1}}
+        b.lhb_by_date[PREV] = {SYM: {"seat_profile": "机构", "net_yi": 1}}
     elif sid == "broken_board_rebound":
         b.limits_by_date[BEFORE] = {SYM: {**SEALED, "limit_times": 2}}
         b.bars_by_sym[SYM][TD].update(open=10.2)
@@ -386,7 +386,7 @@ def test_unsettled_position_keeps_industry_slot_and_marks_to_market():
     b.bars_by_sym[SYM][second]["close"] = 9.
     b.bars_by_sym[SYM][last]["close"] = 8.
     other = "600002.SH"
-    b.bars_by_sym[other] = {second: {"close": 10.}, last: {"close": 11.}}
+    b.bars_by_sym[other] = {second: {"close": 10., "vol": 100}, last: {"close": 11., "vol": 100}}
     signals = {
         first: [dict(_signal(first, SYM, 1, None), exit_trade_date=None, exit_net_ret_pct=None)],
         second: [dict(_signal(second, other, 1, 10.), exit_trade_date=None, exit_net_ret_pct=None)],

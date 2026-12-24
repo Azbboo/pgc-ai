@@ -1,5 +1,6 @@
 """Price scales for historical decisions, independent of the settlement horizon."""
 import math
+from dataclasses import replace
 from typing import Any
 
 from app.domains.strategy.compact_rows import BarRow
@@ -64,7 +65,7 @@ def original(bar: Bar) -> Bar:
 
 def through_signal(bars: list[Bar]) -> list[Bar]:
     """Only compound ex-rights steps between adjacent observed bars in this prefix."""
-    if not bars or original(bars[-1]) is bars[-1]:
+    if not bars or bars[-1].get("qfq_ratio", 1.) == 1.:
         return bars
     result = []
     scale = 1.
@@ -72,10 +73,35 @@ def through_signal(bars: list[Bar]) -> list[Bar]:
         bar = original(bars[i])
         if i + 1 < len(bars):
             scale *= step_split_ratio(bar, bars[i+1])
-        if scale != 1.:
-            bar = {**bar, **{k: safe_float(bar.get(k)) * scale for k in PRICE_FIELDS}, "qfq_ratio": scale}
+        if abs(scale - 1.) > 1e-6:
+            bar = {**bar, **{k: safe_float(bar.get(k)) * scale for k in PRICE_FIELDS if safe_float(bar.get(k)) > 0},
+                   "qfq_ratio": scale}
         result.append(bar)
     return result[::-1]
+
+
+def decision_prices(bundle, day: str):
+    """Re-anchor only affected prefixes. Never mutate the settlement tape or share a future scale."""
+    if bundle.decision_anchor == day:
+        return bundle
+    histories = bundle.bars_by_sym
+    changed = {}
+    for symbol, history in histories.items():
+        last = history.get(day)
+        if last is None:
+            last = history.get(max((d for d in history if d <= day), default=""))
+        if last is None or last.get("qfq_ratio", 1.) == 1.:
+            continue
+        dates = sorted(d for d in history if d <= day)
+        bars = through_signal([history[d] for d in dates])
+        changed[symbol] = dict(zip(dates, bars, strict=True))
+    daily = bundle.bars_by_date
+    if changed:
+        histories = histories | changed
+        daily = dict(daily)
+        # Evaluators enumerate only their decision session. Lookbacks use bars_by_sym.
+        daily[day] = [changed.get(bar["symbol"], {}).get(day, bar) for bar in daily.get(day, ())]
+    return replace(bundle, bars_by_sym=histories, bars_by_date=daily, decision_anchor=day)
 
 
 def prior_return_10d(history: dict[str, Bar], days: list[str]) -> float | None:

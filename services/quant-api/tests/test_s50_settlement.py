@@ -11,6 +11,7 @@ from app.engines.strategy_arena import backtest_strategy_params, compute_pick_ou
 from app.engines.strategy_arena.outcomes import locked_entry
 from app.routes.strategy import router
 from app.storage.duckdb_client import DuckDBClient, get_db
+from tests.strategy_activation_samples import activate_fixture_versions
 from tests.test_hotmoney_resonance_v2 import BUY, DAYS, SELL, SID, SIGNAL, SYM, P, history
 
 VER = dict(version_id=SID + "@v2.0", version_tag="v2.0", strategy_id=SID, params=P)
@@ -29,6 +30,7 @@ def market():
 def db():
     store = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     repository.ensure_default_strategy_versions(store)
+    activate_fixture_versions(store)
     yield store
     store.close()
 

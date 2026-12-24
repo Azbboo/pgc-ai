@@ -29,6 +29,7 @@ def v7_client(public_workspace, demo_market_data, tmp_path):
 def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
     client, db = v7_client
 
+    seed_breakout_samples(db)
     # 1. All 6 strategies return valid arena payloads with quadrant metadata & emotion advice
     strategy_ids = [
         "vol_breakout",

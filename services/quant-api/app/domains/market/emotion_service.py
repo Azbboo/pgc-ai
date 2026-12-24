@@ -101,7 +101,7 @@ def strategy_inputs(db: DuckDBClient, dates: list[str]) -> tuple[dict[str, Row],
     return pulses, emotions
 
 
-def get_market_regime(db: DuckDBClient, day: str) -> Row | None:
+def get_market_regime(db: DuckDBClient, day: str, *, phase: str = "close") -> Row | None:
     from app.domains.market.regime_router import regime_series
     from app.engines.strategy_arena.models import STRATEGY_BY_ID
     from app.engines.strategy_arena.scoring import risk_track
@@ -109,8 +109,14 @@ def get_market_regime(db: DuckDBClient, day: str) -> Row | None:
 
     if not day:
         return None
+    cutoff = day
+    if phase != "close":
+        previous = db.fetch_scalar("SELECT max(trade_date) FROM screener_daily_snapshot WHERE trade_date < ?", [day])
+        if not previous:
+            return None
+        cutoff = str(previous)[:10]
     return snapshot_cache(
-        db, "market_regime", (day,),
-        lambda: {**regime_series(db, [day])[day], "strategy_tracks": {s: risk_track(s) for s in STRATEGY_BY_ID}},
-        trade_date=day,
+        db, "market_regime", (day, phase, cutoff),
+        lambda: {**regime_series(db, [cutoff])[cutoff], "strategy_tracks": {s: risk_track(s) for s in STRATEGY_BY_ID}},
+        trade_date=cutoff,
     )

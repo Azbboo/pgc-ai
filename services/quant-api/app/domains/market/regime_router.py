@@ -29,7 +29,9 @@ def emotion_percentile(rows: list[Row]) -> float:
         current = _value(rows[-1], key) if rows else None
         if current is None:
             continue
-        values = [x for r in rows[-60:] if (x := _value(r, key)) is not None]
+        values = [x for r in rows[-61:-1] if (x := _value(r, key)) is not None]
+        if not values:
+            continue
         rank = (sum(v < current for v in values) + .5 * values.count(current)) / len(values)
         total += abs(weight) * (rank if weight > 0 else 1 - rank)
         norm += abs(weight)
@@ -66,7 +68,7 @@ def _linear(x: float, points: tuple[tuple[float, float], ...]) -> float:
 
 def route(dates: list[str], emotions: dict[str, Row], indices: dict[str, Row], day: str) -> Row:
     end = bisect_right(dates, day)
-    days = dates[max(0, end - 60):end]
+    days = dates[max(0, end - 61):end]
     mood = emotion_percentile([emotions.get(d, {}) for d in days])
     trend, above, rs = _trend(days, indices)
     # Fixed exposure bands. Mood rotates the short-term sleeve inside the overall cap.
@@ -98,7 +100,7 @@ def regime_series(db, dates: list[str]) -> dict[str, Row]:
         return {}
     prior = db.fetchall_tuples(
         """SELECT DISTINCT trade_date FROM screener_daily_snapshot WHERE trade_date < ?
-           ORDER BY trade_date DESC LIMIT 60""", [dates[0]],
+           ORDER BY trade_date DESC LIMIT 61""", [dates[0]],
     )
     calendar = sorted({str(d)[:10] for d, in prior} | set(dates))
     bounds = [calendar[0], dates[-1]]

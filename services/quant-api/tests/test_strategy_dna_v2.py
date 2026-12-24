@@ -288,7 +288,7 @@ def test_original_rules_and_scores_are_unchanged():
             b.limits_by_date[TD] = {SYM: {**SEALED, "name": "测试股份", "amount_yi": 10., "fd_amount_yi": 2.,
                                          "first_time": "09:45", "open_times": 0}, "同行": {**SEALED, "limit_times": 2}}
         elif sid == "hotmoney_resonance":
-            b.lhb_by_date[TD] = {SYM: {"seat_profile": "机构", "net_yi": 1}}
+            b.lhb_by_date[PREV] = {SYM: {"seat_profile": "机构", "net_yi": 1}}
         elif sid == "broken_board_rebound":
             b.limits_by_date[BEFORE] = {SYM: {**SEALED, "limit_times": 2}}
             b.bars_by_sym[SYM][TD].update(open=10.2)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from fastapi import HTTPException
@@ -13,7 +14,11 @@ from app.domains.market import sessions
 from app.domains.market.emotion_service import get_market_regime
 from app.domains.strategy import opportunities, tracking
 from app.domains.strategy.intraday_timeline_query import arena_timeline
-from app.domains.strategy.live_intraday_service import is_ashare_intraday_session, overlay_live_intraday_data
+from app.domains.strategy.live_intraday_service import (
+    intraday_inputs,
+    is_ashare_intraday_session,
+    overlay_live_intraday_data,
+)
 from app.domains.strategy.performance import (
     get_strategy_history_payload as get_strategy_history_payload,
 )
@@ -37,6 +42,7 @@ from app.engines.strategy_arena import (
     get_strategy_track,
 )
 from app.engines.strategy_arena.registry import ranked_scan
+from app.engines.strategy_arena.scoring import clock
 from app.infra.snapshot_cache import snapshot_cache
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -71,7 +77,7 @@ def _scan_all_strategies_cached(
         for spec in STRATEGY_CATALOG
     )
     cache_key = (
-        latest_td,
+        latest_td, eff_bundle.intraday_day,
         str(live_status.get("updated_at") or ""),
         live_status.get("bars_fingerprint"), live_status.get("volume_pace_fraction"),
         len(eff_bundle.dates),
@@ -122,6 +128,8 @@ def get_strategy_arena_payload(
         )
     observation = prepared[1] if prepared else {}
 
+    before_close = (not trade_date or trade_date == now.date().isoformat()) and now.hour < 15
+
     def compute() -> dict[str, Any]:
         return _build_arena(
             db, strategy_id, trade_date, override_params, sector_code=sector_code,
@@ -134,7 +142,7 @@ def get_strategy_arena_payload(
         """SELECT strategy_id, version_id, params_json FROM strategy_versions
            WHERE status='ACTIVE' ORDER BY strategy_id, version_id"""
     ))
-    key = (strategy_id, trade_date, sector_code, sector_level, cfg.has_meoz_api_key(), hot,
+    key = (strategy_id, trade_date, sector_code, sector_level, cfg.has_meoz_api_key(), hot, before_close,
            observation.get("bars_fingerprint"), observation.get("volume_pace_fraction"),
            observation.get("updated_at"), tuple((sid, vid, str(params)) for sid, vid, params in versions))
     result = snapshot_cache(
@@ -198,13 +206,30 @@ def _build_arena(
         live_status.update(is_trading_session=False, updated_at=latest_td)
     else:
         active_versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
-    stage_key, temp = tracking.effective_stage(eff_bundle, latest_td)
-    known = stage_key in EMOTION_LABEL_MAP and temp is not None
-    if archive:
+    now = sessions.now_cn()
+    mode = (override_params or {}).get("entry_mode") or (active_versions.get(strategy_id, {}).get("params") or {}).get("entry_mode")
+    intraday = bool(latest_td) and (eff_bundle.intraday_day == latest_td or (
+        latest_td == now.date().isoformat() and now.hour < 15
+    ))
+    if intraday and not eff_bundle.intraday_day:
+        # A snapshot-only request has no timestamped intraday emotion or daily publications.
+        eff_bundle = replace(
+            eff_bundle, **intraday_inputs(eff_bundle, latest_td),
+            emotion_by_date={d: r for d, r in eff_bundle.emotion_by_date.items() if d < latest_td},
+            pulse_by_date={d: r for d, r in eff_bundle.pulse_by_date.items() if d < latest_td},
+        )
+        archive = None
+    phase = "auction" if clock(strategy_id, mode) == "AUCTION_OPEN" else "intraday" if intraday else "close"
+    if phase != "close":
+        idx = eff_bundle.date_to_idx.get(latest_td, 0)
+        stage_key, temp = tracking.effective_stage(eff_bundle, eff_bundle.dates[idx - 1]) if idx else ("unknown", None)
+    elif archive:
         stage_key, temp = archive["stage"], archive["temp"]
         rate = archive.get("market_break_rate")
         live_status.update(market_break_rate=rate, break_tide_warning=rate is not None and rate >= 35)
-        known = stage_key in EMOTION_LABEL_MAP and temp is not None
+    else:
+        stage_key, temp = tracking.effective_stage(eff_bundle, latest_td)
+    known = stage_key in EMOTION_LABEL_MAP and temp is not None
     if not known:
         stage_key = "unknown"
     stage_label = EMOTION_LABEL_MAP.get(stage_key, "阶段待核")
@@ -433,7 +458,7 @@ def _build_arena(
         "basis": "archived" if archive else "recomputed" if trade_date else "current",
         "published_at": archive["published_at"] if archive else None,
         "stage_verified": known,
-        "market_regime": get_market_regime(db, latest_td),
+        "market_regime": get_market_regime(db, latest_td, phase=phase),
         "history_days": len(eff_bundle.dates),
         "total_scanned": len(eff_bundle.bars_by_date.get(latest_td, [])) if latest_td else 0,
         "sector_scope": sector_scope_meta,

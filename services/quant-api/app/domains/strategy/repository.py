@@ -21,7 +21,7 @@ from app.engines.strategy_arena import (
 )
 from app.engines.strategy_arena.evolution import SCAN_HISTORY_DAYS
 from app.engines.strategy_arena.exit_risk import risk_inputs
-from app.engines.strategy_arena.outcomes import entry_day
+from app.engines.strategy_arena.outcomes import entry_day, execution_mode
 from app.engines.strategy_arena.registry import ranked_scan
 from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.engines.strategy_arena_engine import (
@@ -343,7 +343,7 @@ def _persist_version_picks_and_outcomes(
     history = {}
     if scans is None:
         peers = {v["strategy_id"]: v for v in list_strategy_versions(db, "ACTIVE")}
-        history = score_history(db, bundle.dates[max(0, first - 24):], peers | {sid: version})
+        history = score_history(db, bundle.dates[max(0, first - 25):], peers | {sid: version})
     for td in target_dates:
         if scans is not None:
             picks = scans.pop(td)
@@ -368,10 +368,14 @@ def _persist_version_picks_and_outcomes(
                     p["emotion_stage"],
                     int(p["emotion_temp"]) if p.get("emotion_temp") is not None else None,
                     p.get("sector_zt_count"),
-                    json.dumps(p["factors"], ensure_ascii=False),
+                    json.dumps({**p["factors"], **{k: p[k] for k in ("insufficient_history", "tail_hard_block",
+                                "risk_industry", "risk_themes", "entry_mode", "atr_14_pct", "struct_low") if k in p}},
+                               ensure_ascii=False),
                     p["reason_brief"],
                 )
             )
+    if scans is None and version.get("status") == "ACTIVE":
+        bundle.score_history.update(history)
     pick_batch = outcome_store.refresh_latest(db, bounds, force_rescan, previous, pick_batch)
     if pick_batch:
         db.executemany(
@@ -411,11 +415,15 @@ def _persist_version_picks_and_outcomes(
         entry_mode = f_obj.get("entry_mode") or params.get("entry_mode") or (
             "AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else ""
         )
+        entry_mode = execution_mode(td, entry_mode, f_obj)
         entry_c = resolve_canonical_entry_price(
             bundle, sym, td, stored_entry, strategy_id=sid, entry_mode=entry_mode
         )
         sp["entry_mode"] = entry_mode
-        sp["factors"] = risk_inputs(f_obj)
+        sp["factors"] = risk_inputs(f_obj) | {k: f_obj[k] for k in (
+            "insufficient_history", "tail_hard_block", "risk_industry", "risk_themes", "published_through",
+        ) if k in f_obj}
+        sp["insufficient_history"] = bool(f_obj.get("insufficient_history"))
         out = compute_pick_outcome(
             bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode, version_tag=exit_tag,
             factors=f_obj,

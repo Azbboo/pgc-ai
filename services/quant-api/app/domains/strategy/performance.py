@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.strategy.activation import at_close
 from app.domains.strategy.bundle_loader import load_performance_bundle, load_recent_trade_dates
 from app.domains.strategy.portfolio_read import portfolio_summary
 from app.domains.strategy.repository import (
@@ -51,9 +52,10 @@ def get_strategy_performance_payload(
     as_of: str | None = None,
 ) -> dict[str, Any]:
     """Score active and shadow strategies using only outcomes observable through as_of."""
-    versions = [v for v in list_strategy_versions(db) if v["status"] in ("ACTIVE", "SHADOW")]
+    versions = at_close(list_strategy_versions(db), as_of)
     signature = tuple(
-        (v["strategy_id"], v["version_id"], v["status"], v["version_tag"], json.dumps(v["params"], sort_keys=True))
+        (v["strategy_id"], v["version_id"], v["status"], v["version_tag"], json.dumps(v["params"], sort_keys=True),
+         json.dumps(v.get("summary", {}).get("activation_windows"), sort_keys=True))
         for v in versions
     )
     # Rehydrate the many small points from an immutable representation instead
@@ -96,7 +98,7 @@ def _scorecard(
             FROM strategy_daily_picks p
             LEFT JOIN strategy_pick_outcomes o
               ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
-              AND (o.next_trade_date IS NULL OR o.next_trade_date <= ?)
+              AND (o.outcome_status = 'UNBUYABLE' OR o.next_trade_date IS NULL OR o.next_trade_date <= ?)
             WHERE p.version_id IN (SELECT unnest(?::VARCHAR[])) AND p.trade_date BETWEEN ? AND ?
             ORDER BY p.trade_date ASC, p.rank_idx ASC
             """,
@@ -228,7 +230,7 @@ def get_strategy_history_payload(
         return {"total": 0, "items": [], "history_notice": "暂无历史验真记录"}
 
     min_td = dates[-min(len(dates), max(5, days))]
-    active = list_strategy_versions(db, status_filter="ACTIVE")
+    active = [v for v in at_close(list_strategy_versions(db), as_of) if v["status"] == "ACTIVE"]
     active_ids = [v["version_id"] for v in active]
     version_tag = next((version_exit(v) for v in active if v["strategy_id"] == strategy_id), None)
     if not active_ids:

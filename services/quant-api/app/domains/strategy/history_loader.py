@@ -164,7 +164,7 @@ def _load_market_history_bundle_unlocked(
             WHERE trade_date BETWEEN ? AND ?
             GROUP BY trade_date, UPPER(symbol)
             """,
-            [signal_td, dates[-1]],
+            [prior_td, dates[-1]],
         )
         for r in hot_rows:
             td = intern(str(r["td"])[:10])
@@ -388,7 +388,6 @@ def _load_market_history_bundle_unlocked(
         from app.engines.strategy_arena.scoring import etf_ranks
 
         bundle.opening_etf_ranks[prior_td] = etf_ranks(bundle, prior_td)
-        bundle.etf_flow_by_date.pop(dates[start - 5], None)
     if "seat_profiles" not in skip_tables:
         bundle.seat_profiles_by_date = load_seat_profiles(db, bundle, since=seats_td)
     if "lhb" in skip_tables:

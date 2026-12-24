@@ -1,5 +1,6 @@
 "use client";
 
+import type { OmitApiFields } from "@/lib/contractFields";
 import type { ApiNightWatch } from "@pgc-ai/api-contract";
 import { useQuery } from "@tanstack/react-query";
 import { Moon, RefreshCw } from "lucide-react";
@@ -12,7 +13,7 @@ import { CheckBands } from "./CheckBands";
 import { localTime, type Policy } from "./memberAlerts";
 import css from "@/components/trade/TradeDesk.module.css";
 
-type Night = Omit<ApiNightWatch, "intervals"> & { intervals: CheckInterval[] };
+type Night = OmitApiFields<ApiNightWatch, "intervals"> & { intervals: CheckInterval[] };
 export type NightCoverage = Pick<Night, "rules" | "expected" | "limited" | "intervals"> &
   Partial<Pick<Night, "changed" | "current_count">>;
 type Props = { policy: Policy; start: (scope: string) => void; busy: boolean; cancel: () => void };

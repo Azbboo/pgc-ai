@@ -29,6 +29,7 @@ it.each(["S", "A", "B"] as const)("评级和降档原因 %s", (grade) => {
   if (grade === "A") expect(html).toContain("波动偏高降档");
   expect(html).toContain("行业资金 50（缺数按中性）");
   expect(html).toContain("波动稳健 76");
+  expect(html).toContain("同类策略按相同时点比较，前25个交易日占六成，当日占四成");
   expect(html).not.toMatch(forbidden);
 });
 

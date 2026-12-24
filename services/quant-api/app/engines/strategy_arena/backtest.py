@@ -24,9 +24,10 @@ from app.engines.strategy_arena.opening_portfolio import simulate_openings
 from app.engines.strategy_arena.outcomes import (
     compute_pick_outcome,
     entry_day,
+    execution_mode,
     is_big_loss,
-    locked_entry,
     resolve_canonical_entry_price,
+    unbuyable,
 )
 from app.engines.strategy_arena.registry import evaluate_strategy_on_date, ranked_scan
 from app.engines.strategy_arena.selection import legacy_rules
@@ -34,7 +35,9 @@ from app.utils.math_safe import clamp, safe_div, safe_float
 
 
 def entry_mode_for(pick: dict[str, Any]) -> str:
-    return str(pick.get("entry_mode") or (pick.get("factors") or {}).get("entry_mode") or "")
+    factors = pick.get("factors") or {}
+    mode = str(pick.get("entry_mode") or factors.get("entry_mode") or "")
+    return execution_mode(str(pick.get("trade_date") or "")[:10], mode, factors)
 
 
 def _pending(pick: dict[str, Any]) -> bool:
@@ -106,6 +109,8 @@ def simulate_dual_track_metrics(
         for p in tradable:
             sym = str(p.get("symbol") or "").upper()
             td = str(p.get("trade_date") or "")[:10]
+            if td in bundle.bars_by_sym.get(sym, {}) and unbuyable(bundle, sym, td, False):
+                continue
             ep = resolve_canonical_entry_price(
                 bundle, sym, td, safe_float(p.get("entry_close") or p.get("price")), strategy_id=strategy_id
             )
@@ -154,7 +159,7 @@ def simulate_dual_track_metrics(
             td, sym = str(p["trade_date"])[:10], p["symbol"]
             day = entry_day(bundle, td, mode)
             saved = _saved_exit(p, bundle, day) if cost_pct == .30 else None
-            if not day or (not saved and locked_entry(bundle, sym, day, True)):
+            if not day or (not saved and unbuyable(bundle, sym, day, True)):
                 continue
             stored = safe_float(p.get("canonical_entry_price") or p.get("entry_close") or p.get("price"))
             ep = resolve_canonical_entry_price(bundle, sym, td, stored, strategy_id=strategy_id, entry_mode=mode)
@@ -394,6 +399,7 @@ def backtest_strategy_params(
     params: dict[str, Any],
     *,
     per_day_limit: int = 12,
+    recompute_history: bool = False,
     version_tag: str | None = None,
     version_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -402,10 +408,17 @@ def backtest_strategy_params(
     if version_tag is None and strategy_id != "first_board" and legacy_rules(strategy_id, params):
         version_tag = "v1.0"
     all_rows: list[dict[str, Any]] = []
-    history = {day: {sid: values for sid, values in peers.items() if sid != strategy_id}
+    days = bundle.evaluation_dates
+    start = bundle.date_to_idx[days[0]] if days else 0
+    warmup = bundle.dates[max(0, start - 25):start]
+    history = {day: {sid: values for sid, values in peers.items()
+                     if sid != strategy_id or (day in warmup and not recompute_history)}
                for day, peers in bundle.score_history.items()}
     versions = {strategy_id: dict(params=params, version_tag=version_tag)}
-    for td in bundle.evaluation_dates:
+    if recompute_history:
+        for td in warmup:
+            ranked_scan(bundle, td, versions, history, evaluate=evaluate_strategy_on_date)
+    for td in days:
         picks = ranked_scan(bundle, td, versions, history, evaluate=evaluate_strategy_on_date)[strategy_id][:per_day_limit]
         for p in picks:
             out = compute_pick_outcome(bundle, p["symbol"], td, safe_float(p["price"]), strategy_id=strategy_id,

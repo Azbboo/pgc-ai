@@ -22,7 +22,7 @@ from app.utils.math_safe import safe_float
 
 from .auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
 from .selection import finalize_hunter_candidates
-from .signal_prices import prior_return_10d
+from .signal_prices import original, prior_return_10d
 from .stock_dna import scan_dna
 
 
@@ -116,10 +116,9 @@ def _to_arena_pick(
     reason_brief: str,
 ) -> dict[str, Any]:
     sym = str(item["symbol"]).upper()
-    bar = day_bar_map.get(sym, {})
-    qfq_ratio = safe_float(bar.get("qfq_ratio"), 1.0)
+    bar = original(day_bar_map.get(sym, {}))
     raw_mp = safe_float(item.get("m_price"), 0.0)
-    open_p = round(raw_mp * qfq_ratio, 2) if raw_mp > 0 else round(safe_float(bar.get("open"), 0.0), 2)
+    open_p = round(raw_mp, 2) if raw_mp > 0 else round(safe_float(bar.get("open"), 0.0), 2)
     # Report the closing mark separately from the opening inputs used to rank picks.
     raw_close = safe_float(bar.get("close"))
     close_p = round(raw_close, 2) if raw_close > 0 else None

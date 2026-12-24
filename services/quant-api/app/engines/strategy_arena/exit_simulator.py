@@ -32,6 +32,7 @@ from .exit_risk import (
     signal_atr_fraction,
     trailing_ma,
 )
+from .outcomes import entry_day, resolve_canonical_entry_price, traded, unbuyable
 from .stock_dna import limit_up_threshold
 
 COST_ONE_WAY = 0.0015  # 0.15% each side = 0.30% round-trip
@@ -194,7 +195,6 @@ def simulate_trade_exit_on_bundle(
 ) -> dict[str, Any] | None:
     """Simulate causal T+1..T+max_hold split TP1 + dual-layer structural stop exit on `MarketHistoryBundle`."""
     sym = symbol.upper()
-    from .outcomes import entry_day, locked_entry, resolve_canonical_entry_price
 
     signal_idx = bundle.date_to_idx.get(entry_td)
     opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
@@ -202,7 +202,7 @@ def simulate_trade_exit_on_bundle(
               if opening else safe_float(entry_price))
     entry_td = entry_day(bundle, entry_td, entry_mode)
     d_idx = bundle.date_to_idx.get(entry_td)
-    if locked_entry(bundle, sym, entry_td, opening):
+    if unbuyable(bundle, sym, entry_td, opening):
         return None
     if d_idx is None or signal_idx is None or buy_px <= 0:
         return None
@@ -216,7 +216,7 @@ def simulate_trade_exit_on_bundle(
             day = bundle.dates[idx]
             bar = sym_bars.get(day, {})
             close = safe_float(bar.get("close"))
-            if close > 0 and not _is_locked_limit_down(sym, bar, at_close=True):
+            if close > 0 and traded(bar) and not _is_locked_limit_down(sym, bar, at_close=True):
                 if fills is not None:
                     fills.append((day, 1., close))
                 net = (close * (1 - one_way_cost) / (buy_px * (1 + one_way_cost)) - 1) * 100
@@ -248,7 +248,7 @@ def simulate_trade_exit_on_bundle(
     for i in range(d_idx + 1, len(bundle.dates)):
         td = bundle.dates[i]
         b = sym_bars.get(td)
-        if b is not None and safe_float(b.get("close"), 0.0) > 0:
+        if traded(b) and safe_float(b.get("close"), 0.0) > 0:
             fwd.append((i, td, b))
             if len(fwd) >= max(3, profile.max_hold) and not _is_locked_limit_down(sym, b, at_close=True):
                 break
@@ -372,7 +372,7 @@ def simulate_multiday_slot_portfolio(
         pv = 0.0
         for sym, pos in positions.items():
             b = bundle.bars_by_sym.get(sym, {}).get(td)
-            if b is not None and safe_float(b.get("close"), 0.0) > 0:
+            if traded(b) and safe_float(b.get("close"), 0.0) > 0:
                 pos["last_px"] = safe_float(b["close"], pos["last_px"])
             pv += pos["alloc"] * max(0.2, min(3.0, safe_div(pos["last_px"], pos["entry_px"], 1.0)))
         return cash + pv
@@ -387,8 +387,9 @@ def simulate_multiday_slot_portfolio(
             cash_raw += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
 
         day_picks = sorted(
-            by_date.get(td, []),
-            key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))),
+            (p for p in by_date.get(td, []) if p.get("outcome_status") != "UNBUYABLE"
+             and (td not in bundle.bars_by_sym.get(p["symbol"], {}) or traded(bundle.bars_by_sym[p["symbol"]][td]))),
+            key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score")), x["symbol"]),
         )
         pulse = bundle.pulse_by_date.get(td)
         d_idx = bundle.date_to_idx.get(td, 0)

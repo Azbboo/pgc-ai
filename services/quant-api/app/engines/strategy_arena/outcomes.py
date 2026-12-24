@@ -15,11 +15,23 @@ def is_big_loss(net_pct: float | None) -> bool:
     return net_pct is not None and net_pct <= BIG_LOSS_PCT
 
 
+def execution_mode(day: str, mode: str, factors: dict[str, Any] | None) -> str:
+    """A same-day after-hours publication first becomes actionable at the next open."""
+    published = (factors or {}).get("published_through")
+    return "NEXT_OPEN" if published and day and str(published)[:10] >= day else mode
+
+
 def entry_day(bundle: MarketHistoryBundle, day: str, mode: str) -> str:
     if mode != "NEXT_OPEN":
         return day
     idx = bundle.date_to_idx.get(day)
     return bundle.dates[idx + 1] if idx is not None and idx + 1 < len(bundle.dates) else ""
+
+
+def traded(bar: dict[str, Any] | None) -> bool:
+    """A carried quote alone is not evidence that an order could execute."""
+    return bool(bar and not (bar.get("suspended") or bar.get("is_suspended"))
+                and any(safe_float(bar.get(key)) > 0 for key in ("vol", "volume", "amount_yi", "amount")))
 
 
 def locked_entry(bundle: MarketHistoryBundle, sym: str, day: str, opening: bool) -> bool:
@@ -49,8 +61,13 @@ def locked_entry(bundle: MarketHistoryBundle, sym: str, day: str, opening: bool)
     if locked_close and raw_o > 0 and is_locked_yizi(sym, pct, price=raw_o, prior=prior):
         return True
     lp = bundle.limits_by_date.get(day, {}).get(sym)
-    return bool(lp and lp.get("limit_type") == "u" and not lp.get("is_break")
-                and lp.get("open_times") is not None and int(lp["open_times"]) == 0 and (raw_c <= 0 or locked_close))
+    reopened = lp and lp.get("limit_type") == "u" and (lp.get("is_break") or safe_float(lp.get("open_times")) > 0)
+    return locked_close and not reopened
+
+
+def unbuyable(bundle, sym: str, day: str, opening: bool, status: str | None = None) -> bool:
+    return (status == "UNBUYABLE" or not traded(bundle.bars_by_sym.get(sym, {}).get(day))
+            or locked_entry(bundle, sym, day, opening))
 
 
 def resolve_canonical_entry_price(
@@ -123,16 +140,20 @@ def compute_pick_outcome(
 ) -> dict[str, Any]:
     """Compute strictly forward real T+1 / T+3 / T+5 / T+10 / T+20 performance on unified QFQ scale."""
     signal_day = trade_date
+    entry_mode = execution_mode(signal_day, entry_mode, factors)
     trade_date = entry_day(bundle, signal_day, entry_mode)
     d_idx = bundle.date_to_idx.get(trade_date)
     sym = str(symbol or "").upper()
     opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"} or strategy_id in AUCTION_STRATEGY_IDS
-    if d_idx is not None and locked_entry(bundle, sym, trade_date, opening):
+    # An absent quote has no executable price and may still arrive with a later refresh.
+    if d_idx is None or trade_date not in bundle.bars_by_sym.get(sym, {}):
+        return {"outcome_status": "PENDING", "is_big_noodle": False}
+    if unbuyable(bundle, sym, trade_date, opening):
         return {"outcome_status": "UNBUYABLE", "is_big_noodle": False}
     buy_px = resolve_canonical_entry_price(
         bundle, sym, signal_day, entry_close, strategy_id=strategy_id, entry_mode=entry_mode
     )
-    if d_idx is None or buy_px <= 0:
+    if buy_px <= 0:
         return {"outcome_status": "PENDING", "is_big_noodle": False}
 
     sym_bars = bundle.bars_by_sym.get(sym, {})
@@ -148,7 +169,7 @@ def compute_pick_outcome(
     for i in range(d_idx + 1, len(bundle.dates)):
         td = bundle.dates[i]
         b = sym_bars.get(td)
-        if b is not None and safe_float(b.get("close")) > 0:
+        if traded(b) and safe_float(b.get("close")) > 0:
             future_bars.append((td, b))
             if len(future_bars) == 20:
                 break

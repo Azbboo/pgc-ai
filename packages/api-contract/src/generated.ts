@@ -503,6 +503,7 @@ export interface components {
       tier_routes?: Record<string, Record<string, unknown>>;
     };
     AgentPick: {
+      [key: string]: unknown;
       auto_sync_eligible: boolean;
       composite_score: number;
       conviction_summary: string;
@@ -528,6 +529,7 @@ export interface components {
       trade_date: string;
     };
     AgentVerdict: {
+      [key: string]: unknown;
       has_verdict: boolean;
       pick?: components["schemas"]["AgentPick"] | null;
       symbol: string;
@@ -627,6 +629,7 @@ export interface components {
       unread: number;
     };
     AlertItem: {
+      [key: string]: unknown;
       feedback: string | null;
       first_at: string;
       hits: number;
@@ -643,6 +646,7 @@ export interface components {
       symbol: string;
     };
     AlertPolicy: {
+      [key: string]: unknown;
       away_coverage?: components["schemas"]["WatchCoverage"] | null;
       away_from: string | null;
       away_rules?: components["schemas"]["RuleSnapshot"][] | null;
@@ -738,6 +742,7 @@ export interface components {
       revision: number;
     };
     ArenaTimelinePick: {
+      [key: string]: unknown;
       intraday_trace?: components["schemas"]["IntradayTrace"] | null;
       symbol: string;
     };
@@ -955,6 +960,7 @@ export interface components {
       revision: number;
     };
     BriefingPicks: {
+      [key: string]: unknown;
       picks: components["schemas"]["AgentPick"][];
     };
     Bulletin: {
@@ -1147,6 +1153,7 @@ export interface components {
       scenario: number;
     };
     CheckedRule: {
+      [key: string]: unknown;
       activation?: string | null;
       changed?: boolean | null;
       checks: string;
@@ -1404,6 +1411,7 @@ export interface components {
       responses_total: number;
     };
     DayReview: {
+      [key: string]: unknown;
       complete: boolean;
       day: string;
       reason: string;
@@ -1523,6 +1531,7 @@ export interface components {
       overnight: components["schemas"]["OvernightDiscoveries"];
     };
     DiscoveryItem: {
+      [key: string]: unknown;
       basis: string;
       caution: string;
       day: string;
@@ -1901,6 +1910,7 @@ export interface components {
       streak_count: number;
     };
     InventoryAdjustment: {
+      [key: string]: unknown;
       amount?: string | null;
       at: string;
       book_id: string;
@@ -1949,6 +1959,7 @@ export interface components {
       revision: number;
     };
     JournalFill: {
+      [key: string]: unknown;
       at: string;
       batch?: string | null;
       book_id?: string | null;
@@ -1988,6 +1999,7 @@ export interface components {
       receipt: string;
     };
     JournalPlan: {
+      [key: string]: unknown;
       book?: components["schemas"]["PlanVersion"] | null;
       bound_to?: string | null;
       goal: string;
@@ -2305,6 +2317,7 @@ export interface components {
       portfolio: string;
     };
     NewDisciplineAlert: {
+      [key: string]: unknown;
       book_id?: string | null;
       desktop: boolean;
       event_id: string;
@@ -2330,6 +2343,7 @@ export interface components {
       symbol: string;
     };
     NightWatch: {
+      [key: string]: unknown;
       additional?: number | null;
       as_of: string;
       changed: boolean;
@@ -2548,6 +2562,7 @@ export interface components {
       items: components["schemas"]["WatchedStock"][];
     };
     PanoramicReview: {
+      [key: string]: unknown;
       broken_board_watch: Record<string, unknown>[];
       capital_camps: Record<string, unknown>;
       diffusion_map: Record<string, unknown>;
@@ -2612,6 +2627,7 @@ export interface components {
       structure_entry: string;
     };
     PickFacts: {
+      [key: string]: unknown;
       boards?: number | null;
       candidate_sources: string[];
       early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | null;
@@ -2708,6 +2724,7 @@ export interface components {
       tier_rank?: number | null;
     };
     PlanVersion: {
+      [key: string]: unknown;
       action: string;
       challenge?: components["schemas"]["PlanChallenge"] | null;
       checked_scenario?: number | null;
@@ -3221,6 +3238,7 @@ export interface components {
       window: components["schemas"]["Window"];
     };
     ReportEvidence: {
+      [key: string]: unknown;
       day: string | null;
       event_count: number;
       events: Record<string, unknown>[];
@@ -3319,6 +3337,7 @@ export interface components {
       ticket: string;
     };
     ResearchEvent: {
+      [key: string]: unknown;
       day: string | null;
       first_seen: string;
       id: string;
@@ -3380,6 +3399,7 @@ export interface components {
       version?: string | null;
     };
     ResearchReport: {
+      [key: string]: unknown;
       analysis: components["schemas"]["ResearchAnalysis"];
       captured_at: string;
       cost: number;
@@ -3441,6 +3461,7 @@ export interface components {
       labels: string[];
     };
     ReviewFocusWatchlist: {
+      [key: string]: unknown;
       avoid_zone: Record<string, unknown>[];
       blocked_symbols: string[];
       summary: Record<string, unknown>;
@@ -3449,6 +3470,7 @@ export interface components {
       tier_c: Record<string, unknown>[];
     };
     ReviewPick: {
+      [key: string]: unknown;
       auto_sync_eligible: boolean;
       composite_score: number;
       conviction_summary: string;
@@ -3570,6 +3592,7 @@ export interface components {
       version: string;
     };
     RulePlan: {
+      [key: string]: unknown;
       field: string;
       plan_id: string;
       plan_version: string;
@@ -3582,6 +3605,7 @@ export interface components {
       version: string;
     };
     RuleSnapshot: {
+      [key: string]: unknown;
       activation?: string | null;
       confirmed_plan?: boolean | null;
       key?: string | null;
@@ -3630,6 +3654,7 @@ export interface components {
       terms: components["schemas"]["PlanTerms"];
     };
     SavedDiscovery: {
+      [key: string]: unknown;
       basis: string;
       caution: string;
       choice: string;
@@ -3744,6 +3769,7 @@ export interface components {
       typical_wan?: number | null;
     };
     SectorAudit: {
+      [key: string]: unknown;
       archived: boolean;
       changes: components["schemas"]["LeaderChange"][];
       connection_counts: Record<string, number>;
@@ -3990,6 +4016,7 @@ export interface components {
       when: string;
     };
     StockObservation: {
+      [key: string]: unknown;
       action: string;
       existing: boolean;
       group_name?: string | null;
@@ -4000,6 +4027,7 @@ export interface components {
       symbol: string;
     };
     StrategyArenaResponse: {
+      [key: string]: unknown;
       intraday_faded_items: components["schemas"]["StrategyTimelineItem"][];
       intraday_timeline_meta: components["schemas"]["IntradayTimelineMeta"];
       items: components["schemas"]["ArenaTimelinePick"][];
@@ -4041,6 +4069,7 @@ export interface components {
       target_version: string;
     };
     StrategyPerformanceResponse: {
+      [key: string]: unknown;
       global_portfolio?: components["schemas"]["StrategyPortfolioSummary"] | null;
       shadow_portfolio?: components["schemas"]["StrategyPortfolioSummary"] | null;
     };
@@ -4209,6 +4238,7 @@ export interface components {
       us: Record<string, unknown> | null;
     };
     StudyOrigin: {
+      [key: string]: unknown;
       accession: string;
       at: string;
       caption: string;
@@ -5057,6 +5087,7 @@ export interface components {
       review_key?: string | null;
     };
     WatchCoverage: {
+      [key: string]: unknown;
       additional?: number | null;
       days?: number | null;
       expected: number;
@@ -5069,6 +5100,7 @@ export interface components {
       unconfirmed_calendar?: boolean | null;
     };
     WatchedStock: {
+      [key: string]: unknown;
       chg?: number | null;
       code: string;
       group_name: string;

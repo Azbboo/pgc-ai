@@ -65,13 +65,15 @@ def _schema_to_ts(schema: dict[str, Any] | None, indent: int = 2) -> str:
     if typ == "array":
         item_ts = _schema_to_ts(schema.get("items"), indent)
         return f"({item_ts})[]" if (" | " in item_ts or " & " in item_ts) else f"{item_ts}[]"
-    if typ == "object" or "properties" in schema:
+    if typ == "object" or "properties" in schema or "additionalProperties" in schema:
         props = schema.get("properties")
         if isinstance(props, dict) and props:
             req = set(schema.get("required") or [])
             pad = " " * (indent + 2)
             close_pad = " " * indent
             lines = ["{"]
+            if schema.get("additionalProperties") is True:
+                lines.append(f"{pad}[key: string]: unknown;")
             for k in sorted(props.keys()):
                 opt = "" if k in req else "?"
                 lines.append(f"{pad}{_ts_prop_key(k)}{opt}: {_schema_to_ts(props[k], indent + 2)};")

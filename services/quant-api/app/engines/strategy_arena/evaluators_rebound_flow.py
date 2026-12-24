@@ -25,7 +25,6 @@ def eval_hotmoney_resonance(ctx: EvalContext) -> list[dict[str, Any]]:
         return _verified_resonance(ctx)
     bundle = ctx.bundle
     params = ctx.params
-    trade_date = ctx.trade_date
     date_idx = ctx.date_idx
     day_bars = ctx.day_bars
     stage_key = ctx.stage_key
@@ -39,8 +38,9 @@ def eval_hotmoney_resonance(ctx: EvalContext) -> list[dict[str, Any]]:
     min_amt = safe_float(params.get("min_amount_yi"), 2.5)
     exclude_lasa = bool(params.get("exclude_lasa", True))
 
-    lhb_today = bundle.lhb_by_date.get(trade_date, {})
-    hot_today = bundle.hot_by_date.get(trade_date, {})
+    published = bundle.dates[date_idx - 1] if date_idx else ""
+    lhb_today = bundle.lhb_by_date.get(published, {})
+    hot_today = bundle.hot_by_date.get(published, {})
     # If historical day lacks LHB cache (only recent days cached), use high-conviction capital proxy from real volume + early board + strong liquidity
     has_lhb_day = len(lhb_today) > 0
 
@@ -357,6 +357,7 @@ def _red_open(ctx: EvalContext) -> list[dict[str, Any]]:
     if i < 1:
         return []
     prev = b.dates[i - 1]
+    opening = {bar["symbol"]: bar for bar in ctx.day_bars}
     picks = []
     for sym, auc in b.auction_by_date.get(td, {}).items():
         amount = safe_float(auc.get("auc_amt")) / 1e8
@@ -379,8 +380,8 @@ def _red_open(ctx: EvalContext) -> list[dict[str, Any]]:
             prev_amt < p["min_1b_amount_yi"] or (ctx.ind_zt_map and assists < p["min_1b_sector_zt"])
         )):
             continue
-        bar = history.get(td, {})
-        price = safe_float(auc.get("m_price")) * safe_float(bar.get("qfq_ratio"), 1) or safe_float(bar.get("open"))
+        bar = opening.get(sym, {})
+        price = safe_float(auc.get("m_price")) or safe_float(bar.get("raw_open", bar.get("open")))
         pct = safe_float(auc.get("auc_pct_chg"), safe_pct_change(price, yesterday.get("close")))
         if price <= 0 or not p["min_open_pct"] <= pct <= p["max_open_pct"]:
             continue

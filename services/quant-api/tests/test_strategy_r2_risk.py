@@ -11,6 +11,7 @@ from app.domains.strategy.bundle_loader import apply_dynamic_qfq_to_bars
 from app.engines.strategy_arena import LEGACY_V1_PARAMS, backtest, evolution
 from app.engines.strategy_arena.exit_risk import effective_hard_stop_pct, signal_atr_fraction
 from app.storage.duckdb_client import DuckDBClient
+from tests.strategy_activation_samples import activate_fixture_versions
 from tests.test_strategy_dna_v2 import DAYS, SYM, market, picks
 from tests.test_strategy_wave2_exits import DIP, VOL, simulate, until
 
@@ -48,6 +49,7 @@ def test_pending_exit_does_not_depend_on_requested_history_length(frozen, suspen
     try:
         version = next(v for v in repository.ensure_default_strategy_versions(db)
                        if v["strategy_id"] == DIP and v["status"] == "ACTIVE")
+        activate_fixture_versions(db)
         days = [(date(2026, 1, 1) + timedelta(days=i)).isoformat() for i in range(80)]
         # Legacy rows need the full preceding history. An archived value takes
         # precedence even if an amended history now suggests a much tighter stop.

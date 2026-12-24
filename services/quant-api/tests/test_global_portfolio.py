@@ -16,7 +16,7 @@ def fixture():
     picks = []
     for i in range(10):
         sym = f"60000{i}.SH"
-        b.bars_by_sym[sym] = {d: dict(open=10, high=10, low=10, close=10, prev_close=10) for d in days}
+        b.bars_by_sym[sym] = {d: dict(open=10, high=10, low=10, close=10, prev_close=10, vol=100.) for d in days}
         picks.append(dict(trade_date="01", symbol=sym, industry=f"行业{i}", strategy_id="first_board",
                           score=99-i, factors=dict(risk_themes=[str(i)], atr_14_pct=None)))
     states = {d: {"track_weights": dict(short_term=1., trend_small=1.), "gross_cap": 1.} for d in days}
