@@ -8,10 +8,10 @@ from .store import rows
 from .subtheme_catalog import BY_CODE
 
 
-def add_subtheme_candidates(db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None):
-    pools = constituents(db, day)
+def add_subtheme_candidates(db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None, pools=None, pulses=None):
+    pools = constituents(db, day) if pools is None else pools
+    pulses = pulse_rows(db, day, cutoff_cn) if pulses is None else pulses
     evidence = {k for cat in catalysts for k in cat.get("subtheme_codes", []) if k in BY_CODE}
-    pulses = pulse_rows(db, day, cutoff_cn)
     index = {p["subtheme_code"]: p for p in pulses}
     clusters = arena_clusters(db, day, cutoff_cn=cutoff_cn, pulses=pulses)
     grouped = {c["cluster_code"]: set(c["symbols"]) for c in clusters if c["cluster_kind"] == "SUBTHEME"}

@@ -14,6 +14,7 @@ from app.domains.trading_agent.pick_ranking import (
     RELAY,
     TREND,
     breakout_ceiling,
+    is_quasi_watch,
     setup_fields,
 )
 from app.domains.trading_agent.stock_evidence import price_evidence
@@ -80,11 +81,13 @@ def _evaluate_candidate_quant(
     recent = bool(ctx.get("had_recent_zt_5d"))
     has_catalyst = bool(ctx.get("has_catalyst_resonance", catalyst.get("evidence_item_ids")))
     positive = has_catalyst and catalyst.get("direction")=="BULL"
-    setup = setup_fields({
+    setup_data = {
         "ma5":ma5,"turnover_yi":turnover_yi,"positive_catalyst":positive,
         **ctx, "symbol": sym, "name": dir_row["name"], "boards": boards, "pct_chg": pct_chg,
         "ret_5d": ret_5d, "ma10": ma10, "price": price,
-    })
+    }
+    setup = setup_fields(setup_data)
+    quasi = is_quasi_watch(setup_data)
     track = setup["setup_type"]
     confirmed_setup = False
     stagnant = False
@@ -201,6 +204,13 @@ def _evaluate_candidate_quant(
             "evidence_ids": [],
         })
 
+    if quasi:
+        liquid = (turnover_yi or 0) >= 5
+        strong_close = safe_float(ctx.get("close_pos")) >= .65
+        confirmed_setup = liquid and strong_close and bool(resonance_sector)
+        quant_score += 6 * liquid + 6 * strong_close + 6 * bool(resonance_sector)
+        risk_points.insert(0, "单日涨幅已大，严禁追高，仅候次日分歧承接")
+
     # Style-specific quantitative scoring
     if style_mode == "trend_leader":
         if (turnover_yi or 0) >= 8.0:
@@ -224,7 +234,7 @@ def _evaluate_candidate_quant(
         elif ma20 and price < ma20:
             quant_score -= 12.0
             risk_points.append(f"现价低于20日均线({ma20:.2f})，中线趋势尚未转强")
-        if pct_chg >= 5.5 and vol_mult >= 2.2:
+        if not quasi and pct_chg >= 5.5 and vol_mult >= 2.2:
             quant_score -= 10.0
             risk_points.append("大容量中军当日放量大涨，遵循只买缩量回踩纪律，严禁脉冲追高")
     elif style_mode == "event_lurk":
@@ -364,7 +374,7 @@ def _evaluate_candidate_quant(
         grade = "B"
 
     # Under ARB_01/ARB_02 market lockdown, cap new S auto-sync unless explicitly allowed
-    auto_sync_eligible = grade == "S" and bool(stock_gate["allow_new_buy"])
+    auto_sync_eligible = not quasi and grade == "S" and bool(stock_gate["allow_new_buy"])
 
     style_cn = _STYLE_LABELS.get(style_mode, "短线主线与分歧低吸")
     if grade == "AVOID":
@@ -400,6 +410,7 @@ def _evaluate_candidate_quant(
         **setup,
         "quant_facts": {
             **setup,
+            **({"quasi_zt_watch": True, "close_pos": ctx.get("close_pos")} if quasi else {}),
             "candidate_sources": sources,
             "subtheme_codes":ctx.get("subtheme_codes",[]),
             "early_ignition_subtheme":ctx.get("early_ignition_subtheme"),

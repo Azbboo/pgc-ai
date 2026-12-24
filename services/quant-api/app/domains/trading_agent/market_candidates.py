@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import time
+from datetime import UTC, datetime, time
 from typing import Any
 
 import duckdb
 
 from app.domains.cross_market.candidates import add_subtheme_candidates
 from app.domains.cross_market.clocks import cn_time
+from app.domains.cross_market.members import constituents
+from app.domains.cross_market.service import pulse_rows
 from app.domains.cross_market.strategy_clusters import strategy_hits
 from app.domains.market.industry_history import industries_at
 from app.domains.market.sessions import recent_sessions
 from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.sector.membership import SECTOR_CODE_SQL
 from app.domains.trading_agent.pick_ranking import breakout_ceiling
+from app.engines.strategy_arena.board_scale import board_scale_for_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
+from app.utils.math_safe import safe_float
 
 Row = dict[str, Any]
 
@@ -28,6 +32,51 @@ def _rows(db: DuckDBClient, sql: str, params: list[Any]) -> list[Row]:
     except duckdb.CatalogException:
         # An optional feed may not be installed in a reduced local snapshot.
         return []
+
+
+def _close_pos(row: Row) -> float:
+    high, low, close = (safe_float(row.get(k)) for k in ("high", "low", "close"))
+    if not 0 < low <= close <= high:
+        return 0.0
+    if high == low:
+        return float(row["pct_chg"] > 0)
+    return round((close - low) / (high - low), 10)
+
+
+def _quasi_zt(quotes, themes, pools, pulses, trade_date):
+    # The extra subthemes must never change the original breakout or pullback queues.
+    strongest = {}
+    for pulse in pulses:
+        if pulse["stage"] not in {"EARLY_IGNITION", "IGNITION", "FERMENTING"}:
+            continue
+        # Stored timestamps are UTC. Later revisions cannot enter a replay of this session.
+        updated = pulse.get("updated_at")
+        if isinstance(updated, datetime) and str(cn_time(updated.replace(tzinfo=UTC)).date()) > str(trade_date):
+            continue
+        name = str(pulse.get("subtheme_name") or "").strip()
+        if not name:
+            continue
+        score = safe_float(pulse.get("early_ignition_score"))
+        for sym in pools.get(pulse["subtheme_code"], ()):
+            if sym not in strongest or score > strongest[sym][0]:
+                strongest[sym] = (score, name)
+
+    ranked = []
+    for row in quotes:
+        sym = row["sym"]
+        if not (14.5 < row["pct_chg"] < 19.5 and row["amount_yi"] >= 5 and board_scale_for_symbol(sym) == 2):
+            continue
+        if sym not in themes and sym not in strongest:
+            continue
+        pos = _close_pos(row)
+        if pos < .65:
+            continue
+        score, name = strongest.get(sym, (float("-inf"), ""))
+        for sector, strength in themes.get(sym, {}).items():
+            if strength > score:
+                score, name = strength, sector
+        ranked.append((score, row["amount_yi"], sym, name, pos))
+    return sorted(ranked, key=lambda x: (-x[0], -x[1], x[2]))[:4]
 
 
 def build_market_candidates(
@@ -132,7 +181,7 @@ def build_market_candidates(
     }
     quotes = _rows(
         db,
-        """SELECT upper(symbol) AS sym, pct_chg, amount_yi FROM screener_daily_snapshot
+        """SELECT upper(symbol) AS sym, pct_chg, amount_yi, high, low, close FROM screener_daily_snapshot
            WHERE trade_date=? AND isfinite(close) AND close>0 AND isfinite(pct_chg)
              AND isfinite(amount_yi) AND amount_yi>=1
              AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
@@ -166,6 +215,12 @@ def build_market_candidates(
         sym = row["sym"]
         for name in themes[sym]:
             add(sym, f"主线首动·{name}", resonance_sector=next(iter(themes[sym])))
+
+    pools = constituents(db, trade_date)
+    pulses = pulse_rows(db, trade_date, cutoff_cn)
+    unsealed = (r for r in quotes if r["sym"] not in boards and r["sym"] not in down)
+    for _, _, sym, name, pos in _quasi_zt(unsealed, themes, pools, pulses, trade_date):
+        add(sym, f"强攻未封观察·{name}", resonance_sector=name, quasi_zt_watch=True, close_pos=pos)
 
     dips = [
         r
@@ -227,7 +282,9 @@ def build_market_candidates(
     for cat in catalysts:
         for symbol in cat.get("candidate_symbols") or []:
             add(symbol)
-    add_subtheme_candidates(db, trade_date, catalysts, candidates, add, eligible, cutoff_cn=cutoff_cn)
+    add_subtheme_candidates(
+        db, trade_date, catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=cutoff_cn,
+    )
     allowed = _rows(
         db,
         f"""SELECT q.symbol FROM screener_daily_snapshot q

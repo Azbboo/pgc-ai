@@ -3,6 +3,7 @@
 import json
 from typing import Any
 
+from app.engines.strategy_arena.board_scale import board_scale_for_symbol
 from app.utils.math_safe import safe_float
 
 _GRADE_ORDER = {"S": 0, "A": 1, "B": 2, "AVOID": 3}
@@ -38,18 +39,36 @@ def breakout_ceiling(symbol: str) -> float:
     return 14.5 if symbol.startswith(("300", "301", "688", "43", "83", "87", "92")) else 7.8
 
 
-def infer_setup_type(row: Row) -> str:
-    """Use a persisted decision first. Legacy rows only use their own dated evidence."""
+def _setup_data(row: Row) -> Row:
     facts = row.get("quant_facts") or row.get("quant_facts_json") or {}
     if isinstance(facts, str):
         try:
             facts = json.loads(facts)
         except ValueError:
             facts = {}
-    data = {**(facts if isinstance(facts, dict) else {}), **row}
-    for setup in (row.get("setup_type"), facts.get("setup_type") if isinstance(facts, dict) else None):
-        if isinstance(setup, str) and setup in SETUP_LABELS:
-            return setup
+    if not isinstance(facts, dict):
+        return row
+    data = {**facts, **row}
+    setup = row.get("setup_type")
+    if not isinstance(setup, str) or setup not in SETUP_LABELS:
+        data["setup_type"] = facts.get("setup_type")
+    return data
+
+
+def is_quasi_watch(data: Row) -> bool:
+    return bool(data.get("quasi_zt_watch") and not safe_float(data.get("boards"))
+                and board_scale_for_symbol(str(data.get("symbol") or "")) == 2
+                and "ST" not in str(data.get("name") or "").upper())
+
+
+def infer_setup_type(row: Row) -> str:
+    """A strong unsealed move shares the same risk quota as a sealed leader."""
+    data = _setup_data(row)
+    if is_quasi_watch(data):
+        return RELAY
+    setup = data.get("setup_type")
+    if isinstance(setup, str) and setup in SETUP_LABELS:
+        return setup
     symbol = str(row.get("symbol") or "")
     threshold = (
         29.5
@@ -97,6 +116,9 @@ def setup_fields(row: Row) -> dict[str, str]:
         DIP: "观察强势股分歧后能否守住短期均线",
         RELAY: "前排接力只观察分歧转强，避免追高",
     }
+    watch = setup == RELAY and is_quasi_watch(_setup_data(row))
+    if watch:
+        reasons[RELAY] = "主线强攻未封板，禁止追高，仅观察次日竞价承接或回踩五日线分歧低吸"
     if setup == DIP and row.get("had_recent_zt_5d"):
         reasons[DIP] = "前五个交易日曾封板，观察回踩均线后的承接"
     if setup == TREND and row.get("resonance_sector"):
@@ -104,7 +126,7 @@ def setup_fields(row: Row) -> dict[str, str]:
     return {
         "setup_type": setup,
         "setup_label": SETUP_LABELS[setup],
-        "setup_reason": str(row.get("setup_reason") or reasons[setup]),
+        "setup_reason": reasons[setup] if watch else str(row.get("setup_reason") or reasons[setup]),
     }
 
 
