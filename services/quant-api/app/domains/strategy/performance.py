@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from app.domains.strategy.bundle_loader import load_performance_bundle, load_recent_trade_dates
+from app.domains.strategy.portfolio_read import portfolio_summary
 from app.domains.strategy.repository import (
     list_strategy_versions,
 )
@@ -78,16 +79,14 @@ def _scorecard(
     win_dates = dates[-min(len(dates), max(10, window_days)) :]
     min_td = win_dates[0]
 
-    eligible_versions: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    selected = [v for v in versions if not strategy_id or v["strategy_id"] == strategy_id or v["status"] == "ACTIVE"]
+    by_version: dict[str, list[dict[str, Any]]] = {v["version_id"]: [] for v in selected}
     needed_symbols: set[str] = set()
-    for v in versions:
-        vid = v["version_id"]
-        sid = v["strategy_id"]
-        if strategy_id and sid != strategy_id and v["status"] != "ACTIVE":
-            continue
-        rows = db.fetchall_dicts(
+    if selected:
+        # All versions share one bounded ledger join, including the global portfolio.
+        for row in db.fetchall_dicts(
             """
-            SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.industry, p.rank_idx,
+            SELECT p.version_id, CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.industry, p.rank_idx,
                    p.score, p.grade, p.entry_close, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
                    p.factors_json, CAST(o.next_trade_date AS VARCHAR) AS next_trade_date,
                    o.next_open_pct, o.next_high_pct, o.next_close_pct,
@@ -98,13 +97,15 @@ def _scorecard(
             LEFT JOIN strategy_pick_outcomes o
               ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
               AND (o.next_trade_date IS NULL OR o.next_trade_date <= ?)
-            WHERE p.version_id = ? AND p.trade_date BETWEEN ? AND ?
+            WHERE p.version_id IN (SELECT unnest(?::VARCHAR[])) AND p.trade_date BETWEEN ? AND ?
             ORDER BY p.trade_date ASC, p.rank_idx ASC
             """,
-            [dates[-1], vid, min_td, dates[-1]],
-        )
-        needed_symbols.update(str(r["symbol"]).upper() for r in rows if r.get("symbol"))
-        eligible_versions.append((v, rows))
+            [dates[-1], list(by_version), min_td, dates[-1]],
+        ):
+            by_version[row.pop("version_id")].append(row)
+            if row["symbol"]:
+                needed_symbols.add(row["symbol"].upper())
+    eligible_versions = [(v, by_version[v["version_id"]]) for v in selected]
 
     if not any(rows for _, rows in eligible_versions):
         return {
@@ -206,6 +207,7 @@ def _scorecard(
         "equity_series": equity_series,
         "benchmark_curve": build_benchmark_curve(bundle, equity_series),
         "heatmap": heatmap_rows,
+        **portfolio_summary(db, bundle, win_dates, eligible_versions),
     }
 
 

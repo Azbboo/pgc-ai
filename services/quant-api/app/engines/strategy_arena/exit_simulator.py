@@ -190,6 +190,7 @@ def simulate_trade_exit_on_bundle(
     struct_low: float | None = None,
     atr_14_pct: object = _ATR_UNSET,
     one_way_cost: float = COST_ONE_WAY,
+    fills: list[tuple[str, float, float]] | None = None,
 ) -> dict[str, Any] | None:
     """Simulate causal T+1..T+max_hold split TP1 + dual-layer structural stop exit on `MarketHistoryBundle`."""
     sym = symbol.upper()
@@ -216,6 +217,8 @@ def simulate_trade_exit_on_bundle(
             bar = sym_bars.get(day, {})
             close = safe_float(bar.get("close"))
             if close > 0 and not _is_locked_limit_down(sym, bar, at_close=True):
+                if fills is not None:
+                    fills.append((day, 1., close))
                 net = (close * (1 - one_way_cost) / (buy_px * (1 + one_way_cost)) - 1) * 100
                 return dict(exit_trade_date=day, exit_date_idx=idx, exit_reason="TIME", hold_days=idx - d_idx,
                             net_ret_pct=round(net, 2), exit_reason_cn=EXIT_REASON_CN["TIME"])
@@ -293,6 +296,8 @@ def simulate_trade_exit_on_bundle(
             tp1_px = buy_px * (1.0 + profile.tp1_pct)
             if not tp1_hit and price_cmp(h, tp1_px) >= 0:
                 realized_pnl_frac += profile.tp1_fraction * _sell_ret(max(o, tp1_px))
+                if fills is not None:
+                    fills.append((b_td, profile.tp1_fraction, max(o, tp1_px)))
                 rem_weight -= profile.tp1_fraction
                 tp1_hit = True
 
@@ -323,6 +328,8 @@ def simulate_trade_exit_on_bundle(
     else:
         return None
 
+    if fills is not None:
+        fills.append((b_td, 1., final_exit_px))
     realized_pnl_frac += rem_weight * _sell_ret(final_exit_px)
     return {
         "exit_trade_date": b_td,

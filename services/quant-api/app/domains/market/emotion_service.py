@@ -99,3 +99,18 @@ def strategy_inputs(db: DuckDBClient, dates: list[str]) -> tuple[dict[str, Row],
             "promotion_rate": record["promotion_rate"],
         }
     return pulses, emotions
+
+
+def get_market_regime(db: DuckDBClient, day: str) -> Row | None:
+    from app.domains.market.regime_router import regime_series
+    from app.engines.strategy_arena.models import STRATEGY_BY_ID
+    from app.engines.strategy_arena.scoring import risk_track
+    from app.infra.snapshot_cache import snapshot_cache
+
+    if not day:
+        return None
+    return snapshot_cache(
+        db, "market_regime", (day,),
+        lambda: {**regime_series(db, [day])[day], "strategy_tracks": {s: risk_track(s) for s in STRATEGY_BY_ID}},
+        trade_date=day,
+    )

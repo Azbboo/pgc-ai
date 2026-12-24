@@ -40,7 +40,9 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
         "AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else "CLOSE"
     )
     row["entry_mode"] = mode
-    row["factors"] = risk_inputs(factors)
+    row["factors"] = risk_inputs(factors) | {
+        k: factors[k] for k in ("risk_industry", "risk_themes", "tail_hard_block", "insufficient_history") if k in factors
+    }
     day = row["trade_date"] = str(row["trade_date"])[:10]
     row["next_trade_date"] = str(row["next_trade_date"])[:10] if row.get("next_trade_date") else None
     opening = mode in ("NEXT_OPEN", "AUCTION_OPEN")
