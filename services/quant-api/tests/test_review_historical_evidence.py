@@ -1,6 +1,5 @@
 """Archive reconciliation, historical strategy activations and dated alias evidence."""
 from datetime import datetime
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -15,6 +14,7 @@ from app.domains.review.panoramic.lhb_loader import aliases, local_lhb
 from app.domains.review.panoramic.metadata import review_metadata
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic as offline
 from app.domains.strategy import activation, impact, lifecycle_service, repository, verification_service
+from app.engines.strategy_arena.models import MarketHistoryBundle
 from tests.test_review_briefing_camps import DAY, SYM, seat, summary
 from tests.test_review_briefing_camps import db as db
 
@@ -142,12 +142,16 @@ def test_rollback_preserves_historical_membership_and_survives_rescans(db, monke
     promoted = db.fetch_scalar("SELECT promoted_at FROM strategy_versions WHERE version_id=?", [target])
     assert str(promoted) == "2026-12-16 04:30:00"
     # Even stale metrics supplied by a worker must not replace the latest intervals.
-    bundle = SimpleNamespace(dates=["2026-12-17"], evaluation_dates=["2026-12-17"])
+    day = "2026-12-17"
+    bundle = MarketHistoryBundle([day], {day: 0}, {}, {}, {}, {}, {}, {}, {})
     monkeypatch.setattr(verification_service, "load_market_history_bundle", lambda *_a, **_kw: bundle)
-    monkeypatch.setattr(repository, "evaluate_strategy_on_date", lambda *_a, **_kw: [])
+    evaluate = Mock(wraps=repository.evaluate_strategy_on_date)
+    monkeypatch.setattr(repository, "evaluate_strategy_on_date", evaluate)
     monkeypatch.setattr(repository, "simulate_dual_track_metrics",
                         lambda *_a, **_kw: {"verified_picks": 42, "activation_windows": []})
     assert verification_service.rescan_single_strategy_version(db, target)["ok"]
+    evaluate.assert_called_once()
+    assert evaluate.call_args.args[1::2] == (SID, day)
     refreshed = saved(db, target)
     assert refreshed["verified_picks"] == 42 and refreshed["activation_windows"] == old["activation_windows"]
     assert tier_b(db, DAY) == ["600003.SH"]
