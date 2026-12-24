@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+from statistics import median
 from typing import Any
 
+from app.engines.call_auction.seal_state_machine import is_20cm_symbol
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.strategy_arena.models import (
     EvalContext,
@@ -81,6 +83,20 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
     if market_break_rate >= max_mkt_brk:
         return []
 
+    valid_fb_ratios: list[float] = []
+    for lp in lims_today.values():
+        if lp.get("limit_type") != "u" or lp.get("is_break") or int(lp.get("limit_times") or 0) != 1:
+            continue
+        nm = str(lp.get("name") or "")
+        if "ST" in nm.upper() or "退" in nm:
+            continue
+        lp_fd = safe_float(lp.get("fd_amount_yi"), 0.0)
+        lp_amt = safe_float(lp.get("amount_yi"), 0.0)
+        if lp_fd > 0.0 and lp_amt > 0.0:
+            valid_fb_ratios.append(safe_div(lp_fd, lp_amt, 0.0))
+    residual_mode = len(valid_fb_ratios) >= 3 and median(valid_fb_ratios) < 0.03
+    seal_mode = "residual_rank" if residual_mode else "ratio"
+
     for sym, lp in lims_today.items():
         if lp.get("limit_type") != "u" or lp.get("is_break") or int(lp.get("limit_times") or 0) != 1:
             continue
@@ -102,8 +118,20 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
 
         fd_ratio = round(safe_div(fd_yi, max(amt, 0.01), 0.0), 4)
         fd_ratio_pct = round(fd_ratio * 100.0, 1)
-        if fd_ratio < min_fd_ratio:
-            continue
+        raw_ratio = safe_div(fd_yi, amt, 0.0) if (fd_yi > 0.0 and amt > 0.0) else 0.0
+        if valid_fb_ratios and fd_yi > 0.0 and amt > 0.0:
+            less = sum(1 for r in valid_fb_ratios if r < raw_ratio)
+            equal = sum(1 for r in valid_fb_ratios if r == raw_ratio)
+            fd_pct_rank = round((less + 0.5 * equal) / len(valid_fb_ratios), 4)
+        else:
+            fd_pct_rank = 0.0
+
+        if min_fd_ratio > 0.0:
+            if residual_mode:
+                if fd_yi <= 0.0 or amt <= 0.0 or fd_pct_rank < 0.60:
+                    continue
+            elif fd_ratio < min_fd_ratio:
+                continue
 
         bar = bundle.bars_by_sym.get(sym, {}).get(trade_date)
         c = safe_float((bar or {}).get("close"), safe_float(lp.get("close"), 0.0))
@@ -122,7 +150,8 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
             if (bar and safe_float(bar.get("prev_close")) > 0)
             else 0.0
         )
-        if open_pct > max_open_pct:
+        effective_max_open_pct = max_open_pct * 1.5 if is_20cm_symbol(sym) else max_open_pct
+        if open_pct > effective_max_open_pct:
             continue
 
         ind = bundle.industry_map.get(sym) or "A股"
@@ -250,6 +279,8 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
                     "above_ma20": above_ma20,
                     "fd_yi": fd_yi,
                     "fd_ratio_pct": fd_ratio_pct,
+                    "seal_mode": seal_mode,
+                    "fd_pct_rank": fd_pct_rank,
                     "seal_status": seal_status,
                     "break_risk": break_risk,
                     "sector_zt": sec_zt,

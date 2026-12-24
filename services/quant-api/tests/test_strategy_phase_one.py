@@ -12,8 +12,8 @@ from tests.test_strategy_tracking import db as db
 
 def test_fresh_catalog_lineage(db):
     versions = {r["version_id"]: r for r in ensure_default_strategy_versions(db)}
-    for sid in ("first_board", "consumer_dividend_rotation"):
-        current = versions[sid + "@v2.1"]
+    for sid, active_tag in (("first_board", "v2.2"), ("consumer_dividend_rotation", "v2.1")):
+        current = versions[f"{sid}@{active_tag}"]
         previous = versions[sid + "@v2.0"]
         assert current["status"] == "ACTIVE" and current["parent_version_id"] == previous["version_id"]
         assert previous["status"] == "ARCHIVED" and previous["parent_version_id"] == sid + "@v1.0"

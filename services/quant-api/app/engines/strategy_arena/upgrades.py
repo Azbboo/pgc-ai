@@ -272,7 +272,7 @@ LEGACY_V2_PARAMS.update({
 })
 
 for _sid, _tag, _note in (
-    ("first_board", "v2.1", "剔除一字板、开盘涨停后回封和全天未开板的买价，缺少行业记录时不计板块助攻"),
+    ("first_board", "v2.2", "常态封成比门槛提高至8%，弱封日自动按当日首板封成比前40%择优，并按板块涨跌幅放宽创业板与科创板高开上限"),
     ("consumer_dividend_rotation", "v2.1", "适当放宽逆势涨幅要求，避开主力净流出的个股，缺少主力资金记录时不作扣分"),
     ("auction_hunter", "v2.0", "按主线强度筛选，剔除近期频繁冲高回落和大跌的个股"),
     ("hotmoney_resonance", "v2.0", "核验机构和游资席位，榜单公布后次日开盘再计买价"),
@@ -284,5 +284,6 @@ for _sid, _tag, _note in (
     BUILTIN_UPGRADES[_sid] = dict(
         version_tag=_tag, change_note=_note, legacy_v1_params=LEGACY_V1_PARAMS[_sid],
         replaces_active_prefixes=("v1.", "v2.") if _tag == "v3.0" else
-        (("v1.", "v2.0") if _tag == "v2.1" else ("v1.",)),
+        (("v1.", "v2.0", "v2.1") if _tag == "v2.2" else
+         (("v1.", "v2.0") if _tag == "v2.1" else ("v1.",))),
     )

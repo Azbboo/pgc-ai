@@ -74,7 +74,7 @@ PARAM_KNOBS_BY_STRATEGY: dict[str, tuple[KnobSpec, ...]] = {
     ),
     "first_board": (
         ChoiceKnob("before_time", "最晚首封时间", ("10:30", "11:00", "11:30", "13:30", "14:00"), "13:30", "前"),
-        NumericKnob("min_fd_ratio", "封成比防炸门槛", 0.02, 0.10, 0.02, 0.03, "%(ratio)", 2, higher_is_tighter=True),
+        NumericKnob("min_fd_ratio", "封成比防炸门槛", 0.02, 0.12, 0.02, 0.08, "%(ratio)", 2, higher_is_tighter=True),
         NumericKnob("min_amount_yi", "最低成交额", 2.0, 6.0, 1.0, 3.0, "亿", 1, higher_is_tighter=True),
     ),
     "first_board_pullback": (

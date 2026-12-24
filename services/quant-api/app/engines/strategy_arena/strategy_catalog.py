@@ -67,7 +67,7 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
             "require_above_ma20": True,
             "max_pre_10d_pct": 20.0,
             "min_fd_yi": 0.0,
-            "min_fd_ratio": 0.03,
+            "min_fd_ratio": 0.08,
             "max_market_break_rate": 50.0,
             "min_amount_yi": 3.0,
             "min_sector_zt": 2,
