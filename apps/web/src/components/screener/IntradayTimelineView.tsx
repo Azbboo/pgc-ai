@@ -103,7 +103,7 @@ export function TimelineToolbar({
           </div>
           <button
             type="button" aria-pressed={filters.hideFlash}
-            title="仅看持续≥2次、仍在榜或已封板信号"
+            title="仅看持续确认（≥3 次）、已封板或竞价信号"
             onClick={() => onFilter({ ...filters, hideFlash: !filters.hideFlash })}
             className="ml-auto flex items-center gap-1 rounded px-1.5 py-1.5 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic"
           >

@@ -225,7 +225,7 @@ describe("全天兑现与轨迹", () => {
       ...["ALL", "ACTIVE", "LIMIT_UP", "FADED"].map((status) => ({ ...defaultFilters, status })),
       { ...defaultFilters, hideFlash: true }, { ...defaultFilters, sortBy: "peak_pct" },
     ]);
-    expect(render(tree)).toMatch(/aria-pressed="false" title="仅看持续≥2次/);
+    expect(render(tree)).toMatch(/aria-pressed="false" title="仅看持续确认（≥3 次）、已封板或竞价信号"/);
   });
 
   it.each(["latest_first", "earliest_first"] as const)("%s 五时段正倒序，空段省略，组内保留返回顺序", (sort) => {
