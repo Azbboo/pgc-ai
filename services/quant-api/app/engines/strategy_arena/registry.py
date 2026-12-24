@@ -156,9 +156,9 @@ def evaluate_strategy_on_date(
     picks = [p for p in evaluator(ctx) if not is_excluded_new_or_st_stock(str(p.get("name") or ""))]
     if params.get("_soft_score") and picks:
         from .evaluators_trend import is_trend_fundamental_mine
-        from .outcomes import locked_entry
-        picks = [p for p in picks if not is_trend_fundamental_mine(bundle, p["symbol"])
-                 and not locked_entry(bundle, p["symbol"], trade_date, auction)]
+
+        # A turnover board can be observable even when a simulated close order cannot fill.
+        picks = [p for p in picks if not is_trend_fundamental_mine(bundle, p["symbol"])]
     if not auction and picks:
         min_amt = safe_float(params.get("min_amount_yi"), 0.0)
         if min_amt > 0.0:
@@ -269,9 +269,10 @@ def ranked_scan(
             or (legacy_rules(sid, params) if sid != "first_board" else params == LEGACY_V1_PARAMS[sid])
         )
         if display:
+            # Observation shows protected signals too. Backtests keep the strategy's own vetoes.
             params.update(blocked_stages=[], max_market_break_rate=100.)
         if not legacy:
-            params.update(blocked_stages=[], _soft_score=True)
+            params["_soft_score"] = True
         idx = bundle.date_to_idx.get(day, -1) - int(sid in AUCTION_STRATEGY_IDS or params.get("entry_mode") == "AUCTION_OPEN")
         if idx not in contexts:
             contexts[idx] = on_date(scan, bundle.dates[idx]) if idx >= 0 and not scan.intraday_fallbacks else scan

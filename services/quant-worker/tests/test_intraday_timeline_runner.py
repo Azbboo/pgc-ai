@@ -16,6 +16,7 @@ from app.config import DEFAULT_SCHEMA_PATH, Settings  # noqa: E402
 from app.domains.market.sessions import CN  # noqa: E402
 from app.domains.strategy import live_intraday_service as live  # noqa: E402
 from app.domains.strategy import query_service  # noqa: E402
+from app.domains.strategy.intraday_timeline import is_confirmed_signal  # noqa: E402
 from app.domains.strategy.intraday_timeline_store import load_timeline_rows_db  # noqa: E402
 from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
 from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID  # noqa: E402
@@ -74,6 +75,34 @@ def feed(monkeypatch):
     monkeypatch.setattr(live, "_fetch_live_limit_pool_cached", pool)
     monkeypatch.setattr(query_service, "evaluate_strategy_on_date", evaluate)
     return state
+
+
+def test_sealed_turnover_first_board_survives_ranking_and_confirms_on_second_tick(db, monkeypatch):
+    cfg = Settings(_env_file=None)
+    monkeypatch.setattr(Settings, "has_meoz_api_key", lambda self: self is cfg)
+    bars = {
+        sym: dict(symbol=sym, trade_date=TD, name="样本", open=10., low=10., high=10.,
+                  close=10., prev_close=10., amount_yi=5., pct_chg=0., vol=1000.)
+        for sym in (f"{600000 + i}.SH" for i in range(100))
+    }
+    bars[A].update(open=10.2, low=10.1, high=11., close=11., pct_chg=10.)
+    bars[B].update(open=11., low=11., high=11., close=11., pct_chg=10.)
+    limits = {
+        sym: dict(symbol=sym, name="样本", limit_type="u", is_break=False, limit_times=1, open_times=0,
+                  fd_amount_yi=1.5, amount_yi=5., close=11., pct_chg=10., first_time=at)
+        for sym, at in [(A, "10:15"), (B, "09:25")]
+    }
+    monkeypatch.setattr(live, "_fetch_live_daily_cached", Mock(return_value=bars))
+    monkeypatch.setattr(live, "_fetch_live_limit_pool_cached", Mock(return_value={"trade_date": TD, "limits": limits}))
+
+    for hits, at in enumerate(("10:16", "10:17"), start=1):
+        runner.run_intraday_timeline_tick(db, cfg, now_cn=when(at))
+        rows = [r for r in load_timeline_rows_db(db, TD) if r["strategy_id"] == "first_board"]
+        assert [r["symbol"] for r in rows] == [A]
+        row = rows[0]
+        assert row["first_score"] == 50. and row["first_grade"] == "B"
+        assert row["status"] == "LIMIT_UP" and row["hit_count"] == hits
+        assert is_confirmed_signal(row) == (hits == 2)
 
 
 def test_auction_0925_cutoff_and_continuous_60_second_scan(db, feed, monkeypatch):
