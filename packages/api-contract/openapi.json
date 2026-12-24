@@ -13693,6 +13693,87 @@
         "title": "MarketClose",
         "type": "object"
       },
+      "MarketRegime": {
+        "properties": {
+          "above_cnt": {
+            "default": 0,
+            "title": "Above Cnt",
+            "type": "integer"
+          },
+          "emo_pct_60d": {
+            "default": 0.5,
+            "title": "Emo Pct 60D",
+            "type": "number"
+          },
+          "emotion_multiplier": {
+            "default": 1.0,
+            "title": "Emotion Multiplier",
+            "type": "number"
+          },
+          "emotion_percentile": {
+            "default": 0.5,
+            "title": "Emotion Percentile",
+            "type": "number"
+          },
+          "emotion_zone_label": {
+            "default": "",
+            "title": "Emotion Zone Label",
+            "type": "string"
+          },
+          "gross_cap": {
+            "default": 0.0,
+            "title": "Gross Cap",
+            "type": "number"
+          },
+          "mkt_trend": {
+            "default": 0.0,
+            "title": "Mkt Trend",
+            "type": "number"
+          },
+          "regime_label": {
+            "default": "",
+            "title": "Regime Label",
+            "type": "string"
+          },
+          "size_rs_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Rs 20D"
+          },
+          "size_style_label": {
+            "default": "",
+            "title": "Size Style Label",
+            "type": "string"
+          },
+          "strategy_tracks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Strategy Tracks",
+            "type": "object"
+          },
+          "track_weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Track Weights",
+            "type": "object"
+          },
+          "trade_date": {
+            "default": "",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "title": "MarketRegime",
+        "type": "object"
+      },
       "MarketStudyItem": {
         "properties": {
           "archived": {
@@ -18134,6 +18215,37 @@
           "equity_pct"
         ],
         "title": "PortfolioItem",
+        "type": "object"
+      },
+      "PortfolioPoint": {
+        "properties": {
+          "breaker_active": {
+            "default": false,
+            "title": "Breaker Active",
+            "type": "boolean"
+          },
+          "exposure": {
+            "default": 0.0,
+            "title": "Exposure",
+            "type": "number"
+          },
+          "gross_cap": {
+            "default": 0.0,
+            "title": "Gross Cap",
+            "type": "number"
+          },
+          "nav": {
+            "default": 1.0,
+            "title": "Nav",
+            "type": "number"
+          },
+          "trade_date": {
+            "default": "",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "title": "PortfolioPoint",
         "type": "object"
       },
       "PortfolioSummary": {
@@ -26267,6 +26379,16 @@
             "title": "Items",
             "type": "array"
           },
+          "market_regime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketRegime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "strategy_clusters": {
             "default": [],
             "items": {
@@ -26484,6 +26606,81 @@
           "review_key"
         ],
         "title": "StrategyImpact",
+        "type": "object"
+      },
+      "StrategyPerformanceResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "global_portfolio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StrategyPortfolioSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shadow_portfolio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StrategyPortfolioSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "StrategyPerformanceResponse",
+        "type": "object"
+      },
+      "StrategyPortfolioSummary": {
+        "properties": {
+          "avg_exposure_pct": {
+            "default": 0.0,
+            "title": "Avg Exposure Pct",
+            "type": "number"
+          },
+          "breaker_active": {
+            "default": false,
+            "title": "Breaker Active",
+            "type": "boolean"
+          },
+          "breaker_days": {
+            "default": 0,
+            "title": "Breaker Days",
+            "type": "integer"
+          },
+          "equity_curve": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioPoint"
+            },
+            "title": "Equity Curve",
+            "type": "array"
+          },
+          "max_drawdown_pct": {
+            "default": 0.0,
+            "title": "Max Drawdown Pct",
+            "type": "number"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "sharpe": {
+            "default": 0.0,
+            "title": "Sharpe",
+            "type": "number"
+          },
+          "total_return_pct": {
+            "default": 0.0,
+            "title": "Total Return Pct",
+            "type": "number"
+          }
+        },
+        "title": "StrategyPortfolioSummary",
         "type": "object"
       },
       "StrategyTimelineItem": {
@@ -46622,9 +46819,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Strategy Performance Api V1 Strategy Performance Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StrategyPerformanceResponse"
                 }
               }
             },

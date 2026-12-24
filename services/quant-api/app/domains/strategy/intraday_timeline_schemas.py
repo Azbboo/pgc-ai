@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from app.domains.cross_market.schemas import StrategyClusterItem
+from app.domains.strategy.portfolio_schemas import MarketRegime
 
 TimelineStatus = Literal["ACTIVE", "LIMIT_UP", "FADED"]
 TimelineFilter = Literal["ALL", "ACTIVE", "LIMIT_UP", "FADED"]
@@ -139,3 +140,4 @@ class StrategyArenaResponse(BaseModel):
     intraday_faded_items: list[StrategyTimelineItem]
     intraday_timeline_meta: IntradayTimelineMeta
     strategy_clusters: list[StrategyClusterItem] = []
+    market_regime: MarketRegime | None = None

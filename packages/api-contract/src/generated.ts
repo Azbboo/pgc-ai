@@ -2101,6 +2101,21 @@ export interface components {
       turnover?: number | null;
       up?: number | null;
     };
+    MarketRegime: {
+      above_cnt?: number;
+      emo_pct_60d?: number;
+      emotion_multiplier?: number;
+      emotion_percentile?: number;
+      emotion_zone_label?: string;
+      gross_cap?: number;
+      mkt_trend?: number;
+      regime_label?: string;
+      size_rs_20d?: number | null;
+      size_style_label?: string;
+      strategy_tracks?: Record<string, string>;
+      track_weights?: Record<string, number>;
+      trade_date?: string;
+    };
     MarketStudyItem: {
       archived: boolean;
       observation: components["schemas"]["StudyObservation"];
@@ -2759,6 +2774,13 @@ export interface components {
       name: string;
       pending?: boolean | null;
       symbol: string;
+    };
+    PortfolioPoint: {
+      breaker_active?: boolean;
+      exposure?: number;
+      gross_cap?: number;
+      nav?: number;
+      trade_date?: string;
     };
     PortfolioSummary: {
       books: components["schemas"]["PortfolioBalance"][];
@@ -3981,6 +4003,7 @@ export interface components {
       intraday_faded_items: components["schemas"]["StrategyTimelineItem"][];
       intraday_timeline_meta: components["schemas"]["IntradayTimelineMeta"];
       items: components["schemas"]["ArenaTimelinePick"][];
+      market_regime?: components["schemas"]["MarketRegime"] | null;
       strategy_clusters?: components["schemas"]["StrategyClusterItem"][];
       trade_date: string;
     };
@@ -4016,6 +4039,20 @@ export interface components {
       review_key: string;
       strategy_name: string;
       target_version: string;
+    };
+    StrategyPerformanceResponse: {
+      global_portfolio?: components["schemas"]["StrategyPortfolioSummary"] | null;
+      shadow_portfolio?: components["schemas"]["StrategyPortfolioSummary"] | null;
+    };
+    StrategyPortfolioSummary: {
+      avg_exposure_pct?: number;
+      breaker_active?: boolean;
+      breaker_days?: number;
+      equity_curve?: components["schemas"]["PortfolioPoint"][];
+      max_drawdown_pct?: number;
+      name?: string;
+      sharpe?: number;
+      total_return_pct?: number;
     };
     StrategyTimelineItem: {
       after_trigger_pct: number | null;
@@ -6401,7 +6438,7 @@ export interface paths {
   "/api/v1/strategy/performance": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["StrategyPerformanceResponse"];
     };
   };
   "/api/v1/strategy/timeline": {
@@ -7431,6 +7468,7 @@ export type ApiLoginRequest = components["schemas"]["LoginRequest"];
 export type ApiLogoutResponse = components["schemas"]["LogoutResponse"];
 export type ApiMappedFill = components["schemas"]["MappedFill"];
 export type ApiMarketClose = components["schemas"]["MarketClose"];
+export type ApiMarketRegime = components["schemas"]["MarketRegime"];
 export type ApiMarketStudyItem = components["schemas"]["MarketStudyItem"];
 export type ApiMarketStudyPage = components["schemas"]["MarketStudyPage"];
 export type ApiMarketStudyReceipt = components["schemas"]["MarketStudyReceipt"];
@@ -7509,6 +7547,7 @@ export type ApiPortfolio = components["schemas"]["Portfolio"];
 export type ApiPortfolioBalance = components["schemas"]["PortfolioBalance"];
 export type ApiPortfolioCatalog = components["schemas"]["PortfolioCatalog"];
 export type ApiPortfolioItem = components["schemas"]["PortfolioItem"];
+export type ApiPortfolioPoint = components["schemas"]["PortfolioPoint"];
 export type ApiPortfolioSummary = components["schemas"]["PortfolioSummary"];
 export type ApiPositionSlot = components["schemas"]["PositionSlot"];
 export type ApiPreferenceChange = components["schemas"]["PreferenceChange"];
@@ -7649,6 +7688,8 @@ export type ApiStrategyArenaResponse = components["schemas"]["StrategyArenaRespo
 export type ApiStrategyClusterItem = components["schemas"]["StrategyClusterItem"];
 export type ApiStrategyEvolutionRunRequest = components["schemas"]["StrategyEvolutionRunRequest"];
 export type ApiStrategyImpact = components["schemas"]["StrategyImpact"];
+export type ApiStrategyPerformanceResponse = components["schemas"]["StrategyPerformanceResponse"];
+export type ApiStrategyPortfolioSummary = components["schemas"]["StrategyPortfolioSummary"];
 export type ApiStrategyTimelineItem = components["schemas"]["StrategyTimelineItem"];
 export type ApiStrategyTimelineResponse = components["schemas"]["StrategyTimelineResponse"];
 export type ApiStrategyTrailEntry = components["schemas"]["StrategyTrailEntry"];

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from typing import Any
 
 from fastapi import HTTPException
@@ -11,6 +10,7 @@ from fastapi import HTTPException
 from app.config import Settings, get_settings
 from app.domains.cross_market.service import arena_clusters
 from app.domains.market import sessions
+from app.domains.market.emotion_service import get_market_regime
 from app.domains.strategy import opportunities, tracking
 from app.domains.strategy.intraday_timeline_query import arena_timeline
 from app.domains.strategy.live_intraday_service import is_ashare_intraday_session, overlay_live_intraday_data
@@ -21,6 +21,7 @@ from app.domains.strategy.performance import (
     get_strategy_performance_payload as get_strategy_performance_payload,
 )
 from app.domains.strategy.repository import list_strategy_versions
+from app.domains.strategy.score_inputs import with_history
 from app.domains.strategy.verification_service import _ensure_arena_ready
 from app.engines.strategy_arena import (
     BUILTIN_UPGRADES,
@@ -35,6 +36,7 @@ from app.engines.strategy_arena import (
     get_strategy_guide,
     get_strategy_track,
 )
+from app.engines.strategy_arena.registry import ranked_scan
 from app.infra.snapshot_cache import snapshot_cache
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -80,7 +82,7 @@ def _scan_all_strategies_cached(
     )
     return snapshot_cache(
         db, "arena_scan", cache_key,
-        lambda: _scan_strategies(eff_bundle, active_versions, latest_td),
+        lambda: _scan_strategies(with_history(db, eff_bundle, latest_td, active_versions), active_versions, latest_td),
         trade_date=latest_td, intraday_ttl_s=_ARENA_SCAN_CACHE_TTL, swr=True, force_refresh=force_refresh,
         max_entries=4,
     )
@@ -90,26 +92,10 @@ def _scan_strategies(
     eff_bundle: MarketHistoryBundle, active_versions: dict[str, dict[str, Any]], latest_td: str,
     *, strategy_ids: set[str] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    picks_by_sid: dict[str, list[dict[str, Any]]] = {}
-    scan_bundle = replace(eff_bundle, scan_dna_cache={})
-    for spec in STRATEGY_CATALOG:
-        sid = spec["strategy_id"]
-        if strategy_ids is not None and sid not in strategy_ids:
-            continue
-        ver = active_versions.get(sid)
-        eff_params = dict((ver or {}).get("params") or spec["default_params"])
-        scan_params = dict(eff_params)
-        scan_params["blocked_stages"] = []
-        scan_params["max_market_break_rate"] = 100.0
-        picks_by_sid[sid] = evaluate_strategy_on_date(
-            scan_bundle,
-            sid,
-            scan_params,
-            latest_td,
-            limit=48,
-        )
-
-    return picks_by_sid
+    versions = {sid: active_versions.get(sid, {}) for sid in STRATEGY_BY_ID
+                if strategy_ids is None or sid in strategy_ids}
+    return ranked_scan(eff_bundle, latest_td, versions, dict(eff_bundle.score_history),
+                       evaluate=evaluate_strategy_on_date, display=True)
 
 
 def get_strategy_arena_payload(
@@ -393,10 +379,9 @@ def _build_arena(
             eff_params.update({k: v for k, v in override_params.items() if v is not None})
             decision = tracking.decision_stage(eff_bundle, latest_td, strategy_id, stage_key, eff_params)
             reason = reason or tracking.protection(strategy_id, decision, eff_params, live_status.get("market_break_rate"))
-            scan_params = dict(eff_params)
-            scan_params["blocked_stages"] = []
-            scan_params["max_market_break_rate"] = 100.0
-            picks = evaluate_strategy_on_date(eff_bundle, strategy_id, scan_params, latest_td, limit=48) if latest_td else []
+            overrides = {**active_versions, strategy_id: {**(sel_ver or {}), "params": eff_params}}
+            picks = _scan_strategies(with_history(db, eff_bundle, latest_td, overrides), overrides,
+                                     latest_td)[strategy_id] if latest_td else []
         else:
             picks = picks_by_sid.get(strategy_id, [])
         base_spec = dict(STRATEGY_BY_ID[strategy_id])
@@ -448,6 +433,7 @@ def _build_arena(
         "basis": "archived" if archive else "recomputed" if trade_date else "current",
         "published_at": archive["published_at"] if archive else None,
         "stage_verified": known,
+        "market_regime": get_market_regime(db, latest_td),
         "history_days": len(eff_bundle.dates),
         "total_scanned": len(eff_bundle.bars_by_date.get(latest_td, [])) if latest_td else 0,
         "sector_scope": sector_scope_meta,

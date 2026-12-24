@@ -22,6 +22,7 @@ from app.domains.strategy.intraday_timeline_schemas import (
     TimelineSort,
 )
 from app.domains.strategy.lifecycle_service import get_proposal_snapshot, get_version_snapshot
+from app.domains.strategy.portfolio_schemas import StrategyPerformanceResponse
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
@@ -120,7 +121,7 @@ def _as_of(value: str | None) -> str | None:
     raise HTTPException(422, "截止日须为有效的年、月、日，以短横线分隔")
 
 
-@router.get("/performance")
+@router.get("/performance", response_model=StrategyPerformanceResponse, response_model_exclude_unset=True)
 def strategy_performance(
     as_of: str | None = None,
     window_days: int = Query(default=45, ge=10, le=65),
