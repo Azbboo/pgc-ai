@@ -238,7 +238,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
                if base and base > 0 and isfinite(base) and isfinite(close / base) and close / base > 0}
     if not changes:
         return False
-    bundle = load_market_history_bundle(db, initialize=False, use_cache=False)
+    bundle = load_market_history_bundle(db, initialize=False, use_cache=False, eval_days=1)
     if not bundle.dates or bundle.dates[-1] != day:
         return False
     stage, temp = effective_stage(bundle, day)

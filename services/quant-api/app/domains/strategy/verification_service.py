@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-import gc
-import json
 import threading
-import uuid
-from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.strategy.activation import store_metrics
 from app.domains.strategy.bundle_loader import load_recent_trade_dates
+from app.domains.strategy.compact_rows import release_os_memory
+from app.domains.strategy.proposal_store import upsert_track_proposals
 from app.domains.strategy.repository import (
     _evo_lock,
     _persist_version_picks_and_outcomes,
@@ -27,13 +25,16 @@ from app.engines.strategy_arena import (
     MarketHistoryBundle,
     build_attribution_and_proposal,
     compute_pick_outcome,
+    get_strategy_track,
     load_evolution_feedback_context,
     simulate_dual_track_metrics,
 )
 from app.engines.strategy_arena.evolution import (
     RESCAN_DAYS,
-    TREND_WINDOW_DAYS,
-    verification_history_days,
+    TREND_SKIP_TABLES,
+    track_eval_days,
+    track_history_days,
+    track_skip_tables,
     verification_window,
 )
 from app.services.screener_service import ensure_screener_window
@@ -47,7 +48,7 @@ def audit_user_battle_plan(
     user_id: str | None = None,
 ) -> int:
     """Auto-audit user's battle plan picks whose `added_trade_date` has subsequent trading bars."""
-    b = bundle or load_market_history_bundle(db)
+    b = bundle or load_market_history_bundle(db, eval_days=1, skip_tables=TREND_SKIP_TABLES)
     if not b.dates:
         return 0
     if user_id:
@@ -197,29 +198,115 @@ def rescan_single_strategy_version(
         target = next((v for v in versions if v["version_id"] == version_id), None)
         if not target:
             return {"ok": False, "reason": "version_not_found", "version_id": version_id}
-        bundle = verification_window(
-            load_market_history_bundle(db, max_days=verification_history_days(), use_cache=False, eval_days=TREND_WINDOW_DAYS),
-            target["strategy_id"], RESCAN_DAYS,
+        track = get_strategy_track(target["strategy_id"])
+        try:
+            bundle = verification_window(
+                load_market_history_bundle(
+                    db,
+                    max_days=track_history_days(track, RESCAN_DAYS),
+                    use_cache=False,
+                    eval_days=track_eval_days(track, RESCAN_DAYS),
+                    skip_tables=track_skip_tables(track),
+                ),
+                target["strategy_id"],
+                RESCAN_DAYS,
+            )
+            if not bundle.dates:
+                return {"ok": False, "reason": "no_market_data", "version_id": version_id}
+            res = _persist_version_picks_and_outcomes(db, bundle, target, force_rescan=force_rescan)
+            if target["status"] == "SHADOW":
+                active_ver = next(
+                    (v for v in versions if v["strategy_id"] == target["strategy_id"] and v["status"] == "ACTIVE"),
+                    None,
+                )
+                active_picks: list[dict[str, Any]] = []
+                if active_ver:
+                    act_res = _persist_version_picks_and_outcomes(db, bundle, active_ver, force_rescan=False)
+                    active_picks = act_res["picks"]
+                fwd = compute_shadow_forward_eval(
+                    bundle, target, res["picks"], active_picks, active_version_tag=(active_ver or {}).get("version_tag"),
+                )
+                compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
+                compact["shadow_forward"] = fwd
+                store_metrics(db, version_id, compact)
+            return {"ok": True, "version_id": version_id, "picks_count": len(res["picks"])}
+        finally:
+            clear_bundle_cache()
+            release_os_memory()
+
+
+def _run_track_verification(
+    db: DuckDBClient,
+    track: str,
+    track_versions: list[dict[str, Any]],
+    *,
+    days: int,
+    force_rescan: bool,
+    run_evolution: bool,
+    audit_battle_plan: bool,
+    now: datetime,
+    existing_open: dict[str, list[str]],
+    feedback_ctx: dict[str, Any],
+) -> dict[str, Any]:
+    bundle = load_market_history_bundle(
+        db,
+        max_days=track_history_days(track, days),
+        use_cache=False,
+        eval_days=track_eval_days(track, days),
+        skip_tables=track_skip_tables(track),
+    )
+    if not bundle.dates:
+        return {"empty": True}
+
+    latest_td = bundle.dates[-1]
+    short_span = min(len(bundle.dates), days)
+    start_date = bundle.dates[-short_span]
+    active_results: dict[str, dict[str, Any]] = {}
+    shadow_results: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for v in track_versions:
+        window = verification_window(bundle, v["strategy_id"], days)
+        res = _persist_version_picks_and_outcomes(db, window, v, force_rescan=force_rescan)
+        if v["status"] == "ACTIVE":
+            active_results[v["strategy_id"]] = {"version": v, **res}
+        elif v["status"] == "SHADOW":
+            shadow_results.append((v, res))
+
+    for sv, sres in shadow_results:
+        act_pack = active_results.get(sv["strategy_id"])
+        fwd = compute_shadow_forward_eval(
+            verification_window(bundle, sv["strategy_id"], days),
+            sv,
+            sres["picks"],
+            act_pack["picks"] if act_pack else [],
+            active_version_tag=act_pack["version"].get("version_tag") if act_pack else None,
         )
-        if not bundle.dates:
-            return {"ok": False, "reason": "no_market_data", "version_id": version_id}
-        res = _persist_version_picks_and_outcomes(db, bundle, target, force_rescan=force_rescan)
-        if target["status"] == "SHADOW":
-            active_ver = next(
-                (v for v in versions if v["strategy_id"] == target["strategy_id"] and v["status"] == "ACTIVE"),
-                None,
-            )
-            active_picks: list[dict[str, Any]] = []
-            if active_ver:
-                act_res = _persist_version_picks_and_outcomes(db, bundle, active_ver, force_rescan=False)
-                active_picks = act_res["picks"]
-            fwd = compute_shadow_forward_eval(
-                bundle, target, res["picks"], active_picks, active_version_tag=(active_ver or {}).get("version_tag"),
-            )
-            compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
-            compact["shadow_forward"] = fwd
-            store_metrics(db, version_id, compact)
-        return {"ok": True, "version_id": version_id, "picks_count": len(res["picks"])}
+        compact = {k: v for k, v in sres["metrics"].items() if k != "equity_curve"}
+        compact["shadow_forward"] = fwd
+        store_metrics(db, sv["version_id"], compact)
+
+    audited = audit_user_battle_plan(db, bundle) if audit_battle_plan else 0
+    created = dismissed = 0
+    if run_evolution and active_results:
+        created, dismissed = upsert_track_proposals(
+            db,
+            bundle,
+            active_results,
+            days=days,
+            latest_td=latest_td,
+            now=now,
+            existing_open=existing_open,
+            feedback_ctx=feedback_ctx,
+            builder=build_attribution_and_proposal,
+        )
+    return {
+        "empty": False,
+        "latest_td": latest_td,
+        "history_days": short_span,
+        "start_date": start_date,
+        "audited": audited,
+        "created": created,
+        "dismissed": dismissed,
+    }
 
 
 def sync_and_verify_strategy_arena(
@@ -231,7 +318,7 @@ def sync_and_verify_strategy_arena(
     hydrate_remote: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Full pipeline: ensure versions -> (optional remote 45d sync) -> verify all ACTIVE & SHADOW strategies -> audit battle plan -> run self-evolving Agent."""
+    """Full pipeline: ensure versions -> (optional remote 45d sync) -> split-track verify & evolve -> audit battle plan."""
     if getattr(db, "read_only", False):
         return {
             "ok": False,
@@ -246,134 +333,68 @@ def sync_and_verify_strategy_arena(
             sync_info = ensure_screener_window(db, days=days, force=False, settings=cfg)
             clear_bundle_cache()
 
-        # Share raw bars with the cache without narrowing the cached bundle's own window.
-        bundle = replace(
-            load_market_history_bundle(
-                db, max_days=verification_history_days(days), use_cache=not force_rescan,
-                eval_days=max(days, TREND_WINDOW_DAYS),
-            ),
-            evaluation_days=days,
-        )
-        if not bundle.dates:
-            return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
-
-        latest_td = bundle.dates[-1]
         versions = list_strategy_versions(db)
         active_and_shadow = [v for v in versions if v["status"] in ("ACTIVE", "SHADOW")]
+        short_versions = [v for v in active_and_shadow if get_strategy_track(v["strategy_id"]) == "SHORT_TERM"]
+        trend_versions = [v for v in active_and_shadow if get_strategy_track(v["strategy_id"]) == "TREND_ROTATION"]
 
-        active_results: dict[str, dict[str, Any]] = {}
-        shadow_results: list[tuple[dict[str, Any], dict[str, Any]]] = []
-        for v in active_and_shadow:
-            window = verification_window(bundle, v["strategy_id"], days)
-            res = _persist_version_picks_and_outcomes(db, window, v, force_rescan=force_rescan)
-            if v["status"] == "ACTIVE":
-                active_results[v["strategy_id"]] = {"version": v, **res}
-            elif v["status"] == "SHADOW":
-                shadow_results.append((v, res))
-
-        # Attach real forward out-of-sample graduation verdict to every SHADOW version
-        for sv, sres in shadow_results:
-            act_pack = active_results.get(sv["strategy_id"])
-            fwd = compute_shadow_forward_eval(
-                verification_window(bundle, sv["strategy_id"], days),
-                sv,
-                sres["picks"],
-                act_pack["picks"] if act_pack else [],
-                active_version_tag=act_pack["version"].get("version_tag") if act_pack else None,
-            )
-            compact = {k: v for k, v in sres["metrics"].items() if k != "equity_curve"}
-            compact["shadow_forward"] = fwd
-            store_metrics(db, sv["version_id"], compact)
-
-        audited_plan_cnt = audit_user_battle_plan(db, bundle)
-
-        proposals_created = 0
-        proposals_dismissed = 0
+        now = datetime.now(UTC).replace(tzinfo=None)
+        existing_open: dict[str, list[str]] = {}
+        feedback_ctx: dict[str, Any] = {}
         if run_evolution:
-            now = datetime.now(UTC).replace(tzinfo=None)
             existing_open_rows = db.fetchall_dicts(
                 "SELECT strategy_id, proposal_id FROM strategy_evolution_proposals WHERE status = 'PROPOSED'"
             )
-            existing_open: dict[str, list[str]] = {}
             for r in existing_open_rows:
                 existing_open.setdefault(str(r["strategy_id"]), []).append(str(r["proposal_id"]))
             feedback_ctx = load_evolution_feedback_context(db)
-            for sid, pack in active_results.items():
-                v = pack["version"]
-                prop = build_attribution_and_proposal(
-                    bundle=verification_window(bundle, sid, days),
-                    strategy_id=sid,
-                    base_version_id=v["version_id"],
-                    base_version_tag=v["version_tag"],
-                    base_params=v["params"],
-                    base_picks=pack["picks"],
-                    base_metrics=pack["metrics"],
+
+        tracks_plan: list[tuple[str, list[dict[str, Any]], bool]] = []
+        if short_versions:
+            tracks_plan.append(("SHORT_TERM", short_versions, not trend_versions))
+        if trend_versions:
+            tracks_plan.append(("TREND_ROTATION", trend_versions, True))
+        if not tracks_plan:
+            tracks_plan.append(("SHORT_TERM", [], True))
+
+        latest_td = ""
+        history_days = 0
+        start_date = ""
+        audited_plan_cnt = 0
+        proposals_created = 0
+        proposals_dismissed = 0
+
+        for track, track_versions, do_audit in tracks_plan:
+            try:
+                out = _run_track_verification(
+                    db,
+                    track,
+                    track_versions,
+                    days=days,
+                    force_rescan=force_rescan,
+                    run_evolution=run_evolution,
+                    audit_battle_plan=do_audit,
+                    now=now,
+                    existing_open=existing_open,
                     feedback_ctx=feedback_ctx,
                 )
-                if not prop:
-                    # Cleanly auto-dismiss stale PROPOSED rows that no longer pass strict IS+OOS gate
-                    for stale_pid in existing_open.get(sid, []):
-                        db.execute(
-                            "UPDATE strategy_evolution_proposals SET status = 'DISMISSED', resolved_at = ? WHERE proposal_id = ? AND status = 'PROPOSED'",
-                            [now, stale_pid],
-                        )
-                        proposals_dismissed += 1
-                    continue
-                open_ids = existing_open.get(sid, [])
-                pid = open_ids[0] if open_ids else f"prop-{sid[:6]}-{uuid.uuid4().hex[:8]}"
-                # Dismiss duplicate extra pending rows for the same strategy if any
-                for dup_pid in open_ids[1:]:
-                    db.execute(
-                        "UPDATE strategy_evolution_proposals SET status = 'DISMISSED', resolved_at = ? WHERE proposal_id = ? AND status = 'PROPOSED'",
-                        [now, dup_pid],
-                    )
-                    proposals_dismissed += 1
-                saved = db.execute_returning_one(
-                    """
-                    INSERT INTO strategy_evolution_proposals
-                    (proposal_id, trade_date, strategy_id, strategy_name, base_version_id,
-                     proposed_version_tag, title, diagnosis_text, diff_items_json,
-                     proposed_params_json, baseline_metrics_json, proposed_metrics_json,
-                     attribution_json, status, shadow_version_id, engine_mode, created_at, resolved_at,
-                     strategy_track, eval_horizon)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', '', '量化归因引擎', ?, NULL, ?, ?)
-                    ON CONFLICT (proposal_id) DO UPDATE SET
-                       trade_date=excluded.trade_date, strategy_name=excluded.strategy_name,
-                       base_version_id=excluded.base_version_id, proposed_version_tag=excluded.proposed_version_tag,
-                       title=excluded.title, diagnosis_text=excluded.diagnosis_text, diff_items_json=excluded.diff_items_json,
-                       proposed_params_json=excluded.proposed_params_json, baseline_metrics_json=excluded.baseline_metrics_json,
-                       proposed_metrics_json=excluded.proposed_metrics_json, attribution_json=excluded.attribution_json,
-                       engine_mode=excluded.engine_mode, created_at=excluded.created_at,
-                       strategy_track=excluded.strategy_track, eval_horizon=excluded.eval_horizon
-                    WHERE strategy_evolution_proposals.status='PROPOSED'
-                    RETURNING proposal_id
-                    """,
-                    [
-                        pid,
-                        date.fromisoformat(latest_td),
-                        prop["strategy_id"],
-                        prop["strategy_name"],
-                        prop["base_version_id"],
-                        prop["proposed_version_tag"],
-                        prop["title"],
-                        prop["diagnosis_text"],
-                        json.dumps(prop["diff_items"], ensure_ascii=False),
-                        json.dumps(prop["proposed_params"], ensure_ascii=False),
-                        json.dumps(prop["baseline_metrics"], ensure_ascii=False),
-                        json.dumps(prop["proposed_metrics"], ensure_ascii=False),
-                        json.dumps(prop["attribution"], ensure_ascii=False),
-                        now,
-                        str(prop.get("strategy_track") or "SHORT_TERM"),
-                        str(prop.get("eval_horizon") or "T1_T3"),
-                    ],
-                )
-                proposals_created += int(bool(saved))
+            finally:
+                clear_bundle_cache()
+                release_os_memory()
+            if out["empty"]:
+                return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
+            latest_td = out["latest_td"]
+            history_days = out["history_days"]
+            start_date = out["start_date"]
+            audited_plan_cnt += out["audited"]
+            proposals_created += out["created"]
+            proposals_dismissed += out["dismissed"]
 
         return {
             "ok": True,
             "latest_trade_date": latest_td,
-            "history_days": len(bundle.evaluation_dates),
-            "start_date": bundle.evaluation_dates[0],
+            "history_days": history_days,
+            "start_date": start_date,
             "strategies_verified": len(active_and_shadow),
             "battle_plan_audited": audited_plan_cnt,
             "proposals_generated": proposals_created,
@@ -389,7 +410,7 @@ def _ensure_arena_bootstrapped(db: DuckDBClient, max_days: int = 60) -> list[str
 
 def _ensure_arena_ready(db: DuckDBClient, as_of: str | None = None) -> MarketHistoryBundle:
     """Only prepare input for the requested day's scan. The worker owns historical verification."""
-    return load_market_history_bundle(db, initialize=False, as_of=as_of)
+    return load_market_history_bundle(db, initialize=False, as_of=as_of, eval_days=1)
 
 
 class StrategyEvolutionScheduler:
@@ -440,7 +461,7 @@ class StrategyEvolutionScheduler:
             logger.debug("Strategy startup hydration skipped: %s", exc)
         finally:
             clear_bundle_cache()
-            gc.collect()
+            release_os_memory()
 
         # Step 2: Check every 60s for daily 15:25 CST (UTC+8) post-market run
         while not self._stop_event.is_set():
@@ -466,7 +487,7 @@ class StrategyEvolutionScheduler:
                         self._last_run_date = today_iso
                     finally:
                         clear_bundle_cache()
-                        gc.collect()
+                        release_os_memory()
             except Exception as exc:
                 logger.debug("Strategy daily scheduler tick error: %s", exc)
             self._stop_event.wait(60.0)

@@ -9,9 +9,11 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.strategy import activation, impact, tracking
+from app.domains.strategy.compact_rows import release_os_memory
 from app.domains.strategy.repository import (
     _parse_json,
     _persist_version_picks_and_outcomes,
+    clear_bundle_cache,
     list_strategy_versions,
     load_market_history_bundle,
 )
@@ -22,8 +24,9 @@ from app.domains.strategy.verification_service import (
 from app.engines.strategy_arena import get_strategy_track
 from app.engines.strategy_arena.evolution import (
     RESCAN_DAYS,
-    TREND_WINDOW_DAYS,
-    verification_history_days,
+    track_eval_days,
+    track_history_days,
+    track_skip_tables,
     verification_window,
 )
 from app.infra.redis_client import get_redis_runtime
@@ -168,30 +171,42 @@ def _rescan_or_enqueue_version(
     ver_obj = next((v for v in versions if v["version_id"] == version_id), None)
     if not ver_obj:
         raise ValueError("暂无可复核的行情或版本")
-    bundle = verification_window(
-        load_market_history_bundle(db, max_days=verification_history_days(), use_cache=False, eval_days=TREND_WINDOW_DAYS),
-        ver_obj["strategy_id"], RESCAN_DAYS,
-    )
-    if not bundle.dates:
-        raise ValueError("暂无可复核的行情或版本")
-    if ver_obj and bundle.dates:
-        res = _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=force_rescan)
-        if ver_obj["status"] == "SHADOW":
-            act_obj = next(
-                (v for v in versions if v["strategy_id"] == ver_obj["strategy_id"] and v["status"] == "ACTIVE"),
-                None,
-            )
-            act_picks = (
-                _persist_version_picks_and_outcomes(db, bundle, act_obj, force_rescan=False)["picks"]
-                if act_obj
-                else []
-            )
-            fwd = compute_shadow_forward_eval(
-                bundle, ver_obj, res["picks"], act_picks, active_version_tag=(act_obj or {}).get("version_tag"),
-            )
-            compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
-            compact["shadow_forward"] = fwd
-            activation.store_metrics(db, version_id, compact)
+    track = get_strategy_track(ver_obj["strategy_id"])
+    try:
+        bundle = verification_window(
+            load_market_history_bundle(
+                db,
+                max_days=track_history_days(track, RESCAN_DAYS),
+                use_cache=False,
+                eval_days=track_eval_days(track, RESCAN_DAYS),
+                skip_tables=track_skip_tables(track),
+            ),
+            ver_obj["strategy_id"],
+            RESCAN_DAYS,
+        )
+        if not bundle.dates:
+            raise ValueError("暂无可复核的行情或版本")
+        if ver_obj and bundle.dates:
+            res = _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=force_rescan)
+            if ver_obj["status"] == "SHADOW":
+                act_obj = next(
+                    (v for v in versions if v["strategy_id"] == ver_obj["strategy_id"] and v["status"] == "ACTIVE"),
+                    None,
+                )
+                act_picks = (
+                    _persist_version_picks_and_outcomes(db, bundle, act_obj, force_rescan=False)["picks"]
+                    if act_obj
+                    else []
+                )
+                fwd = compute_shadow_forward_eval(
+                    bundle, ver_obj, res["picks"], act_picks, active_version_tag=(act_obj or {}).get("version_tag"),
+                )
+                compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
+                compact["shadow_forward"] = fwd
+                activation.store_metrics(db, version_id, compact)
+    finally:
+        clear_bundle_cache()
+        release_os_memory()
     return False
 
 

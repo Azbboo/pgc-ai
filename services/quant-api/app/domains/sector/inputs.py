@@ -10,6 +10,7 @@ from app.domains.sector.archive import read_universe
 from app.domains.sector.catalysts import available_news
 from app.domains.sector.membership import membership_timeline
 from app.domains.sector.super_sectors import SUPER_SECTORS, resolve_super_sector_for_industry
+from app.domains.strategy.compact_rows import SectorBarRow, SectorFlowRow, iter_olap_tuple_chunks
 from app.infra.snapshot_cache import cached_read
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -105,14 +106,20 @@ def _load_sector_inputs_from_db(
             """,
             [max(10, int(days))],
         )
-    dates = sorted(str(r["td"])[:10] for r in date_rows if r.get("td"))
+    str_pool: dict[str, str] = {}
+
+    def intern(val: str) -> str:
+        return str_pool.setdefault(val, val)
+
+    dates = sorted(intern(str(r["td"])[:10]) for r in date_rows if r.get("td"))
     if not dates:
         return {"dates": []}
     min_td, max_td = dates[0], dates[-1]
 
-    bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in dates}
+    bars_by_date: dict[str, list[Any]] = {d: [] for d in dates}
     bar_amt_by_td_sym: dict[tuple[str, str], float] = {}
-    for r in db.fetchall_dicts(
+    for bar_chunk in iter_olap_tuple_chunks(
+        db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name, close, pct_chg, amount_yi
         FROM screener_daily_snapshot
@@ -120,10 +127,14 @@ def _load_sector_inputs_from_db(
         """,
         [min_td, max_td],
     ):
-        td = str(r["td"])[:10]
-        if td in bars_by_date:
-            bars_by_date[td].append(r)
-            bar_amt_by_td_sym[(td, str(r["symbol"]).upper())] = safe_float(r.get("amount_yi"), 0.0)
+        for td_raw, sym_raw, name_raw, c_v, pct_v, amt_v in bar_chunk:
+            td = intern(str(td_raw)[:10])
+            if td in bars_by_date:
+                sym = intern(str(sym_raw).upper())
+                bars_by_date[td].append(
+                    SectorBarRow(td, sym, intern(str(name_raw or "")), c_v, pct_v, amt_v)
+                )
+                bar_amt_by_td_sym[(td, sym)] = safe_float(amt_v, 0.0)
 
     def _sanitize_mf_yi(raw_yi: float | None, amt_yi: float, *, fallback_cap_yi: float = 50.0) -> float | None:
         """Self-heal historical undivided RMB flows (<1e5 yuan) stored directly into *_yi columns."""
@@ -144,23 +155,28 @@ def _load_sector_inputs_from_db(
         """,
         [min_td, max_td],
     ):
-        limits_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+        limits_by_date.setdefault(intern(str(r["td"])[:10]), {})[intern(str(r["symbol"]).upper())] = r
 
-    capital_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    for r in _safe_fetchall(
-        db,
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, main_net_yi
-        FROM stock_capital_flow_daily
-        WHERE trade_date BETWEEN ? AND ?
-        """,
-        [min_td, max_td],
-    ):
-        td_s = str(r["td"])[:10]
-        sym_u = str(r["symbol"]).upper()
-        amt_u = bar_amt_by_td_sym.get((td_s, sym_u), 0.0)
-        r["main_net_yi"] = _sanitize_mf_yi(observed(r.get("main_net_yi")), amt_u, fallback_cap_yi=50.0)
-        capital_flow_by_date.setdefault(td_s, {})[sym_u] = r
+    capital_flow_by_date: dict[str, dict[str, Any]] = {}
+    try:
+        for cf_chunk in iter_olap_tuple_chunks(
+            db,
+            """
+            SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, main_net_yi
+            FROM stock_capital_flow_daily
+            WHERE trade_date BETWEEN ? AND ?
+            """,
+            [min_td, max_td],
+        ):
+            for td_raw, sym_raw, mf_raw in cf_chunk:
+                td_s = intern(str(td_raw)[:10])
+                sym_u = intern(str(sym_raw).upper())
+                amt_u = bar_amt_by_td_sym.get((td_s, sym_u), 0.0)
+                mf_val = _sanitize_mf_yi(observed(mf_raw), amt_u, fallback_cap_yi=50.0)
+                capital_flow_by_date.setdefault(td_s, {})[sym_u] = SectorFlowRow(td_s, sym_u, mf_val)
+    except Exception:
+        pass
+    del bar_amt_by_td_sym
 
     etf_flow_by_date: dict[str, list[dict[str, Any]]] = {}
     for r in _safe_fetchall(

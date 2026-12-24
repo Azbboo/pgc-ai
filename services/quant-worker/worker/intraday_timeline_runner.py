@@ -60,7 +60,7 @@ def _history(db: DuckDBClient, state: _Session) -> MarketHistoryBundle:
     bundle = state.history() if state.history else None
     if bundle is None or time.monotonic() - state.loaded_at >= 900:
         del bundle
-        bundle = load_market_history_bundle(db, initialize=False, use_cache=True)
+        bundle = load_market_history_bundle(db, initialize=False, use_cache=True, eval_days=1)
         state.history = ref(bundle)
         state.loaded_at = time.monotonic()
     return bundle

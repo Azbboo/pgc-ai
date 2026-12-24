@@ -7,6 +7,8 @@ import threading
 from typing import Any
 
 from app.config import Settings
+from app.domains.strategy.compact_rows import release_os_memory
+from app.domains.strategy.repository import clear_bundle_cache
 from app.infra.snapshot_cache import fresh_reads
 
 _lock = threading.Lock()
@@ -15,6 +17,8 @@ _logger = logging.getLogger(__name__)
 
 
 def _warm(db: Any, settings: Settings, stop: threading.Event) -> None:
+    clear_bundle_cache()
+    release_os_memory()
     from app.domains.overview.service import get_rolling_market_pulse
     from app.domains.sector.history_service import get_mainlines_compare_payload
     from app.domains.sector.radar_service import get_dual_engine_sector_board
@@ -58,6 +62,8 @@ def schedule_read_cache_warmup(db: Any, settings: Settings) -> None:
                     return
                 version = _pending[key][0]
             try:
+                clear_bundle_cache()
+                release_os_memory()
                 with fresh_reads():
                     _warm(db, settings, stop)
             except Exception:

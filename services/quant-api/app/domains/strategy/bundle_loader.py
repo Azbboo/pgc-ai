@@ -18,6 +18,12 @@ from app.domains.market.emotion_service import strategy_inputs
 from app.domains.market.industry_history import revisions
 from app.domains.market.sessions import session_day
 from app.domains.sector.super_sectors import normalize_theme_key
+from app.domains.strategy.compact_rows import (
+    BarRow,
+    CapitalFlowRow,
+    SectorMemberRow,
+    iter_olap_tuple_chunks,
+)
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.engines.strategy_arena.as_of import Revisions
 from app.engines.strategy_arena.signal_prices import step_split_ratio
@@ -43,12 +49,15 @@ def apply_dynamic_qfq_to_bars(
 
         for td in ordered_tds:
             bar = td_map[td]
-            bar["raw_open"] = safe_float(bar.get("raw_open"), safe_float(bar.get("open"), 0.0))
-            bar["raw_high"] = safe_float(bar.get("raw_high"), safe_float(bar.get("high"), 0.0))
-            bar["raw_low"] = safe_float(bar.get("raw_low"), safe_float(bar.get("low"), 0.0))
-            bar["raw_close"] = safe_float(bar.get("raw_close"), safe_float(bar.get("close"), 0.0))
-            bar["raw_prev_close"] = safe_float(bar.get("raw_prev_close"), safe_float(bar.get("prev_close"), 0.0))
-            bar["qfq_ratio"] = 1.0
+            if isinstance(bar, BarRow):
+                bar.mark_unadjusted_qfq()
+            else:
+                bar["raw_open"] = safe_float(bar.get("raw_open"), safe_float(bar.get("open"), 0.0))
+                bar["raw_high"] = safe_float(bar.get("raw_high"), safe_float(bar.get("high"), 0.0))
+                bar["raw_low"] = safe_float(bar.get("raw_low"), safe_float(bar.get("low"), 0.0))
+                bar["raw_close"] = safe_float(bar.get("raw_close"), safe_float(bar.get("close"), 0.0))
+                bar["raw_prev_close"] = safe_float(bar.get("raw_prev_close"), safe_float(bar.get("prev_close"), 0.0))
+                bar["qfq_ratio"] = 1.0
 
         if len(ordered_tds) < 2:
             continue
@@ -212,21 +221,20 @@ def load_performance_bundle(
                 continue
             sym = intern(str(sym_raw).upper())
             c_raw = safe_float(c_v)
-            item = {
-                "trade_date": td,
-                "symbol": sym,
-                "name": intern(str(name_raw)),
-                "open": safe_float(o_v),
-                "high": safe_float(h_v),
-                "low": safe_float(l_v),
-                "close": c_raw,
-                "raw_close": c_raw,
-                "prev_close": safe_float(pc_v),
-                "pct_chg": safe_float(pct_v),
-                "vol": safe_float(vol_v),
-                "amount_yi": safe_float(amt_v),
-                "adj_factor": safe_float(adj_v, 0.0),
-            }
+            item: Any = BarRow(
+                td,
+                sym,
+                intern(str(name_raw)),
+                safe_float(o_v),
+                safe_float(h_v),
+                safe_float(l_v),
+                c_raw,
+                safe_float(pc_v),
+                safe_float(pct_v),
+                safe_float(vol_v),
+                safe_float(amt_v),
+                safe_float(adj_v, 0.0),
+            )
             bars_by_date[td].append(item)
             bars_by_sym.setdefault(sym, {})[td] = item
         del bar_rows
@@ -315,48 +323,50 @@ def load_adr007_bundle_extras(
     ):
         etf_flow_by_date.setdefault(_intern(str(r["td"])[:10]), []).append(r)
 
-    capital_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    cap_rows = _safe_fetchall_tuples(
-        db,
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
-               main_net_yi, super_large_net_yi, large_net_yi, main_net_pct,
-               northbound_hold_yi, northbound_net_yi, margin_balance_yi,
-               margin_net_buy_yi, source_flags
-        FROM stock_capital_flow_daily
-        WHERE trade_date BETWEEN ? AND ?
-        """,
-        [min_td, max_td],
-    )
-    for (
-        td_raw,
-        sym_raw,
-        main_net_yi,
-        super_large_net_yi,
-        large_net_yi,
-        main_net_pct,
-        northbound_hold_yi,
-        northbound_net_yi,
-        margin_balance_yi,
-        margin_net_buy_yi,
-        source_flags,
-    ) in cap_rows:
-        td = _intern(str(td_raw)[:10])
-        sym = _intern(str(sym_raw).upper())
-        capital_flow_by_date.setdefault(td, {})[sym] = {
-            "td": td,
-            "symbol": sym,
-            "main_net_yi": main_net_yi,
-            "super_large_net_yi": super_large_net_yi,
-            "large_net_yi": large_net_yi,
-            "main_net_pct": main_net_pct,
-            "northbound_hold_yi": northbound_hold_yi,
-            "northbound_net_yi": northbound_net_yi,
-            "margin_balance_yi": margin_balance_yi,
-            "margin_net_buy_yi": margin_net_buy_yi,
-            "source_flags": _intern(str(source_flags)) if source_flags is not None else None,
-        }
-    del cap_rows
+    capital_flow_by_date: dict[str, dict[str, Any]] = {}
+    try:
+        for cap_chunk in iter_olap_tuple_chunks(
+            db,
+            """
+            SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+                   main_net_yi, super_large_net_yi, large_net_yi, main_net_pct,
+                   northbound_hold_yi, northbound_net_yi, margin_balance_yi,
+                   margin_net_buy_yi, source_flags
+            FROM stock_capital_flow_daily
+            WHERE trade_date BETWEEN ? AND ?
+            """,
+            [min_td, max_td],
+        ):
+            for (
+                td_raw,
+                sym_raw,
+                main_net_yi,
+                super_large_net_yi,
+                large_net_yi,
+                main_net_pct,
+                northbound_hold_yi,
+                northbound_net_yi,
+                margin_balance_yi,
+                margin_net_buy_yi,
+                source_flags,
+            ) in cap_chunk:
+                td = _intern(str(td_raw)[:10])
+                sym = _intern(str(sym_raw).upper())
+                capital_flow_by_date.setdefault(td, {})[sym] = CapitalFlowRow(
+                    td,
+                    sym,
+                    main_net_yi,
+                    super_large_net_yi,
+                    large_net_yi,
+                    main_net_pct,
+                    northbound_hold_yi,
+                    northbound_net_yi,
+                    margin_balance_yi,
+                    margin_net_buy_yi,
+                    _intern(str(source_flags)) if source_flags is not None else None,
+                )
+    except Exception:
+        pass
 
     fundamental_risk_by_sym = Revisions[dict[str, Any]]()
     for r in _safe_fetchall(
@@ -406,32 +416,34 @@ def load_adr007_bundle_extras(
         bucket[f"{r['level']}:{r['sector_code']}"] = r
         bucket.setdefault(_intern(str(r["sector_code"])), r)
 
-    symbol_sectors_by_date: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    sec_rows = _safe_fetchall_tuples(
-        db,
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
-               parent_sector_id, UPPER(symbol) AS symbol, source
-        FROM sector_member_map
-        WHERE trade_date BETWEEN ? AND ?
-        """,
-        [members_from or min_td, max_td],
-    )
-    for td_raw, level_raw, sc_raw, sn_raw, ps_raw, sym_raw, src_raw in sec_rows:
-        td = _intern(str(td_raw)[:10])
-        sym = _intern(str(sym_raw).upper())
-        symbol_sectors_by_date.setdefault(td, {}).setdefault(sym, []).append(
-            {
-                "td": td,
-                "level": _intern(str(level_raw)),
-                "sector_code": _intern(str(sc_raw)),
-                "sector_name": _intern(str(sn_raw or "")),
-                "parent_sector_id": _intern(str(ps_raw)) if ps_raw is not None else None,
-                "symbol": sym,
-                "source": _intern(str(src_raw)) if src_raw is not None else None,
-            }
-        )
-    del sec_rows
+    symbol_sectors_by_date: dict[str, dict[str, list[Any]]] = {}
+    try:
+        for sec_chunk in iter_olap_tuple_chunks(
+            db,
+            """
+            SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
+                   parent_sector_id, UPPER(symbol) AS symbol, source
+            FROM sector_member_map
+            WHERE trade_date BETWEEN ? AND ?
+            """,
+            [members_from or min_td, max_td],
+        ):
+            for td_raw, level_raw, sc_raw, sn_raw, ps_raw, sym_raw, src_raw in sec_chunk:
+                td = _intern(str(td_raw)[:10])
+                sym = _intern(str(sym_raw).upper())
+                symbol_sectors_by_date.setdefault(td, {}).setdefault(sym, []).append(
+                    SectorMemberRow(
+                        td,
+                        _intern(str(level_raw)),
+                        _intern(str(sc_raw)),
+                        _intern(str(sn_raw or "")),
+                        _intern(str(ps_raw)) if ps_raw is not None else None,
+                        sym,
+                        _intern(str(src_raw)) if src_raw is not None else None,
+                    )
+                )
+    except Exception:
+        pass
 
     return {
         "benchmark_by_date": benchmark_by_date,

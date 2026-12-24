@@ -85,7 +85,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_worker_20d.duckdb
       DUCKDB_PUBLISH_PATH: /app/data/pgc_ai_20d.duckdb
-      DUCKDB_MEMORY_LIMIT: ${DUCKDB_WORKER_MEMORY_LIMIT:-1GB}
+      DUCKDB_MEMORY_LIMIT: ${DUCKDB_WORKER_MEMORY_LIMIT:-512MB}
       DUCKDB_THREADS: ${DUCKDB_WORKER_THREADS:-2}
     volumes:
       - pgc_ai_data:/app/data

@@ -40,9 +40,39 @@ SCAN_HISTORY_DAYS = 70
 STRUCTURE_WARMUP = 65  # 60 platform sessions + breakout + up to 5 retests, excluding the signal.
 RESCAN_DAYS = 60
 
+# Track-specific tables verified unused across evaluators, Layer-2 registry, outcomes & exit simulator.
+SHORT_TERM_SKIP_TABLES: frozenset[str] = frozenset({"seat_winrate"})
+TREND_SKIP_TABLES: frozenset[str] = frozenset(
+    {
+        "auction",
+        "fd_frames",
+        "auction_tick_features",
+        "auction_themes",
+        "hot",
+        "lhb",
+        "seat_profiles",
+        "seat_winrate",
+    }
+)
+
 
 def verification_history_days(days: int = RESCAN_DAYS) -> int:
     return max(TREND_WINDOW_DAYS, days) + STRUCTURE_WARMUP
+
+
+def track_eval_days(strategy_track: str, days: int = RESCAN_DAYS) -> int:
+    """Return the evaluation window length for a strategy track."""
+    return TREND_WINDOW_DAYS if str(strategy_track or "").upper() == "TREND_ROTATION" else days
+
+
+def track_history_days(strategy_track: str, days: int = RESCAN_DAYS) -> int:
+    """Return minimal history warmup + evaluation days required for a single strategy track."""
+    return track_eval_days(strategy_track, days) + STRUCTURE_WARMUP
+
+
+def track_skip_tables(strategy_track: str) -> frozenset[str]:
+    """Return tables provably unused by all strategies and settlement paths on a track."""
+    return TREND_SKIP_TABLES if str(strategy_track or "").upper() == "TREND_ROTATION" else SHORT_TERM_SKIP_TABLES
 
 
 def verification_window(bundle: MarketHistoryBundle, sid: str, days: int) -> MarketHistoryBundle:

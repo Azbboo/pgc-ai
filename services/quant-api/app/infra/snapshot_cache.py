@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import inspect
 import logging
 import threading
@@ -113,6 +114,16 @@ def snapshot_cache(
 
     def load() -> T:
         try:
+            # For single-slot shared input graphs (e.g. 50d sector_inputs), drop the prior
+            # snapshot generation BEFORE computing the new one so peak RSS never doubles.
+            if not allow_stale and max_entries == 1:
+                evicted = False
+                with _lock:
+                    for old_k in [k for k in _cache if k[0] == namespace and k[1] != version]:
+                        del _cache[old_k]
+                        evicted = True
+                if evicted:
+                    gc.collect()
             value = compute()
             current = db.snapshot_version
             with _lock:

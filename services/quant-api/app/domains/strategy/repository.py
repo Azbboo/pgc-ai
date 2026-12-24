@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import json
 import logging
 import threading
@@ -11,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.domains.strategy import activation, outcome_store
+from app.domains.strategy.compact_rows import release_os_memory
 from app.domains.strategy.history_loader import _load_market_history_bundle_unlocked
 from app.domains.strategy.version_params import version_params
 from app.engines.strategy_arena import (
@@ -241,6 +241,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
 def load_market_history_bundle(
     db: DuckDBClient, max_days: int = SCAN_HISTORY_DAYS, use_cache: bool = True, *, initialize: bool = True,
     as_of: str | None = None, eval_days: int | None = None,
+    skip_tables: frozenset[str] | set[str] | tuple[str, ...] | None = None,
 ) -> MarketHistoryBundle:
     """Load up to `max_days` trading days of quotes, limit-pools, market pulse, LHB & hot ranks into RAM.
 
@@ -248,6 +249,7 @@ def load_market_history_bundle(
     never build duplicate ~1GB bundles simultaneously, and frees stale cached bundles before rebuilding.
     """
     global _last_bundle_cache
+    skip_set = frozenset(skip_tables) if skip_tables else frozenset()
     with _bundle_load_lock:
         if initialize and not getattr(db, "read_only", False):
             ensure_starter_directory(db)
@@ -264,7 +266,7 @@ def load_market_history_bundle(
         adj_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_adj_factors") or 0)
         cache_sig = (
             id(db), getattr(getattr(db, "olap", db), "snapshot_version", None),
-            int(max_days), as_of, eval_days,
+            int(max_days), as_of, eval_days, tuple(sorted(skip_set)),
             snap_cnt,
             int(lim_sig.get("cnt") or 0),
             int(lim_sig.get("brk_cnt") or 0),
@@ -281,10 +283,13 @@ def load_market_history_bundle(
         # Release stale cached bundle BEFORE building a new one so peak RSS never doubles
         if _last_bundle_cache is not None:
             _last_bundle_cache = None
-            gc.collect()
+            release_os_memory()
 
-        bundle = _load_market_history_bundle_unlocked(db, max_days=max_days, as_of=as_of, eval_days=eval_days)
-        _last_bundle_cache = (now, cache_sig, bundle)
+        bundle = _load_market_history_bundle_unlocked(
+            db, max_days=max_days, as_of=as_of, eval_days=eval_days, skip_tables=skip_set,
+        )
+        if use_cache:
+            _last_bundle_cache = (now, cache_sig, bundle)
         return bundle
 
 
