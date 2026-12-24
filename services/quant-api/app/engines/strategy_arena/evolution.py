@@ -15,9 +15,10 @@ from typing import Any
 from app.engines.strategy_arena.backtest import (
     backtest_strategy_params,
     entry_mode_for,
-    exit_version_tag,
     simulate_dual_track_metrics,
 )
+from app.engines.strategy_arena.exit_risk import exit_version_tag
+from app.engines.strategy_arena.exit_simulator import inherit_exit_rules
 from app.engines.strategy_arena.feedback_bridge import (
     build_feedback_driven_mutations,
     summarize_feedback_attribution,
@@ -253,9 +254,10 @@ def build_attribution_and_proposal(
     split_idx = max(5, min(len(window) - 3, int(len(window) * IS_SPLIT_RATIO)))
     split_date = window[split_idx]
     max_dp = int(base_params.get("max_daily_picks", 3))
+    parent_exit = exit_version_tag(base_version_tag, base_version_id, base_params)
     base_is, base_oos = _split_is_oos_metrics(
         bundle, base_picks, split_date=split_date, max_daily_picks=max_dp, strategy_id=strategy_id,
-        version_id=base_version_id, version_tag=base_version_tag,
+        version_id=base_version_id, version_tag=parent_exit,
     )
 
     winners = [p for p in verified if safe_float(p.get("next_close_pct")) >= 3.0]
@@ -315,8 +317,9 @@ def build_attribution_and_proposal(
 
     best_cand: dict[str, Any] | None = None
     for title, cand_params, diff_items in candidates:
+        cand_params = inherit_exit_rules(strategy_id, parent_exit, cand_params)
         c_picks, c_full = backtest_strategy_params(
-            bundle, strategy_id, cand_params, version_id=base_version_id, version_tag=base_version_tag,
+            bundle, strategy_id, cand_params, version_id=base_version_id, version_tag=parent_exit,
         )
         c_is, c_oos = _split_is_oos_metrics(
             bundle,
@@ -324,7 +327,7 @@ def build_attribution_and_proposal(
             split_date=split_date,
             max_daily_picks=int(cand_params.get("max_daily_picks", max_dp)),
             strategy_id=strategy_id,
-            version_id=base_version_id, version_tag=base_version_tag,
+            version_id=base_version_id, version_tag=parent_exit,
         )
         passed, rank_score, deltas = evaluate_is_oos_gate(
             base_full=base_metrics,

@@ -4,6 +4,7 @@ import json
 from math import isfinite
 from typing import Any
 
+from app.engines.strategy_arena.exit_risk import exit_version_tag
 from app.engines.strategy_arena.models import STRATEGY_BY_ID
 from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS, LEGACY_V2_PARAMS
 
@@ -17,6 +18,10 @@ def version_params(row: Row) -> Row:
     except ValueError:
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def version_exit(row: Row) -> str | None:
+    return exit_version_tag(row.get("version_tag"), row.get("version_id"), version_params(row))
 
 
 def _valid(value: Any, example: Any) -> bool:
@@ -34,9 +39,10 @@ def comparable(version: Row, parent: Row) -> bool:
         return False
     base, target = version_params(parent), version_params(version)
     schema = STRATEGY_BY_ID.get(sid, {}).get("default_params")
-    for tag, versions in (("@v1.0", LEGACY_V1_PARAMS), ("@v2.0", LEGACY_V2_PARAMS)):
-        if vid == sid + tag and sid in versions:
-            schema = versions[sid]
+    if (vid == sid + "@v1.0" or version_exit(parent) == "v1.0") and sid in LEGACY_V1_PARAMS:
+        schema = LEGACY_V1_PARAMS[sid]
+    elif vid == sid + "@v2.0" and sid in LEGACY_V2_PARAMS:
+        schema = LEGACY_V2_PARAMS[sid]
     if not schema or not schema.keys() <= base.keys() <= target.keys():
         return False
     if base.get("entry_mode") != target.get("entry_mode") or base.get("entry_mode") != schema.get("entry_mode"):

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from app.engines.strategy_arena.board_scale import board_scale_for_symbol
+from app.utils.math_safe import safe_float
 
 from .clocks import cn_time, observation_time
 from .members import constituents
@@ -30,10 +31,12 @@ def visible_pulses(day, pulses, cutoff_cn=None):
 
 
 def is_quasi_zt_move(row):
-    return 14.5 < row["pct_chg"] < 19.5 and board_scale_for_symbol(row["sym"]) == 2
+    return 14.5 < safe_float(row.get("pct_chg")) < 19.5 and board_scale_for_symbol(row.get("sym") or row["symbol"]) == 2
 
 
-def add_subtheme_candidates(db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None, pools=None, pulses=None):
+def add_subtheme_candidates(
+    db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None, pools=None, pulses=None, unsealed=(),
+):
     pools = constituents(db, day) if pools is None else pools
     pulses = pulse_rows(db, day, cutoff_cn) if pulses is None else pulses
     pulses = visible_pulses(day, pulses, cutoff_cn)
@@ -85,6 +88,8 @@ def add_subtheme_candidates(db, day, catalysts, candidates, add, eligible, *, cu
         p = index.get(code, {})
         for sym in set(pools.get(code, ())) & candidates.keys():
             ctx = candidates[sym]
+            if not ctx.get("quasi_zt_watch") and (sym in unsealed or is_quasi_zt_move(ctx)):
+                continue
             ctx.setdefault("subtheme_codes", []).append(code)
             name = BY_CODE[code].name
             if code in evidence:

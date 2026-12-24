@@ -21,6 +21,7 @@ from app.domains.strategy.verification_service import (
     _ensure_arena_bootstrapped,
     compute_shadow_forward_eval,
 )
+from app.domains.strategy.version_params import version_exit
 from app.engines.strategy_arena import get_strategy_track
 from app.engines.strategy_arena.evolution import (
     RESCAN_DAYS,
@@ -29,6 +30,7 @@ from app.engines.strategy_arena.evolution import (
     track_skip_tables,
     verification_window,
 )
+from app.engines.strategy_arena.exit_simulator import inherit_exit_rules
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
 from app.storage.duckdb_client import DuckDBClient
@@ -199,7 +201,7 @@ def _rescan_or_enqueue_version(
                     else []
                 )
                 fwd = compute_shadow_forward_eval(
-                    bundle, ver_obj, res["picks"], act_picks, active_version_tag=(act_obj or {}).get("version_tag"),
+                    bundle, ver_obj, res["picks"], act_picks, active_version_tag=version_exit(act_obj or {}),
                 )
                 compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
                 compact["shadow_forward"] = fwd
@@ -255,7 +257,7 @@ def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | 
     if action != "dismiss":
         current = db.execute_returning_one(
             """UPDATE strategy_versions SET status='ACTIVE'
-               WHERE strategy_id=? AND version_id=? AND status='ACTIVE' RETURNING version_id""",
+               WHERE strategy_id=? AND version_id=? AND status='ACTIVE' RETURNING version_id,version_tag,params_json""",
             [sid, base_vid],
         )
         if not current:
@@ -265,6 +267,9 @@ def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | 
         raise ValueError("尚无通过样本内外检验的记录，可先加入影子跟测")
     new_tag = str(row["proposed_version_tag"])
     new_params = _parse_json(row.get("proposed_params_json"), {})
+    if action in ("adopt", "shadow"):
+        # Reuse the locked parent even for a proposal saved before inheritance was explicit.
+        new_params = inherit_exit_rules(sid, version_exit(current), new_params)
     title = str(row["title"])
     now = datetime.now(UTC).replace(tzinfo=None)
 

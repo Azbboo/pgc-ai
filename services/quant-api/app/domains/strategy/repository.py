@@ -12,13 +12,14 @@ from typing import Any
 from app.domains.strategy import activation, outcome_store
 from app.domains.strategy.compact_rows import release_os_memory
 from app.domains.strategy.history_loader import _load_market_history_bundle_unlocked
-from app.domains.strategy.version_params import version_params
+from app.domains.strategy.version_params import version_exit, version_params
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
     get_strategy_track,
     resolve_canonical_entry_price,
 )
 from app.engines.strategy_arena.evolution import SCAN_HISTORY_DAYS
+from app.engines.strategy_arena.exit_risk import risk_inputs
 from app.engines.strategy_arena.outcomes import entry_day
 from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.engines.strategy_arena_engine import (
@@ -307,6 +308,7 @@ def _persist_version_picks_and_outcomes(
     vid = version["version_id"]
     sid = version["strategy_id"]
     params = version["params"]
+    exit_tag = version_exit(version)
 
     window = bundle.evaluation_dates
     if not window:
@@ -395,9 +397,9 @@ def _persist_version_picks_and_outcomes(
             bundle, sym, td, stored_entry, strategy_id=sid, entry_mode=entry_mode
         )
         sp["entry_mode"] = entry_mode
-        sp["factors"] = {k: f_obj[k] for k in ("struct_low", "atr_14_pct") if k in f_obj}
+        sp["factors"] = risk_inputs(f_obj)
         out = compute_pick_outcome(
-            bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode, version_tag=version.get("version_tag"),
+            bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode, version_tag=exit_tag,
             factors=f_obj,
         )
         old = previous.get((td, sym))
@@ -445,7 +447,7 @@ def _persist_version_picks_and_outcomes(
         bundle,
         combined_for_sim,
         max_daily_picks=int(params.get("max_daily_picks", 3)),
-        strategy_id=sid, version_tag=version.get("version_tag"),
+        strategy_id=sid, version_tag=exit_tag,
     )
     metrics.update(start_date=window[0], end_date=window[-1], history_days=len(window))
     compact_summary = {k: v for k, v in metrics.items() if k != "equity_curve"}

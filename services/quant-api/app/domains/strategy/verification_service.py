@@ -21,6 +21,7 @@ from app.domains.strategy.repository import (
     load_market_history_bundle,
     logger,
 )
+from app.domains.strategy.version_params import version_exit
 from app.engines.strategy_arena import (
     MarketHistoryBundle,
     build_attribution_and_proposal,
@@ -142,7 +143,7 @@ def compute_shadow_forward_eval(
     act_fwd = [p for p in active_picks if str(p.get("trade_date") or "")[:10] >= start_date]
     sid = str(shadow_version.get("strategy_id") or "")
     max_dp = int((shadow_version.get("params") or {}).get("max_daily_picks", 3))
-    sh_m = simulate_dual_track_metrics(bundle, sh_fwd, max_daily_picks=max_dp, strategy_id=sid, version_tag=shadow_version.get("version_tag"))
+    sh_m = simulate_dual_track_metrics(bundle, sh_fwd, max_daily_picks=max_dp, strategy_id=sid, version_tag=version_exit(shadow_version))
     act_m = simulate_dual_track_metrics(bundle, act_fwd, max_daily_picks=max_dp, strategy_id=sid, version_tag=active_version_tag)
 
     sh_picks_cnt = int(sh_m.get("verified_picks") or 0)
@@ -224,7 +225,7 @@ def rescan_single_strategy_version(
                     act_res = _persist_version_picks_and_outcomes(db, bundle, active_ver, force_rescan=False)
                     active_picks = act_res["picks"]
                 fwd = compute_shadow_forward_eval(
-                    bundle, target, res["picks"], active_picks, active_version_tag=(active_ver or {}).get("version_tag"),
+                    bundle, target, res["picks"], active_picks, active_version_tag=version_exit(active_ver or {}),
                 )
                 compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
                 compact["shadow_forward"] = fwd
@@ -278,7 +279,7 @@ def _run_track_verification(
             sv,
             sres["picks"],
             act_pack["picks"] if act_pack else [],
-            active_version_tag=act_pack["version"].get("version_tag") if act_pack else None,
+            active_version_tag=version_exit(act_pack["version"]) if act_pack else None,
         )
         compact = {k: v for k, v in sres["metrics"].items() if k != "equity_curve"}
         compact["shadow_forward"] = fwd

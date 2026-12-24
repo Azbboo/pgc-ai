@@ -11,6 +11,7 @@ from app.domains.strategy.repository import (
 )
 from app.domains.strategy.settlement import matches, needs_execution, prepare_pick, summarize
 from app.domains.strategy.verification_service import _ensure_arena_bootstrapped
+from app.domains.strategy.version_params import version_exit
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
     EMOTION_LABEL_MAP,
@@ -126,7 +127,7 @@ def _scorecard(
             bundle,
             rows,
             max_daily_picks=int((v.get("params") or {}).get("max_daily_picks", 3)),
-            strategy_id=sid, version_tag=v.get("version_tag"),
+            strategy_id=sid, version_tag=version_exit(v),
         )
         spec = STRATEGY_BY_ID.get(sid, {"name": v["strategy_name"], "short_name": v["strategy_name"]})
         is_shadow = v["status"] == "SHADOW"
@@ -227,7 +228,7 @@ def get_strategy_history_payload(
     min_td = dates[-min(len(dates), max(5, days))]
     active = list_strategy_versions(db, status_filter="ACTIVE")
     active_ids = [v["version_id"] for v in active]
-    version_tag = next((v.get("version_tag") for v in active if v["strategy_id"] == strategy_id), None)
+    version_tag = next((version_exit(v) for v in active if v["strategy_id"] == strategy_id), None)
     if not active_ids:
         return {"total": 0, "items": [], "history_notice": "暂无历史验真记录"}
 

@@ -174,15 +174,18 @@ def build_market_candidates(
             [start, trade_date],
         )
     }
-    quotes = _rows(
+    daily = _rows(
         db,
-        """SELECT upper(symbol) AS sym, pct_chg, amount_yi, high, low, close FROM screener_daily_snapshot
+        """SELECT upper(symbol) AS sym, pct_chg, CASE WHEN isfinite(amount_yi) THEN amount_yi ELSE 0 END AS amount_yi,
+                  high, low, close FROM screener_daily_snapshot
            WHERE trade_date=? AND isfinite(close) AND close>0 AND isfinite(pct_chg)
-             AND isfinite(amount_yi) AND amount_yi>=1
              AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
            ORDER BY amount_yi DESC, pct_chg DESC, sym""",
         [trade_date],
     )
+    # Direct catalysts can nominate even an illiquid stock. Classify before the ordinary pool's floor.
+    unsealed = {r["sym"]: r for r in daily if r["sym"] not in boards and r["sym"] not in down and is_quasi_zt_move(r)}
+    quotes = [r for r in daily if r["amount_yi"] >= 1]
     # Top three by daily turnover within each active sector, measured before
     # applying the divergence range, can qualify without an earlier surge.
     cores: set[str] = set()
@@ -213,7 +216,6 @@ def build_market_candidates(
 
     pools = constituents(db, trade_date)
     pulses = pulse_rows(db, trade_date, cutoff_cn)
-    unsealed = {r["sym"]: r for r in quotes if r["sym"] not in boards and r["sym"] not in down and is_quasi_zt_move(r)}
     for _, _, sym, name, pos in _quasi_zt(unsealed.values(), themes, pools, pulses, trade_date, at):
         add(sym, f"强攻未封观察·{name}", resonance_sector=name, quasi_zt_watch=True, close_pos=pos)
 
@@ -279,6 +281,7 @@ def build_market_candidates(
             add(symbol)
     add_subtheme_candidates(
         db, trade_date, catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=cutoff_cn,
+        unsealed=unsealed,
     )
     allowed = _rows(
         db,

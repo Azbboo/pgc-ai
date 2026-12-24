@@ -3,11 +3,13 @@ from typing import Any
 
 from app.domains.strategy.outcome_store import visible_execution
 from app.domains.strategy.repository import _parse_json
+from app.domains.strategy.version_params import version_exit
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
     MarketHistoryBundle,
     compute_pick_outcome,
 )
+from app.engines.strategy_arena.exit_risk import risk_inputs
 from app.engines.strategy_arena.outcomes import entry_day, is_big_loss
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
@@ -38,7 +40,7 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
         "AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else "CLOSE"
     )
     row["entry_mode"] = mode
-    row["factors"] = {k: factors[k] for k in ("struct_low", "atr_14_pct") if k in factors}
+    row["factors"] = risk_inputs(factors)
     day = row["trade_date"] = str(row["trade_date"])[:10]
     row["next_trade_date"] = str(row["next_trade_date"])[:10] if row.get("next_trade_date") else None
     opening = mode in ("NEXT_OPEN", "AUCTION_OPEN")
@@ -78,7 +80,7 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
             confirmed = saved_status == "COMPLETE" and saved_ret is not None and saved_exit_day > day
             if buy and buy in quotes and not (confirmed and buy >= saved_exit_day):
                 out = compute_pick_outcome(
-                    bundle, sym, day, 0, strategy_id=sid, entry_mode=mode, version_tag=version.get("version_tag"),
+                    bundle, sym, day, 0, strategy_id=sid, entry_mode=mode, version_tag=version_exit(version),
                     factors=factors,
                 )
                 row.update(out)

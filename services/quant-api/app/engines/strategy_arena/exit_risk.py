@@ -1,5 +1,6 @@
 """Risk levels fixed at the signal, before any subsequent execution prices are observed."""
 
+from math import fsum, isclose
 from typing import Any
 
 from app.utils.math_safe import safe_float
@@ -7,6 +8,42 @@ from app.utils.math_safe import safe_float
 from .board_scale import daily_scale
 from .models import MarketHistoryBundle
 from .signal_prices import original, through_signal
+
+
+def exit_version_tag(
+    version_tag: str | None, version_id: str | None = None, params: dict[str, Any] | None = None,
+) -> str | None:
+    """Only explicitly marked descendants on the v1 line inherit the original exit rules."""
+    tag = version_tag or (version_id or "").partition("@")[2] or None
+    if (not tag or tag.startswith(("v1.", "shadow-"))) and (params or {}).get("_exit_version_tag") == "v1.0":
+        return "v1.0"
+    return tag
+
+
+def price_cmp(value: float, level: float) -> int:
+    """A common adjustment factor must not turn equality into a crossing."""
+    if isclose(value, level, rel_tol=1e-12):
+        return 0
+    return -1 if value < level else 1
+
+
+def trailing_ma(bundle: MarketHistoryBundle, symbol: str, date_idx: int, ma_kind: str, fallback: float) -> float:
+    """Use unrounded closes through the decision, with the rolling model's 121-session lookback."""
+    history = bundle.bars_by_sym.get(symbol, {})
+    period = int(ma_kind.removeprefix("ma"))
+    closes = []
+    for i in range(date_idx, max(-1, date_idx - 121), -1):
+        close = safe_float(history.get(bundle.dates[i], {}).get("close"))
+        if close > 0:
+            closes.append(close)
+            if len(closes) == period:
+                break
+    return fsum(closes) / len(closes) if closes else fallback
+
+
+def risk_inputs(factors: dict[str, Any] | None) -> dict[str, Any]:
+    """Preserve a frozen null ATR. Only a missing key allows a legacy recalculation."""
+    return {k: factors[k] for k in ("struct_low", "atr_14_pct") if factors and k in factors}
 
 
 def signal_atr_fraction(bundle: MarketHistoryBundle, symbol: str, signal_idx: int) -> float:
