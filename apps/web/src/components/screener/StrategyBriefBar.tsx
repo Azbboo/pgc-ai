@@ -10,6 +10,7 @@ import type {
   StrategyArenaSelectionId,
   StrategyArenaSummaryItem,
 } from "@/types/terminal";
+import { BudgetReading } from "./RiskReadings";
 import { StrategyReport } from "./StrategyReport";
 import { suitabilityPillClass } from "./strategyNavUtils";
 
@@ -100,6 +101,7 @@ export function StrategyBriefBar({
         {(paused || observe) && <b className="text-gold">{paused ? "策略暂停" : "仅观察"}</b>}
         {details && <InfoTip label="策略口径与观察提示" content={details} />}
       </div>
+      <BudgetReading selection={selectionId} regime={arena.market_regime} />
       <button type="button" onClick={onOpenPlaybook} className="desk-button">
         <BookOpen size={14} />
         战法详解

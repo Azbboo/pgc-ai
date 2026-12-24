@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { researchHref, replayStock } from "@/components/theme/discoveryRoute";
+import { ScoreBadge } from "./RiskReadings";
 import { CandidateEvidence } from "./CandidateScopeBar";
 import { IntradayTraceBadge } from "./IntradayTimelineRow";
 import type { CandidateEvaluation } from "./candidateSelection";
@@ -179,15 +180,15 @@ export function ScreenerResultsTable({
                   )}
                   <td className="px-2.5 py-2">
                     <div className="flex items-center gap-1.5">
-                      <span
-                        title="策略分，按当前场景计分"
+                      <ScoreBadge
+                        grade={it.grade}
+                        score={it.score}
+                        factors={it.factors}
                         className={
-                          "font-mono-num tabular-nums shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11px] font-semibold " +
+                          "font-mono-num tabular-nums shrink-0 rounded-subtle px-1.5 py-0.5 text-[11px] font-semibold " +
                           gradeBadgeClass(it.grade)
                         }
-                      >
-                        {Number.isFinite(it.score) ? it.score.toFixed(0) + "分" : "—"}
-                      </span>
+                      />
                       <button
                         type="button"
                         data-preview-target

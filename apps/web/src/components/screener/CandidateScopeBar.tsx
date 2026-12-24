@@ -74,6 +74,7 @@ export function CandidateScopeBar({
       <div className="shrink-0">
         <MarketCycleReading
           day={arena.trade_date}
+          regime={arena.market_regime}
           stage={arena.stage_verified === false ? "阶段待核" : arena.emotion.stage_label}
           score={arena.stage_verified === false ? null : arena.emotion.temp}
           cap={arena.stage_verified === false ? null : arena.emotion.position_cap_pct}

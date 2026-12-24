@@ -22,6 +22,7 @@ import type {
   StrategyId,
 } from "@/types/terminal";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
+import { PortfolioStrip } from "./RiskReadings";
 import { StrategyReport } from "./StrategyReport";
 import { EmotionStrategyMatrix } from "./EmotionStrategyMatrix";
 import { StrategyEquityChart } from "./StrategyEquityChart";
@@ -332,6 +333,7 @@ export function StrategyEvolutionPanel({
             </div>
           ) : subTab === "overview" ? (
             <>
+              <PortfolioStrip active={perf?.global_portfolio} shadow={perf?.shadow_portfolio} />
               <EvolutionKpiStrip kpis={kpis} />
 
               {perf && (

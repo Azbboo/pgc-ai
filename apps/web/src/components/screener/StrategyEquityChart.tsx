@@ -295,6 +295,22 @@ export function StrategyEquityChart({
         };
       });
 
+      const portfolio = new Map(data.global_portfolio?.equity_curve?.flatMap((point) =>
+        point.trade_date && point.nav != null && Number.isFinite(point.nav)
+          ? [[point.trade_date, (point.nav - 1) * 100] as const] : []
+      ));
+      if (portfolio.size && timeline.every((td) => portfolio.has(td))) {
+        datasets.unshift({
+          label: "主战全局风控组合",
+          data: timeline.map((td) => portfolio.get(td)!),
+          borderColor: pal.purple,
+          borderWidth: 2.5,
+          borderDash: [7, 2],
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0,
+        });
+      }
       let lastSh = 0;
       const shVals = timeline.map((td) => {
         const bp = benchMap.get(td);
@@ -363,10 +379,11 @@ export function StrategyEquityChart({
               ? `${focusedSeries.label} · 100万模拟仓净值曲线`
               : showAllRace
                 ? `全策略（${activeStrategyTotal}套）净值赛马`
-                : "Top 3 领跑策略净值赛马（100万情绪控仓模拟仓）"}
+                : "前三名策略净值对照（100万情绪控仓模拟仓）"}
           </div>
           <div className="font-mono-num tabular-nums text-[10px] text-ink2">
-            区间 {data.start_date || "—"} 至 {data.end_date || "—"} · 近 {data.window_days} 个交易日（含千二成本）
+            区间 {data.start_date || "—"} 至 {data.end_date || "—"} · 近 {data.window_days} 个交易日
+            {data.global_portfolio && !isSingleFocus && "（全局组合买卖各收千分之一点五）"}
           </div>
         </div>
 

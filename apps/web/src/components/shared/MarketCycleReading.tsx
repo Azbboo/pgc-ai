@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApiMarketRegime } from "@pgc-ai/api-contract";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronDown, X } from "lucide-react";
@@ -10,6 +11,7 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 
 interface Props {
   day: string;
+  regime?: ApiMarketRegime | null;
   stage: string;
   score?: number | null;
   cap?: number | null;
@@ -22,7 +24,7 @@ function measure(value?: number | null, units = "") {
   return value != null && Number.isFinite(value) ? String(value) + units : "—";
 }
 
-function CycleDetail({ day, stage, score, cap, source = "close", observation, applied }: Props) {
+function CycleDetail({ day, stage, score, cap, regime, source = "close", observation, applied }: Props) {
   const { data, isPending, refetch } = useQuery({
     queryKey: ["review", "cycle", day],
     queryFn: () => api.hotmoneyReview(day),
@@ -105,6 +107,16 @@ function CycleDetail({ day, stage, score, cap, source = "close", observation, ap
           </dl>
           <p>{metrics.coverage_note}</p>
           <p>按涨跌家数、涨跌停家数和可用的连板、炸板、回撤数据判断短线情绪。缺少关键样本时暂停判断。</p>
+        </div>
+      )}
+      {regime?.regime_label && (
+        <div className="space-y-1 rounded-subtle bg-rail p-3">
+          <strong className="text-ink1">{[regime.regime_label, regime.size_style_label, regime.emotion_zone_label].filter(Boolean).join(" · ")}</strong>
+          <p className="font-mono-num tabular-nums">
+            {regime.gross_cap != null && Number.isFinite(regime.gross_cap) && `组合建议总仓 ${Math.round(100 * regime.gross_cap)}%`}
+            {regime.emotion_percentile != null && Number.isFinite(regime.emotion_percentile) &&
+              ` · 情绪强于近60日约 ${Math.round(100 * regime.emotion_percentile)}% 的交易日`}
+          </p>
         </div>
       )}
       {cap != null && (
