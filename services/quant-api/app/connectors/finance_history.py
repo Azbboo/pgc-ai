@@ -7,7 +7,10 @@ from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
 Row = dict[str, Any]
-_PUBLICATION = ("ann_date", "f_ann_date", "pub_date", "publish_date", "notice_date")
+_PUBLICATION = (
+    "announce_date", "ann_date", "f_ann_date", "first_ann_date", "m_anntime",
+    "declareDate", "pub_date", "publish_date", "notice_date",
+)
 
 
 def compact_date(raw: Any) -> str:
@@ -33,17 +36,20 @@ def symbol_of(row: Row) -> str:
 
 def disclosures(rows: list[Row], cutoff: str) -> dict[tuple[str, str], Row]:
     result = {}
-    for row in rows:
+    # Apply eligible revisions oldest first. A new schedule may omit a confirmed actual date.
+    for row in sorted(rows, key=lambda r: safe_float(r.get("revision_no"), -1)):
         symbol, period = symbol_of(row), report_period(row)
         actual = compact_date(row.get("actual_date"))
         if not symbol or actual > cutoff or publication(row) > cutoff:
             continue
+        key = symbol, period
+        if not actual and period and row.get("revision_no") is not None:
+            actual = compact_date(result.get(key, {}).get("actual_date"))
+            if actual:
+                row = {**row, "actual_date": actual}
         if not actual and not compact_date(row.get("pre_date") or row.get("disclosure_date")):
             continue
-        key = symbol, period
-        old = result.get(key, {})
-        if safe_float(row.get("revision_no"), -1) >= safe_float(old.get("revision_no"), -1):
-            result[key] = row
+        result[key] = row
     return result
 
 
@@ -64,8 +70,12 @@ def published_rows(rows: list[Row], cutoff: str, evidence: dict[tuple[str, str],
 
 def need_previous(api: str, rows: list[Row], cutoff: str) -> bool:
     if api == "finance_disclosure_date":
-        # Both quarters may be needed as evidence for undated indicators.
-        return True
+        # Count issuers after merging revisions. A reservation alone still needs prior evidence.
+        evidence = disclosures(rows, cutoff)
+        return len(evidence) < 1000 or any(
+            not compact_date(evidence.get((symbol_of(row), report_period(row)), {}).get("actual_date"))
+            for row in rows
+        )
     if api in {"finance_indicator", "finance_holder_number"}:
         # A delayed issuer may still need its older snapshot even when most firms have reported.
         return len(rows) < 1000 or any(not (day := publication(row)) or day > cutoff for row in rows)

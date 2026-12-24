@@ -6,6 +6,7 @@ import pytest
 
 from app.config import Settings
 from app.connectors import intel_sources
+from app.connectors.finance_history import disclosures, published_rows
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
 from app.domains.intel import sync_service as sync
 from app.domains.market.directory_service import ensure_starter_directory
@@ -292,3 +293,63 @@ def test_disclosure_revision_precedence_is_numeric_with_legacy_order_fallback(db
     ]
     assert hydrate_stock_fundamental_risk(db, adapter, DAY) == 1
     assert str(db.fetch_scalar("SELECT next_disclosure_date FROM stock_fundamental_risk")) == expected
+
+
+@pytest.mark.parametrize("key", ["announce_date", "m_anntime", "first_ann_date", "declareDate"])
+def test_native_publication_fields_cannot_expose_a_later_amendment(key):
+    row = {"symbol": "600410", "report_date": "20260930", key: "2026-10-28 18:30:00"}
+    assert published_rows([row], "20261028") == {"600410.SH": row}
+    assert not published_rows([row], "20261027")
+    assert not published_rows([dict(row, announce_date="20261223")], "20261222")
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_native_finance_rows_keep_actual_disclosure_when_latest_revision_is_blank(db, newest_first):
+    adapter = Mock()
+    base = dict(symbol="600410", report_date="20260930", announce_date="20261028")
+    adapter.fetch_finance_indicator_batch.return_value = [dict(base, m_anntime="20261028190000", equity_roe=11)]
+    adapter.fetch_finance_forecast_batch.return_value = [dict(base, first_ann_date="20261020", type="预增")]
+    adapter.fetch_finance_holder_number_batch.return_value = [dict(base, declareDate="2026-10-28", shareholder=1234)]
+    report = dict(symbol="600411", report_date="20260930")
+    versions = [
+        dict(report, revision_no=2, announce_date="20261029", actual_date=None, pre_date="20261030"),
+        dict(report, revision_no=1, announce_date="20261028", actual_date="20261028"),
+    ]
+    if not newest_first:
+        versions.reverse()
+    adapter.fetch_finance_disclosure_batch.return_value = versions
+    adapter.fetch_finance_indicator_batch.return_value.append(dict(report, equity_roe=7))
+    evidence = disclosures(versions, "20261222")
+    assert evidence["600411.SH", "20260930"]["revision_no"] == 2
+    assert evidence["600411.SH", "20260930"]["actual_date"] == "20261028"
+    assert all(r["actual_date"] is None for r in versions if r["revision_no"] == 2)
+    assert hydrate_stock_fundamental_risk(db, adapter, "2026-12-22") == 2
+    assert db.fetchall_tuples("""SELECT symbol,roe_pct,forecast_type,holder_num,CAST(next_disclosure_date AS VARCHAR)
+                                 FROM stock_fundamental_risk ORDER BY symbol""") == [
+        ("600410.SH", 11, "预增", 1234, None),
+        ("600411.SH", 7, "", None, "2026-10-28"),
+    ]
+
+
+@pytest.mark.parametrize("future", [{"actual_date": "20261223"}, {"announce_date": "20261223"}])
+def test_disclosure_fallback_requires_visible_actual_date(future):
+    report = dict(symbol="600410", report_date="20260930")
+    older = dict(report, revision_no=1, actual_date="20261028", announce_date="20261028")
+    evidence = disclosures([dict(report, revision_no=2, pre_date="20261020"), older | future], "20261222")
+    assert not published_rows([report], "20261222", evidence)
+
+
+@pytest.mark.parametrize("suffix", ["indicator", "forecast", "holder_number", "disclosure"])
+def test_full_native_quarter_does_not_page_the_previous_period(suffix):
+    adapter = object.__new__(MeoZAdapter)
+    rows = [
+        dict(symbol=str(600000 + i), report_date="20260930", announce_date="20261028",
+             revision_no=rev, actual_date="20261028" if rev == 1 else None, pre_date="20261030")
+        for i in range(1000) for rev in (2, 1)
+    ]
+    adapter.query = Mock(side_effect=[rows, []])
+    result = getattr(adapter, f"fetch_finance_{suffix}_batch")("2026-12-22")
+    assert len(published_rows(result, "20261222")) == 1000
+    assert [call.kwargs["params"] for call in adapter.query.call_args_list] == [
+        {"period": "20260930", "limit": 2000, "offset": offset} for offset in (0, 2000)
+    ]
