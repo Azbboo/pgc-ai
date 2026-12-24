@@ -154,6 +154,11 @@ def evaluate_strategy_on_date(
         dna_cache=bundle.scan_dna_cache if bundle.scan_dna_cache is not None else {},
     )
     picks = [p for p in evaluator(ctx) if not is_excluded_new_or_st_stock(str(p.get("name") or ""))]
+    if params.get("_soft_score") and picks:
+        from .evaluators_trend import is_trend_fundamental_mine
+        from .outcomes import locked_entry
+        picks = [p for p in picks if not is_trend_fundamental_mine(bundle, p["symbol"])
+                 and not locked_entry(bundle, p["symbol"], trade_date, auction)]
     if not auction and picks:
         min_amt = safe_float(params.get("min_amount_yi"), 0.0)
         if min_amt > 0.0:
@@ -231,7 +236,7 @@ def evaluate_strategy_on_date(
         factors["main_net_yi"] = net
         if net is not None and net >= 0.4:
             bonus += 2.0
-        if bonus != 0.0:
+        if bonus != 0.0 and not params.get("_soft_score"):
             p["score"] = round(max(35.0, min(99.0, safe_float(p.get("score"), 60.0) + bonus)), 1)
             p["grade"] = "S" if p["score"] >= 82 else ("A" if p["score"] >= 68 else "B")
 
@@ -244,3 +249,37 @@ def evaluate_strategy_on_date(
     for idx, p in enumerate(picks[:limit], start=1):
         p["rank_idx"] = idx
     return picks[:limit]
+
+
+def ranked_scan(
+    bundle: MarketHistoryBundle, day: str, versions: dict[str, dict[str, Any]],
+    history, *, evaluate=evaluate_strategy_on_date, display: bool = False,
+) -> dict[str, list[dict[str, Any]]]:
+    """Keep the native scorer for matrix consumers and archived rule sets."""
+    from .scoring import score_day
+    from .upgrades import LEGACY_V1_PARAMS
+
+    scan = replace(bundle, scan_dna_cache={})
+    native, ranked = {}, {}
+    contexts = {}
+    for sid, version in versions.items():
+        params = dict(version.get("params") or STRATEGY_BY_ID.get(sid, {}).get("default_params") or {})
+        legacy = sid in LEGACY_V1_PARAMS and (
+            version.get("version_tag") == "v1.0" or params.get("_exit_version_tag") == "v1.0"
+            or (legacy_rules(sid, params) if sid != "first_board" else params == LEGACY_V1_PARAMS[sid])
+        )
+        if display:
+            params.update(blocked_stages=[], max_market_break_rate=100.)
+        if not legacy:
+            params.update(blocked_stages=[], _soft_score=True)
+        idx = bundle.date_to_idx.get(day, -1) - int(sid in AUCTION_STRATEGY_IDS or params.get("entry_mode") == "AUCTION_OPEN")
+        if idx not in contexts:
+            contexts[idx] = on_date(scan, bundle.dates[idx]) if idx >= 0 and not scan.intraday_fallbacks else scan
+        picks = evaluate(contexts[idx], sid, params, day, limit=48)
+        if legacy:
+            native[sid] = picks
+        else:
+            ranked[sid] = picks
+    if ranked and day in scan.date_to_idx:
+        score_day(scan, day, ranked, history)
+    return {sid: native.get(sid, ranked.get(sid, [])) for sid in versions}

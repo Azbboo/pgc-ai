@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from app.engines.strategy_arena.board_scale import ScaleMode
+from app.engines.strategy_arena.board_scale import ScaleMode, board_scale_for_symbol
 from app.engines.strategy_arena.models import STRATEGY_BY_ID, EvalContext
 from app.engines.strategy_arena.observed import has_main_source, main_flow
 from app.engines.strategy_arena.stock_dna import close_position, scan_dna
@@ -80,7 +80,7 @@ def daily_evidence(
     net = main_flow(flows.get(sym), amount)
     ratio = safe_div(net, amount) if net is not None else None
     minimum = params.get("min_mf_ratio")
-    if minimum is not None:
+    if minimum is not None and (board_scale_for_symbol(sym) == 1 or params.get("_baseline")):
         if ratio is not None and ratio < minimum:
             return None
         if ratio is None and minimum > 0:

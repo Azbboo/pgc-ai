@@ -125,7 +125,9 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
     versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
     auctions = opening_ids(versions)
     ids = {sid for sid in STRATEGY_BY_ID if can_enter(sid, at, auctions)}
-    picks = _scan_strategies(live, versions, td, strategy_ids=ids)
+    from app.domains.strategy.score_inputs import with_history
+
+    picks = _scan_strategies(with_history(db, live, td, versions), versions, td, strategy_ids=ids)
     # Freeze the archive before the upsert so this minute's new hits stay distinguishable.
     persisted = load_timeline_rows_db(db, td)
     prev_rows = load_timeline_state(db, settings, td, persisted_rows=persisted)

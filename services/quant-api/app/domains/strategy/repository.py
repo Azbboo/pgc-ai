@@ -12,6 +12,7 @@ from typing import Any
 from app.domains.strategy import activation, outcome_store
 from app.domains.strategy.compact_rows import release_os_memory
 from app.domains.strategy.history_loader import _load_market_history_bundle_unlocked
+from app.domains.strategy.score_inputs import daily_batches, score_history
 from app.domains.strategy.version_params import version_exit, version_params
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
@@ -21,6 +22,7 @@ from app.engines.strategy_arena import (
 from app.engines.strategy_arena.evolution import SCAN_HISTORY_DAYS
 from app.engines.strategy_arena.exit_risk import risk_inputs
 from app.engines.strategy_arena.outcomes import entry_day
+from app.engines.strategy_arena.registry import ranked_scan
 from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.engines.strategy_arena_engine import (
     BUILTIN_UPGRADES,
@@ -294,6 +296,13 @@ def load_market_history_bundle(
         return bundle
 
 
+def prepare_scans(db, bundle, versions, force):
+    active = {v["strategy_id"]: v for v in versions if v["status"] == "ACTIVE"}
+    if len(active) < 2:
+        return {}
+    return daily_batches(db, bundle, active, force=force, limit=12, evaluate=evaluate_strategy_on_date)
+
+
 def _persist_version_picks_and_outcomes(
     db: DuckDBClient,
     bundle: MarketHistoryBundle,
@@ -329,8 +338,17 @@ def _persist_version_picks_and_outcomes(
     target_dates = [d for d in window if d not in existing_dates or d == latest_td]
 
     pick_batch = []
+    scans = version.get("_scans")
+    first = bundle.date_to_idx[window[0]]
+    history = {}
+    if scans is None:
+        peers = {v["strategy_id"]: v for v in list_strategy_versions(db, "ACTIVE")}
+        history = score_history(db, bundle.dates[max(0, first - 24):], peers | {sid: version})
     for td in target_dates:
-        picks = evaluate_strategy_on_date(bundle, sid, params, td, limit=per_day_limit)
+        if scans is not None:
+            picks = scans.pop(td)
+        else:
+            picks = ranked_scan(bundle, td, {sid: version}, history, evaluate=evaluate_strategy_on_date)[sid][:per_day_limit]
         d_obj = date.fromisoformat(td)
         for p in picks:
             pick_batch.append(

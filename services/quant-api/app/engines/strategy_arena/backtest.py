@@ -28,7 +28,7 @@ from app.engines.strategy_arena.outcomes import (
     locked_entry,
     resolve_canonical_entry_price,
 )
-from app.engines.strategy_arena.registry import evaluate_strategy_on_date
+from app.engines.strategy_arena.registry import evaluate_strategy_on_date, ranked_scan
 from app.engines.strategy_arena.selection import legacy_rules
 from app.utils.math_safe import clamp, safe_div, safe_float
 
@@ -399,11 +399,14 @@ def backtest_strategy_params(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run full historical scan + T+1/T+3/T+5 verification + dual-track metrics for any strategy params."""
     version_tag = exit_version_tag(version_tag, version_id, params)
-    if version_tag is None and legacy_rules(strategy_id, params):
+    if version_tag is None and strategy_id != "first_board" and legacy_rules(strategy_id, params):
         version_tag = "v1.0"
     all_rows: list[dict[str, Any]] = []
+    history = {day: {sid: values for sid, values in peers.items() if sid != strategy_id}
+               for day, peers in bundle.score_history.items()}
+    versions = {strategy_id: dict(params=params, version_tag=version_tag)}
     for td in bundle.evaluation_dates:
-        picks = evaluate_strategy_on_date(bundle, strategy_id, params, td, limit=per_day_limit)
+        picks = ranked_scan(bundle, td, versions, history, evaluate=evaluate_strategy_on_date)[strategy_id][:per_day_limit]
         for p in picks:
             out = compute_pick_outcome(bundle, p["symbol"], td, safe_float(p["price"]), strategy_id=strategy_id,
                                        entry_mode=entry_mode_for(p), version_tag=version_tag, factors=p.get("factors"))

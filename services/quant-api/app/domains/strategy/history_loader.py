@@ -12,6 +12,7 @@ from app.domains.strategy.bundle_loader import (
     load_industry_revisions,
 )
 from app.domains.strategy.compact_rows import AuctionRow, BarRow, ValuationRow, iter_olap_tuple_chunks
+from app.domains.strategy.score_inputs import atr_reference, cross_strength
 from app.domains.strategy.seat_profiles import load_seat_profiles
 from app.engines.call_auction import format_tail_feature_row
 from app.engines.strategy_arena import MarketHistoryBundle
@@ -99,6 +100,7 @@ def _load_market_history_bundle_unlocked(
             )
             bars_by_date[td].append(item)
             bars_by_sym.setdefault(sym, {})[td] = item
+    atr_pool = atr_reference(bars_by_sym, dates[max(0, start - 1):])
     apply_dynamic_qfq_to_bars(bars_by_sym, dates)
 
     # 3. Limit pool history
@@ -202,7 +204,7 @@ def _load_market_history_bundle_unlocked(
 
     extras = load_adr007_bundle_extras(
         db, signal_td, dates[-1], intern=intern, members_from=prior_td,
-        benchmark_from=dates[max(0, start - 20)], etf_from=dates[max(0, start - 4)],
+        benchmark_from=dates[max(0, start - 20)], etf_from=dates[max(0, start - 5)],
         trade_dates=dates,
     )
     symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = {}
@@ -354,6 +356,8 @@ def _load_market_history_bundle_unlocked(
     bundle = MarketHistoryBundle(
         dates=dates,
         evaluation_days=eval_days,
+        atr_reference=atr_pool,
+        cross_strength_by_date=cross_strength(db, prior_td, dates[-1]),
         date_to_idx=date_to_idx,
         bars_by_date=bars_by_date,
         bars_by_sym=bars_by_sym,
@@ -378,6 +382,11 @@ def _load_market_history_bundle_unlocked(
         sector_universe_by_date=extras["sector_universe_by_date"],
         symbol_sectors_by_date=extras["symbol_sectors_by_date"],
     )
+    if start >= 5:
+        from app.engines.strategy_arena.scoring import etf_ranks
+
+        bundle.opening_etf_ranks[prior_td] = etf_ranks(bundle, prior_td)
+        bundle.etf_flow_by_date.pop(dates[start - 5], None)
     if "seat_profiles" not in skip_tables:
         bundle.seat_profiles_by_date = load_seat_profiles(db, bundle, since=seats_td)
     return bundle

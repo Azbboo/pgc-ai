@@ -249,20 +249,21 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         "stage": stage if known_stage else "unknown", "temp": temp if known_stage else None,
         "market_break_rate": rate, "versions": {}, "signals": {}, "shadows": {}, "picks": {},
     }
+    from app.domains.strategy.score_inputs import with_history
+    from app.engines.strategy_arena.registry import ranked_scan
+
     history = observations(db, day)
+    comparison = with_history(db, bundle, day, versions).score_history
+    scans = ranked_scan(bundle, day, versions, comparison, evaluate=evaluate_strategy_on_date, display=True)
     for sid, v in versions.items():
         params = v["params"] or STRATEGY_BY_ID[sid]["default_params"]
-        raw = evaluate_strategy_on_date(
-            bundle, sid, {**params, "blocked_stages": [], "max_market_break_rate": 100.0}, day, limit=48,
-        )
+        raw = scans[sid]
         # A stock can have a different score and track in each strategy. Group by strategy before
         # checking the gate, or a symbol-keyed verdict could leak across these independent scores.
         rows = [p for p in raw if p["symbol"] in changes]
         data["picks"][sid] = verdicts_for(db, rows, day, None, dated=True) if rows else []
         reason = protection(sid, decision_stage(bundle, day, sid, data["stage"], params), params, rate)
-        tracked = []
-        if not reason:
-            tracked = evaluate_strategy_on_date(bundle, sid, params, day, limit=LIMIT)
+        tracked = [] if reason else raw[:LIMIT]
         data["signals"][sid] = list(dict.fromkeys(p["symbol"] for p in tracked if p["symbol"] in changes and not p.get("insufficient_history")))
         data["versions"][sid] = {
             "version_id": v["version_id"], "version_tag": v["version_tag"], "params": params,
@@ -279,7 +280,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         reason = protection(sid, decision_stage(bundle, day, sid, data["stage"], params), params, rate)
         tracked = []
         if not reason:
-            tracked = evaluate_strategy_on_date(bundle, sid, params, day, limit=LIMIT)
+            tracked = ranked_scan(bundle, day, {sid: v}, dict(comparison), evaluate=evaluate_strategy_on_date)[sid][:LIMIT]
         data["shadows"][vid] = sid
         data["signals"][vid] = list(dict.fromkeys(p["symbol"] for p in tracked if p["symbol"] in changes and not p.get("insufficient_history")))
     needed = {sym for row in history[-10:] for stocks in row["signals"].values() for sym in stocks}

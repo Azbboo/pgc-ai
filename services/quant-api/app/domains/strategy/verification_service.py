@@ -20,6 +20,7 @@ from app.domains.strategy.repository import (
     list_strategy_versions,
     load_market_history_bundle,
     logger,
+    prepare_scans,
 )
 from app.domains.strategy.version_params import version_exit
 from app.engines.strategy_arena import (
@@ -38,6 +39,7 @@ from app.engines.strategy_arena.evolution import (
     track_skip_tables,
     verification_window,
 )
+from app.engines.strategy_arena.scoring import risk_track
 from app.services.screener_service import ensure_screener_window
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -264,9 +266,11 @@ def _run_track_verification(
     start_date = bundle.dates[-short_span]
     active_results: dict[str, dict[str, Any]] = {}
     shadow_results: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    scans = prepare_scans(db, bundle, track_versions, force_rescan)
     for v in track_versions:
         window = verification_window(bundle, v["strategy_id"], days)
-        res = _persist_version_picks_and_outcomes(db, window, v, force_rescan=force_rescan)
+        version = {**v, "_scans": scans.get(v["strategy_id"])} if v["status"] == "ACTIVE" else v
+        res = _persist_version_picks_and_outcomes(db, window, version, force_rescan=force_rescan)
         if v["status"] == "ACTIVE":
             active_results[v["strategy_id"]] = {"version": v, **res}
         elif v["status"] == "SHADOW":
@@ -336,8 +340,9 @@ def sync_and_verify_strategy_arena(
 
         versions = list_strategy_versions(db)
         active_and_shadow = [v for v in versions if v["status"] in ("ACTIVE", "SHADOW")]
-        short_versions = [v for v in active_and_shadow if get_strategy_track(v["strategy_id"]) == "SHORT_TERM"]
-        trend_versions = [v for v in active_and_shadow if get_strategy_track(v["strategy_id"]) == "TREND_ROTATION"]
+        # Group scoring peers together without changing legacy verification horizons.
+        trend_versions = [v for v in active_and_shadow if risk_track(v["strategy_id"]) != "short_term"]
+        short_versions = [v for v in active_and_shadow if risk_track(v["strategy_id"]) == "short_term"]
 
         now = datetime.now(UTC).replace(tzinfo=None)
         existing_open: dict[str, list[str]] = {}

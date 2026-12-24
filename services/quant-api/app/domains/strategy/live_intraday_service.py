@@ -264,6 +264,7 @@ def overlay_live_intraday_data(
                 bundle, dates=dates, date_to_idx=date_to_idx,
                 bars_by_date=bars_by_date, bars_by_sym=bars_by_sym, limits_by_date=limits_by_date,
                 pulse_by_date=pulse_by_date, emotion_by_date=emotion_by_date,
+                atr_reference={d: values for d, values in bundle.atr_reference.items() if d != live_td},
                 intraday_fallbacks={live_td: originals} if originals else {},
                 **overlays,
             )

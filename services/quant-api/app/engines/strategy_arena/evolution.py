@@ -52,7 +52,6 @@ TREND_SKIP_TABLES: frozenset[str] = frozenset(
         "auction_themes",
         "hot",
         "lhb",
-        "seat_profiles",
         "seat_winrate",
     }
 )

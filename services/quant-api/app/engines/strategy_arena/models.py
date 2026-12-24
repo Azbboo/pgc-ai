@@ -83,6 +83,11 @@ class MarketHistoryBundle:
 
     seat_profiles_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
+    atr_reference: dict[str, list[float]] = field(default_factory=dict, repr=False)
+    opening_etf_ranks: dict[str, dict[str, float]] = field(default_factory=dict)
+    cross_strength_by_date: dict[str, dict[str, float]] = field(default_factory=dict)
+    score_history: dict[str, dict[str, list[float]]] = field(default_factory=dict, repr=False)
+
     # Set only on a short-lived shallow copy shared by one multi-strategy scan.
     scan_dna_cache: dict[tuple[int, str, str], dict[str, Any]] | None = field(default=None, repr=False, compare=False)
     # Only synthetic day entries. Keep native inputs for strategies using observed data.
