@@ -337,7 +337,7 @@ def _auction_candidates(
         )):
             continue
         dna = prev.get("dna") or {}
-        if not passes_dna(dna, p):
+        if not passes_dna(dna, p, scale_mode="auction"):
             continue
         item = _enrich_base_fields(
             row, sector_result=sector_result, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=valuation_map,

@@ -6,8 +6,8 @@ from __future__ import annotations
 from statistics import median
 from typing import Any
 
-from app.engines.call_auction.seal_state_machine import is_20cm_symbol
 from app.engines.driver_attribution import attribute_stock_drivers
+from app.engines.strategy_arena.board_scale import daily_scale
 from app.engines.strategy_arena.models import (
     EvalContext,
     _compute_symbol_rolling_stats,
@@ -150,7 +150,7 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
             if (bar and safe_float(bar.get("prev_close")) > 0)
             else 0.0
         )
-        effective_max_open_pct = max_open_pct * 1.5 if is_20cm_symbol(sym) else max_open_pct
+        effective_max_open_pct = max_open_pct * daily_scale(sym)
         if open_pct > effective_max_open_pct:
             continue
 

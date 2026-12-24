@@ -5,6 +5,7 @@ from typing import Any
 
 from app.utils.math_safe import safe_float, safe_pct_change
 
+from .board_scale import daily_scale, scale_params_for_symbol
 from .chan_structure import evaluate_chan_buy_signal
 from .evaluators_trend import _make_trend_levels, _resolve_symbol_sector_info, is_trend_fundamental_mine
 from .exit_simulator import get_exit_profile
@@ -64,7 +65,6 @@ def breakout_pullback(bars: list[Row], *, max_box_ratio: float = 1.20) -> Row | 
 def _evaluate(ctx: EvalContext, sid: str) -> list[Row]:
     chan = sid == "chan_structure_buy"
     p, bundle, td = ctx.params, ctx.bundle, ctx.trade_date
-    max_box_ratio = 1 + safe_float(p.get("max_box_amp_pct"), 20) / 100
     picks = []
     for bar in ctx.day_bars:
         bar = original(bar)
@@ -84,8 +84,10 @@ def _evaluate(ctx: EvalContext, sid: str) -> list[Row]:
         if len(bars) < 22 or td not in history:
             continue
         prefix = through_signal(bars)
+        limits = scale_params_for_symbol(p, sym)
+        max_box_ratio = 1 + safe_float(limits.get("max_box_amp_pct"), 20) / 100
         base = safe_float(prefix[-11].get("close"))
-        if base <= 0 or (c / base - 1) * 100 >= min(65, p["max_gain_10d_pct"]):
+        if base <= 0 or (c / base - 1) * 100 >= min(65 * daily_scale(sym), limits["max_gain_10d_pct"]):
             continue
         signal = evaluate_chan_buy_signal(prefix) if chan else breakout_pullback(prefix, max_box_ratio=max_box_ratio)
         if not signal:

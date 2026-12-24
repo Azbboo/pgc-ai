@@ -13,6 +13,7 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
+from .board_scale import scale_params_for_symbol
 from .evaluators_rebound_flow import eval_broken_board_rebound as eval_broken_board_rebound
 from .evaluators_rebound_flow import eval_hotmoney_resonance as eval_hotmoney_resonance
 from .evaluators_trend import _make_trend_levels, _resolve_symbol_sector_info, is_trend_fundamental_mine
@@ -33,9 +34,6 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
     picks: list[dict[str, Any]] = []
     min_amt = safe_float(params["min_amount_yi"])
     min_tr5 = safe_float(params["min_trend_5d_pct"])
-    max_tr5 = safe_float(params["max_trend_5d_pct"])
-    max_dev = safe_float(params["max_ma5_dev_pct"])
-    min_dev = safe_float(params["min_ma5_dev_pct"])
     max_vm = safe_float(params["max_vol_mult"])
 
     strict = params.get("require_leadership")
@@ -46,10 +44,11 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"])
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         amt = safe_float(bar["amount_yi"])
         c = safe_float(bar["close"])
         pct = safe_float(bar["pct_chg"])
-        if amt < min_amt or c <= 0 or not params.get("min_pct", float("-inf")) < pct < params.get("max_pct", 9.4):
+        if amt < min_amt or c <= 0 or not limits.get("min_pct", float("-inf")) < pct < limits.get("max_pct", 9.4):
             continue
         if not legacy and is_trend_fundamental_mine(bundle, sym):
             continue
@@ -64,11 +63,12 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         tr5 = safe_float(st["trend_5d_pct"], 0.0)
-        if not (min_tr5 <= tr5 <= max_tr5):
+        if not (min_tr5 <= tr5 <= limits["max_trend_5d_pct"]):
             continue
 
         ma5_dev = round(safe_pct_change(c, ma5, 0.0), 2)
         ma10_dev = safe_pct_change(c, ma10)
+        min_dev, max_dev = limits["min_ma5_dev_pct"], limits["max_ma5_dev_pct"]
         if not (min_dev <= ma5_dev <= max_dev or (strict and min_dev <= ma10_dev <= max_dev)):
             continue
 
@@ -168,7 +168,6 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
     max_meta_pct = int(params["max_meta_pct"])
     picks: list[dict[str, Any]] = []
     min_today_pct = safe_float(params["min_today_pct"])
-    max_prev_pct = safe_float(params["max_prev_pct"])
     min_vm = safe_float(params["min_vol_mult"])
     max_vm = safe_float(params["max_vol_mult"])
     min_amt = safe_float(params["min_amount_yi"])
@@ -181,6 +180,7 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"])
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         amt = safe_float(bar["amount_yi"])
         c = safe_float(bar["close"])
         o = safe_float(bar["open"])
@@ -200,7 +200,7 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
         prev_lp = prev_lims.get(sym)
         was_broken = bool(prev_lp and prev_lp.get("is_break")) if legacy else is_bar_broken_board(sym, prev_bar, prev_lp)
         upper_shadow_pct = safe_pct_change(prev_high, max(prev_close, prev_open), 0.0)
-        had_diverge = was_broken or (prev_pct <= max_prev_pct and (prev_pct < -0.5 or upper_shadow_pct >= 2.2))
+        had_diverge = was_broken or (prev_pct <= limits["max_prev_pct"] and (prev_pct < -0.5 or upper_shadow_pct >= 2.2))
         if not had_diverge:
             continue
 

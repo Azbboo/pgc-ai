@@ -21,6 +21,7 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
+from .board_scale import scale_params_for_symbol
 from .exit_simulator import DEFENSIVE_ROTATION_PROFILE, TREND_ROTATION_PROFILE, ExitProfile
 from .selection import daily_evidence, effective_params, legacy_rules, quality_note
 from .stock_dna import close_position
@@ -176,7 +177,6 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
     min_vm = safe_float(params["min_vol_mult"])
     max_vm = safe_float(params["max_vol_mult"])
     min_rs20 = safe_float(params["min_rs_20d"])
-    max_turn = safe_float(params["max_turnover_pct"])
 
     med_pct = _market_median_pct(ctx.day_bars)
     bm_20d = _benchmark_ret_pct(bundle, date_idx, 20, 0.0)
@@ -192,12 +192,13 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"]).upper()
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         if is_trend_fundamental_mine(bundle, sym):
             continue
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
         pct = safe_float(bar.get("pct_chg"))
-        if amt < min_amt or c <= 0 or not params.get("min_pct", 0.8) <= pct <= params.get("max_pct", 11.2):
+        if amt < min_amt or c <= 0 or not limits.get("min_pct", 0.8) <= pct <= limits.get("max_pct", 11.2):
             continue
         if not legacy and c <= safe_float(bar.get("open")):
             continue
@@ -230,12 +231,12 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
 
         val = val_today.get(sym) or {}
         turn = safe_float(val.get("turnover_rate_f") or val.get("turnover_rate"), 0.0)
-        if turn > 0 and turn > max_turn:
+        if turn > 0 and turn > limits["max_turnover_pct"]:
             continue
 
         ret_20d = safe_float(st.get("ret_20d_pct"), safe_float(st.get("trend_5d_pct"), 0.0))
         rs_20d = round(ret_20d - bm_20d, 2)
-        if rs_20d < min_rs20 or ret_20d > params.get("max_ret_20d", ret_20d):
+        if rs_20d < min_rs20 or ret_20d > limits.get("max_ret_20d", ret_20d):
             continue
 
         evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
@@ -315,7 +316,6 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     min_vm = safe_float(params["min_vol_mult"])
     min_high60_ratio = safe_float(params["min_high60_ratio"])
     min_close_pos = safe_float(params["min_close_pos"])
-    max_atr_pct = safe_float(params["max_atr_pct"])
 
     cf_today = bundle.capital_flow_by_date.get(td) or {}
     picks: list[dict[str, Any]] = []
@@ -325,12 +325,13 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"]).upper()
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         if is_trend_fundamental_mine(bundle, sym):
             continue
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
         pct = safe_float(bar.get("pct_chg"))
-        if amt < min_amt or c <= 0 or not params.get("min_pct", 1.8) <= pct <= params.get("max_pct", 10.8):
+        if amt < min_amt or c <= 0 or not limits.get("min_pct", 1.8) <= pct <= limits.get("max_pct", 10.8):
             continue
         if not legacy and c <= safe_float(bar.get("open")):
             continue
@@ -349,7 +350,7 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         vm = safe_float(st["vol_mult_5d"], 1.0)
         if c < ma20 or st["ma20"] < st["ma60"] * params.get("min_ma20_ma60_ratio", 0.0):
             continue
-        if not min_vm <= vm <= params.get("max_vol_mult", vm) or atr_14 > max_atr_pct:
+        if not min_vm <= vm <= params.get("max_vol_mult", vm) or atr_14 > limits["max_atr_pct"]:
             continue
         if high_60d > 0 and c < high_60d * min_high60_ratio:
             continue

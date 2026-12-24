@@ -13,6 +13,7 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
+from .board_scale import scale_params_for_symbol
 from .evaluators_first_board import _classify_seal_and_break_risk as _classify_seal_and_break_risk
 from .evaluators_first_board import eval_first_board as eval_first_board
 from .evaluators_trend import _make_trend_levels, _quality_bonus
@@ -34,8 +35,6 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     picks: list[dict[str, Any]] = []
     min_vm = safe_float(params["min_vol_mult"])
     max_vm = safe_float(params["max_vol_mult"])
-    min_pct = safe_float(params["min_pct"])
-    max_pct = safe_float(params["max_pct"])
     min_amt = safe_float(params["min_amount_yi"])
     min_sec_zt = int(params["min_sector_zt"])
 
@@ -44,11 +43,12 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"])
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         c = safe_float(bar["close"])
         o = safe_float(bar["open"])
         pct = safe_float(bar["pct_chg"])
         amt = safe_float(bar["amount_yi"])
-        if c <= o or c <= 0 or amt < min_amt or not (min_pct <= pct <= max_pct):
+        if c <= o or c <= 0 or amt < min_amt or not (limits["min_pct"] <= pct <= limits["max_pct"]):
             continue
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
@@ -66,7 +66,7 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
                 continue
         elif c < ma5 or c < ma20 or ma5 < ma10 * params["min_ma5_ma10_ratio"]:
             continue
-        if "max_pre_10d_pct" in params and st["pre_10d_pct"] > params["max_pre_10d_pct"]:
+        if "max_pre_10d_pct" in params and st["pre_10d_pct"] > limits["max_pre_10d_pct"]:
             continue
 
         ind = bundle.industry_map.get(sym, "A股")
@@ -146,12 +146,6 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
     lookback = int(params["lookback_days"])
     min_shrink = safe_float(params["min_shrink_ratio"])
     max_shrink = safe_float(params["max_shrink_ratio"])
-    min_pct_chg = safe_float(params["min_pct_chg"])
-    max_pct_chg = safe_float(params["max_pct_chg"])
-    min_pb_pct = safe_float(params["min_pullback_pct"])
-    max_pb_pct = safe_float(params["max_pullback_pct"])
-    max_lower_sh = safe_float(params["max_lower_shadow_pct"])
-    max_pre_fb_10d = safe_float(params["max_pre_fb_10d_pct"])
     exclude_yizi_fb = bool(params["exclude_yizi_fb"])
     require_above_ma20 = bool(params["require_above_ma20"])
     above_ma10_only = bool(params["above_ma10_only"])
@@ -193,19 +187,20 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
         if not (min_shrink <= shrink <= max_shrink):
             continue
 
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         pct = round(safe_float(cur["pct_chg"]), 2)
-        if not (min_pct_chg <= pct <= max_pct_chg):
+        if not (limits["min_pct_chg"] <= pct <= limits["max_pct_chg"]):
             continue
 
         c = safe_float(cur["close"])
         o = safe_float(cur.get("open"), c)
         l_p = safe_float(cur.get("low"), c)
         lower_sh = round(safe_pct_change(min(o, c), l_p, 0.0), 2) if l_p > 0 else 0.0
-        if lower_sh > max_lower_sh:
+        if lower_sh > limits["max_lower_shadow_pct"]:
             continue
 
         pb_pct = round(safe_pct_change(c, fb_close, 0.0), 2)
-        if not (min_pb_pct <= pb_pct <= max_pb_pct):
+        if not (limits["min_pullback_pct"] <= pb_pct <= limits["max_pullback_pct"]):
             continue
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
@@ -226,7 +221,7 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
         fb_idx = bundle.date_to_idx.get(fb_td)
         fb_st = _compute_symbol_rolling_stats(bundle, sym, fb_idx) if fb_idx is not None else {}
         pre_fb_10d = safe_float(fb_st.get("pre_10d_pct"), 0.0)
-        if pre_fb_10d > max_pre_fb_10d:
+        if pre_fb_10d > limits["max_pre_fb_10d_pct"]:
             continue
 
         ind = bundle.industry_map.get(sym, "A股")

@@ -392,7 +392,7 @@ def _red_open(ctx: EvalContext) -> list[dict[str, Any]]:
         if len(prev_bars) < 10 or safe_pct_change(yesterday["close"], prev_bars[-10]["close"]) >= p["max_gain_10d_pct"]:
             continue
         dna = scan_dna(ctx, sym)
-        if not passes_dna(dna, p):
+        if not passes_dna(dna, p, scale_mode="auction"):
             continue
         name = yesterday["name"]
         drv = attribute_stock_drivers(symbol=sym, name=name, has_hard_tech_orders=assists >= 2 or prev_amt >= 5,

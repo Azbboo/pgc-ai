@@ -19,6 +19,7 @@ from app.engines.strategy_arena.evaluators_trend import (
 from app.engines.strategy_arena.models import EvalContext, _compute_symbol_rolling_stats
 from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
+from .board_scale import scale_params_for_symbol
 from .chan_structure import build_strict_strokes, detect_fractals, merge_klines
 from .exit_simulator import DEFENSIVE_ROTATION_PROFILE, TREND_CORE_PROFILE
 from .selection import daily_evidence, effective_params, legacy_rules, quality_note
@@ -33,7 +34,6 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
     date_idx = ctx.date_idx
     min_amt = safe_float(params["min_amount_yi"])
     max_vm = safe_float(params["max_vol_mult"])
-    max_ma20_dev = safe_float(params["max_ma20_dev_pct"])
 
     val_today = bundle.valuation_by_date.get(td) or {}
     picks: list[dict[str, Any]] = []
@@ -43,12 +43,13 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"]).upper()
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         if is_trend_fundamental_mine(bundle, sym):
             continue
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
         pct = safe_float(bar.get("pct_chg"))
-        if c <= 0 or not params.get("min_pct", -6.5) < pct < params.get("max_pct", 7.5):
+        if c <= 0 or not limits.get("min_pct", -6.5) < pct < limits.get("max_pct", 7.5):
             continue
 
         val = val_today.get(sym) or {}
@@ -74,9 +75,9 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
 
         ma20_dev = round(safe_pct_change(c, ma20, 0.0), 2)
         ma10_dev = round(safe_pct_change(c, ma10, 0.0), 2)
-        if not (params.get("min_ma20_dev_pct", -2.5) <= ma20_dev <= max_ma20_dev):
+        if not (limits.get("min_ma20_dev_pct", -2.5) <= ma20_dev <= limits["max_ma20_dev_pct"]):
             continue
-        if ma10_dev > params.get("max_ma10_dev_pct", 3.5):
+        if ma10_dev > limits.get("max_ma10_dev_pct", 3.5):
             continue
 
         vm = safe_float(st["vol_mult_5d"], 1.0)
@@ -84,7 +85,7 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         ret_20d = safe_float(st.get("ret_20d_pct"), safe_float(st.get("trend_5d_pct"), 0.0))
-        if not params.get("min_ret_20d", 1.5) <= ret_20d <= params.get("max_ret_20d", 42.0):
+        if not params.get("min_ret_20d", 1.5) <= ret_20d <= limits.get("max_ret_20d", 42.0):
             continue
 
         evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
@@ -183,12 +184,13 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"]).upper()
+        limits = params if legacy else scale_params_for_symbol(params, sym)
         if is_trend_fundamental_mine(bundle, sym):
             continue
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
         pct = safe_float(bar.get("pct_chg"))
-        if amt < min_amt or c <= 0 or not params.get("min_pct", -1.5) <= pct <= params.get("max_pct", pct):
+        if amt < min_amt or c <= 0 or not limits.get("min_pct", -1.5) <= pct <= limits.get("max_pct", pct):
             continue
 
         ind = bundle.industry_map.get(sym, "A股")

@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from app.engines.strategy_arena.board_scale import ScaleMode
 from app.engines.strategy_arena.models import STRATEGY_BY_ID, EvalContext
 from app.engines.strategy_arena.observed import has_main_source, main_flow
 from app.engines.strategy_arena.stock_dna import close_position, scan_dna
@@ -23,14 +24,19 @@ def legacy_rules(sid: str, params: dict[str, Any] | None) -> bool:
     return not (params.keys() & (added - {"blocked_stages", "max_daily_picks"}))
 
 
-def passes_dna(dna: dict[str, Any], params: dict[str, Any]) -> bool:
+def passes_dna(
+    dna: dict[str, Any], params: dict[str, Any], *, scale_mode: ScaleMode = "daily",
+) -> bool:
     if dna.get("depth", 0) < 5:
         return True
+    auction = scale_mode == "auction"
+    noodles = "noodle_cnt_20d_auction" if auction else "noodle_cnt_20d"
+    amplitude = "avg_amp_20d_norm_auction" if auction else "avg_amp_20d_norm"
     for metric, lower, upper in (
         ("scumbag_rate_20d", None, "max_scumbag_rate"),
         ("zt_cnt_20d", "min_zt_20d", "max_zt_20d"),
-        ("noodle_cnt_20d", None, "max_noodle_20d"),
-        ("avg_amp_20d", "min_amp_20d", "max_amp_20d"),
+        (noodles if noodles in dna else "noodle_cnt_20d", None, "max_noodle_20d"),
+        (amplitude if amplitude in dna else "avg_amp_20d", "min_amp_20d", "max_amp_20d"),
     ):
         value = safe_float(dna.get(metric))
         if lower and lower in params and value < safe_float(params[lower]):
@@ -132,7 +138,9 @@ def filter_auction_candidates_by_params(
     filtered: list[dict[str, Any]] = []
     for item in candidates:
         if strategy_id == "auction_hunter":
-            if not passes_dna(item.get("dna") or {}, params) or not passes_hunter_sector(item, params, has_theme_map):
+            if not passes_dna(item.get("dna") or {}, params, scale_mode="auction"):
+                continue
+            if not passes_hunter_sector(item, params, has_theme_map):
                 continue
         elif min_sec is not None and safe_float(item.get("sector_score"), 0.0) < safe_float(min_sec, 0.0):
             continue

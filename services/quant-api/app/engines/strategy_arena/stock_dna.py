@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_mean, safe_pct_change
 
+from .board_scale import auction_scale, board_scale_for_symbol, daily_scale
 from .signal_prices import original
 
 if TYPE_CHECKING:
@@ -13,9 +14,7 @@ if TYPE_CHECKING:
 
 
 def limit_up_threshold(symbol: str) -> float:
-    if symbol.startswith(("300", "301", "688", "689")):
-        return 19.5
-    return 29.5 if symbol.startswith(("8", "4", "92")) else 9.5
+    return 10 * board_scale_for_symbol(symbol) - 0.5
 
 
 def is_bar_touched_limit_up(symbol: str, bar: dict[str, Any]) -> bool:
@@ -47,6 +46,9 @@ def close_position(bar: dict[str, Any]) -> float:
 def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -> dict[str, Any]:
     history = bundle.bars_by_sym.get(symbol, {})
     seq = []
+    seq20 = []
+    streak = longest = 0
+    last_idx = -2
     for i in range(max(0, date_idx - 40), min(date_idx, len(bundle.dates))):
         day = bundle.dates[i]
         bar = history.get(day)
@@ -61,12 +63,20 @@ def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -
         sealed = is_bar_sealed_limit_up(symbol, bar, lp)
         broken = is_bar_broken_board(symbol, bar, lp)
         seq.append((o, h, low, c, pc, pct, sealed, broken))
+        # Missing sessions must not pull pre-window bars in, or join two limit-up runs.
+        if i >= date_idx - 20:
+            seq20.append(seq[-1])
+            streak = (streak + 1 if last_idx == i - 1 else 1) if sealed else 0
+            longest = max(longest, streak)
+            last_idx = i
     depth = len(seq)
     if depth < 5:
         return {
             "depth": depth, "zt_cnt_20d": 0, "zt_cnt_40d": 0, "broken_cnt_40d": 0,
             "seal_rate_40d": 0.0, "scumbag_rate_20d": 0.0, "big_yang_20d": 0, "noodle_cnt_20d": 0,
             "up_follow_avg": 0.0, "up_follow_wr": 0.0, "up_follow_cnt": 0, "avg_amp_20d": 0.0,
+            "max_consec_boards_20d": longest, "noodle_cnt_20d_auction": 0,
+            "avg_amp_20d_norm": 0.0, "avg_amp_20d_norm_auction": 0.0,
             "avg_up_cpos_20d": 0.0, "dna_score": 50.0, "dna_tag": "样本观察中",
         }
 
@@ -80,17 +90,21 @@ def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -
             follow.append(pct)
         previous_up = pct >= 3.0 and c > o
 
-    seq20 = seq[-20:]
+    daily, auction = daily_scale(symbol), auction_scale(symbol)
+    auction_noodles = 0
     amps, up_pos = [], []
     fades = noodles = big_yang = zt20 = 0
-    for o, h, low, c, pc, pct, sealed, _ in seq20:
+    for o, h, low, c, pc, pct, sealed, broken in seq20:
         zt20 += sealed
         retrace = round(safe_pct_change(h, pc) - pct, 8)
-        fades += safe_pct_change(h, max(o, c)) >= 3.0 or retrace >= 4.5
-        noodles += pct <= -6.0 or (retrace >= 7.0 and pct < 0)
+        pos = safe_div(c - low, max(h - low, 0.01))
+        healthy = (c > o and pct >= 2 * daily and round(pos, 10) >= 0.45
+                   and not broken and retrace < 7 * daily)
+        fades += not healthy and (safe_pct_change(h, max(o, c)) >= 3.0 or retrace >= 4.5)
+        noodles += pct <= -6 * daily or (retrace >= 7 * daily and pct < 0)
+        auction_noodles += pct <= -6 * auction or (retrace >= 7 * auction and pct < 0)
         amps.append(safe_pct_change(h, low))
         if pct >= 1.5 and c > o:
-            pos = safe_div(c - low, max(h - low, 0.01))
             up_pos.append(pos)
             big_yang += pct >= 4.5 and round(pos, 10) >= 0.65
 
@@ -116,6 +130,8 @@ def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -
     return {
         "depth": depth, "zt_cnt_20d": zt20, "zt_cnt_40d": zt40, "broken_cnt_40d": broken40,
         "seal_rate_40d": seal, "scumbag_rate_20d": fade, "big_yang_20d": big_yang,
+        "max_consec_boards_20d": longest, "noodle_cnt_20d_auction": auction_noodles,
+        "avg_amp_20d_norm": avg_amp / daily, "avg_amp_20d_norm_auction": avg_amp / auction,
         "noodle_cnt_20d": noodles, "up_follow_avg": avg_follow,
         "up_follow_wr": safe_div(sum(x > 0 for x in follow), len(follow)), "up_follow_cnt": len(follow),
         "avg_amp_20d": avg_amp, "avg_up_cpos_20d": safe_mean(up_pos),
