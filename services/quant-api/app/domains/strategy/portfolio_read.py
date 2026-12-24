@@ -31,7 +31,7 @@ def _legacy_groups(db, bundle, picks):
         required[day, sym].append(f)
     if not required:
         return
-    days, symbols = zip(*required, strict=True)
+    days = {day for day, _ in required}
     first, last = recent_sessions(min(days), 6)[0], max(days)
     sessions = [str(d)[:10] for d, in db.fetchall_tuples(
         """SELECT DISTINCT trade_date FROM sector_member_map
@@ -39,19 +39,26 @@ def _legacy_groups(db, bundle, picks):
     )]
     if not sessions:
         return
-    missing = defaultdict(list)
-    for day in set(days):
+    previous = {}
+    for day in days:
         i = bisect_right(sessions, day)
         if i and sessions[i - 1] >= recent_sessions(day, 6)[0]:
-            missing[sessions[i - 1]].append(day)
+            previous[day] = sessions[i - 1]
+    missing = defaultdict(list)
+    for (day, sym), factors in required.items():
+        if day in previous:
+            missing[previous[day], sym].extend(factors)
+    if not missing:
+        return
+    inputs, symbols = zip(*missing, strict=True)
     for day, sym, theme in db.fetchall_tuples(
-        """SELECT trade_date, symbol, sector_code FROM sector_member_map
-           WHERE level='CONCEPT' AND trade_date BETWEEN ? AND ?
-             AND symbol IN (SELECT unnest(?::VARCHAR[]))""", [first, last, sorted(set(symbols))],
+        """SELECT CAST(trade_date AS VARCHAR), symbol, sector_code FROM sector_member_map
+           JOIN (SELECT unnest(?::DATE[]) AS trade_date, unnest(?::VARCHAR[]) AS symbol)
+           USING (trade_date, symbol)
+           WHERE level='CONCEPT' AND trade_date BETWEEN ? AND ?""", [list(inputs), list(symbols), first, last],
     ):
-        for target in missing.get(str(day)[:10], ()):
-            for f in required.get((target, sym), ()):
-                f.setdefault("risk_themes", []).append(theme)
+        for f in missing[day, sym]:
+            f.setdefault("risk_themes", []).append(theme)
 
 
 def portfolio_summary(db, bundle, dates, versions):

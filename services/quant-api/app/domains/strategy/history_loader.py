@@ -137,7 +137,9 @@ def _load_market_history_bundle_unlocked(
 
     # 5. LHB summary & hot ranks
     lhb_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    if "lhb" not in skip_tables:
+    if "lhb" not in skip_tables or "seat_profiles" not in skip_tables:
+        # Duplicate seats are identified against the published side totals even
+        # in trend-only scans that do not retain the full board summaries.
         lhb_rows = db.fetchall_dicts(
             """
             SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
@@ -389,4 +391,6 @@ def _load_market_history_bundle_unlocked(
         bundle.etf_flow_by_date.pop(dates[start - 5], None)
     if "seat_profiles" not in skip_tables:
         bundle.seat_profiles_by_date = load_seat_profiles(db, bundle, since=seats_td)
+    if "lhb" in skip_tables:
+        lhb_by_date.clear()
     return bundle

@@ -2,6 +2,7 @@
 import math
 from typing import Any
 
+from app.domains.strategy.compact_rows import BarRow
 from app.utils.math_safe import safe_float, safe_pct_change
 
 Bar = dict[str, Any]
@@ -19,10 +20,16 @@ def step_split_ratio(
     Falls back to `adj_factor` ratio only when `prev_close` is unavailable AND `adj_factor` is
     present on both bars and cross-checks cleanly against `cur_bar.pct_chg`.
     """
-    prev_c = safe_float(prev_bar.get("raw_close"), safe_float(prev_bar.get("close"), 0.0))
-    cur_c = safe_float(cur_bar.get("raw_close"), safe_float(cur_bar.get("close"), 0.0))
-    cur_pc = safe_float(cur_bar.get("raw_prev_close"), safe_float(cur_bar.get("prev_close"), 0.0))
-    cur_pct = safe_float(cur_bar.get("pct_chg"), 0.0)
+    # Freshly loaded compact quotes alias the original prices. Avoid seven
+    # mapping lookups per pair, while keeping all split validation below.
+    if isinstance(prev_bar, BarRow) and isinstance(cur_bar, BarRow) and prev_bar.prices_aliased and cur_bar.prices_aliased:
+        prev_c, cur_c = safe_float(prev_bar.close), safe_float(cur_bar.close)
+        cur_pc, cur_pct = safe_float(cur_bar.prev_close), safe_float(cur_bar.pct_chg)
+    else:
+        prev_c = safe_float(prev_bar.get("raw_close"), safe_float(prev_bar.get("close"), 0.0))
+        cur_c = safe_float(cur_bar.get("raw_close"), safe_float(cur_bar.get("close"), 0.0))
+        cur_pc = safe_float(cur_bar.get("raw_prev_close"), safe_float(cur_bar.get("prev_close"), 0.0))
+        cur_pct = safe_float(cur_bar.get("pct_chg"), 0.0)
 
     if prev_c > 0.0 and cur_pc > 0.0:
         ratio = cur_pc / prev_c

@@ -199,6 +199,10 @@ class BarRow(_CompactRow):
         self._raw_ohlcp: Any = _RAW_CLOSE_ONLY
         self._extra: dict[str, Any] | None = None
 
+    @property
+    def prices_aliased(self) -> bool:
+        return self._raw_ohlcp is _RAW_SAME
+
     def mark_unadjusted_qfq(self) -> None:
         """Fast path for ``apply_dynamic_qfq_to_bars`` when bar starts at QFQ ratio 1.0."""
         if self._raw_ohlcp is _RAW_CLOSE_ONLY or self._raw_ohlcp is _RAW_SAME:
