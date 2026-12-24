@@ -60,7 +60,7 @@ def test_structure_scan_risk_gates_and_mutations(sid, bars, title):
     p = dict(STRATEGY_BY_ID[sid]["default_params"])
     # Isolate structure recognition from the synthetic large price steps of the stroke fixture.
     if sid == CHAN:
-        b.scan_dna_cache = {(len(bars)-1, SYM): {"depth": 0, "dna_tag": "样本观察中", "dna_score": 50}}
+        b.scan_dna_cache = {(len(bars)-1, SYM, "daily"): {"depth": 0, "dna_tag": "样本观察中", "dna_score": 50}}
     pick, = evaluate_strategy_on_date(b, sid, p, TD)
     assert title in pick["signal_tag"] and pick["strategy_track"] == "TREND_ROTATION"
     assert get_exit_profile(sid, "v1.0").mode == "split_trail"

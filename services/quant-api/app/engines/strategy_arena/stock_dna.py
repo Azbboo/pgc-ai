@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_mean, safe_pct_change
 
-from .board_scale import auction_scale, board_scale_for_symbol, daily_scale
+from .board_scale import ScaleMode, auction_scale, board_scale_for_symbol, daily_scale
 from .signal_prices import original
 
 if TYPE_CHECKING:
@@ -43,7 +43,9 @@ def close_position(bar: dict[str, Any]) -> float:
     return round(clamp(safe_div(c - low, max(h - low, 0.01)), 0.0, 1.0), 10)
 
 
-def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -> dict[str, Any]:
+def compute_stock_dna(
+    bundle: MarketHistoryBundle, symbol: str, date_idx: int, *, scale_mode: ScaleMode = "daily",
+) -> dict[str, Any]:
     history = bundle.bars_by_sym.get(symbol, {})
     seq = []
     seq20 = []
@@ -112,22 +114,7 @@ def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -
     seal = safe_div(zt40, zt40 + broken40)
     avg_follow = safe_mean(follow)
     avg_amp = safe_mean(amps)
-    # Penalize repeated reversals and large losses more heavily than isolated strength.
-    score = 65 + min(10, big_yang * 2) + 5 * seal + clamp(avg_follow * 3, -10, 10)
-    score += 10 * (safe_mean(up_pos, 0.5) - 0.5) - fade * 80 - noodles * 9
-    if fade > 0.2:
-        tag = "冲高回落偏多"
-    elif noodles >= 2 or score < 48:
-        tag = "股性偏弱"
-    elif avg_amp <= 3.2 and not noodles:
-        tag = "低波抗跌股性"
-    elif avg_follow >= 0.5 and big_yang:
-        tag = "股性活跃有溢价"
-    elif fade <= 0.1 and not noodles:
-        tag = "股性干净稳健"
-    else:
-        tag = "股性活跃有分歧"
-    return {
+    dna = {
         "depth": depth, "zt_cnt_20d": zt20, "zt_cnt_40d": zt40, "broken_cnt_40d": broken40,
         "seal_rate_40d": seal, "scumbag_rate_20d": fade, "big_yang_20d": big_yang,
         "max_consec_boards_20d": longest, "noodle_cnt_20d_auction": auction_noodles,
@@ -135,12 +122,43 @@ def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -
         "noodle_cnt_20d": noodles, "up_follow_avg": avg_follow,
         "up_follow_wr": safe_div(sum(x > 0 for x in follow), len(follow)), "up_follow_cnt": len(follow),
         "avg_amp_20d": avg_amp, "avg_up_cpos_20d": safe_mean(up_pos),
-        "dna_score": round(clamp(score, 5, 98), 1), "dna_tag": tag,
     }
+    return auction_dna(dna) if scale_mode == "auction" else _rated(dna)
 
 
-def scan_dna(ctx: EvalContext, symbol: str) -> dict[str, Any]:
-    key = (ctx.date_idx, symbol)
+def _rated(dna: dict[str, Any]) -> dict[str, Any]:
+    """Use the same loss count and normalized range for gates, rank and display."""
+    fade, noodles = safe_float(dna.get("scumbag_rate_20d")), safe_float(dna.get("noodle_cnt_20d"))
+    big_yang, avg_follow = safe_float(dna.get("big_yang_20d")), safe_float(dna.get("up_follow_avg"))
+    score = 65 + min(10, big_yang * 2) + 5 * safe_float(dna.get("seal_rate_40d")) + clamp(avg_follow * 3, -10, 10)
+    score += 10 * ((safe_float(dna.get("avg_up_cpos_20d")) or .5) - .5) - fade * 80 - noodles * 9
+    if fade > 0.2:
+        tag = "冲高回落偏多"
+    elif noodles >= 2 or score < 48:
+        tag = "股性偏弱"
+    elif safe_float(dna.get("avg_amp_20d_norm")) <= 3.2 and not noodles:
+        tag = "低波抗跌股性"
+    elif avg_follow >= 0.5 and big_yang:
+        tag = "股性活跃有溢价"
+    elif fade <= 0.1 and not noodles:
+        tag = "股性干净稳健"
+    else:
+        tag = "股性活跃有分歧"
+    return {**dna, "dna_score": round(clamp(score, 5, 98), 1), "dna_tag": tag}
+
+
+def auction_dna(dna: dict[str, Any]) -> dict[str, Any]:
+    """Opening scorers can also receive an already materialized daily context."""
+    if dna.get("depth", 0) < 5 or "noodle_cnt_20d_auction" not in dna:
+        return dna
+    return _rated({
+        **dna, "noodle_cnt_20d": dna["noodle_cnt_20d_auction"],
+        "avg_amp_20d_norm": dna.get("avg_amp_20d_norm_auction", dna.get("avg_amp_20d", 0)),
+    })
+
+
+def scan_dna(ctx: EvalContext, symbol: str, *, scale_mode: ScaleMode = "daily") -> dict[str, Any]:
+    key = (ctx.date_idx, symbol, scale_mode)
     if key not in ctx.dna_cache:
-        ctx.dna_cache[key] = compute_stock_dna(ctx.bundle, symbol, ctx.date_idx)
+        ctx.dna_cache[key] = compute_stock_dna(ctx.bundle, symbol, ctx.date_idx, scale_mode=scale_mode)
     return ctx.dna_cache[key]

@@ -15,6 +15,7 @@ from typing import Any
 from app.engines.strategy_arena.backtest import (
     backtest_strategy_params,
     entry_mode_for,
+    exit_version_tag,
     simulate_dual_track_metrics,
 )
 from app.engines.strategy_arena.feedback_bridge import (
@@ -138,7 +139,12 @@ def _split_is_oos_metrics(
     max_daily_picks: int,
     strategy_id: str,
     version_tag: str | None = None,
+    version_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    parent = picks[0] if picks else {}
+    version_tag = exit_version_tag(version_tag, version_id) or exit_version_tag(
+        parent.get("version_tag"), parent.get("version_id"),
+    )
     # Recompute each training label at the last in-sample close. Truncating the
     # signal dates alone would still leak later exits, equity and forward horizons.
     days = [d for d in bundle.dates if d < split_date]
@@ -248,7 +254,8 @@ def build_attribution_and_proposal(
     split_date = window[split_idx]
     max_dp = int(base_params.get("max_daily_picks", 3))
     base_is, base_oos = _split_is_oos_metrics(
-        bundle, base_picks, split_date=split_date, max_daily_picks=max_dp, strategy_id=strategy_id, version_tag=base_version_tag
+        bundle, base_picks, split_date=split_date, max_daily_picks=max_dp, strategy_id=strategy_id,
+        version_id=base_version_id, version_tag=base_version_tag,
     )
 
     winners = [p for p in verified if safe_float(p.get("next_close_pct")) >= 3.0]
@@ -308,13 +315,16 @@ def build_attribution_and_proposal(
 
     best_cand: dict[str, Any] | None = None
     for title, cand_params, diff_items in candidates:
-        c_picks, c_full = backtest_strategy_params(bundle, strategy_id, cand_params)
+        c_picks, c_full = backtest_strategy_params(
+            bundle, strategy_id, cand_params, version_id=base_version_id, version_tag=base_version_tag,
+        )
         c_is, c_oos = _split_is_oos_metrics(
             bundle,
             c_picks,
             split_date=split_date,
             max_daily_picks=int(cand_params.get("max_daily_picks", max_dp)),
             strategy_id=strategy_id,
+            version_id=base_version_id, version_tag=base_version_tag,
         )
         passed, rank_score, deltas = evaluate_is_oos_gate(
             base_full=base_metrics,

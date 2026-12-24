@@ -219,6 +219,7 @@ def evaluate_strategy_on_date(
             if profile.use_close_struct_stop and "struct_low" in factors:
                 factors["struct_low"] = capped_support(factors["struct_low"], safe_float(original(bar).get("close")))
             atr = signal_atr_fraction(bundle, sym, date_idx)
+            factors["atr_14_pct"] = atr * 100 if atr > 0 else None
             stop = effective_hard_stop_pct(profile.hard_stop_pct, atr, sym)
             if stop > profile.hard_stop_pct and p.get("levels"):
                 levels = p["levels"]

@@ -15,6 +15,7 @@ from app.engines.strategy_arena.models import (
 from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
 from .auction_context import prior_board
+from .board_scale import daily_scale
 from .selection import passes_dna
 from .stock_dna import scan_dna
 
@@ -322,10 +323,10 @@ def _verified_resonance(ctx: EvalContext) -> list[dict[str, Any]]:
         if st.get("trade_date") != ctx.trade_date or c <= 0 or amt < p["min_amount_yi"]:
             continue
         prev = st["prev_bars"]
-        if len(prev) < 10 or safe_pct_change(c, prev[-10]["close"]) >= p["max_gain_10d_pct"]:
+        if len(prev) < 10 or safe_pct_change(c, prev[-10]["close"]) >= p["max_gain_10d_pct"] * daily_scale(sym):
             continue
-        dna = scan_dna(ctx, sym)
-        if not passes_dna(dna, p):
+        dna = scan_dna(ctx, sym, scale_mode="auction")
+        if not passes_dna(dna, p, scale_mode="auction"):
             continue
         ind = ctx.bundle.industry_map.get(sym, "未分类")
         assists = ctx.ind_zt_map.get(ind, 0)
@@ -391,7 +392,7 @@ def _red_open(ctx: EvalContext) -> list[dict[str, Any]]:
         prev_bars = st["prev_bars"]
         if len(prev_bars) < 10 or safe_pct_change(yesterday["close"], prev_bars[-10]["close"]) >= p["max_gain_10d_pct"]:
             continue
-        dna = scan_dna(ctx, sym)
+        dna = scan_dna(ctx, sym, scale_mode="auction")
         if not passes_dna(dna, p, scale_mode="auction"):
             continue
         name = yesterday["name"]

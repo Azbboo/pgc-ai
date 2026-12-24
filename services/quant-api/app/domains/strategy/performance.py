@@ -26,6 +26,21 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
+def _risk_bundle(db: DuckDBClient, dates: list[str], symbols: set[str]):
+    """Warm up legacy picks without changing the requested signal or reporting window."""
+    # A fixed number of market sessions can leave suspended stocks short of 14 ranges.
+    prior = db.fetchall_tuples(
+        """SELECT DISTINCT CAST(trade_date AS VARCHAR) FROM (
+               SELECT trade_date FROM screener_daily_snapshot
+               WHERE trade_date < ? AND upper(symbol) IN (SELECT unnest(?::VARCHAR[]))
+                 AND high >= low AND low > 0 AND prev_close > 0 AND isfinite(high) AND isfinite(prev_close)
+               QUALIFY row_number() OVER (PARTITION BY upper(symbol) ORDER BY trade_date DESC) <= 14
+           ) ORDER BY 1""",
+        [dates[0], sorted({s.upper() for s in symbols})],
+    )
+    return load_performance_bundle(db, dates=[d for d, in prior] + dates, symbols=symbols)
+
+
 def get_strategy_performance_payload(
     db: DuckDBClient,
     *,
@@ -97,7 +112,7 @@ def _scorecard(
             "benchmark_curve": [], "heatmap": [], "history_notice": "所选时段暂无历史验真记录",
         }
 
-    bundle = load_performance_bundle(db, dates=dates, symbols=needed_symbols)
+    bundle = _risk_bundle(db, dates, needed_symbols)
     leaderboard: list[dict[str, Any]] = []
     equity_series: list[dict[str, Any]] = []
     heatmap_rows: list[dict[str, Any]] = []
@@ -253,7 +268,7 @@ def get_strategy_history_payload(
     )
     versions = {v["version_id"]: v for v in active}
     missing = {r["symbol"] for r in rows if as_of or needs_execution(r)}
-    bundle = load_performance_bundle(db, dates=dates, symbols=missing) if missing else None
+    bundle = _risk_bundle(db, dates, missing) if missing else None
     for row in rows:
         prepare_pick(row, versions[row["version_id"]], bundle if as_of or needs_execution(row) else None)
     filtered = [r for r in rows if matches(r, outcome_filter)]

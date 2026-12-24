@@ -112,14 +112,14 @@ def test_scaled_keys_and_unchanged_daily_gates():
         assert scale_params_for_symbol(params, SYM) == spec["default_params"]
         scaled = scale_params_for_symbol(params, GROWTH)
         assert params == spec["default_params"]
-        for key in ("min_amount_yi", "min_vol_mult", "min_close_pos", "max_amp_20d", "max_zt_20d"):
+        for key in ("min_amount_yi", "min_vol_mult", "min_close_pos", "max_amp_20d", "max_zt_20d", "max_turnover_pct"):
             assert scaled.get(key) == params.get(key)
         if params.get("min_pct", 0) > 0:
             assert scaled["min_pct"] == params["min_pct"]
     for sid in ("vol_breakout", "trend_core_dip_v2", "mainline_leader_dip", "inst_vcp_breakout"):
         assert STRATEGY_BY_ID[sid]["default_params"]["max_zt_20d"] == 0
     for key in ("max_pct", "max_pre_10d_pct", "max_trend_5d_pct", "max_ret_20d", "max_gain_10d_pct",
-                "max_atr_pct", "max_ma10_dev_pct", "max_turnover_pct", "max_box_amp_pct"):
+                "max_atr_pct", "max_ma10_dev_pct", "max_box_amp_pct"):
         assert scale_params_for_symbol({key: 4}, GROWTH)[key] == 6
     assert scale_params_for_symbol({"min_pct": -4}, GROWTH, scale_mode="auction")["min_pct"] == -5
 

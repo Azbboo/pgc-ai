@@ -127,6 +127,7 @@ def simulate_dual_track_metrics(
             else:
                 ex = simulate_trade_exit_on_bundle(
                     bundle, sym, td, ep, profile, struct_low=(p.get("factors") or {}).get("struct_low"),
+                    atr_14_pct=(p.get("factors") or {}).get("atr_14_pct"),
                 ) if ep > 0 else None
             if cost_pct == .30:
                 saved = _saved_exit(p, bundle, td)
@@ -165,6 +166,7 @@ def simulate_dual_track_metrics(
             if not ex and not _pending(p):
                 ex = simulate_trade_exit_on_bundle(
                     bundle, sym, td, ep, profile, entry_mode=mode, one_way_cost=cost_pct / 200,
+                    atr_14_pct=(p.get("factors") or {}).get("atr_14_pct"),
                 )
             # Legacy metric-only callers can supply a settled quote without a dated outcome.
             if "outcome_status" not in p and not p.get("next_trade_date") and p.get("next_close_pct") is not None:
@@ -386,6 +388,11 @@ def simulate_dual_track_metrics(
     }
 
 
+def exit_version_tag(version_tag: str | None, version_id: str | None) -> str | None:
+    """Keep the parent exit rules when a mutation changes only selection parameters."""
+    return version_tag or (version_id or "").partition("@")[2] or None
+
+
 def backtest_strategy_params(
     bundle: MarketHistoryBundle,
     strategy_id: str,
@@ -393,8 +400,10 @@ def backtest_strategy_params(
     *,
     per_day_limit: int = 12,
     version_tag: str | None = None,
+    version_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run full historical scan + T+1/T+3/T+5 verification + dual-track metrics for any strategy params."""
+    version_tag = exit_version_tag(version_tag, version_id)
     if version_tag is None and legacy_rules(strategy_id, params):
         version_tag = "v1.0"
     all_rows: list[dict[str, Any]] = []
@@ -409,6 +418,7 @@ def backtest_strategy_params(
                 {
                     **p,
                     "trade_date": td,
+                    "version_tag": version_tag,
                     **out,
                 }
             )

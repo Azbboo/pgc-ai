@@ -2,15 +2,41 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
+from app.engines.strategy_arena.board_scale import board_scale_for_symbol
+
+from .clocks import cn_time, observation_time
 from .members import constituents
 from .service import arena_clusters, pulse_rows
 from .store import rows
 from .subtheme_catalog import BY_CODE
 
 
+def visible_pulses(day, pulses, cutoff_cn=None):
+    """Replays stop at the earlier of the observation and the end of the Shanghai session date."""
+    at = observation_time(cutoff_cn)
+    visible = []
+    for pulse in pulses:
+        if str(pulse.get("trade_date", day))[:10] != str(day):
+            continue
+        updated = pulse.get("updated_at")
+        if isinstance(updated, datetime):
+            local = cn_time(updated if updated.tzinfo else updated.replace(tzinfo=UTC))
+            if local > at or str(local.date()) > str(day):
+                continue
+        visible.append(pulse)
+    return visible
+
+
+def is_quasi_zt_move(row):
+    return 14.5 < row["pct_chg"] < 19.5 and board_scale_for_symbol(row["sym"]) == 2
+
+
 def add_subtheme_candidates(db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None, pools=None, pulses=None):
     pools = constituents(db, day) if pools is None else pools
     pulses = pulse_rows(db, day, cutoff_cn) if pulses is None else pulses
+    pulses = visible_pulses(day, pulses, cutoff_cn)
     evidence = {k for cat in catalysts for k in cat.get("subtheme_codes", []) if k in BY_CODE}
     index = {p["subtheme_code"]: p for p in pulses}
     clusters = arena_clusters(db, day, cutoff_cn=cutoff_cn, pulses=pulses)
@@ -20,7 +46,8 @@ def add_subtheme_candidates(db, day, catalysts, candidates, add, eligible, *, cu
         | grouped.keys()
         | {k for k, p in index.items() if p["stage"] in ("EARLY_IGNITION", "FERMENTING")}
     )
-    quotes = {q["sym"]: q for q in eligible if q["amount_yi"] >= 1.5}
+    # An unsealed surge must first win a watch slot. Never nominate it as a trend leader.
+    quotes = {q["sym"]: q for q in eligible if q["amount_yi"] >= 1.5 and not is_quasi_zt_move(q)}
     if not active:
         return
     # Prior volumes exclude the day being compared.

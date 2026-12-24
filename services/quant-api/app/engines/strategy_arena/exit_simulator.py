@@ -10,6 +10,7 @@ Replaces one-size-fits-all T+1 close liquidation for trend/pullback strategies w
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from math import fsum
 from typing import Any
 
 from app.engines.call_auction.seal_state_machine import is_locked_lower as _is_locked_limit_down
@@ -174,6 +175,7 @@ def simulate_trade_exit_on_bundle(
     *,
     entry_mode: str = "",
     struct_low: float | None = None,
+    atr_14_pct: float | None = None,
     one_way_cost: float = COST_ONE_WAY,
 ) -> dict[str, Any] | None:
     """Simulate causal T+1..T+max_hold split TP1 + dual-layer structural stop exit on `MarketHistoryBundle`."""
@@ -209,7 +211,9 @@ def simulate_trade_exit_on_bundle(
     if profile.dynamic:
         # No entry-session range is known at an opening auction.
         cutoff = signal_idx - 1 if entry_mode == "AUCTION_OPEN" else signal_idx
-        atr = signal_atr_fraction(bundle, sym, cutoff)
+        atr = safe_float(atr_14_pct) / 100
+        if atr <= 0:
+            atr = signal_atr_fraction(bundle, sym, cutoff)
         stop_pct = effective_hard_stop_pct(stop_pct, atr, sym)
     hard_stop_px = buy_px * (1.0 - stop_pct)
     struct_stop_px = 0.0
@@ -286,8 +290,9 @@ def simulate_trade_exit_on_bundle(
         if not tp1_hit and c < struct_stop_px and (profile.dynamic or not close_locked):
             reason = "STRUCT_STOP"
         elif (
-            profile.dynamic and not tp1_hit and pos == 5
-            and c <= buy_px and c < _trailing_ma(bundle, sym, b_idx, "ma5", c)
+            profile.dynamic and not tp1_hit and pos == 5 and c <= buy_px
+            # These five positive closes share one scale. A later split cancels in each ratio.
+            and fsum(safe_float(row["close"]) / c for _, _, row in fwd[:pos]) > pos + 1e-12
         ):
             reason = "EARLY_WEAK"
         elif not close_locked and (tp1_hit or peak_px >= buy_px * 1.07):

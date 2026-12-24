@@ -150,8 +150,8 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
             if (bar and safe_float(bar.get("prev_close")) > 0)
             else 0.0
         )
-        effective_max_open_pct = max_open_pct * daily_scale(sym)
-        if open_pct > effective_max_open_pct:
+        scale = daily_scale(sym)
+        if open_pct > max_open_pct * scale:
             continue
 
         ind = bundle.industry_map.get(sym) or "A股"
@@ -171,7 +171,7 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         above_ma20 = True if st.get("bar_depth", 0) < 3 else (c >= ma20 * 0.995)
         if require_above_ma20 and not above_ma20:
             continue
-        if pre_10d_pct > max_pre_10d_pct:
+        if pre_10d_pct > max_pre_10d_pct * scale:
             continue
 
         drv = attribute_stock_drivers(symbol=sym, name=name, has_hard_tech_orders=(sec_zt >= 3 or amt >= 6.0), consec_boards=1)

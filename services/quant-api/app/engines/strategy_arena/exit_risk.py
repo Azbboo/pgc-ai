@@ -21,7 +21,7 @@ def signal_atr_fraction(bundle: MarketHistoryBundle, symbol: str, signal_idx: in
         raw = original(bar)
         high, low, prior = (safe_float(raw.get(k)) for k in ("high", "low", "prev_close"))
         if low <= 0 or high < low or prior <= 0:
-            return 0.0
+            continue
         total += (max(high, prior) - min(low, prior)) / prior
         count += 1
         if count == 14:
@@ -29,8 +29,8 @@ def signal_atr_fraction(bundle: MarketHistoryBundle, symbol: str, signal_idx: in
     return 0.0
 
 
-def effective_hard_stop_pct(floor: float, atr_fraction: float, symbol: str) -> float:
-    return max(floor, min(2.2 * atr_fraction, daily_scale(symbol) / 10))
+def effective_hard_stop_pct(floor: float, atr_fraction: float | None, symbol: str) -> float:
+    return max(floor, min(2.2 * safe_float(atr_fraction), daily_scale(symbol) / 10))
 
 
 def platform_support(stats: dict[str, Any], *, neckline: bool = False) -> float:

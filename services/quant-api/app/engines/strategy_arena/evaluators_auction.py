@@ -71,7 +71,7 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
             "industry": ind,
             "prev_amount_yi": safe_float(b.get("amount_yi"), 0.0),
             **state,
-            "dna": scan_dna(ctx, sym),
+            "dna": scan_dna(ctx, sym, scale_mode="auction"),
             "prev_hs300_above_ma10": above,
             "prev_first_time": str(lr.get("first_time") or ""),
             "prev_open_times": int(lr.get("open_times") or 0),
@@ -197,7 +197,7 @@ def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
     check_dna = "max_noodle_20d" in ctx.params or "max_scumbag_rate" in ctx.params
     for item in buyable:
         if check_dna:
-            item["dna"] = scan_dna(ctx, item["symbol"])
+            item["dna"] = scan_dna(ctx, item["symbol"], scale_mode="auction")
         item["prev_sector_zt"] = prev_ctx.get(item["symbol"], {}).get("prev_sector_zt")
     eligible = finalize_hunter_candidates(
         buyable, ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {}, ctx.params,

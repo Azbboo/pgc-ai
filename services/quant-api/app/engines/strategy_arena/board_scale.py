@@ -22,7 +22,7 @@ def auction_scale(symbol: str) -> float:
 
 _VOLATILITY_KEYS = frozenset({
     "max_pct", "max_pre_10d_pct", "max_trend_5d_pct", "max_ret_20d", "max_gain_10d_pct",
-    "max_atr_pct", "max_turnover_pct", "max_box_amp_pct", "max_prev_pct", "max_open_pct",
+    "max_atr_pct", "max_box_amp_pct", "max_prev_pct", "max_open_pct",
     "min_pct_chg", "max_pct_chg", "min_pullback_pct", "max_pullback_pct", "max_lower_shadow_pct",
     "max_pre_fb_10d_pct",
     *(f"{side}_ma{days}_dev_pct" for side in ("min", "max") for days in (5, 10, 20, 60, 120)),

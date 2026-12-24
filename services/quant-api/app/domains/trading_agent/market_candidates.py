@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import UTC, datetime, time
+from datetime import time
 from typing import Any
 
 import duckdb
 
-from app.domains.cross_market.candidates import add_subtheme_candidates
+from app.domains.cross_market.candidates import add_subtheme_candidates, is_quasi_zt_move, visible_pulses
 from app.domains.cross_market.clocks import cn_time
 from app.domains.cross_market.members import constituents
 from app.domains.cross_market.service import pulse_rows
@@ -18,7 +18,6 @@ from app.domains.market.sessions import recent_sessions
 from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.sector.membership import SECTOR_CODE_SQL
 from app.domains.trading_agent.pick_ranking import breakout_ceiling
-from app.engines.strategy_arena.board_scale import board_scale_for_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
@@ -43,18 +42,12 @@ def _close_pos(row: Row) -> float:
     return round((close - low) / (high - low), 10)
 
 
-def _quasi_zt(quotes, themes, pools, pulses, trade_date):
+def _quasi_zt(quotes, themes, pools, pulses, trade_date, cutoff_cn=None):
     # The extra subthemes must never change the original breakout or pullback queues.
     strongest = {}
-    for pulse in pulses:
+    for pulse in visible_pulses(trade_date, pulses, cutoff_cn):
         if pulse["stage"] not in {"EARLY_IGNITION", "IGNITION", "FERMENTING"}:
             continue
-        # Stored timestamps are UTC. Later revisions cannot enter a replay of this session.
-        updated = pulse.get("updated_at")
-        if isinstance(updated, datetime):
-            updated = updated if updated.tzinfo else updated.replace(tzinfo=UTC)
-            if str(cn_time(updated).date()) > str(trade_date):
-                continue
         name = str(pulse.get("subtheme_name") or "").strip()
         if not name:
             continue
@@ -66,7 +59,7 @@ def _quasi_zt(quotes, themes, pools, pulses, trade_date):
     ranked = []
     for row in quotes:
         sym = row["sym"]
-        if not (14.5 < row["pct_chg"] < 19.5 and row["amount_yi"] >= 5 and board_scale_for_symbol(sym) == 2):
+        if not is_quasi_zt_move(row) or row["amount_yi"] < 5:
             continue
         if sym not in themes and sym not in strongest:
             continue
@@ -220,8 +213,8 @@ def build_market_candidates(
 
     pools = constituents(db, trade_date)
     pulses = pulse_rows(db, trade_date, cutoff_cn)
-    unsealed = (r for r in quotes if r["sym"] not in boards and r["sym"] not in down)
-    for _, _, sym, name, pos in _quasi_zt(unsealed, themes, pools, pulses, trade_date):
+    unsealed = {r["sym"]: r for r in quotes if r["sym"] not in boards and r["sym"] not in down and is_quasi_zt_move(r)}
+    for _, _, sym, name, pos in _quasi_zt(unsealed.values(), themes, pools, pulses, trade_date, at):
         add(sym, f"强攻未封观察·{name}", resonance_sector=name, quasi_zt_watch=True, close_pos=pos)
 
     dips = [
@@ -296,7 +289,9 @@ def build_market_candidates(
         [trade_date, sorted(candidates)],
     )
     tradable = {row["symbol"] for row in allowed}
-    candidates = {s: ctx for s, ctx in candidates.items() if s in tradable}
+    # A catalyst or radar overlap cannot reintroduce an unqualified surge outside the relay quota.
+    candidates = {s: ctx for s, ctx in candidates.items()
+                  if s in tradable and (s not in unsealed or ctx.get("quasi_zt_watch"))}
     if not candidates:
         return []
 

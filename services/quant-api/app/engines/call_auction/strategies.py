@@ -269,7 +269,7 @@ def _auction_candidates(
     # Import lazily: the arena registers all four auction scorers on package initialization.
     from app.engines.strategy_arena.models import EMOTION_LABEL_MAP, STRATEGY_BY_ID
     from app.engines.strategy_arena.selection import legacy_rules, passes_dna
-    from app.engines.strategy_arena.stock_dna import limit_up_threshold
+    from app.engines.strategy_arena.stock_dna import auction_dna, limit_up_threshold
     from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS, LEGACY_V2_PARAMS
 
     p = {**LEGACY_V1_PARAMS[sid], **params} if params else STRATEGY_BY_ID[sid]["default_params"]
@@ -336,7 +336,7 @@ def _auction_candidates(
             boards >= p.get("min_boards", 1) and safe_float(prev.get("prev_open_times")) >= p.get("min_open_times", 1)
         )):
             continue
-        dna = prev.get("dna") or {}
+        dna = auction_dna(prev.get("dna") or {})
         if not passes_dna(dna, p, scale_mode="auction"):
             continue
         item = _enrich_base_fields(

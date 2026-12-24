@@ -128,7 +128,7 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
             "max_board_20d": int(zt20.get("max_b") or prev_boards),
         }
         # The hunter also evaluates ordinary stocks without recent limit-up events.
-        out[sym]["dna"] = compute_stock_dna(bundle, sym, len(days))
+        out[sym]["dna"] = compute_stock_dna(bundle, sym, len(days), scale_mode="auction")
     return prev_td, out
 
 

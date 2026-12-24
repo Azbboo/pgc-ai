@@ -233,7 +233,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
 
         val = val_today.get(sym) or {}
         turn = safe_float(val.get("turnover_rate_f") or val.get("turnover_rate"), 0.0)
-        if turn > 0 and turn > limits["max_turnover_pct"]:
+        if turn > 0 and turn > params["max_turnover_pct"]:
             continue
 
         ret_20d = safe_float(st.get("ret_20d_pct"), safe_float(st.get("trend_5d_pct"), 0.0))

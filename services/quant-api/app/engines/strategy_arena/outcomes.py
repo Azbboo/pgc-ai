@@ -201,6 +201,7 @@ def compute_pick_outcome(
         ex = simulate_trade_exit_on_bundle(
             bundle, sym, signal_day, buy_px, profile, entry_mode=mode,
             struct_low=(factors or {}).get("struct_low"),
+            atr_14_pct=(factors or {}).get("atr_14_pct"),
         )
         status = "COMPLETE" if ex else "PENDING"
         if ex:

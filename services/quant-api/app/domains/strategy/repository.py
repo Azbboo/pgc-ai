@@ -395,8 +395,7 @@ def _persist_version_picks_and_outcomes(
             bundle, sym, td, stored_entry, strategy_id=sid, entry_mode=entry_mode
         )
         sp["entry_mode"] = entry_mode
-        if "struct_low" in f_obj:
-            sp["factors"] = {"struct_low": f_obj["struct_low"]}
+        sp["factors"] = {k: f_obj[k] for k in ("struct_low", "atr_14_pct") if k in f_obj}
         out = compute_pick_outcome(
             bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode, version_tag=version.get("version_tag"),
             factors=f_obj,

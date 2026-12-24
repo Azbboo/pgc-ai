@@ -84,7 +84,7 @@ class MarketHistoryBundle:
     seat_profiles_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
     # Set only on a short-lived shallow copy shared by one multi-strategy scan.
-    scan_dna_cache: dict[tuple[int, str], dict[str, Any]] | None = field(default=None, repr=False, compare=False)
+    scan_dna_cache: dict[tuple[int, str, str], dict[str, Any]] | None = field(default=None, repr=False, compare=False)
     # Only synthetic day entries. Keep native inputs for strategies using observed data.
     intraday_fallbacks: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
@@ -304,5 +304,5 @@ class EvalContext:
     max_meta_pct: int
     ind_break_map: dict[str, int] = field(default_factory=dict)
     market_break_rate: float | None = None
-    dna_cache: dict[tuple[int, str], dict[str, Any]] = field(default_factory=dict, repr=False)
+    dna_cache: dict[tuple[int, str, str], dict[str, Any]] = field(default_factory=dict, repr=False)
     has_main_flow_source: bool | None = None
