@@ -25,6 +25,47 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
 Row = dict[str, Any]
+FAKE_INST_SHARE_THRESHOLD = 0.20
+
+
+def is_dominant_fake_inst(
+    seats: list[Row],
+    *,
+    buy_side_count: int,
+    real_inst_net: float,
+    real_hot_net: float,
+    share_threshold: float = FAKE_INST_SHARE_THRESHOLD,
+) -> bool:
+    """Single source of truth for whether fake-institution (`INST` + `MIXED_QUANT`) seats dominate.
+
+    All seat `buy_wan`/`sell_wan` and `real_inst_net`/`real_hot_net` amounts are in 10,000 CNY (万元).
+    Returns True only when a fake-inst seat exists AND at least one holds:
+      1. At least one fake-inst seat is on the buy list (`idx < buy_side_count`);
+      2. Fake-inst two-sided turnover share >= `share_threshold` (or total turnover <= 0);
+      3. `real_inst_net + real_hot_net <= 0`.
+    """
+    fake_seats = [
+        (idx, s)
+        for idx, s in enumerate(seats)
+        if s.get("role_type") == "INST" and s.get("auth_grade") == "MIXED_QUANT"
+    ]
+    if not fake_seats:
+        return False
+    if any(idx < buy_side_count for idx, _ in fake_seats):
+        return True
+    total_turnover = sum(
+        max(0.0, safe_float(s.get("buy_wan"))) + max(0.0, safe_float(s.get("sell_wan")))
+        for s in seats
+    )
+    if total_turnover <= 0.0:
+        return True
+    fake_turnover = sum(
+        max(0.0, safe_float(s.get("buy_wan"))) + max(0.0, safe_float(s.get("sell_wan")))
+        for _, s in fake_seats
+    )
+    if safe_div(fake_turnover, total_turnover, 1.0) >= share_threshold:
+        return True
+    return (safe_float(real_inst_net) + safe_float(real_hot_net)) <= 0.0
 
 
 def _profile(sym: str, rows: list[Row], aliases: list[Row], bar: Row, val: Row, summary: Row) -> Row:
@@ -48,7 +89,7 @@ def _profile(sym: str, rows: list[Row], aliases: list[Row], bar: Row, val: Row, 
     solo = ratio >= 0.5
     inst = hot = quant = 0.0
     hot_count = 0
-    fake = False
+    verified_seats: list[Row] = []
     for i, seat in enumerate(unique_seats(sym, buys, sides["SELL"])):
         role, net = seat["role_type"], seat["net_wan"]
         auth = verify_seat_authenticity(
@@ -59,15 +100,20 @@ def _profile(sym: str, rows: list[Row], aliases: list[Row], bar: Row, val: Row, 
             stock_pct_chg=safe_float(bar.get("pct_chg")), stock_turnover_rate=safe_float(val.get("turnover_rate")),
         )
         grade = auth["auth_grade"]
-        if grade == "MIXED_QUANT":
-            fake |= role == "INST"
-            if i < len(buys):
-                quant += seat["buy_wan"]
+        verified_seats.append({**seat, "auth_grade": grade})
+        if grade == "MIXED_QUANT" and i < len(buys):
+            quant += seat["buy_wan"]
         if grade == "HIGH" and role == "INST":
             inst += net
         if grade == "HIGH" and role == "HOT":
             hot += net
             hot_count += net > 0
+    fake = is_dominant_fake_inst(
+        verified_seats,
+        buy_side_count=len(buys),
+        real_inst_net=inst,
+        real_hot_net=hot,
+    )
     return dict(high_inst_net_yi=round(inst / 1e4, 5), high_hot_net_yi=round(hot / 1e4, 5),
                 high_hot_cnt=hot_count, has_fake_inst=fake, has_lasa_crowd=lasa >= 2,
                 has_quant_dominant=total > 0 and quant >= total * 0.4, is_buy1_solo=solo)

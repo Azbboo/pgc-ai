@@ -8,6 +8,7 @@ from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.lhb_loader import Row, local_lhb, unique_seats
 from app.domains.review.seat_registry import aliases_for_day
+from app.domains.strategy.seat_profiles import is_dominant_fake_inst
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div
 
@@ -38,12 +39,19 @@ def stock_flows(stocks: list[Row]) -> dict[str, Row]:
         buys, sells = stock["buy_seats"], stock["sell_seats"]
         if not (buys or sells):
             continue
+        distinct = unique_seats(sym, buys, sells)
         grouped = defaultdict(list)
-        for seat in unique_seats(sym, buys, sells):
+        for seat in distinct:
             if key := _camp(seat):
                 grouped[key].append(seat)
         net = {key: round(sum(s["net_wan"] for s in grouped[key]), 1) for key in CAMPS}
-        result[sym] = dict(stock=stock, grouped=grouped, net=net)
+        result[sym] = dict(
+            stock=stock,
+            grouped=grouped,
+            net=net,
+            distinct_seats=distinct,
+            buy_side_count=len(buys),
+        )
     return result
 
 
@@ -165,8 +173,25 @@ def _resonance_and_traps(flows: dict[str, Row], signals: dict[str, Row] | None =
 
         fake = [s for s in grouped["QUANT"] if s["role_type"] == "INST"]
         if fake:
-            b, s = (sum(x[k] for x in fake) for k in ("buy_wan", "sell_wan"))
-            warn("FAKE_INST", "疑似假机构做差价", b, f"机构席位同日买 {b:.0f} 万、卖 {s:.0f} 万，警惕对倒。")
+            distinct_seats = flow.get("distinct_seats")
+            if distinct_seats is None:
+                distinct_seats = unique_seats(sym, st["buy_seats"], st["sell_seats"])
+            buy_cnt = flow.get("buy_side_count", len(st["buy_seats"]))
+            if is_dominant_fake_inst(
+                distinct_seats,
+                buy_side_count=buy_cnt,
+                real_inst_net=inst,
+                real_hot_net=hot,
+            ):
+                b, s = (sum(x[k] for x in fake) for k in ("buy_wan", "sell_wan"))
+                warn("FAKE_INST", "疑似假机构做差价", b, f"机构席位同日买 {b:.0f} 万、卖 {s:.0f} 万，警惕对倒。")
+            else:
+                note = "卖榜小额机构做T（未主导）"
+                if signals is not None:
+                    signals.setdefault(sym, {}).setdefault("seat_notes", []).append(note)
+                tags = st.get("hot_money_tags")
+                if isinstance(tags, list) and note not in tags:
+                    tags.append(note)
         if buys:
             first = buys[0]["buy_wan"]
             ratio = safe_div(first, sum(x["buy_wan"] for x in buys))
