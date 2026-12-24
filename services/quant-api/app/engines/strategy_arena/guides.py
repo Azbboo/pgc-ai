@@ -47,7 +47,7 @@ def _exit_note(sid: str, version_tag: str | None = None) -> str:
         return profile.label
     days = profile.trail_ma.removeprefix("ma")
     structure = "收盘跌破结构支撑也离场。" if profile.use_close_struct_stop else ""
-    weak = "按近期波动只放宽止损。持仓满4天仍未分批止盈且收盘涨幅不超过0.5%，提前离场。" if profile.dynamic else ""
+    weak = "按近期波动只放宽止损。仅在持仓第5个交易日检查，若尚未分批止盈、收盘不高于成本且跌破5日线，提前离场。" if profile.dynamic else ""
     return (
         f"涨{profile.tp1_pct * 100:g}%先兑现一半，余仓设保本位，沿{days}日线或高点回撤"
         f"{profile.trail_dd_pct * 100:g}%防守。硬止损{profile.hard_stop_pct * 100:g}%，"

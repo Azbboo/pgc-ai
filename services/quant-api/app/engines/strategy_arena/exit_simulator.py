@@ -285,7 +285,10 @@ def simulate_trade_exit_on_bundle(
         reason = ""
         if not tp1_hit and c < struct_stop_px and (profile.dynamic or not close_locked):
             reason = "STRUCT_STOP"
-        elif profile.dynamic and not tp1_hit and pos >= 4 and c * 1000 <= buy_px * 1005:
+        elif (
+            profile.dynamic and not tp1_hit and pos == 5
+            and c <= buy_px and c < _trailing_ma(bundle, sym, b_idx, "ma5", c)
+        ):
             reason = "EARLY_WEAK"
         elif not close_locked and (tp1_hit or peak_px >= buy_px * 1.07):
             ma_val = _trailing_ma(bundle, sym, b_idx, profile.trail_ma, c)

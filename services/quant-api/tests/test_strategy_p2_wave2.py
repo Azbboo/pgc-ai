@@ -41,16 +41,17 @@ def growth_market(sid=""):
     return b
 
 
-@pytest.mark.parametrize("sym", [SYM, GROWTH])
-def test_upper_wick_exemption_only_for_healthy_turnover(sym):
-    b = market() if sym == SYM else growth_market()
+@pytest.mark.parametrize(("sym", "expected"), [(SYM, .05), (GROWTH, 0), ("920001.BJ", 0)])
+def test_upper_wick_exemption_only_for_healthy_turnover_on_wider_boards(sym, expected):
+    b = market()
+    b.bars_by_sym = {sym: b.bars_by_sym[SYM]}
     bar = b.bars_by_sym[sym][PREV]
     bar.update(open=9.96, close=10.4, low=9.94, high=10.8, pct_chg=4)
 
     def fade():
         return compute_stock_dna(b, sym, len(DAYS)-1)["scumbag_rate_20d"]
 
-    assert fade() == 0
+    assert fade() == expected
     b.limits_by_date[PREV] = {sym: {**SEALED, "is_break": True}}
     assert fade() == .05
     b.limits_by_date.clear()
@@ -58,7 +59,7 @@ def test_upper_wick_exemption_only_for_healthy_turnover(sym):
     assert fade() == .05
     bar.update(open=9.96, high=10.99)
     assert fade() == .05  # 收盘偏低
-    bar.update(high=11.6, low=9, pct_chg=4)
+    bar.update(high=12, low=8.9, pct_chg=4)
     assert fade() == .05  # 冲高回落超过板幅门槛
 
 

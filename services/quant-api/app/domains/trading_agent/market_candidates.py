@@ -51,8 +51,10 @@ def _quasi_zt(quotes, themes, pools, pulses, trade_date):
             continue
         # Stored timestamps are UTC. Later revisions cannot enter a replay of this session.
         updated = pulse.get("updated_at")
-        if isinstance(updated, datetime) and str(cn_time(updated.replace(tzinfo=UTC)).date()) > str(trade_date):
-            continue
+        if isinstance(updated, datetime):
+            updated = updated if updated.tzinfo else updated.replace(tzinfo=UTC)
+            if str(cn_time(updated).date()) > str(trade_date):
+                continue
         name = str(pulse.get("subtheme_name") or "").strip()
         if not name:
             continue

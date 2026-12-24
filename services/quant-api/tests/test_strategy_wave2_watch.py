@@ -9,7 +9,7 @@ import pytest
 from app.config import DEFAULT_SCHEMA_PATH
 from app.domains.market.sessions import CN
 from app.domains.trading_agent import candidate_review as review
-from app.domains.trading_agent.market_candidates import _close_pos, build_market_candidates
+from app.domains.trading_agent.market_candidates import _close_pos, _quasi_zt, build_market_candidates
 from app.domains.trading_agent.personas_loader import evaluate_hard_risk_gate
 from app.domains.trading_agent.pick_ranking import (
     RELAY,
@@ -111,6 +111,14 @@ def test_subtheme_alone_needs_active_same_day_evidence(db, stage, day, updated, 
     if expected:
         assert result["resonance_sector"] == "金融科技与跨境支付"
         assert infer_setup_type(result) == RELAY
+
+
+def test_subtheme_aware_timestamp_keeps_its_original_offset():
+    row = dict(sym=SYM, pct_chg=15.52, amount_yi=31.01, high=12, low=10, close=11.6)
+    pulse = dict(stage="FERMENTING", subtheme_name="金融科技", subtheme_code="pay", updated_at=AT)
+    assert _quasi_zt([row], {}, {"pay": [SYM]}, [pulse], DAY)
+    pulse["updated_at"] = AT.replace(tzinfo=None)  # Naive timestamps are UTC, already tomorrow in China.
+    assert not _quasi_zt([row], {}, {"pay": [SYM]}, [pulse], DAY)
 
 
 @pytest.mark.parametrize(("stage", "cap"), [("冰点", 0), ("退潮", 0), ("分歧", 1), ("发酵", 2)])

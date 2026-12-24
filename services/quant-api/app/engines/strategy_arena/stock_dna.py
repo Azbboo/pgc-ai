@@ -98,7 +98,7 @@ def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -
         zt20 += sealed
         retrace = round(safe_pct_change(h, pc) - pct, 8)
         pos = safe_div(c - low, max(h - low, 0.01))
-        healthy = (c > o and pct >= 2 * daily and round(pos, 10) >= 0.45
+        healthy = (daily > 1.0 and c > o and pct >= 2 * daily and round(pos, 10) >= 0.45
                    and not broken and retrace < 7 * daily)
         fades += not healthy and (safe_pct_change(h, max(o, c)) >= 3.0 or retrace >= 4.5)
         noodles += pct <= -6 * daily or (retrace >= 7 * daily and pct < 0)

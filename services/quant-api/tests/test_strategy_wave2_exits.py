@@ -38,17 +38,33 @@ def simulate(b, sid=DIP, *, sym=SYM, entry=15, version=None, **kwargs):
     )
 
 
-def test_fourth_close_at_boundary_and_no_early_sale_before_it():
+@pytest.mark.parametrize("closes", [
+    [10, 10, 10, 9.9],                # Underwater and below MA5 on day four.
+    [9.9, 9.9, 9.9, 9.9, 9.95],       # Still underwater, but recovered above MA5.
+    [9.9, 9.9, 9.9, 9.9, 9.9],        # Exactly on MA5.
+    [10.1, 10.1, 10.1, 10.1, 10.01],  # Below MA5, still in profit.
+    [10.1, 10.1, 10.1, 10.1, 10.1, 9.9],  # First weak close on day six.
+])
+def test_only_fifth_close_can_trigger_weak_exit(closes):
     b = market()
-    assert simulate(until(b, 18)) is None
-    bar = b.bars_by_sym[SYM][DAYS[19]]
-    bar.update(close=10.05)
-    result = simulate(until(b, 19))
-    assert result["exit_reason"] == "EARLY_WEAK" and result["hold_days"] == 4
-    assert result["net_ret_pct"] == .5 and result["exit_reason_cn"] == "早期弱势提前离场"
-    bar.update(close=10.06)
-    assert simulate(until(b, 19)) is None
-    assert simulate(until(b, 20))["hold_days"] == 5
+    for i, close in enumerate(closes, 16):
+        b.bars_by_sym[SYM][DAYS[i]].update(close=close)
+    assert simulate(until(b, 15 + len(closes))) is None
+
+
+@pytest.mark.parametrize("close", [9.9, 10.0])
+def test_fifth_close_below_ma5_at_or_below_cost_exits_without_future_bars(close):
+    b = market()
+    history = b.bars_by_sym[SYM]
+    for day in DAYS[16:20]:
+        history[day].update(close=10.1)
+    history[DAYS[20]].update(close=close)
+    result = simulate(until(b, 20))
+    assert result["exit_reason"] == "EARLY_WEAK" and result["hold_days"] == 5
+    assert result["exit_trade_date"] == DAYS[20] and result["exit_reason_cn"] == "早期弱势提前离场"
+    assert result["net_ret_pct"] == pytest.approx((close / 10 - 1) * 100)
+    history[DAYS[21]].update(open=9.4, high=9.6, low=9.15, close=9.2)
+    assert simulate(b) == result
     assert simulate(until(b, 20), version="v1.0") is None
     for sid in ("first_board", "auction_hunter", "r08_weak_to_strong"):
         assert simulate(b, sid)["hold_days"] == 1
@@ -56,14 +72,25 @@ def test_fourth_close_at_boundary_and_no_early_sale_before_it():
 
 def test_profit_taken_first_never_uses_weak_close_rule():
     b = market()
-    b.bars_by_sym[SYM][DAYS[19]].update(high=10.8, low=9.95, close=10.01)
-    result = simulate(until(b, 19))
+    b.bars_by_sym[SYM][DAYS[20]].update(high=10.8, low=9.85, close=9.9)
+    result = simulate(until(b, 20))
     assert result["tp1_hit"] and result["exit_reason"] == "TRAIL_TP"
-    assert result["net_ret_pct"] == pytest.approx(3.55)
+    assert result["net_ret_pct"] == pytest.approx(3.0)
+
+
+def test_locked_fifth_close_sells_on_first_tradable_open():
+    b = market()
+    history = b.bars_by_sym[SYM]
+    history[DAYS[20]].update(open=9, high=9, low=9, close=9, prev_close=10, pct_chg=-10)
+    assert simulate(until(b, 20)) is None
+    history[DAYS[21]].update(open=9.4, high=9.5, low=9.3, close=9.5, prev_close=9)
+    result = simulate(until(b, 21))
+    assert result["exit_reason"] == "EARLY_WEAK" and result["hold_days"] == 6
+    assert result["exit_trade_date"] == DAYS[21] and result["net_ret_pct"] == -6
 
 
 @pytest.mark.parametrize(("sid", "support", "reason", "day"), [
-    (DIP, None, "EARLY_WEAK", 19), (VOL, 9.8, "STRUCT_STOP", 16),
+    (DIP, None, "EARLY_WEAK", 20), (VOL, 9.8, "STRUCT_STOP", 16),
 ])
 def test_locked_exit_waits_even_if_price_recovers(sid, support, reason, day):
     b = market()
@@ -79,10 +106,10 @@ def test_locked_exit_waits_even_if_price_recovers(sid, support, reason, day):
 
 def test_resealed_close_is_not_a_fill():
     b = market()
-    b.bars_by_sym[SYM][DAYS[19]].update(open=10.12, high=10.2, low=9.45, close=9.45, prev_close=10.5)
-    assert simulate(until(b, 19)) is None
-    result = simulate(until(b, 20))
-    assert result["exit_reason"] == "EARLY_WEAK" and result["hold_days"] == 5
+    b.bars_by_sym[SYM][DAYS[20]].update(open=10.12, high=10.2, low=9.45, close=9.45, prev_close=10.5)
+    assert simulate(until(b, 20)) is None
+    result = simulate(until(b, 21))
+    assert result["exit_reason"] == "EARLY_WEAK" and result["hold_days"] == 6
 
 
 @pytest.mark.parametrize(("sym", "atr", "expected"), [
