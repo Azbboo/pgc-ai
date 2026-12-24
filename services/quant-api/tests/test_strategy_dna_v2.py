@@ -434,7 +434,8 @@ def test_normalized_auction_boundaries_and_bid_gate(symbol, scale, sid, scorer):
 
 def test_four_swing_profiles_and_next_close_mapping():
     for strategies, stop, structure, take, trail, drawdown, days in (
-        (("first_board_pullback", "vol_breakout"), .07, True, .065, "ma5", .05, 8),
+        (("first_board_pullback",), .07, False, .065, "ma5", .05, 8),
+        (("vol_breakout",), .07, True, .065, "ma5", .05, 8),
         (("mainline_leader_dip", "trend_core_dip_v2"), .075, False, .07, "ma10", .055, 15),
         (("sector_resonance_trend", "inst_vcp_breakout"), .08, True, .075, "ma10", .055, 16),
         (("consumer_dividend_rotation",), .065, False, .06, "ma10", .045, 15),

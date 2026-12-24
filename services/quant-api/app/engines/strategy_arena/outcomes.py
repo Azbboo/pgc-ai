@@ -118,6 +118,7 @@ def compute_pick_outcome(
     strategy_id: str = "",
     entry_mode: str = "",
     version_tag: str | None = None,
+    factors: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute strictly forward real T+1 / T+3 / T+5 / T+10 / T+20 performance on unified QFQ scale."""
     signal_day = trade_date
@@ -197,7 +198,10 @@ def compute_pick_outcome(
     execution = {}
     if opening or strategy_id:
         mode = entry_mode or ("AUCTION_OPEN" if opening else "CLOSE")
-        ex = simulate_trade_exit_on_bundle(bundle, sym, signal_day, buy_px, profile, entry_mode=mode)
+        ex = simulate_trade_exit_on_bundle(
+            bundle, sym, signal_day, buy_px, profile, entry_mode=mode,
+            struct_low=(factors or {}).get("struct_low"),
+        )
         status = "COMPLETE" if ex else "PENDING"
         if ex:
             execution = dict(exit_trade_date=ex["exit_trade_date"], split_trail_ret_pct=ex["net_ret_pct"],

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { History, ShieldAlert, X } from "lucide-react";
-import { isRealizedBigLoss } from "@/lib/strategyOutcome";
+import { isRealizedBigLoss, strategyExitLabel } from "@/lib/strategyOutcome";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
 import type {
@@ -12,11 +12,6 @@ import type {
 } from "@/types/terminal";
 import styles from "./StrategyHistoryTable.module.css";
 import { pctTone } from "./strategyEvolutionUtils";
-
-const exitLabels: Record<string, string> = {
-  HARD_STOP: "盘中硬止损", BE_STOP: "保本防守离场", STRUCT_STOP: "收盘结构止损",
-  TRAIL_TP: "分批后移动止盈", TIME: "周期到期兑现",
-};
 
 function awaitingEntry(item: StrategyHistoryItem) {
   return item.outcome_status === "UNBUYABLE" || (item.entry_mode === "NEXT_OPEN" && !((item.entry_close ?? 0) > 0));
@@ -334,7 +329,7 @@ export function StrategyHistoryTable({
                       className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-bold ${pctTone(
                         it.split_trail_ret_pct
                       )}`}
-                      title={exitLabels[it.exit_reason ?? ""] ?? "扣除交易费用后的平仓收益"}
+                      title={strategyExitLabel(it.exit_reason) || "扣除交易费用后的平仓收益"}
                     >
                       {it.split_trail_ret_pct !== null && it.split_trail_ret_pct !== undefined
                         ? fmtPct(it.split_trail_ret_pct)

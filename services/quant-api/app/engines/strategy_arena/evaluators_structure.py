@@ -122,7 +122,8 @@ def _evaluate(ctx: EvalContext, sid: str) -> list[Row]:
             grade="S" if score >= 82 else ("A" if score >= 68 else "B"),
             emotion_stage=ctx.stage_key, emotion_temp=ctx.temp, sector_zt_count=assists,
             signal_tag=f"{title}{support:.2f}", reason_brief=signal["summary_cn"] + quality_note(evidence),
-            factors={**signal, **evidence, "support_dev_pct": distance},
+            factors={**signal, **evidence, "support_dev_pct": distance,
+                     "struct_low": support if chan else safe_float(bar.get("low"))},
             quadrant=dict(x=distance, y=shrink, size=amt, sweet=0 <= distance <= 3.5 and 25 <= shrink <= 65),
             levels=_make_trend_levels(c, ma10, ma20, get_exit_profile(sid), ma5=stats["ma5"]),
         ))

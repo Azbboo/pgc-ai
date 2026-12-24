@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -300,7 +301,7 @@ def test_four_trend_strategies_t10_t20_evolution_and_arena_api(public_workspace,
         assert get_strategy_track(sid) == "TREND_ROTATION"
         expected = {
             "trend_core_dip_v2": TREND_CORE_PROFILE,
-            "chan_structure_buy": TREND_CORE_PROFILE,
+            "chan_structure_buy": replace(TREND_CORE_PROFILE, use_close_struct_stop=True),
             "consumer_dividend_rotation": DEFENSIVE_ROTATION_PROFILE,
         }.get(sid, TREND_ROTATION_PROFILE)
         assert get_exit_profile(sid) == expected

@@ -22,8 +22,10 @@ from app.engines.strategy_arena.models import (
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
 from .board_scale import scale_params_for_symbol
+from .exit_risk import platform_support
 from .exit_simulator import DEFENSIVE_ROTATION_PROFILE, TREND_ROTATION_PROFILE, ExitProfile
 from .selection import daily_evidence, effective_params, legacy_rules, quality_note
+from .signal_prices import original
 from .stock_dna import close_position
 
 _DEFENSIVE_SUPER_SECTORS = frozenset({"SUPER_DIVIDEND_UTIL", "SUPER_FIN_PROP", "SUPER_CONSUMER"})
@@ -242,6 +244,8 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
         if evidence is None:
             continue
+        if not legacy:
+            evidence["struct_low"] = safe_float(original(bar).get("low"))
         mf_net = evidence["main_net_yi"] or 0.0
         etf_5d = safe_float(sec_row.get("etf_net_5d_yi"), _etf_inflow_for_super(bundle, date_idx, super_code))
 
@@ -372,6 +376,8 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
         if evidence is None:
             continue
+        if not legacy:
+            evidence["struct_low"] = platform_support(st)
         cf = cf_today.get(sym) or {}
         mf_net = evidence["main_net_yi"] or 0.0
         nb_net = safe_float(cf.get("northbound_net_yi"), 0.0)

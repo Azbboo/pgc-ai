@@ -152,7 +152,7 @@ def _split_is_oos_metrics(
                                   "emotion_stage", "emotion_temp", "price", "entry_close", "entry_mode", "factors") if k in p}
         mode = entry_mode_for(p)
         outcome = compute_pick_outcome(train, p["symbol"], day, safe_float(p.get("price") or p.get("entry_close")),
-                                       strategy_id=strategy_id, entry_mode=mode, version_tag=version_tag)
+                                       strategy_id=strategy_id, entry_mode=mode, version_tag=version_tag, factors=p.get("factors"))
         is_picks.append({**clean, **outcome})
     oos_picks = [p for p in picks if str(p.get("trade_date") or "")[:10] >= split_date]
     is_m = simulate_dual_track_metrics(

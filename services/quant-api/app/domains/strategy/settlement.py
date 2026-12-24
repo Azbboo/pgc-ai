@@ -38,6 +38,8 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
         "AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else "CLOSE"
     )
     row["entry_mode"] = mode
+    if "struct_low" in factors:
+        row["factors"] = {"struct_low": factors["struct_low"]}
     day = row["trade_date"] = str(row["trade_date"])[:10]
     row["next_trade_date"] = str(row["next_trade_date"])[:10] if row.get("next_trade_date") else None
     opening = mode in ("NEXT_OPEN", "AUCTION_OPEN")
@@ -78,6 +80,7 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
             if buy and buy in quotes and not (confirmed and buy >= saved_exit_day):
                 out = compute_pick_outcome(
                     bundle, sym, day, 0, strategy_id=sid, entry_mode=mode, version_tag=version.get("version_tag"),
+                    factors=factors,
                 )
                 row.update(out)
                 row["entry_close"] = out.get("canonical_entry_price")

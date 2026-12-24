@@ -38,6 +38,8 @@ from app.engines.strategy_arena.evaluators_trend_defensive import (
     eval_consumer_dividend_rotation,
     eval_trend_core_dip_v2,
 )
+from app.engines.strategy_arena.exit_risk import capped_support, effective_hard_stop_pct, signal_atr_fraction
+from app.engines.strategy_arena.exit_simulator import get_exit_profile
 from app.engines.strategy_arena.models import (
     AUCTION_STRATEGY_IDS,
     STRATEGY_BY_ID,
@@ -50,6 +52,8 @@ from app.engines.strategy_arena.models import (
     is_excluded_new_or_st_stock,
 )
 from app.engines.strategy_arena.observed import main_flow, market_break_rate
+from app.engines.strategy_arena.selection import legacy_rules
+from app.engines.strategy_arena.signal_prices import original
 from app.utils.math_safe import safe_float
 
 STRATEGY_EVALUATORS: dict[str, Callable[[EvalContext], list[dict[str, Any]]]] = {
@@ -168,6 +172,8 @@ def evaluate_strategy_on_date(
     su_today = {} if auction else bundle.sector_universe_by_date.get(trade_date, {})
     sym_secs_today = {} if auction else bundle.symbol_sectors_by_date.get(trade_date, {})
     cf_today = {} if auction else bundle.capital_flow_by_date.get(trade_date, {})
+    profile = get_exit_profile(strategy_id)
+    dynamic = profile.mode == "split_trail" and not legacy_rules(strategy_id, params)
     for p in picks:
         p.setdefault("strategy_track", track)
         sym = str(p.get("symbol") or "").upper()
@@ -207,6 +213,18 @@ def evaluate_strategy_on_date(
                             bonus -= 3.0
                     break
         factors = p.setdefault("factors", {})
+        if dynamic:
+            # Archive support in signal-date units, independent of the later settlement horizon.
+            bar = bundle.bars_by_sym.get(sym, {}).get(trade_date) or {}
+            if profile.use_close_struct_stop and "struct_low" in factors:
+                factors["struct_low"] = capped_support(factors["struct_low"], safe_float(original(bar).get("close")))
+            atr = signal_atr_fraction(bundle, sym, date_idx)
+            stop = effective_hard_stop_pct(profile.hard_stop_pct, atr, sym)
+            if stop > profile.hard_stop_pct and p.get("levels"):
+                levels = p["levels"]
+                mid = (levels["strike_low"] + levels["strike_high"]) / 2
+                levels["stop_price"] = round(p["price"] * (1 - stop), 2)
+                levels["rr_ratio"] = round(max(0, levels["target_price"] - mid) / max(.01, mid - levels["stop_price"]), 2)
         net = factors.get("main_net_yi") if "mf_ratio" in factors else main_flow(cf_today.get(sym), p.get("amount_yi"))
         # Freeze the actual cross-strategy evidence with the pick, before any archive is written.
         factors["main_net_yi"] = net

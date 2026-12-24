@@ -9,7 +9,7 @@ Replaces one-size-fits-all T+1 close liquidation for trend/pullback strategies w
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from app.engines.call_auction.seal_state_machine import is_locked_lower as _is_locked_limit_down
@@ -24,9 +24,13 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import safe_div, safe_float, safe_mean
 
+from .exit_risk import capped_support, effective_hard_stop_pct, signal_atr_fraction
+from .stock_dna import limit_up_threshold
+
 COST_ONE_WAY = 0.0015  # 0.15% each side = 0.30% round-trip
 
 EXIT_REASON_CN: dict[str, str] = {
+    "EARLY_WEAK": "早期弱势提前离场",
     "HARD_STOP": "盘中硬止损",
     "BE_STOP": "保本防守离场",
     "STRUCT_STOP": "收盘结构止损",
@@ -46,9 +50,12 @@ class ExitProfile:
     trail_ma: str = "ma5"  # "ma5" | "ma10"
     trail_dd_pct: float = 0.065
     max_hold: int = 12
+    dynamic: bool = True
 
 
-DEFAULT_T1_PROFILE = ExitProfile(mode="t1_close", label="次日收盘兑现")
+DEFAULT_T1_PROFILE = ExitProfile(
+    mode="t1_close", label="次日收盘兑现", use_close_struct_stop=False, dynamic=False,
+)
 
 BURST_PULLBACK_PROFILE = ExitProfile(
     mode="split_trail", label="短波分批止盈+5日防守",
@@ -75,9 +82,9 @@ DEFENSIVE_ROTATION_PROFILE = ExitProfile(
 )
 
 STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
-    "chan_structure_buy": TREND_CORE_PROFILE,
+    "chan_structure_buy": replace(TREND_CORE_PROFILE, use_close_struct_stop=True),
     "breakout_pullback_vcp": TREND_ROTATION_PROFILE,
-    "first_board_pullback": BURST_PULLBACK_PROFILE,
+    "first_board_pullback": replace(BURST_PULLBACK_PROFILE, use_close_struct_stop=False),
     "mainline_leader_dip": TREND_CORE_PROFILE,
     "vol_breakout": BURST_PULLBACK_PROFILE,
     "sector_resonance_trend": TREND_ROTATION_PROFILE,
@@ -89,6 +96,7 @@ STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
 
 _V1_BURST_PULLBACK_PROFILE = ExitProfile(
     mode="split_trail",
+    dynamic=False,
     label="分批止盈+5日结构防守",
     hard_stop_pct=0.075,
     use_close_struct_stop=True,
@@ -101,6 +109,7 @@ _V1_BURST_PULLBACK_PROFILE = ExitProfile(
 
 _V1_TREND_CORE_PROFILE = ExitProfile(
     mode="split_trail",
+    dynamic=False,
     label="分批止盈+10日趋势防守",
     hard_stop_pct=0.085,
     use_close_struct_stop=True,
@@ -113,6 +122,7 @@ _V1_TREND_CORE_PROFILE = ExitProfile(
 
 _V1_TREND_ROTATION_PROFILE = ExitProfile(
     mode="split_trail",
+    dynamic=False,
     label="分批止盈+20日波段防守",
     hard_stop_pct=0.08,
     use_close_struct_stop=True,
@@ -139,15 +149,6 @@ def get_exit_profile(strategy_id: str | None, version_tag: str | None = None) ->
     return profiles.get((strategy_id or "").strip(), DEFAULT_T1_PROFILE)
 
 
-def _limit_threshold_pct(symbol: str) -> float:
-    code = symbol.upper().split(".")[0]
-    if code.startswith(("300", "301", "688", "689")):
-        return 19.5
-    if code.startswith(("8", "4", "92")):
-        return 29.5
-    return 9.5
-
-
 def _is_sealed_limit_up(bundle: MarketHistoryBundle, symbol: str, trade_date: str, bar: dict[str, Any]) -> bool:
     lp = (bundle.limits_by_date.get(trade_date) or {}).get(symbol.upper())
     if lp and lp.get("limit_type") == "u" and not lp.get("is_break"):
@@ -155,7 +156,7 @@ def _is_sealed_limit_up(bundle: MarketHistoryBundle, symbol: str, trade_date: st
     pct = safe_float(bar.get("pct_chg"), 0.0)
     h = safe_float(bar.get("high"), 0.0)
     c = safe_float(bar.get("close"), 0.0)
-    return h > 0 and abs(c - h) < 1e-4 and pct >= _limit_threshold_pct(symbol)
+    return h > 0 and abs(c - h) < 1e-4 and pct >= limit_up_threshold(symbol)
 
 
 def _trailing_ma(bundle: MarketHistoryBundle, symbol: str, date_idx: int, ma_kind: str, fallback: float) -> float:
@@ -179,6 +180,7 @@ def simulate_trade_exit_on_bundle(
     sym = symbol.upper()
     from .outcomes import entry_day, locked_entry, resolve_canonical_entry_price
 
+    signal_idx = bundle.date_to_idx.get(entry_td)
     opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
     buy_px = (resolve_canonical_entry_price(bundle, sym, entry_td, entry_price, entry_mode=entry_mode)
               if opening else safe_float(entry_price))
@@ -186,7 +188,7 @@ def simulate_trade_exit_on_bundle(
     d_idx = bundle.date_to_idx.get(entry_td)
     if locked_entry(bundle, sym, entry_td, opening):
         return None
-    if d_idx is None or buy_px <= 0:
+    if d_idx is None or signal_idx is None or buy_px <= 0:
         return None
 
     sym_bars = bundle.bars_by_sym.get(sym, {})
@@ -203,10 +205,26 @@ def simulate_trade_exit_on_bundle(
                 return dict(exit_trade_date=day, exit_date_idx=idx, exit_reason="TIME", hold_days=idx - d_idx,
                             net_ret_pct=round(net, 2), exit_reason_cn=EXIT_REASON_CN["TIME"])
         return None
-    if struct_low is None or struct_low <= 0:
-        ma10_0 = _trailing_ma(bundle, sym, d_idx, "ma10", buy_px * 0.96)
-        b0_low = safe_float(b0.get("low"), buy_px * 0.97)
-        struct_low = min(b0_low, ma10_0 * 0.985)
+    stop_pct = profile.hard_stop_pct
+    if profile.dynamic:
+        # No entry-session range is known at an opening auction.
+        cutoff = signal_idx - 1 if entry_mode == "AUCTION_OPEN" else signal_idx
+        atr = signal_atr_fraction(bundle, sym, cutoff)
+        stop_pct = effective_hard_stop_pct(stop_pct, atr, sym)
+    hard_stop_px = buy_px * (1.0 - stop_pct)
+    struct_stop_px = 0.0
+    if profile.use_close_struct_stop:
+        if profile.dynamic:
+            # Archived support is in unadjusted signal-day units. Convert it exactly once.
+            signal_bar = sym_bars.get(bundle.dates[signal_idx]) or {}
+            ratio = safe_float(signal_bar.get("qfq_ratio"), 1.0)
+            struct_stop_px = capped_support(safe_float(struct_low) * ratio, buy_px)
+        else:
+            support = safe_float(struct_low)
+            if support <= 0:
+                ma = _trailing_ma(bundle, sym, d_idx, "ma10", buy_px * 0.96)
+                support = min(safe_float(b0.get("low"), buy_px * 0.97), ma * 0.985)
+            struct_stop_px = min(buy_px * 0.965, max(hard_stop_px, support * 0.992))
 
     fwd: list[tuple[int, str, dict[str, Any]]] = []
     for i in range(d_idx + 1, len(bundle.dates)):
@@ -227,100 +245,72 @@ def simulate_trade_exit_on_bundle(
     mfe_3d_pct = (max_high_3d / buy_px - 1.0) * 100.0
     escape_3d = (max_close_3d >= buy_px * 1.02) or (max_high_3d >= buy_px * 1.03)
 
-    hard_stop_px = buy_px * (1.0 - profile.hard_stop_pct)
-    struct_stop_px = min(buy_px * 0.965, max(hard_stop_px, struct_low * 0.992))
-
     rem_weight = 1.0
     realized_pnl_frac = 0.0
     tp1_hit = False
     peak_px = buy_px
-
-    horizon = min(profile.max_hold, len(fwd))
-    final_exit_reason = "TIME"
-    final_exit_pos = horizon - 1
-    final_exit_idx, final_exit_date, last_bar = fwd[final_exit_pos]
-    final_exit_px = safe_float(last_bar.get("close"), buy_px)
+    pending = ""
 
     def _sell_ret(exit_p: float) -> float:
         return (exit_p * (1.0 - one_way_cost)) / (buy_px * (1.0 + one_way_cost)) - 1.0
 
-    for pos in range(horizon):
-        b_idx, b_td, bar = fwd[pos]
-        o = safe_float(bar.get("open"), buy_px)
-        h = safe_float(bar.get("high"), max(o, buy_px))
-        l_px = safe_float(bar.get("low"), min(o, buy_px))
-        c = safe_float(bar.get("close"), o)
+    for pos, (b_idx, b_td, bar) in enumerate(fwd, 1):
+        o = safe_float(bar.get("open"))
+        c = safe_float(bar["close"])
+        locked = _is_locked_limit_down(sym, bar)
+        if pending:
+            if locked or (o <= 0 and _is_locked_limit_down(sym, bar, at_close=True)):
+                continue
+            final_exit_reason = pending
+            final_exit_px = o if o > 0 else c
+            break
+
+        h = safe_float(bar.get("high"), max(o, c))
+        low = safe_float(bar.get("low"), min(o or c, c))
         peak_px = max(peak_px, h)
-
-        if _is_locked_limit_down(sym, bar):
-            continue
-
-        # 1. Hard intraday floor (upgrades to breakeven +0.3% after TP1 locks half)
-        active_hard = max(hard_stop_px, buy_px * 1.003) if tp1_hit else hard_stop_px
-        if o <= active_hard:
-            realized_pnl_frac += rem_weight * _sell_ret(o)
-            rem_weight = 0.0
-            final_exit_reason = "BE_STOP" if tp1_hit else "HARD_STOP"
-            final_exit_px, final_exit_pos, final_exit_idx, final_exit_date = o, pos, b_idx, b_td
-            break
-        if l_px <= active_hard:
-            realized_pnl_frac += rem_weight * _sell_ret(active_hard)
-            rem_weight = 0.0
-            final_exit_reason = "BE_STOP" if tp1_hit else "HARD_STOP"
-            final_exit_px, final_exit_pos, final_exit_idx, final_exit_date = active_hard, pos, b_idx, b_td
-            break
-
-        # 2. Split Take-Profit TP1 (lock 50% at the profile threshold)
-        if profile.mode == "split_trail" and not tp1_hit:
+        if not locked:
+            # A gap fills at the open. When both intraday thresholds trade, assume the stop first.
+            active_hard = max(hard_stop_px, buy_px * 1.003) if tp1_hit else hard_stop_px
+            if 0 < o <= active_hard or 0 < low <= active_hard:
+                final_exit_reason = "BE_STOP" if tp1_hit else "HARD_STOP"
+                final_exit_px = min(o or active_hard, active_hard)
+                break
             tp1_px = buy_px * (1.0 + profile.tp1_pct)
-            if h >= tp1_px:
-                ex1 = max(o, tp1_px)
-                realized_pnl_frac += profile.tp1_fraction * _sell_ret(ex1)
+            if not tp1_hit and h >= tp1_px:
+                realized_pnl_frac += profile.tp1_fraction * _sell_ret(max(o, tp1_px))
                 rem_weight -= profile.tp1_fraction
                 tp1_hit = True
 
-        if _is_locked_limit_down(sym, bar, at_close=True):
-            continue
-        # 3. Close-confirm structural stop before TP1 (refuses intraday washout fake-outs)
-        if not tp1_hit and profile.use_close_struct_stop and c < struct_stop_px:
-            realized_pnl_frac += rem_weight * _sell_ret(c)
-            rem_weight = 0.0
-            final_exit_reason = "STRUCT_STOP"
-            final_exit_px, final_exit_pos, final_exit_idx, final_exit_date = c, pos, b_idx, b_td
-            break
-
-        # 4. Trailing MA / peak-drawdown exit for remaining position
-        if tp1_hit or peak_px >= buy_px * 1.07:
+        close_locked = _is_locked_limit_down(sym, bar, at_close=True)
+        reason = ""
+        if not tp1_hit and c < struct_stop_px and (profile.dynamic or not close_locked):
+            reason = "STRUCT_STOP"
+        elif profile.dynamic and not tp1_hit and pos >= 4 and c * 1000 <= buy_px * 1005:
+            reason = "EARLY_WEAK"
+        elif not close_locked and (tp1_hit or peak_px >= buy_px * 1.07):
             ma_val = _trailing_ma(bundle, sym, b_idx, profile.trail_ma, c)
             trail_dd_px = peak_px * (1.0 - profile.trail_dd_pct)
             if not _is_sealed_limit_up(bundle, sym, b_td, bar) and (c < ma_val * 0.992 or c <= trail_dd_px):
-                realized_pnl_frac += rem_weight * _sell_ret(c)
-                rem_weight = 0.0
-                final_exit_reason = "TRAIL_TP"
-                final_exit_px, final_exit_pos, final_exit_idx, final_exit_date = c, pos, b_idx, b_td
-                break
+                reason = "TRAIL_TP"
+        if pos >= profile.max_hold and (not reason or close_locked):
+            reason = "TIME"
+        if reason:
+            if close_locked:
+                # Keep the decision even if the first tradable day rebounds above the trigger.
+                pending = reason
+                continue
+            final_exit_reason, final_exit_px = reason, c
+            break
+    else:
+        return None
 
-    if rem_weight > 0.0:
-        # The last available quote is not a time exit until the full holding period elapses.
-        if horizon < profile.max_hold:
-            return None
-        if _is_locked_limit_down(sym, last_bar, at_close=True):
-            for pos, (idx, day, bar) in enumerate(fwd[horizon:], start=horizon):
-                if _is_locked_limit_down(sym, bar):
-                    continue
-                final_exit_pos, final_exit_idx, final_exit_date = pos, idx, day
-                final_exit_px = safe_float(bar.get("open") or bar.get("close"), buy_px)
-                break
-            else:
-                return None
-        realized_pnl_frac += rem_weight * _sell_ret(final_exit_px)
-
+    realized_pnl_frac += rem_weight * _sell_ret(final_exit_px)
     return {
-        "exit_trade_date": final_exit_date,
-        "exit_date_idx": final_exit_idx,
+        "exit_trade_date": b_td,
+        "exit_date_idx": b_idx,
         "exit_reason": final_exit_reason,
         "exit_reason_cn": EXIT_REASON_CN.get(final_exit_reason, final_exit_reason),
-        "hold_days": final_exit_pos + 1,
+        "hold_days": pos,
         "tp1_hit": tp1_hit,
         "net_ret_pct": round(realized_pnl_frac * 100.0, 2),
         "mae_3d_pct": round(mae_3d_pct, 2),

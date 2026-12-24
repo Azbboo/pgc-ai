@@ -5,21 +5,12 @@ import { useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
 import { useRankingTactical } from "@/components/workstation/useRankingTactical";
 import { fmtPct, safeDiv, safeNum } from "@/lib/formatters";
-import { isRealizedBigLoss } from "@/lib/strategyOutcome";
+import { isRealizedBigLoss, strategyExitLabel } from "@/lib/strategyOutcome";
 import { validTicker } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { StrategyHistoryItem as Item } from "@/types/terminal";
 import type { SignalActions } from "./SignalInspector";
 import css from "./SignalScorecard.module.css";
-
-const exits: Record<string, string> = {
-  HARD_STOP: "盘中硬止损", BE_STOP: "保本防守离场", STRUCT_STOP: "收盘结构止损",
-  TRAIL_TP: "分批后移动止盈", TIME: "周期到期兑现",
-};
-function exitLabel(item: Item) {
-  const reason = item.exit_reason?.trim() || "";
-  return exits[reason] || (/[\u4e00-\u9fff]/.test(reason) ? reason : "");
-}
 
 function primary(item: Item) {
   const result = item.primary_pct !== undefined ? item.primary_pct : item.split_trail_ret_pct ?? item.next_close_pct;
@@ -54,8 +45,8 @@ function Highlights({ loss, ranked, preview, scale }: {
           <div className="min-w-0">
             <strong data-preview-symbol={item.symbol} data-stock-name={item.name}>{item.name}</strong>
             <time>{item.trade_date}</time>
-            <p className="truncate" title={exitLabel(item)}>
-              {item.strategy_name}{loss && exitLabel(item) && " · " + exitLabel(item)}
+            <p className="truncate" title={strategyExitLabel(item.exit_reason)}>
+              {item.strategy_name}{loss && strategyExitLabel(item.exit_reason) && " · " + strategyExitLabel(item.exit_reason)}
             </p>
           </div>
           <ReturnStrip value={value} scale={scale} />
@@ -77,7 +68,7 @@ function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale }: {
 }) {
   const added = useTerminalStore((s) => s.sopPicks.includes(item.symbol.toUpperCase()));
   const result = primary(item);
-  const reason = [item.reason_brief, result !== null && exitLabel(item)].filter(Boolean).join(" · ");
+  const reason = [item.reason_brief, result !== null && strategyExitLabel(item.exit_reason)].filter(Boolean).join(" · ");
   const metrics = [
     ["次日开盘", item.next_open_pct], ["次日最高", item.next_high_pct], ["次日收盘", item.next_close_pct],
     ["3日", item.t3_close_pct], ["5日", item.t5_close_pct],

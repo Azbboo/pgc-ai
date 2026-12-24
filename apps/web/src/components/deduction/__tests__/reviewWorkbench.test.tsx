@@ -178,8 +178,10 @@ describe("复盘工作台", () => {
     } as UniversalKlineResponse);
     await button("推演").onClick();
     expect(kline).toHaveBeenCalledWith(first.symbol, "day", "6m", { adjust: "none" });
-    const narrowed = { ...loser, split_trail_ret_pct: -2.25, primary_pct: -2.25, next_close_pct: -7.35 };
+    const narrowed = { ...loser, exit_reason: "EARLY_WEAK", split_trail_ret_pct: -2.25, primary_pct: -2.25, next_close_pct: -7.35 };
     client.setQueryData(["signals/history", 45, "", "ALL"], { summary: { ...summary, noodles: 0 }, total: 1, items: [narrowed] });
+    expect(ledger().html).toContain("早期弱势提前离场");
+    expect(ledger().html).not.toContain("EARLY_WEAK");
     expect(ledger().html).not.toMatch(/本窗口大面复盘.*样本乙.*-2.25%.*信号兑现明细/);
     client.setQueryData(["signals/history", 45, "", "ALL"], { summary, total: 3, items: [pending, winner, loser] });
     client.setQueryData(["signals/history", 45, "", "ALL", day], { summary, total: 3, items: [pending, winner, loser] });

@@ -17,6 +17,7 @@ from .board_scale import scale_params_for_symbol
 from .evaluators_first_board import _classify_seal_and_break_risk as _classify_seal_and_break_risk
 from .evaluators_first_board import eval_first_board as eval_first_board
 from .evaluators_trend import _make_trend_levels, _quality_bonus
+from .exit_risk import platform_support
 from .exit_simulator import BURST_PULLBACK_PROFILE
 from .selection import daily_evidence, effective_params, legacy_rules, quality_note
 
@@ -120,7 +121,9 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
                 "factors": {
                     **evidence, "vol_mult": vm, "ma5": ma5, "ma10": ma10, "boards": boards,
                     "meta_pct": drv.meta_pct, "sector_zt": sec_zt,
-                    **({} if legacy else {"pre_10d_pct": st["pre_10d_pct"]}),
+                    **({} if legacy else {
+                        "pre_10d_pct": st["pre_10d_pct"], "struct_low": platform_support(st, neckline=True),
+                    }),
                 },
                 "levels": levels,
             }

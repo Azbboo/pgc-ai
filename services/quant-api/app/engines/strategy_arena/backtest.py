@@ -28,6 +28,7 @@ from app.engines.strategy_arena.outcomes import (
     resolve_canonical_entry_price,
 )
 from app.engines.strategy_arena.registry import evaluate_strategy_on_date
+from app.engines.strategy_arena.selection import legacy_rules
 from app.utils.math_safe import clamp, safe_div, safe_float
 
 
@@ -124,7 +125,9 @@ def simulate_dual_track_metrics(
                     "hold_days": 1,
                 }
             else:
-                ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
+                ex = simulate_trade_exit_on_bundle(
+                    bundle, sym, td, ep, profile, struct_low=(p.get("factors") or {}).get("struct_low"),
+                ) if ep > 0 else None
             if cost_pct == .30:
                 saved = _saved_exit(p, bundle, td)
                 if saved:
@@ -392,12 +395,14 @@ def backtest_strategy_params(
     version_tag: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run full historical scan + T+1/T+3/T+5 verification + dual-track metrics for any strategy params."""
+    if version_tag is None and legacy_rules(strategy_id, params):
+        version_tag = "v1.0"
     all_rows: list[dict[str, Any]] = []
     for td in bundle.evaluation_dates:
         picks = evaluate_strategy_on_date(bundle, strategy_id, params, td, limit=per_day_limit)
         for p in picks:
             out = compute_pick_outcome(bundle, p["symbol"], td, safe_float(p["price"]), strategy_id=strategy_id,
-                                       entry_mode=entry_mode_for(p), version_tag=version_tag)
+                                       entry_mode=entry_mode_for(p), version_tag=version_tag, factors=p.get("factors"))
             if entry_mode_for(p) == "NEXT_OPEN":
                 p = {**p, "entry_close": out.get("canonical_entry_price")}
             all_rows.append(
