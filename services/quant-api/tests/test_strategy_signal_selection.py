@@ -25,8 +25,16 @@ def db():
     client.close()
 
 
-def prior(sid, symbol, grade="A", at="09:35"):
-    return dict(trade_date=TD, strategy_id=sid, symbol=symbol, first_grade=grade, last_seen_at=at)
+def prior(sid, symbol, grade="A", at="09:35", *, hit_count=3, status="ACTIVE"):
+    return dict(
+        trade_date=TD,
+        strategy_id=sid,
+        symbol=symbol,
+        first_grade=grade,
+        last_seen_at=at,
+        hit_count=hit_count,
+        status=status,
+    )
 
 
 def publish(db, observations, previous=()):
@@ -48,8 +56,8 @@ def test_stale_mirror_merges_missing_and_newer_persisted_hits(db):
     db.executemany(
         """INSERT INTO strategy_intraday_signals
            (trade_date, strategy_id, symbol, first_seen_at, first_price, first_pct_chg,
-            first_grade, last_seen_at, last_active_at)
-           VALUES (?, ?, ?, '09:31', 10, 2, ?, '09:40', '09:40')""",
+            first_grade, hit_count, last_seen_at, last_active_at)
+           VALUES (?, ?, ?, '09:31', 10, 2, ?, 3, '09:40', '09:40')""",
         [(TD, FIRST, sym, grade) for sym, grade in [(A, "A"), (B, "S"), (C, "B"), (D, "S")]],
     )
     # A and D are missing, B is stale, C is newer in the mirror.

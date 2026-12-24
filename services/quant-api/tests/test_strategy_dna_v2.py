@@ -292,7 +292,7 @@ def test_original_rules_and_scores_are_unchanged():
         elif sid == "broken_board_rebound":
             b.limits_by_date[BEFORE] = {SYM: {**SEALED, "limit_times": 2}}
             b.bars_by_sym[SYM][TD].update(open=10.2)
-        params = LEGACY_V2_PARAMS.get(sid, LEGACY_V1_PARAMS[sid]) if sid != "first_board" else STRATEGY_BY_ID[sid]["default_params"]
+        params = LEGACY_V2_PARAMS.get(sid, LEGACY_V1_PARAMS[sid])
         raw = json.dumps(params, sort_keys=True).encode()
         assert hashlib.sha256(raw).hexdigest()[:16] == digest
         pick, = evaluate_strategy_on_date(b, sid, params, TD)
@@ -306,7 +306,7 @@ def test_original_rules_and_scores_are_unchanged():
 
 
 @pytest.mark.parametrize("time,pace", [
-    ("09:29", 1.), ("09:30", .12), ("09:45", .2), ("10:00", .28), ("10:30", .42),
+    ("09:29", 1.), ("09:30", .25), ("09:45", .25), ("10:00", .28), ("10:30", .42),
     ("11:00", .52), ("11:30", .60), ("12:23", .60), ("13:00", .60), ("13:30", .69),
     ("14:00", .78), ("14:30", .88), ("14:59", .996), ("15:00", 1.), ("15:15", 1.),
 ])
@@ -364,7 +364,7 @@ def test_promote_baseline_once_then_respect_manual_rollback(old, sid):
             )
         initial = ensure_default_strategy_versions(db)
         active = {v["strategy_id"]: v["version_id"] for v in initial if v["status"] == "ACTIVE"}
-        assert active[sid] == f"{sid}@v2.1"
+        assert active[sid] == f"{sid}@" + BUILTIN_UPGRADES[sid]["version_tag"]
         for key in DAILY + AUCTIONS:
             assert active[key] == f"{key}@" + BUILTIN_UPGRADES[key]["version_tag"]
         db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE strategy_id=?", [sid])

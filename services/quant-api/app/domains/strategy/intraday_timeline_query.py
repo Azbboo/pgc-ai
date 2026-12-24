@@ -13,6 +13,8 @@ from app.domains.market import sessions
 from app.domains.sector.membership import membership_timeline, resolve_sector_def
 from app.domains.strategy import live_intraday_service as live
 from app.domains.strategy.intraday_timeline import (
+    CONFIRM_STREAK,
+    FIRST_BOARD_SEALED_CONFIRM,
     after_pct,
     auction_locked,
     is_limit_up,
@@ -21,7 +23,7 @@ from app.domains.strategy.intraday_timeline import (
 )
 from app.domains.strategy.intraday_timeline_schemas import IntradayTrace, TimelineFilter, TimelineSort
 from app.domains.strategy.intraday_timeline_store import Row, load_timeline_rows_db, load_timeline_state
-from app.engines.strategy_arena import STRATEGY_BY_ID
+from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_div, safe_float, safe_mean
@@ -144,7 +146,14 @@ def _in_sector(
 
 
 def _flash(row: Row) -> bool:
-    return row["status"] == "FADED" and row["hit_count"] < 2
+    if row.get("strategy_id") in AUCTION_STRATEGY_IDS:
+        return False
+    if any(t.get("strategy_id") in AUCTION_STRATEGY_IDS for t in row.get("strategy_trail") or ()):
+        return False
+    hits = int(safe_float(row.get("hit_count"), 0))
+    if row.get("status") == "LIMIT_UP" and hits >= FIRST_BOARD_SEALED_CONFIRM:
+        return False
+    return hits < CONFIRM_STREAK
 
 
 def _summary(rows: list[Row]) -> Row:

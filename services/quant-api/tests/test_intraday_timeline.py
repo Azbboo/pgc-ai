@@ -230,7 +230,7 @@ def sample_rows():
     )["rows"]
     return apply_intraday_timeline_tick(
         rows, trade_date=DAY, tick_hhmm="10:30", bars_map={A: bar(10.5), B: bar(11), C: bar(9.9)},
-        limits_map={B: SEALED}, picks_by_sid={OTHER: [hit(A)]}, min_bars=1,
+        limits_map={B: SEALED}, picks_by_sid={SID: [hit(B)], OTHER: [hit(A)]}, min_bars=1,
     )["rows"]
 
 

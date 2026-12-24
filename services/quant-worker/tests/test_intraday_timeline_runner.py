@@ -139,12 +139,14 @@ def test_broadcast_only_on_first_hit_even_after_cache_loss(db, feed, monkeypatch
     monkeypatch.setattr(runner, "_scan_strategies", Mock(return_value=picks))
 
     run = runner.run_intraday_timeline_tick
-    assert run(db, feed.cfg, now_cn=when("09:36"))["signals_published"] == 1
+    assert run(db, feed.cfg, now_cn=when("09:36"))["signals_published"] == 0
     assert load_timeline_rows_db(db, TD)[0]["events"][0]["type"] == "FIRST_HIT"
     assert run(db, feed.cfg, now_cn=when("09:37"))["signals_published"] == 0
     rt.delete_key(f"pgc:strategy:intraday_timeline:v1:{TD}")
-    assert run(db, feed.cfg, now_cn=when("09:38"))["signals_published"] == 0
-    assert load_timeline_rows_db(db, TD)[0]["hit_count"] == 3
+    assert run(db, feed.cfg, now_cn=when("09:38"))["signals_published"] == 1
+    rt.delete_key(f"pgc:strategy:intraday_timeline:v1:{TD}")
+    assert run(db, feed.cfg, now_cn=when("09:39"))["signals_published"] == 0
+    assert load_timeline_rows_db(db, TD)[0]["hit_count"] == 4
     assert db.fetch_scalar("SELECT COUNT(*) FROM barrage_messages WHERE stance='SIGNAL'") == 1
     send.assert_called_once()
     assert send.call_args.kwargs["channel"] == BARRAGE_EVENTS_CHANNEL
@@ -164,23 +166,27 @@ def test_failed_mirror_write_cannot_regress_history_or_downgrade_resonance(db, f
     scan = Mock(side_effect=[
         {MOMENTUM: [first]},
         {MOMENTUM: [first, fresh], "first_board": [fresh]},
+        {MOMENTUM: [first, fresh], "first_board": [fresh]},
+        {MOMENTUM: [first, fresh], "first_board": [fresh]},
         {MOMENTUM: [first, fresh]},
     ])
     monkeypatch.setattr(runner, "_scan_strategies", scan)
     run = runner.run_intraday_timeline_tick
-    assert run(db, feed.cfg, now_cn=when("09:36"))["signals_published"] == 1
+    assert run(db, feed.cfg, now_cn=when("09:36"))["signals_published"] == 0
     with monkeypatch.context() as patch:
         patch.setattr(rt, "set_json", Mock(side_effect=RuntimeError("mirror unavailable")))
         feed.price = 10.9
-        assert run(db, feed.cfg, now_cn=when("09:37"))["signals_published"] == 1
+        assert run(db, feed.cfg, now_cn=when("09:37"))["signals_published"] == 0
     assert len(rt.get_json(key)) == 1 and len(load_timeline_rows_db(db, TD)) == 3
     feed.price = 10.5
-    result = run(db, feed.cfg, now_cn=when("09:38"))
+    assert run(db, feed.cfg, now_cn=when("09:38"))["signals_published"] == 1
+    assert run(db, feed.cfg, now_cn=when("09:39"))["signals_published"] == 1
+    result = run(db, feed.cfg, now_cn=when("09:40"))
     assert result["saved"] == 3 and result["signals_published"] == 0
     for state in (load_timeline_rows_db(db, TD), rt.get_json(key)):
         rows = {(r["strategy_id"], r["symbol"]): r for r in state}
-        assert rows[MOMENTUM, C]["hit_count"] == 3 and rows[MOMENTUM, C]["peak_price_after"] == 10.9
-        assert rows[MOMENTUM, A]["first_seen_at"] == "09:37" and rows[MOMENTUM, A]["hit_count"] == 2
+        assert rows[MOMENTUM, C]["hit_count"] == 5 and rows[MOMENTUM, C]["peak_price_after"] == 10.9
+        assert rows[MOMENTUM, A]["first_seen_at"] == "09:37" and rows[MOMENTUM, A]["hit_count"] == 4
         assert rows["first_board", A]["status"] == "FADED"
     assert [call.args[0]["item"]["is_resonance"] for call in send.call_args_list] == [False, True]
 
@@ -195,13 +201,19 @@ def test_grace_period_persists_without_broadcast(db, feed, monkeypatch, at, expe
     monkeypatch.setattr(runner, "_scan_strategies", Mock(return_value=picks))
     publish = Mock(wraps=runner.publish_intraday_strategy_signals)
     monkeypatch.setattr(runner, "publish_intraday_strategy_signals", publish)
+    if sid != AUCTION:
+        # Pre-seed 2 prior observations so the boundary tick tests confirmation broadcast gating.
+        assert runner.run_intraday_timeline_tick(db, feed.cfg, now_cn=when("09:35:00"))["signals_published"] == 0
+        assert runner.run_intraday_timeline_tick(db, feed.cfg, now_cn=when("09:36:00"))["signals_published"] == 0
+        publish.reset_mock()
     result = runner.run_intraday_timeline_tick(db, feed.cfg, now_cn=when(at))
     assert result["saved"] == 1 and result["signals_published"] == expected
     assert publish.call_count == expected
     assert db.fetch_scalar("SELECT COUNT(*) FROM barrage_messages") == expected
-    assert load_timeline_rows_db(db, TD)[0]["first_seen_at"] == at[:5]
+    expected_first = "09:25" if sid == AUCTION else "09:35"
+    assert load_timeline_rows_db(db, TD)[0]["first_seen_at"] == expected_first
     cached = get_redis_runtime(feed.cfg).get_json(f"pgc:strategy:intraday_timeline:v1:{TD}")
-    assert cached[0]["first_seen_at"] == at[:5]
+    assert cached[0]["first_seen_at"] == expected_first
 
 
 def test_barrage_failure_leaves_timeline_and_cache_intact(db, feed, monkeypatch, caplog):

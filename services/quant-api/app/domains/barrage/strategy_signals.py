@@ -17,6 +17,7 @@ from app.domains.barrage.mentions import _CN, _percentage, hydrate_pct_chg
 from app.domains.barrage.moderation import clean_text
 from app.domains.barrage.schemas import BarrageMention, BarrageMessageItem
 from app.domains.barrage.service import timestamp, utc_now
+from app.domains.strategy.intraday_timeline import is_confirmed_signal
 from app.domains.strategy.intraday_timeline_store import Row, load_timeline_rows_db, merge_timeline_rows
 from app.domains.strategy.repository import list_strategy_versions
 from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID
@@ -109,13 +110,13 @@ def _select(
     trade_date: str, prev_rows: list[Row], next_rows: list[Row],
     picks_by_sid: dict[str, list[Row]], bars_map: dict[str, Row],
 ) -> list[_Candidate]:
-    previous = set()
+    previous_confirmed = set()
     prior: dict[str, set[str]] = defaultdict(set)
     for row in prev_rows:
-        if row.get("trade_date") != trade_date:
+        if row.get("trade_date") != trade_date or not is_confirmed_signal(row):
             continue
         sid, sym = row["strategy_id"], row["symbol"]
-        previous.add((sid, sym))
+        previous_confirmed.add((sid, sym))
         grade = str(row.get("first_grade")).upper()
         if _eligible_strategy(sid) and grade in _GRADE_RANK and not _is_tail_blocked_row(row):
             prior[sym].add(sid)
@@ -126,11 +127,11 @@ def _select(
     }
     fresh: dict[str, dict[str, Row]] = defaultdict(dict)
     for row in next_rows:
-        if row.get("trade_date") != trade_date:
+        if row.get("trade_date") != trade_date or not is_confirmed_signal(row):
             continue
         sid, sym = row["strategy_id"], row["symbol"]
         hit = lookup.get((sid, sym))
-        if (sid, sym) in previous or not hit or not _eligible_hit(sid, hit):
+        if (sid, sym) in previous_confirmed or not hit or not _eligible_hit(sid, hit):
             continue
         bar = bars_map.get(sym) or {}
         if bar.get("trade_date", trade_date) != trade_date or bar.get("symbol", sym) != sym:

@@ -19,6 +19,28 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
 MIN_LIVE_BARS = 100
+CONFIRM_STREAK = 3
+FIRST_BOARD_SEALED_CONFIRM = 2
+
+
+def is_confirmed_signal(
+    row: Row,
+    *,
+    auctions: frozenset[str] = AUCTION_STRATEGY_IDS,
+) -> bool:
+    """Return True once an intraday signal satisfies confirmation hysteresis.
+
+    - Auction strategies (`AUCTION_STRATEGY_IDS`): one-shot at 09:25, confirmed at 1 hit.
+    - `first_board` when sealed (`status == "LIMIT_UP"`): confirmed at `hit_count >= 2`.
+    - All other continuous intraday strategies: confirmed at `hit_count >= 3`.
+    """
+    sid = str(row.get("strategy_id") or "")
+    if sid in auctions:
+        return True
+    hits = int(safe_float(row.get("hit_count"), 0))
+    if sid == "first_board" and row.get("status") == "LIMIT_UP" and hits >= FIRST_BOARD_SEALED_CONFIRM:
+        return True
+    return hits >= CONFIRM_STREAK
 
 
 def capture_window(hhmm: str) -> bool:

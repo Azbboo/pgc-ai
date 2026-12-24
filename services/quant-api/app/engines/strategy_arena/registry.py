@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from app.domains.sector.super_sectors import normalize_theme_key
+from app.domains.strategy.intraday_projection import passes_early_raw_amount_floor
 from app.engines.strategy_arena.as_of import on_date
 from app.engines.strategy_arena.evaluators_auction import (
     eval_auction_hunter,
@@ -149,6 +150,17 @@ def evaluate_strategy_on_date(
         dna_cache=bundle.scan_dna_cache if bundle.scan_dna_cache is not None else {},
     )
     picks = [p for p in evaluator(ctx) if not is_excluded_new_or_st_stock(str(p.get("name") or ""))]
+    if not auction and picks:
+        min_amt = safe_float(params.get("min_amount_yi"), 0.0)
+        if min_amt > 0.0:
+            picks = [
+                p
+                for p in picks
+                if passes_early_raw_amount_floor(
+                    bundle.bars_by_sym.get(str(p.get("symbol") or "").upper(), {}).get(trade_date),
+                    min_amt,
+                )
+            ]
 
     # Layer-2 objective theme-flow, capital-flow & four-dim sector resonance feedback
     tflow_today = {} if auction else bundle.theme_flow_by_date.get(trade_date, {})

@@ -63,8 +63,15 @@ def hit(sym=X, grade="A", score=85, **kwargs):
     return {"symbol": sym, "name": "样本", "grade": grade, "score": score, **kwargs}
 
 
-def row(sid, sym=X, grade="A", td=TD):
-    return {"trade_date": td, "strategy_id": sid, "symbol": sym, "first_grade": grade}
+def row(sid, sym=X, grade="A", td=TD, *, hit_count=3, status="ACTIVE"):
+    return {
+        "trade_date": td,
+        "strategy_id": sid,
+        "symbol": sym,
+        "first_grade": grade,
+        "hit_count": hit_count,
+        "status": status,
+    }
 
 
 def tick(db, rt, picks, *, prev=(), rows=None, bars=None):
