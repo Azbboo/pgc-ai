@@ -135,25 +135,28 @@ def test_load_industry_revisions_pre_history_fallback_and_revision_integrity(db)
             ("600002.SH", "600002", "银行", "2026-12-13 06:00:00"),
             ("600003.SH", "600003", "医药", "2026-12-13 06:00:00"),
             ("600004.SH", "600004", "新股半导体", "2026-12-20 06:00:00"),
+            ("600005.SH", "600005", "未来补录行业", "2026-12-20 06:00:00"),
         ],
     )
-    # Bulk baseline on 2026-12-13 + isolated early row + later revision + newly listed stock
+    # Bulk baseline on 2026-12-13 + isolated early row + later revision + newly listed stock + blank earliest obs
     db.executemany(
         "INSERT INTO stock_industry_history VALUES (?, ?, ?)",
         [
             ("600003.SH", "2026-12-03 06:00:00", "医药"),
             ("600001.SH", "2026-12-13 06:00:00", "白酒"),
             ("600002.SH", "2026-12-13 06:00:00", "银行"),
+            ("600005.SH", "2026-12-13 06:00:00", ""),
             ("600001.SH", "2026-12-20 06:00:00", "食品"),
             ("600004.SH", "2026-12-20 06:00:00", "新股半导体"),
         ],
     )
     revs = load_industry_revisions(db, "2026-11-01", "2026-12-24")
-    # Pre-baseline date gets earliest industry (never leaking 12-20 reclassification)
+    # Pre-baseline date gets earliest industry (never leaking 12-20 reclassification or future fill)
     assert revs.at("2026-12-10")["600001.SH"] == "白酒"
     assert revs.at("2026-12-10")["600002.SH"] == "银行"
     assert revs.at("2026-12-10")["600003.SH"] == "医药"
     assert "600004.SH" not in revs.at("2026-12-10")
+    assert "600005.SH" not in revs.at("2026-12-10")
     # Recorded revisions >= 2026-12-13 stay exact
     assert revs.at("2026-12-15")["600001.SH"] == "白酒"
     assert "600004.SH" not in revs.at("2026-12-15")

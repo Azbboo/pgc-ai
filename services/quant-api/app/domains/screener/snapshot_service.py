@@ -232,6 +232,8 @@ def ensure_screener_window(
         }
 
         latest_td = trade_dates[-1]
+        initial_sync_meta = _read_sync_meta(latest_td, cfg)
+        was_settled_before = (not force) and bool(initial_sync_meta.get("is_settled_final", False))
         refresh_today, mark_closed_final = _should_refresh_latest_td(latest_td, existing_daily_dates, cfg)
         settle_limit_today, mark_settled_final = _should_settle_limit_pool(latest_td, existing_limit_dates, cfg)
 
@@ -387,7 +389,7 @@ def ensure_screener_window(
                 "receipt_id": batch_receipt_id,
                 "verified_symbols": sorted(verified_symbols),
                 "is_closed_final": bool(mark_closed_final),
-                "is_settled_final": latest_limit_settled,
+                "is_settled_final": latest_limit_settled or (bool(mark_settled_final) and was_settled_before),
             }
             _last_today_sync_meta.update(sync_meta)
             get_redis_runtime(cfg).set_json(
@@ -397,11 +399,16 @@ def ensure_screener_window(
             )
         elif latest_limit_settled:
             prev_meta = _read_sync_meta(latest_td, cfg)
+            daily_closed_final = (
+                False
+                if latest_td in missing_daily
+                else bool(prev_meta.get("is_closed_final", latest_td < today_cn))
+            )
             merged_meta = {
                 **prev_meta,
                 "trade_date": latest_td,
                 "ts": safe_float(prev_meta.get("ts"), time.time()),
-                "is_closed_final": bool(prev_meta.get("is_closed_final", True)),
+                "is_closed_final": daily_closed_final,
                 "is_settled_final": True,
             }
             _last_today_sync_meta.update(merged_meta)

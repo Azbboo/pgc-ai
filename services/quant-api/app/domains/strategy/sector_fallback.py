@@ -87,7 +87,7 @@ def apply_pre_history_industry_fallback(
         if not sym or (symbols is not None and sym not in symbols):
             continue
         first_rec = earliest_by_sym.get(sym)
-        fallback_ind = (first_rec[1] if first_rec else "") or str(ind_raw or "").strip()
+        fallback_ind = first_rec[1] if first_rec is not None else str(ind_raw or "").strip()
         if not fallback_ind or fallback_ind == "A股":
             continue
 
