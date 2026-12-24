@@ -149,12 +149,20 @@ def test_no_redating_or_future_member_names_and_real_watch_sessions(db):
     adapter.fetch_thememembers_jx.return_value = [
         {"theme_symbol": "X", "tradedate": "2026-11-12", "symbols": [SYM]}
     ]
-    adapter.fetch_theme_lib_detail_kp.return_value = [{"theme_code": "X", "symbol": SYM}]
     assert hydrate_theme_kpl_members(db, adapter, TD) == 0
+    # Fewer than 50 valid themes from upstream must not overwrite/write members.
     adapter.fetch_thememembers_jx.return_value = [
         {"theme_symbol": "X", "tradedate": TD, "symbols": [SYM, "BAD", ""]}
     ]
-    assert hydrate_theme_kpl_members(db, adapter, TD) == 1
-    assert db.fetch_scalar("SELECT theme_name FROM theme_kpl_members") == "X"
+    assert hydrate_theme_kpl_members(db, adapter, TD) == 0
+    adapter.fetch_thememembers_jx.return_value = [
+        {"theme_symbol": "X", "tradedate": TD, "symbols": [SYM, "BAD", ""]},
+        *[
+            {"theme_symbol": f"T{i:03d}", "symbols": [f"{600000 + i:06d}.SH"]}
+            for i in range(1, 50)
+        ],
+    ]
+    assert hydrate_theme_kpl_members(db, adapter, TD) == 50
+    assert db.fetch_scalar("SELECT theme_name FROM theme_kpl_members WHERE theme_code='X'") == "X"
     assert _load_v3_market_and_theme_ctx(db, [SYM], TD) == (None, {})
     assert _load_v3_market_and_theme_ctx(db, [SYM], "2026-11-16") == (None, {})

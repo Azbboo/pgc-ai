@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from datetime import date
 from math import prod
@@ -12,9 +13,15 @@ from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 from app.domains.market.theme_observations import symbols
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.auction_observations import session_matches, session_symbol
+from app.utils.auction_observations import (
+    session_matches,
+    session_matches_or_unlabelled,
+    session_symbol,
+)
 
 Row = dict[str, Any]
+MIN_VALID_THEME_ROWS = 50
+logger = logging.getLogger("pgc_ai.theme_hydrator")
 
 
 def _code(r: Row) -> str:
@@ -210,27 +217,27 @@ def hydrate_theme_kpl_members(db: DuckDBClient, adapter: MeoZAdapter, latest_td:
             rows = adapter.fetch_thememembers_jx(latest_td, task_id="wide-jx-members")
         except MeoZError:
             rows = []
+        valid_themes: set[str] = set()
         for r in rows:
-            if not session_matches(r, latest_td):
+            if not session_matches_or_unlabelled(r, latest_td):
                 continue
             code = str(r.get("theme_symbol") or r.get("theme_code") or "").strip()
             name = str(r.get("theme_name") or names.get(code) or code).strip()
             raw = r.get("symbols") or r.get("stocks")
+            before = len(batch)
             for item in raw if isinstance(raw, list) else []:
-                if isinstance(item, dict) and any(k in item for k in ("tradedate", "trade_date", "date")):
-                    if not session_matches(item, latest_td):
-                        continue
+                if isinstance(item, dict) and not session_matches_or_unlabelled(item, latest_td):
+                    continue
                 add(code, name, item.get("symbol") if isinstance(item, dict) else item, "jx")
-    if not batch:
-        try:
-            rows = adapter.fetch_theme_lib_detail_kp(trade_date=latest_td, task_id="wide-kpl-detail")
-        except MeoZError:
-            rows = []
-        for r in rows:
-            if session_matches(r, latest_td):
-                code = str(r.get("theme_code") or r.get("code") or r.get("plate_code") or "").strip()
-                name = str(r.get("theme_name") or names.get(code) or code)
-                add(code, name, r.get("symbol") or r.get("stock_code"), "kpl")
+            if code and len(batch) > before:
+                valid_themes.add(code)
+        if len(valid_themes) < MIN_VALID_THEME_ROWS:
+            if rows:
+                logger.warning(
+                    "Skipped theme_kpl_members write for %s: only %d valid themes (< %d)",
+                    latest_td, len(valid_themes), MIN_VALID_THEME_ROWS,
+                )
+            batch.clear()
     if batch:
         db.executemany(
             """INSERT OR REPLACE INTO theme_kpl_members (trade_date,theme_code,symbol,theme_name,source)

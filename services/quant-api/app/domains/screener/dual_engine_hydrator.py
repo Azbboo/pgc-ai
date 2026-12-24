@@ -454,7 +454,13 @@ def hydrate_dual_engine_wide_tables(
     if has_fund == 0 or force or refresh_latest:
         summary["fundamental"] = hydrate_stock_fundamental_risk(db, adapter, latest_td, settings=cfg)
 
-    has_map = int(db.fetch_scalar("SELECT COUNT(*) FROM sector_member_map WHERE trade_date = ?", [latest_td]) or 0)
+    has_map = int(
+        db.fetch_scalar(
+            "SELECT COUNT(*) FROM sector_member_map WHERE trade_date = ? AND level = 'CONCEPT'",
+            [latest_td],
+        )
+        or 0
+    )
     if has_map == 0 or force or refresh_latest:
         summary["sector_map"] = hydrate_sector_member_map(db, latest_td, adapter=adapter, settings=cfg)
 

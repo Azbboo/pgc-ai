@@ -203,6 +203,7 @@ def _load_market_history_bundle_unlocked(
     extras = load_adr007_bundle_extras(
         db, signal_td, dates[-1], intern=intern, members_from=prior_td,
         benchmark_from=dates[max(0, start - 20)], etf_from=dates[max(0, start - 4)],
+        trade_dates=dates,
     )
     symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = {}
     seen_sym_th: dict[tuple[str, str], set[tuple[str, str]]] = {}

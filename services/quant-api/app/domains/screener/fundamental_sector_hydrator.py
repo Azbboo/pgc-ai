@@ -296,7 +296,7 @@ def hydrate_sector_member_map(
     """Build unified 3-level `sector_member_map` (SUPER / INDUSTRY / CONCEPT) for `trade_date`."""
     if getattr(db, "read_only", False) or not trade_date:
         return 0
-    cfg = settings or get_settings()
+    _ = adapter, settings
     d_obj = date.fromisoformat(trade_date)
     rows_by_key: dict[tuple[str, str, str], tuple[Any, ...]] = {}
 
@@ -350,24 +350,6 @@ def hydrate_sector_member_map(
         _put("CONCEPT", f"KPL:{tcode}", tname, parent_id, sym, "kpl")
         if sup and ("SUPER", sup[0], sym) not in rows_by_key:
             _put("SUPER", sup[0], sup[1], sup[0], sym, "kpl_concept")
-
-    if adapter is not None:
-        ind_rows, _ = _safe_adapter_call(cfg, "theme_industry", lambda: adapter.fetch_theme_industry(trade_date))
-        for ir in ind_rows:
-            tcode = str(ir.get("theme_code") or ir.get("code") or ir.get("industry_code") or "").strip()
-            tname = str(ir.get("theme_name") or ir.get("name") or ir.get("industry_name") or tcode).strip()
-            raw_syms = ir.get("symbols") or ir.get("stocks") or []
-            if not tcode or not isinstance(raw_syms, list):
-                continue
-            sup = resolve_super_sector_for_industry(tname)
-            parent_id = sup[0] if sup else ""
-            for item in raw_syms:
-                raw_s = item.get("symbol") if isinstance(item, dict) else item
-                full_s = normalize_symbol(str(raw_s or ""))
-                if full_s:
-                    _put("INDUSTRY", tcode, tname, parent_id, full_s, "meoz_ind")
-                    if sup:
-                        _put("SUPER", sup[0], sup[1], sup[0], full_s, "meoz_ind")
 
     if not rows_by_key:
         return 0

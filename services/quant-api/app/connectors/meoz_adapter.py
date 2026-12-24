@@ -656,14 +656,16 @@ class MeoZAdapter:
         self,
         *,
         trade_date: str | None = None,
+        theme_id: str | None = None,
         theme_code: str | None = None,
         task_id: str = "sync-theme-lib-detail-kp",
     ) -> list[dict[str, Any]]:
         params: dict[str, Any] = {}
         if trade_date:
             params["tradedate"] = _compact_td(trade_date)
-        if theme_code:
-            params["theme_code"] = theme_code
+        resolved_id = str(theme_id or theme_code or "").strip()
+        if resolved_id:
+            params["theme_id"] = resolved_id
         return self.query("theme_lib_detail_kp", params=params, task_id=task_id)
 
     def fetch_theme_auc_kp(self, trade_date: str, *, task_id: str = "sync-theme-auc-kp") -> list[dict[str, Any]]:

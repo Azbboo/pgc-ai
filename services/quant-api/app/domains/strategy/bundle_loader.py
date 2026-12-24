@@ -21,8 +21,11 @@ from app.domains.sector.super_sectors import normalize_theme_key
 from app.domains.strategy.compact_rows import (
     BarRow,
     CapitalFlowRow,
-    SectorMemberRow,
     iter_olap_tuple_chunks,
+)
+from app.domains.strategy.sector_fallback import (
+    apply_pre_history_industry_fallback,
+    load_symbol_sectors_with_concept_fallback,
 )
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.engines.strategy_arena.as_of import Revisions
@@ -154,7 +157,7 @@ def load_industry_revisions(
     for day, sym, industry in revisions(db, start, end):
         if symbols is None or sym in symbols:
             result.record(sym, day, industry or "A股")
-    return result
+    return apply_pre_history_industry_fallback(db, result, start, symbols)
 
 
 def load_performance_bundle(
@@ -293,6 +296,7 @@ def load_adr007_bundle_extras(
     members_from: str | None = None,
     benchmark_from: str | None = None,
     etf_from: str | None = None,
+    trade_dates: list[str] | None = None,
 ) -> dict[str, Any]:
     """Load ADR-007 wide tables (benchmarks, ETF flow, capital flow, fundamental risk, unified sectors)."""
     _intern = intern or (lambda s: s)
@@ -416,34 +420,13 @@ def load_adr007_bundle_extras(
         bucket[f"{r['level']}:{r['sector_code']}"] = r
         bucket.setdefault(_intern(str(r["sector_code"])), r)
 
-    symbol_sectors_by_date: dict[str, dict[str, list[Any]]] = {}
-    try:
-        for sec_chunk in iter_olap_tuple_chunks(
-            db,
-            """
-            SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
-                   parent_sector_id, UPPER(symbol) AS symbol, source
-            FROM sector_member_map
-            WHERE trade_date BETWEEN ? AND ?
-            """,
-            [members_from or min_td, max_td],
-        ):
-            for td_raw, level_raw, sc_raw, sn_raw, ps_raw, sym_raw, src_raw in sec_chunk:
-                td = _intern(str(td_raw)[:10])
-                sym = _intern(str(sym_raw).upper())
-                symbol_sectors_by_date.setdefault(td, {}).setdefault(sym, []).append(
-                    SectorMemberRow(
-                        td,
-                        _intern(str(level_raw)),
-                        _intern(str(sc_raw)),
-                        _intern(str(sn_raw or "")),
-                        _intern(str(ps_raw)) if ps_raw is not None else None,
-                        sym,
-                        _intern(str(src_raw)) if src_raw is not None else None,
-                    )
-                )
-    except Exception:
-        pass
+    symbol_sectors_by_date = load_symbol_sectors_with_concept_fallback(
+        db,
+        members_from or min_td,
+        max_td,
+        intern=_intern,
+        trade_dates=trade_dates,
+    )
 
     return {
         "benchmark_by_date": benchmark_by_date,

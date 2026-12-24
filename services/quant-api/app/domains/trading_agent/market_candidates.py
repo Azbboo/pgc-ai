@@ -84,6 +84,7 @@ def build_market_candidates(
 
     # Resolve all sector tags before limiting either channel. Membership is
     # dated, and a sealed leader may have resonance evidence without taking a breakout slot.
+    map_start = recent_sessions(trade_date, 6)[0]
     themes: dict[str, dict[str, float]] = {}
     for row in _rows(
         db,
@@ -94,13 +95,19 @@ def build_market_candidates(
                 AND lifecycle_stage IN ('EMERGING','FERMENTING') AND trim(sector_name)<>''
                 AND isfinite(resonance_score)
               ORDER BY resonance_score DESC, level, code LIMIT 10
+            ), latest_map_dates AS (
+              SELECT level, MAX(trade_date) AS map_td
+              FROM sector_member_map
+              WHERE trade_date BETWEEN ? AND ? AND level IN ('CONCEPT','INDUSTRY')
+              GROUP BY level
             ), members AS (
-              SELECT level, {SECTOR_CODE_SQL} AS code, upper(symbol) AS sym
-              FROM sector_member_map WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
+              SELECT m.level, {SECTOR_CODE_SQL} AS code, upper(m.symbol) AS sym
+              FROM sector_member_map m
+              JOIN latest_map_dates d ON d.level = m.level AND d.map_td = m.trade_date
             )
             SELECT m.sym, s.sector_name, s.resonance_score FROM sectors s JOIN members m USING (level,code)
             ORDER BY s.resonance_score DESC, s.sector_name, m.sym""",
-        [trade_date, trade_date],
+        [trade_date, map_start, trade_date],
     ):
         themes.setdefault(row["sym"], {}).setdefault(row["sector_name"], row["resonance_score"])
 
@@ -243,11 +250,18 @@ def build_market_candidates(
     for row in _rows(
         db,
         """
-        SELECT DISTINCT upper(symbol) AS sym, level, sector_name FROM sector_member_map
-        WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
-          AND upper(symbol) IN (SELECT unnest(?::VARCHAR[])) AND trim(sector_name)<>''
+        WITH latest_map_dates AS (
+          SELECT level, MAX(trade_date) AS map_td
+          FROM sector_member_map
+          WHERE trade_date BETWEEN ? AND ? AND level IN ('CONCEPT','INDUSTRY')
+          GROUP BY level
+        )
+        SELECT DISTINCT upper(m.symbol) AS sym, m.level, m.sector_name
+        FROM sector_member_map m
+        JOIN latest_map_dates d ON d.level = m.level AND d.map_td = m.trade_date
+        WHERE upper(m.symbol) IN (SELECT unnest(?::VARCHAR[])) AND trim(m.sector_name)<>''
         ORDER BY sym, sector_name""",
-        [trade_date, universe],
+        [map_start, trade_date, universe],
     ):
         sym = row["sym"]
         if row["level"] == "INDUSTRY":

@@ -8,15 +8,31 @@ from typing import Any
 from app.utils.market_symbols import normalize_symbol
 
 
+def _raw_session_date(row: dict[str, Any]) -> str:
+    for key in ("tradedate", "trade_date", "date"):
+        raw = row.get(key)
+        if raw is not None:
+            value = str(raw).strip()
+            if value:
+                return value
+    return ""
+
+
 def session_matches(row: dict[str, Any], td: str) -> bool:
-    raw = row.get("tradedate") or row.get("trade_date") or row.get("date")
-    if not raw:
+    value = _raw_session_date(row)
+    if not value:
         return False
-    value = str(raw).strip()
     try:
         return date.fromisoformat(value[:10] if "-" in value else value[:8]).isoformat() == td
     except ValueError:
         return False
+
+
+def session_matches_or_unlabelled(row: dict[str, Any], td: str) -> bool:
+    """Validate explicit date keys strictly against `td`, allowing rows that omit date labels."""
+    if not _raw_session_date(row):
+        return True
+    return session_matches(row, td)
 
 
 def session_symbol(row: dict[str, Any], td: str) -> str:
