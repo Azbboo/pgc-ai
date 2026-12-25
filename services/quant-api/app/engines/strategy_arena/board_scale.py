@@ -1,7 +1,7 @@
 """板幅只调整波动相关门槛。金额、量比、涨停次数及原始观测值保持不变。"""
 
 from collections.abc import Callable, Mapping
-from types import MappingProxyType
+from copy import deepcopy
 from typing import Any, Literal
 
 from app.engines.call_auction.seal_state_machine import board_limit_pct
@@ -36,22 +36,45 @@ def scale_params_for_symbol(
 ) -> dict[str, Any]:
     """Do not compound scales across symbols or rescale already normalized DNA gates."""
     scale = auction_scale(symbol) if scale_mode == "auction" else daily_scale(symbol)
-    return _scaled(params, scale)
+    return _scaled(deepcopy(params), scale)
+
+
+class _Limits(Mapping):
+    """Keep scalar reads cheap and detach mutable settings only when requested."""
+
+    def __init__(self, values):
+        self._values = values
+
+    def __getitem__(self, key):
+        value = self._values[key]
+        return deepcopy(value) if isinstance(value, (list, dict, set, tuple)) else value
+
+    def get(self, key, default=None):
+        return self[key] if key in self._values else default
+
+    def copy(self):
+        return deepcopy(self._values)
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
 
 
 def daily_limits(params: dict[str, Any]) -> Callable[[str], Mapping[str, Any]]:
     """One evaluator invocation owns its three board scales, including the unscaled case."""
-    snapshot = params.copy()
-    by_scale = {1.: MappingProxyType(snapshot)}
+    snapshot = deepcopy(params)
+    by_scale = {1.: _Limits(snapshot)}
 
     def limits(symbol: str) -> Mapping[str, Any]:
         nonlocal snapshot
         if params != snapshot:
-            snapshot = params.copy()
+            snapshot = deepcopy(params)
             by_scale.clear()
         scale = daily_scale(symbol)
         if scale not in by_scale:
-            by_scale[scale] = MappingProxyType(_scaled(snapshot, scale))
+            by_scale[scale] = _Limits(_scaled(snapshot, scale))
         return by_scale[scale]
 
     return limits

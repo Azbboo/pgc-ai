@@ -7,9 +7,9 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from app.domains.strategy import proposal_store
 from app.domains.strategy.bundle_loader import apply_dynamic_qfq_to_bars
 from app.domains.strategy.compact_rows import BarRow
-from app.domains.strategy.proposal_store import upsert_track_proposals
 from app.engines.strategy_arena import LEGACY_V1_PARAMS, STRATEGY_BY_ID, backtest, evolution, signal_prices
 from app.engines.strategy_arena.as_of import Revisions, industries_on, on_date
 from app.engines.strategy_arena.board_scale import daily_limits, scale_params_for_symbol
@@ -132,18 +132,21 @@ def test_track_reuses_one_epoch_then_drops_it(monkeypatch):
         calls.append(len(bars))
         return original(bars)
 
-    def build(bundle, **kwargs):
+    def window(bundle, sid, days):
+        assert bundle.eval_cache.enabled
         view = signal_prices.decision_prices(bundle, PREV)
         assert view.bars_by_sym[SYM][PREV]["close"] == 10.
         openings.append(view.bars_by_sym[SYM][PREV]["open"])
+        return evolution.verification_window(bundle, sid, days)
 
     monkeypatch.setattr(signal_prices, "through_signal", observe)
+    monkeypatch.setattr(proposal_store, "verification_window", window)
     versions = {sid: dict(version=dict(version_id=sid, version_tag="v2.0", params={}), picks=[], metrics={})
                 for sid in ("vol_breakout", "trend_core_dip_v2")}
 
     def run():
-        upsert_track_proposals(None, source, versions, days=45, latest_td=TD, now=datetime(2026, 1, 1),
-                               existing_open={}, feedback_ctx={}, builder=build)
+        proposal_store.upsert_track_proposals(None, source, versions, days=45, latest_td=TD,
+                                              now=datetime(2026, 1, 1), existing_open={}, feedback_ctx={})
 
     run()
     assert calls == [len(DAYS) - 1]
@@ -177,7 +180,7 @@ def test_future_split_and_halt_do_not_repaint_prices_or_rolling_history():
     original = _compute_symbol_rolling_stats(source, SYM, len(DAYS)-1)
     expected = original["cur"]["close"], original["ma5"]
     _extend(source)
-    cached = evolution_batch(source)
+    cached = evolution_batch(source, read_only=True)
     assert signal_prices.decision_prices(cached, cached.dates[-1]).bars_by_sym is source.bars_by_sym
     assert cached.eval_cache.split_symbols is None and not cached.eval_cache.qfq_epochs
     view = signal_prices.decision_prices(cached, TD)
@@ -202,20 +205,20 @@ def test_future_split_and_halt_do_not_repaint_prices_or_rolling_history():
     for i, factor in ((12, .95987654), (31, .84), (42, .93)):
         bars[DAYS[i]].update(prev_close=10*factor, pct_chg=0.)
     apply_dynamic_qfq_to_bars(source.bars_by_sym, source.dates)
-    cached = evolution_batch(source)
+    cached = evolution_batch(source, read_only=True)
     for i in (35, 31, 30, 12, 21, 7, 29, 41):
         day = DAYS[i]
         plain = signal_prices.decision_prices(source, day)
         hot = signal_prices.decision_prices(cached, day)
         assert hot.bars_by_sym[SYM] == plain.bars_by_sym[SYM]
         assert max(hot.bars_by_sym[SYM]) <= day
-        for j in (i, 5):
+        for j in (i, 5, len(DAYS) - 1):
             assert _compute_symbol_rolling_stats(hot, SYM, j) == _compute_symbol_rolling_stats(plain, SYM, j)
     assert len(cached.eval_cache.qfq_epochs) == 3
     assert (DAYS[35], 5, SYM) in cached.eval_cache.rolling_stats
     assert (DAYS[35], 35, SYM) in cached.eval_cache.rolling_stats
     truncated = replace(source, dates=DAYS[:31])
-    assert signal_prices.decision_prices(evolution_batch(truncated), DAYS[30]).bars_by_sym[SYM] == (
+    assert signal_prices.decision_prices(evolution_batch(truncated, read_only=True), DAYS[30]).bars_by_sym[SYM] == (
         signal_prices.decision_prices(source, DAYS[30]).bars_by_sym[SYM]
     )
 
@@ -229,7 +232,7 @@ def test_mutable_sources_live_overlays_and_replacements():
     risks.record(SYM, TD, {"risk_tags": ["新"], "roe_pct": 3})
     for day in DAYS[-5:]:
         b.etf_flow_by_date[day] = [dict(super_sector_id="X", est_net_inflow_yi=1.)]
-    batch = evolution_batch(b)
+    batch = evolution_batch(b, read_only=True)
     assert board_ranks(batch, TD) == board_ranks(b, TD) == {SYM: .5}
     assert etf_ranks(batch, TD) == etf_ranks(b, TD) == {"X": .5}
     prior = on_date(batch, PREV)
@@ -299,7 +302,7 @@ def test_distinct_25_session_histories_for_two_variants(monkeypatch):
 
 def test_cache_release_and_no_mutable_pick_aliases():
     source, day = _sample(BREAK)
-    batch = evolution_batch(source)
+    batch = evolution_batch(source, read_only=True)
     ref = weakref.ref(batch.eval_cache)
     first = ranked_scan(batch, day, {BREAK: {}}, {})
     expected = _exact(first)
@@ -314,7 +317,7 @@ def test_cache_release_and_no_mutable_pick_aliases():
 
 def test_box_width_and_dna_are_isolated():
     source, day = _sample(BREAK)
-    batch = evolution_batch(source)
+    batch = evolution_batch(source, read_only=True)
     params = STRATEGY_BY_ID[BREAK]["default_params"]
 
     def scan(width):
@@ -364,12 +367,13 @@ def test_compact_truthiness_and_local_scale_lifetime():
     assert daily_limits(dict(p, max_pct=4.))("300001.SZ")["max_pct"] == 6.
 
 
-def test_mutable_compact_row_and_historical_revision_retire_the_batch():
+def test_mutable_compact_row_and_historical_revision_bypass_shared_cache():
     source = market(VOL)
     bar = BarRow.from_decision(source.bars_by_sym[SYM][TD])
     source.bars_by_sym[SYM][TD] = source.bars_by_date[TD][0] = bar
     batch = evolution_batch(source)
-    assert ranked_scan(batch, TD, {VOL: {}}, {})[VOL] and batch.eval_cache.rolling_stats
+    assert batch is source and not batch.eval_cache.enabled
+    assert ranked_scan(batch, TD, {VOL: {}}, {})[VOL]
     bar["vol"] = 1
     assert not ranked_scan(batch, TD, {VOL: {}}, {})[VOL]
     assert not batch.eval_cache.enabled
@@ -384,9 +388,10 @@ def test_mutable_compact_row_and_historical_revision_retire_the_batch():
     assert not batch.eval_cache.enabled
 
 
-def test_large_mutable_callback_bypasses_snapshot_but_read_only_loop_can_share():
+def test_only_read_only_loop_can_share_even_when_receiving_an_active_batch():
     source = proposal_market()
     assert not evolution_batch(source).eval_cache.enabled
     batch = evolution_batch(source, read_only=True)
     assert batch.eval_cache.accepts(batch)
-    assert batch.eval_cache._snapshot is None
+    assert not evolution_batch(batch).eval_cache.enabled
+    assert batch.eval_cache.accepts(batch)

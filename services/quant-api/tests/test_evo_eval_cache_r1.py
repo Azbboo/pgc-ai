@@ -38,7 +38,7 @@ def test_observed_step_after_missing_bar():
     apply_dynamic_qfq_to_bars(b.bars_by_sym, b.dates)
     del bars[missing], b.bars_by_date[missing]
     assert bars[TD]["qfq_ratio"] == bars["2026-11-23"]["qfq_ratio"] != 1.
-    batch = evolution_batch(b)
+    batch = evolution_batch(b, read_only=True)
     assert batch.eval_cache.enabled
     plain = _stats(b)
     actual = _stats(batch)
@@ -55,9 +55,9 @@ def test_observed_step_after_missing_bar():
 def test_external_dna_never_crosses_scans():
     external = {}
     b = replace(market(VOL), scan_dna_cache=external)
-    assert len(_picks(evolution_batch(b))) == 1
+    assert len(_picks(evolution_batch(b, read_only=True))) == 1
     revised = replace(b, limits_by_date={PREV: {SYM: SEALED}})
-    assert _picks(evolution_batch(revised)) == _picks(replace(revised, scan_dna_cache=None)) == []
+    assert _picks(evolution_batch(revised, read_only=True)) == _picks(replace(revised, scan_dna_cache=None)) == []
     assert external == {}
     external[(len(DAYS)-1, SYM, "daily")] = {"depth": 0, "dna_score": 50}
     assert _picks(revised) == []
@@ -117,18 +117,18 @@ def test_future_listing_with_null_ratio_and_empty_calendar():
     b = market()
     b.bars_by_sym["empty"] = {}
     b.bars_by_sym["future"] = {TD: dict(b.bars_by_sym[SYM][TD], symbol="future", qfq_ratio=None)}
-    batch = evolution_batch(b)
+    batch = evolution_batch(b, read_only=True)
     assert batch.eval_cache.enabled
     for day in (PREV, TD):
         assert decision_prices(batch, day).bars_by_sym == decision_prices(b, day).bars_by_sym
     empty = replace(b, dates=[], date_to_idx={}, bars_by_date={}, bars_by_sym={})
-    assert decision_prices(evolution_batch(empty), TD).bars_by_sym == {}
+    assert decision_prices(evolution_batch(empty, read_only=True), TD).bars_by_sym == {}
 
 
 def test_view_copy_and_deepcopy_are_plain_detached_dicts():
     b = market(VOL)
     _extend(b)
-    batch = evolution_batch(b)
+    batch = evolution_batch(b, read_only=True)
     history = decision_prices(batch, TD).bars_by_sym[SYM]
     stats = _stats(batch)
     assert isinstance(history, _PrefixDateMap)

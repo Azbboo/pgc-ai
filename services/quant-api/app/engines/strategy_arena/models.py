@@ -190,8 +190,8 @@ def _compute_symbol_rolling_stats(
         stats = _rolling_stats(bundle, symbol, date_idx)
         if not stats:
             return {}
-        values = cache.rolling_stats[key] = _RollingStatsView.compact(stats)
-    return _RollingStatsView(values, bundle.dates, bundle.bars_by_sym[symbol], date_idx)
+        values = cache.rolling_stats[key] = cache.compact_stats(stats, bundle.bars_by_sym[symbol], date_idx)
+    return _RollingStatsView(values, cache.calendar)
 
 
 def _rolling_stats(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -> dict[str, Any]:
