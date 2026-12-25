@@ -138,7 +138,7 @@ export function readScreen(params: Params, morning: boolean) {
     drillSector: sector ? { code: sector, level, name: params.get("name")?.trim().slice(0, 64) } : null,
     selectionId: option<StrategyArenaSelectionId>(
       params.get("scene"),
-      day && mode !== "evolution" ? strategies : liveStrategies,
+      day ? strategies : liveStrategies,
       params.get("scene") ? "r08_weak_to_strong" : "opportunities"
     ),
     scope: option(params.get("scope"), ["focus", "core", "all"] as const, sector ? "all" : "focus"),

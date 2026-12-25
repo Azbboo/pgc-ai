@@ -77,6 +77,7 @@ async def stream_user_research_mission(
         db,
         run_id=run_id,
         trade_date=td_iso,
+        live_only=True,
         raw_items=raw_items,
         style_mode=style_mode,
         query=query,

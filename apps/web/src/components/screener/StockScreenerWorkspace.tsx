@@ -93,7 +93,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
     drillSector,
     mode,
     setSelectedSyms,
-    mode === "evolution" ? "" : day,
+    day,
     origin
   );
 

@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domains.audit.logger import write_audit_log
+from app.domains.cross_market.clocks import cn_time
 from app.domains.cross_market.service import arena_clusters, pulse_rows
 from app.domains.cross_market.subtheme_catalog import BY_CODE
 from app.domains.cross_market.subtheme_pulse import STAGES, active_subtheme, is_second_wave
@@ -65,10 +66,11 @@ def ignition_discoveries(db: DuckDBClient, now: datetime, days: list) -> list[Ro
     if not days:
         return []
     day = days[0]
-    pulses = pulse_rows(db, day, now)
+    live_only = cn_time(now).date() == cn_time().date()
+    pulses = pulse_rows(db, day, now, live_only=live_only)
     groups = {
         c["cluster_code"]: c
-        for c in arena_clusters(db, day, cutoff_cn=now, pulses=pulses)
+        for c in arena_clusters(db, day, cutoff_cn=now, pulses=pulses, live_only=live_only)
         if c["cluster_kind"] == "SUBTHEME" and c["stock_count"] >= 3
     }
     by_code = {p["subtheme_code"]: p for p in pulses}

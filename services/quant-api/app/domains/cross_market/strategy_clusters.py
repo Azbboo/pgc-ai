@@ -9,7 +9,7 @@ from app.domains.market.pulse_fields import observed
 from app.domains.strategy.tracking import RULESET, eligible_release, published_spec
 from app.engines.strategy_arena import STRATEGY_BY_ID, is_retired_strategy
 
-from .clocks import cn_time
+from .clocks import cn_time, observation_time
 from .members import constituents
 from .store import rows
 from .subtheme_catalog import BY_CODE
@@ -78,15 +78,14 @@ def _standard(db, day, hits):
     return groups
 
 
-def _actionable(db, day, stocks, *, live_only=False):
+def _actionable(db, day, stocks, cutoff_utc, *, live_only=False):
     versions = {}
-    now = cn_time()
-    if not live_only and str(day) < now.date().isoformat():
+    if not live_only:
         releases = rows(
             db,
             """SELECT trade_date, published_at, json_extract(payload, '$.versions') AS versions
                FROM strategy_close_archive WHERE trade_date=? AND ruleset=? AND published_at<=?""",
-            [day, RULESET, now.astimezone(UTC).replace(tzinfo=None)],
+            [day, RULESET, cutoff_utc],
         )
         if releases and eligible_release(releases[0]["trade_date"], releases[0]["published_at"]):
             raw = releases[0]["versions"]
@@ -99,7 +98,8 @@ def _actionable(db, day, stocks, *, live_only=False):
     return {s: r for s, r in stocks.items() if any(core(sid) for sid in r["strategies"])}
 
 
-def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=None, live_only=False):
+def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=None, live_only=False, cutoff_cn=None):
+    live_only = live_only or str(day) == cn_time().date().isoformat()
     hits = strategy_hits(db, day, minute, live_only=live_only) if hits is None else hits
     if len(hits) < 3:
         return []
@@ -133,8 +133,9 @@ def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=Non
     # Compare with the previous published session, never a later measurement of today.
     prior = rows(db, "SELECT max(trade_date) AS prev FROM strategy_daily_picks WHERE trade_date<?", [day])
     if prior and (prev := prior[0]["prev"]):
-        old = _actionable(db, prev, strategy_hits(db, prev))
-        current = _actionable(db, day, hits, live_only=live_only)
+        cutoff_utc = observation_time(cutoff_cn).astimezone(UTC).replace(tzinfo=None)
+        old = _actionable(db, prev, strategy_hits(db, prev, live_only=live_only), cutoff_utc)
+        current = _actionable(db, day, hits, cutoff_utc, live_only=live_only)
         before = _standard(db, prev, old)
         if old and current:
             for key, symbols in _standard(db, day, current).items():

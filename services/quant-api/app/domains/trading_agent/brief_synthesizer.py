@@ -6,6 +6,7 @@ from typing import Any
 
 from duckdb import CatalogException
 
+from app.domains.cross_market.clocks import cn_time
 from app.domains.cross_market.service import brief_context
 from app.domains.cross_market.subtheme_catalog import display_text
 from app.domains.market.pulse_fields import observed
@@ -95,13 +96,15 @@ def market_signals(db, day, *, auction=False):
     return dict(signal_day=day, auction_tail=counts, structure_signals=structures)
 
 
-def slot_context(db, day, slot, gate, spotlight, camps, offline, auction=None):
+def slot_context(db, day, slot, gate, spotlight, camps, offline, auction=None, *, live_only=False, cutoff_cn=None):
+    deadline = slot_cutoff_cn(day, slot)
+    cutoff_cn = min(deadline, cn_time(cutoff_cn)) if cutoff_cn else deadline
     observation = gate.get("trade_date") if slot == "PREMARKET_0845" else day
     data = dict(
         slot_kind=slot,
         instruction=SLOTS[slot][1],
         trade_date=day,
-        **brief_context(db, day, observation, slot_cutoff_cn(day, slot)),
+        **brief_context(db, day, observation, cutoff_cn, live_only=live_only),
         dual_engine_sectors=spotlight,
         offline_only=offline,
         gate=gate,

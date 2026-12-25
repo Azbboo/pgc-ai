@@ -44,13 +44,13 @@ export function prefetchRouteData(client: QueryClient, href: string) {
       }
       const { selectionId, drillSector, origin } = screen;
       const evolution = screen.mode === "evolution";
-      void client.prefetchQuery(arenaQuery(selectionId, drillSector, evolution ? "" : screen.day, origin));
+      void client.prefetchQuery(arenaQuery(selectionId, drillSector, screen.day, origin));
       if (evolution) {
         void import("@/components/screener/StrategyEvolutionPanel").catch(() => undefined);
         const focus = selectionId === "opportunities" || selectionId === "resonance" ? "ALL" : selectionId;
-        void client.prefetchQuery(performanceQuery());
+        void client.prefetchQuery(performanceQuery(45, screen.day || undefined));
         void client.prefetchQuery(evolutionQuery());
-        void client.prefetchQuery(evolutionHistoryQuery(45, focus));
+        void client.prefetchQuery(evolutionHistoryQuery(45, focus, "ALL", "ALL", screen.day || undefined));
       }
       break;
     }

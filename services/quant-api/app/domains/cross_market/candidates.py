@@ -36,13 +36,14 @@ def is_quasi_zt_move(row):
 
 def add_subtheme_candidates(
     db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None, pools=None, pulses=None, unsealed=(),
+    live_only=False,
 ):
     pools = constituents(db, day) if pools is None else pools
-    pulses = pulse_rows(db, day, cutoff_cn) if pulses is None else pulses
+    pulses = pulse_rows(db, day, cutoff_cn, live_only=live_only) if pulses is None else pulses
     pulses = visible_pulses(day, pulses, cutoff_cn)
     evidence = {k for cat in catalysts for k in cat.get("subtheme_codes", []) if k in BY_CODE}
     index = {p["subtheme_code"]: p for p in pulses}
-    clusters = arena_clusters(db, day, cutoff_cn=cutoff_cn, pulses=pulses)
+    clusters = arena_clusters(db, day, cutoff_cn=cutoff_cn, pulses=pulses, live_only=live_only)
     grouped = {c["cluster_code"]: set(c["symbols"]) for c in clusters if c["cluster_kind"] == "SUBTHEME"}
     active = (
         evidence

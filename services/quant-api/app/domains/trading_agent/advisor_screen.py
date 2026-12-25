@@ -87,6 +87,7 @@ async def screen_for_chat(
             db,
             run_id=run_id,
             trade_date=td_iso,
+            live_only=True,
             raw_items=raw_items,
             style_mode=style_mode,
             query=message,

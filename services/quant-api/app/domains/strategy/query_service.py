@@ -158,7 +158,8 @@ def get_strategy_arena_payload(
     # The expensive scan keeps its 60s TTL. Annotate only the per-request copy with live prices.
     if hot and "items" in result:
         sid = result["selected_strategy"]["strategy_id"]
-        result.update(arena_timeline(db, result["items"], result["trade_date"], sid, sector_code, sector_level, cfg, cutoff))
+        result.update(arena_timeline(db, result["items"], result["trade_date"], sid, sector_code,
+                                     sector_level, cfg, cutoff, live_only=not trade_date))
     if day := result.get("trade_date"):
         result["strategy_clusters"] = arena_clusters(db, day, cutoff_cn=now, live_only=not trade_date)
     return result
@@ -178,7 +179,6 @@ def _build_arena(
     request_time: datetime | None = None,
     prepared: tuple[MarketHistoryBundle, dict[str, Any], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """Return today's multi-strategy selector metadata, live quadrant picks, resonance & playbooks."""
     if trade_date:
         from datetime import date
         try:
@@ -494,5 +494,6 @@ def _build_arena(
         "resonance_summary": resonance_summary,
         "strategies": strategies_summary,
         **({"items": picks} if defer_timeline else
-           arena_timeline(db, picks, latest_td, strategy_id, sector_code, sector_level, settings, now)),
+           arena_timeline(db, picks, latest_td, strategy_id, sector_code, sector_level, settings, now,
+                          live_only=not trade_date)),
     }

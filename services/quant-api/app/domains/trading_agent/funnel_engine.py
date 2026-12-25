@@ -23,6 +23,7 @@ from app.domains.copilot.llm_gateway import (
     pop_last_llm_usage,
     reset_last_llm_usage,
 )
+from app.domains.market import sessions
 from app.domains.market.emotion_cycle import EMOTION_CAP_MAP, EMOTION_LABEL_MAP
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.domains.market.pulse_fields import observed
@@ -125,6 +126,7 @@ async def run_hybrid_funnel(
     camps: dict | None = None,
     settings: Settings | None = None,
     offline_only: bool = False,
+    live_only: bool = False,
 ) -> dict[str, Any]:
     """Execute full 4-stage hybrid funnel and persist `intel_agent_catalysts` + `intel_agent_picks`."""
     market_gate = (context or {}).get("gate") or get_current_market_gate(
@@ -136,12 +138,15 @@ async def run_hybrid_funnel(
     if isinstance(cutoff, str):
         cutoff = datetime.fromisoformat(cutoff)
     slot = (context or {}).get("slot_kind")
+    # In premarket runs the evidence day precedes the session that determines the live roster.
+    live_only = live_only or trade_date == sessions.now_cn().date().isoformat()
     evidence_day = market_gate.get("trade_date") if slot == "PREMARKET_0845" else trade_date
     focus = query_focus(db, query)
     catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, focus=focus, cutoff_cn=cutoff)
 
     candidates = (
-        build_market_candidates(db, evidence_day, catalysts, cutoff_cn=cutoff) if evidence_day else []
+        build_market_candidates(db, evidence_day, catalysts, cutoff_cn=cutoff, live_only=live_only)
+        if evidence_day else []
     )
     pairs = match_candidates(candidates, catalysts, run_id=run_id, trade_date=trade_date, focus=focus)
     picks: list[dict[str, Any]] = []

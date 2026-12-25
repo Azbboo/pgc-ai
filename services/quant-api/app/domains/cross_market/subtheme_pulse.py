@@ -137,7 +137,60 @@ def _sum(group, key):
     return round(sum(data), 5) if data else None
 
 
-def compute_pulses(db, day, *, cutoff_cn=None):
+def _series(dates, history, pool):
+    groups = [[history[d][s] for s in pool if s in history[d]] for d in dates]
+    return groups, [fmean(r["pct_chg"] for r in group) if group else None for group in groups]
+
+
+def _prior_rs5(avg, bench):
+    if len(avg) >= 6 and len(bench) >= 6 and None not in avg[1:6] and None not in bench[1:6]:
+        return observed(round(_compound(avg[1:6]) - _compound(bench[1:6]), 4))
+    return None
+
+
+def _classify_pulse(p, previous_flow, rs5_pre):
+    p["stage"], p["early_ignition_score"], reasons = classify(p, previous_flow, rs5_pre=rs5_pre)
+    p["signal_reasons_json"] = json.dumps(reasons, ensure_ascii=False)
+
+
+def _prior_inputs(db, day, changed):
+    # Only quiet accumulation and second waves need inputs not stored in the snapshot.
+    codes = {p["subtheme_code"] for p in changed if (p["mf_net_yi"] or 0) > 0 or (p["rs_20d_pct"] or 0) >= 16}
+    if not codes:
+        return {}
+    members = constituents(db, day)
+    pools = {code: members.get(code, []) for code in codes}
+    dates, history, bench = _history(db, day, set().union(*pools.values()))
+    prior = {}
+    for code, pool in pools.items():
+        groups, avg = _series(dates[:6], history, pool)
+        flow = _sum(groups[1], "flow") if len(groups) > 1 else None
+        prior[code] = flow, _prior_rs5(avg, bench)
+    return prior
+
+
+def recheck_pulse_hits(db, day, data, *, minute):
+    """Revalidate only the strategy evidence of a live read, leaving the publication intact."""
+    linked = [p for p in data if p["strategy_cluster_cnt"]]
+    if not linked:
+        return
+    hits = strategy_hits(db, day, minute, live_only=True)
+    changed = []
+    for p in linked:
+        original = set(json.loads(p["strategy_cluster_symbols_json"] or "[]"))
+        remaining = original.intersection(hits)
+        if remaining == original and len(remaining) == p["strategy_cluster_cnt"]:
+            continue
+        p["strategy_cluster_cnt"] = len(remaining)
+        p["strategy_cluster_symbols_json"] = json.dumps(sorted(remaining))
+        changed.append(p)
+
+    prior = _prior_inputs(db, day, changed)
+    for p in changed:
+        _classify_pulse(p, *prior.get(p["subtheme_code"], (None, None)))
+
+
+def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
     day = str(day)
     today = date.fromisoformat(day)
     now = cn_time()
@@ -153,22 +206,17 @@ def compute_pulses(db, day, *, cutoff_cn=None):
     if not dates:
         return []
     news = catalyst_counts(db, day, at)
-    hits = strategy_hits(db, day, at.strftime("%H:%M") if live else None)
+    hits = strategy_hits(db, day, at.strftime("%H:%M") if live else None, live_only=live_only)
     trends = {t["subtheme_code"]: t for t in us_trends(db, day, at)}
     output, prior, pre_rs5 = [], {}, {}
     for t in CATALOG:
         pool = members[t.code]
-        series = [[history[d][s] for s in pool if s in history[d]] for d in dates]
+        series, avg = _series(dates, history, pool)
         group = series[0]
-        avg = [fmean(r["pct_chg"] for r in g) if g else None for g in series]
         flows = [_sum(g, "flow") for g in series[:5]]
         volumes = [_sum(g, "vol") for g in series[:6]]
         prior[t.code] = flows[1] if len(flows) > 1 else None
-        pre_rs5[t.code] = (
-            observed(round(_compound(avg[1:6]) - _compound(bench[1:6]), 4))
-            if len(avg) >= 6 and len(bench) >= 6 and None not in avg[1:6] and None not in bench[1:6]
-            else None
-        )
+        pre_rs5[t.code] = _prior_rs5(avg, bench)
         excess = {}
         for n in (1, 5, 20):
             value = None
@@ -228,8 +276,7 @@ def compute_pulses(db, day, *, cutoff_cn=None):
         code = p["subtheme_code"]
         p["rank_today"] = rank if p["member_count"] else None
         p["rank_delta_3d"] = ranks[code] - rank if ranks.get(code) and p["member_count"] else None
-        p["stage"], p["early_ignition_score"], reasons = classify(p, prior[code], rs5_pre=pre_rs5[code])
-        p["signal_reasons_json"] = json.dumps(reasons, ensure_ascii=False)
+        _classify_pulse(p, prior[code], pre_rs5[code])
     return output
 
 

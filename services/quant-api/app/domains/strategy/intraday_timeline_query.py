@@ -179,7 +179,7 @@ def get_strategy_timeline_payload(
     db: DuckDBClient, strategy_id: str = "opportunities", trade_date: str | None = None, *,
     sector_code: str | None = None, sector_level: str = "CONCEPT", status: TimelineFilter = "ALL",
     hide_flash: bool = False, sort_by: TimelineSort = "latest_first", settings: Settings | None = None,
-    cutoff_cn: datetime | None = None,
+    cutoff_cn: datetime | None = None, live_only: bool = False,
 ) -> Row:
     now = cutoff_cn or sessions.now_cn()
     today = now.date().isoformat()
@@ -201,7 +201,7 @@ def get_strategy_timeline_payload(
             rows = _live_rows(rows, cfg, td, now)
     else:
         rows = load_timeline_rows_db(db, td)
-        if td == today:
+        if live_only or not trade_date or td == today:
             rows = live_timeline_rows(rows)
     groups: dict[str, dict[str, Row]] = defaultdict(dict)
     for row in rows:
@@ -238,6 +238,7 @@ def get_strategy_timeline_payload(
 def arena_timeline(
     db: DuckDBClient, picks: list[Row], td: str, strategy_id: str,
     sector_code: str | None, sector_level: str, settings: Settings | None, cutoff_cn: datetime | None = None,
+    *, live_only: bool = False,
 ) -> Row:
     """Annotate copies. A timeline failure must not affect the independent arena scan."""
     empty = {"has_data": False, "total_triggered": 0, "active_count": 0, "limit_up_count": 0,
@@ -248,6 +249,7 @@ def arena_timeline(
     try:
         timeline = get_strategy_timeline_payload(
             db, strategy_id, td, sector_code=sector_code, sector_level=sector_level, settings=settings, cutoff_cn=cutoff_cn,
+            live_only=live_only,
         )
         remaining = {r["symbol"]: r for r in timeline["items"]}
         annotated = []

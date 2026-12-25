@@ -77,10 +77,11 @@ def _quasi_zt(quotes, themes, pools, pulses, trade_date, cutoff_cn=None):
 
 
 def build_market_candidates(
-    db: DuckDBClient, trade_date: str, catalysts: list[Row], *, cutoff_cn=None
+    db: DuckDBClient, trade_date: str, catalysts: list[Row], *, cutoff_cn=None, live_only=False
 ) -> list[Row]:
     """Rank each feed independently, then merge tags without counting a ticker twice."""
     now = cn_time()
+    live_only = live_only or str(trade_date) == str(now.date())
     at = min(now, cn_time(cutoff_cn or now))
     live = str(trade_date) == str(at.date()) and at.time() < time(15)
     if str(trade_date) > str(at.date()) or (
@@ -217,7 +218,7 @@ def build_market_candidates(
             add(sym, f"主线首动·{name}", resonance_sector=next(iter(themes[sym])))
 
     pools = constituents(db, trade_date)
-    pulses = pulse_rows(db, trade_date, cutoff_cn)
+    pulses = pulse_rows(db, trade_date, cutoff_cn, live_only=live_only)
     for _, _, sym, name, pos in _quasi_zt(unsealed.values(), themes, pools, pulses, trade_date, at):
         add(sym, f"强攻未封观察·{name}", resonance_sector=name, quasi_zt_watch=True, close_pos=pos)
 
@@ -244,7 +245,7 @@ def build_market_candidates(
             add(stock["symbol"], "策略雷达", strategy_hit=True, industry=stock["industry"])
     else:
         # Filter before per-symbol ranking and the global limit so retired hits cannot consume slots.
-        excluded = sorted(RETIRED_STRATEGY_IDS) if str(trade_date) == str(now.date()) else []
+        excluded = sorted(RETIRED_STRATEGY_IDS) if live_only else []
         for row in _rows(
             db,
             """WITH ranked AS (
@@ -285,7 +286,7 @@ def build_market_candidates(
             add(symbol)
     add_subtheme_candidates(
         db, trade_date, catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=cutoff_cn,
-        unsealed=unsealed,
+        unsealed=unsealed, live_only=live_only,
     )
     allowed = _rows(
         db,

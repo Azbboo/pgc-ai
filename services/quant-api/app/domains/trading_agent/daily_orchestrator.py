@@ -129,6 +129,7 @@ async def run_scheduled_slot(
     """Execute one unified daily schedule slot with Redis Single-Flight protection."""
     ensure_intel_baseline_if_empty(db)
     td_iso = trade_date or _latest_db_trade_date(db, settings)
+    live_only = not trade_date or td_iso == sessions.now_cn().date().isoformat()
     rt = get_redis_runtime()
     lock_key = agent_job_lock_key(slot_kind, td_iso)
 
@@ -224,7 +225,8 @@ async def run_scheduled_slot(
                 f"- 观察条件符合 **{len(auc_res['confirmed'])} 只**，出现风险标记 **{len(auc_res['aborted'])} 只**\n"
                 f"- {market_gate['arbitration_decision']}"
             )
-            context = slot_context(db, td_iso, slot_kind, market_gate, {}, {}, offline_only, auc_res)
+            context = slot_context(db, td_iso, slot_kind, market_gate, {}, {}, offline_only, auc_res,
+                                   live_only=live_only, cutoff_cn=cutoff_cn)
             context["cutoff_cn"] = cutoff_cn.isoformat()
             report = {}
             reset_last_llm_usage()
@@ -308,7 +310,7 @@ async def run_scheduled_slot(
             include_web_search=use_web_search,
             scheduled_search=use_web_search,
             include_archived_public=slot_kind in ("PREMARKET_0845", "POSTMARKET_1730"),
-            query=search_terms(db, td_iso, gate_day, cutoff_cn) if use_web_search else "",
+            query=search_terms(db, td_iso, gate_day, cutoff_cn, live_only=live_only) if use_web_search else "",
             include_personal_clips=False,  # Strict shared-run isolation: NEVER read private user clips
             offline_only=offline_only,
         )
@@ -349,7 +351,8 @@ async def run_scheduled_slot(
                     camps = section
             except Exception:
                 pass
-        context = slot_context(db, td_iso, slot_kind, market_gate, sector_spotlight, camps, offline_only)
+        context = slot_context(db, td_iso, slot_kind, market_gate, sector_spotlight, camps, offline_only,
+                               live_only=live_only, cutoff_cn=cutoff_cn)
         context["cutoff_cn"] = cutoff_cn.isoformat()
         if slot_kind == "INTRADAY_ALERT":
             context["events"] = [r.title for r in raw_items[:6]]
@@ -358,6 +361,7 @@ async def run_scheduled_slot(
             run_id=run_id,
             trade_date=td_iso,
             raw_items=raw_items,
+            live_only=live_only,
             style_mode=style_mode,
             max_picks=8 if slot_kind == "POSTMARKET_1730" else 5,
             model_tier=model_tier,

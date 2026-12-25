@@ -85,7 +85,7 @@ def test_outer_and_inner_cache_change_with_same_minute_volume_then_pace(monkeypa
     monkeypatch.setattr(query.sessions, "now_cn", lambda: now[0])
     monkeypatch.setattr(query, "is_ashare_intraday_session", lambda _: True)
     monkeypatch.setattr(query, "_ensure_arena_ready", lambda *args: b)
-    monkeypatch.setattr(query, "arena_timeline", lambda *args: {})
+    monkeypatch.setattr(query, "arena_timeline", lambda *args, **kwargs: {})
     monkeypatch.setattr(query.tracking, "observations", lambda *args: [])
     calls = []
     scan = query._scan_strategies
