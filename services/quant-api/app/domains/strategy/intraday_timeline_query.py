@@ -22,7 +22,12 @@ from app.domains.strategy.intraday_timeline import (
     refresh_price,
 )
 from app.domains.strategy.intraday_timeline_schemas import IntradayTrace, TimelineFilter, TimelineSort
-from app.domains.strategy.intraday_timeline_store import Row, load_timeline_rows_db, load_timeline_state
+from app.domains.strategy.intraday_timeline_store import (
+    Row,
+    live_timeline_rows,
+    load_timeline_rows_db,
+    load_timeline_state,
+)
 from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
@@ -190,12 +195,14 @@ def get_strategy_timeline_payload(
     if current:
         # The settled Redis state can lead the published DuckDB snapshot by several minutes.
         cfg = settings or get_settings()
-        rows = load_timeline_state(db, cfg, td)
+        rows = live_timeline_rows(load_timeline_state(db, cfg, td))
         if intraday:
             rows = [r for r in rows if r["last_seen_at"] <= at and r["updated_at"] <= now.strftime("%Y-%m-%d %H:%M:%S")]
             rows = _live_rows(rows, cfg, td, now)
     else:
         rows = load_timeline_rows_db(db, td)
+        if td == today:
+            rows = live_timeline_rows(rows)
     groups: dict[str, dict[str, Row]] = defaultdict(dict)
     for row in rows:
         if strategy_id in ("opportunities", "resonance") or row["strategy_id"] == strategy_id:

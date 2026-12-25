@@ -4055,6 +4055,19 @@ export interface components {
       hydrate_remote?: boolean;
       polish_with_llm?: boolean;
     };
+    StrategyHistoryItem: {
+      [key: string]: unknown;
+      strategy_id: string;
+      symbol: string;
+      trade_date: string;
+      version_id: string;
+    };
+    StrategyHistoryResponse: {
+      history_notice: string;
+      items: components["schemas"]["StrategyHistoryItem"][];
+      summary?: Record<string, unknown> | null;
+      total: number;
+    };
     StrategyImpact: {
       action: "adopt" | "shadow" | "dismiss" | "rollback" | "retire";
       changes: components["schemas"]["RuleDifference"][];
@@ -6415,7 +6428,7 @@ export interface paths {
   "/api/v1/strategy/history": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["StrategyHistoryResponse"];
     };
   };
   "/api/v1/strategy/impact": {
@@ -7720,6 +7733,8 @@ export type ApiStockObservation = components["schemas"]["StockObservation"];
 export type ApiStrategyArenaResponse = components["schemas"]["StrategyArenaResponse"];
 export type ApiStrategyClusterItem = components["schemas"]["StrategyClusterItem"];
 export type ApiStrategyEvolutionRunRequest = components["schemas"]["StrategyEvolutionRunRequest"];
+export type ApiStrategyHistoryItem = components["schemas"]["StrategyHistoryItem"];
+export type ApiStrategyHistoryResponse = components["schemas"]["StrategyHistoryResponse"];
 export type ApiStrategyImpact = components["schemas"]["StrategyImpact"];
 export type ApiStrategyPerformanceResponse = components["schemas"]["StrategyPerformanceResponse"];
 export type ApiStrategyPortfolioSummary = components["schemas"]["StrategyPortfolioSummary"];

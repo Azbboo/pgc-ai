@@ -26532,6 +26532,73 @@
         "title": "StrategyEvolutionRunRequest",
         "type": "object"
       },
+      "StrategyHistoryItem": {
+        "additionalProperties": true,
+        "properties": {
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "strategy_id",
+          "trade_date",
+          "symbol"
+        ],
+        "title": "StrategyHistoryItem",
+        "type": "object"
+      },
+      "StrategyHistoryResponse": {
+        "properties": {
+          "history_notice": {
+            "title": "History Notice",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyHistoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items",
+          "history_notice"
+        ],
+        "title": "StrategyHistoryResponse",
+        "type": "object"
+      },
       "StrategyImpact": {
         "properties": {
           "action": {
@@ -46197,9 +46264,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Strategy History Api V1 Strategy History Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StrategyHistoryResponse"
                 }
               }
             },

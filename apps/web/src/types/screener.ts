@@ -372,6 +372,7 @@ export interface StrategyHistorySummary {
 }
 
 export interface StrategyHistoryItem {
+  version_id: string;
   trade_date: string;
   strategy_id: StrategyId;
   strategy_name: string;

@@ -26,6 +26,7 @@ from app.domains.strategy.intraday_timeline import (  # noqa: E402
 )
 from app.domains.strategy.intraday_timeline_store import (  # noqa: E402
     Row,
+    live_timeline_rows,
     load_timeline_rows_db,
     load_timeline_state,
     save_timeline_rows_redis,
@@ -132,7 +133,7 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
     eligible = {sid: version for sid, version in versions.items() if sid in ids}
     picks = _scan_strategies(with_history(db, live, td, eligible), eligible, td, strategy_ids=ids) if ids else {}
     # Freeze the archive before the upsert so this minute's new hits stay distinguishable.
-    persisted = load_timeline_rows_db(db, td)
+    persisted = live_timeline_rows(load_timeline_rows_db(db, td))
     prev_rows = load_timeline_state(db, settings, td, persisted_rows=persisted)
     bars_map = {**(opening or {}), **bars}
     result = apply_intraday_timeline_tick(

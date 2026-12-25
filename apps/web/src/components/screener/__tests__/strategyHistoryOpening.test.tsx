@@ -8,7 +8,7 @@ beforeEach(() => { vi.stubGlobal("React", React); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const signal: StrategyHistoryItem = {
-  strategy_id: "hotmoney_resonance", strategy_name: "真席游资共振", trade_date: "2026-12-18",
+  version_id: "hotmoney_resonance@v2.0", strategy_id: "hotmoney_resonance", strategy_name: "真席游资共振", trade_date: "2026-12-18",
   symbol: "600001.SH", code: "600001", name: "样本股份", industry: "银行", rank_idx: 1, score: 76, grade: "A",
   entry_close: 0, entry_mode: "NEXT_OPEN", outcome_status: "PENDING", pct_chg: 1, amount_yi: 6,
   emotion_stage: "start", emotion_label: "启动", emotion_temp: 51, sector_zt_count: 2,

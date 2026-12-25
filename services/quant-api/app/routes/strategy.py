@@ -22,7 +22,7 @@ from app.domains.strategy.intraday_timeline_schemas import (
     TimelineSort,
 )
 from app.domains.strategy.lifecycle_service import get_proposal_snapshot, get_version_snapshot
-from app.domains.strategy.portfolio_schemas import StrategyPerformanceResponse
+from app.domains.strategy.portfolio_schemas import StrategyHistoryResponse, StrategyPerformanceResponse
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
@@ -133,7 +133,7 @@ def strategy_performance(
     return get_strategy_performance_payload(db, window_days=window_days, strategy_id=strategy_id, as_of=_as_of(as_of))
 
 
-@router.get("/history")
+@router.get("/history", response_model=StrategyHistoryResponse, response_model_exclude_unset=True)
 def strategy_history(
     as_of: str | None = None,
     strategy_id: str | None = Query(default="ALL", max_length=32),

@@ -95,24 +95,28 @@ export function readTheme(params: Params) {
   };
 }
 
-const strategies: StrategyArenaSelectionId[] = [
+const liveStrategies: StrategyArenaSelectionId[] = [
   "opportunities",
   "resonance",
   "vol_breakout",
   "first_board",
+  "r08_weak_to_strong",
+  "inst_vcp_breakout",
+  "trend_core_dip_v2",
+  "consumer_dividend_rotation",
+];
+
+const strategies: StrategyArenaSelectionId[] = [
+  ...liveStrategies,
   "first_board_pullback",
   "mainline_leader_dip",
   "weak_to_strong",
   "hotmoney_resonance",
   "broken_board_rebound",
-  "r08_weak_to_strong",
   "auction_hunter",
   "r03_leader_relay",
   "r09_anti_nuke",
   "sector_resonance_trend",
-  "inst_vcp_breakout",
-  "trend_core_dip_v2",
-  "consumer_dividend_rotation",
   "chan_structure_buy", "breakout_pullback_vcp",
 ];
 
@@ -134,7 +138,7 @@ export function readScreen(params: Params, morning: boolean) {
     drillSector: sector ? { code: sector, level, name: params.get("name")?.trim().slice(0, 64) } : null,
     selectionId: option<StrategyArenaSelectionId>(
       params.get("scene"),
-      strategies,
+      day && mode !== "evolution" ? strategies : liveStrategies,
       params.get("scene") ? "r08_weak_to_strong" : "opportunities"
     ),
     scope: option(params.get("scope"), ["focus", "core", "all"] as const, sector ? "all" : "focus"),

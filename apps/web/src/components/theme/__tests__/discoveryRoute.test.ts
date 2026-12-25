@@ -53,7 +53,8 @@ describe("从市场到研究的日期与筛选范围", () => {
       scope: "all",
       drillSector: { code: "H001", level: "INDUSTRY" },
     });
-    expect(read("sector=H001&scene=sector_resonance_trend").selectionId).toBe("sector_resonance_trend");
+    expect(read("sector=H001&scene=sector_resonance_trend").selectionId).toBe("r08_weak_to_strong");
+    expect(read("day=2026-12-21&sector=H001&scene=sector_resonance_trend").selectionId).toBe("sector_resonance_trend");
     expect(read("mode=auction&day=2026-11-23").mode).toBe("auction");
     expect(
       read("day=2026-11-23&scene=first_board&display=table&scope=core&sort=amount_yi&direction=asc")

@@ -34,6 +34,21 @@ LIMIT = 12
 COMPARISON = "_comparison"
 
 
+# Original forward-1 releases predate role fields. Never derive their core from today's catalog.
+_LEGACY_CORE = frozenset({
+    "vol_breakout", "first_board", "r08_weak_to_strong", "trend_core_dip_v2", "consumer_dividend_rotation",
+})
+
+
+def published_spec(spec: Row, version: Row | None) -> Row:
+    if version is None:
+        return spec
+    retired = bool(version.get("is_retired", False))
+    observer = retired or bool(version.get("is_observation_demoted", spec["strategy_id"] not in _LEGACY_CORE))
+    warning = version.get("observation_warning", spec.get("observation_warning", "")) if observer else ""
+    return dict(spec, is_retired=retired, is_observation_demoted=observer, observation_warning=warning)
+
+
 def _picks(raw: str | Row | None) -> Row | None:
     if raw is None:
         return None
@@ -269,6 +284,9 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         data["versions"][sid] = {
             "version_id": v["version_id"], "version_tag": v["version_tag"], "params": params,
             "name": STRATEGY_BY_ID[sid]["name"],
+            "is_observation_demoted": STRATEGY_BY_ID[sid]["is_observation_demoted"],
+            "is_retired": STRATEGY_BY_ID[sid]["is_retired"],
+            "observation_warning": STRATEGY_BY_ID[sid].get("observation_warning", ""),
             "horizon": _horizon(sid, v),
             "stage_blocked": bool(reason), "protection": reason,
             "guard": report(history, sid, v["version_id"])["guard"],

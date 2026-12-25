@@ -215,6 +215,26 @@ def _scorecard(
     }
 
 
+def _official_release(version: dict[str, Any]) -> bool:
+    """Monitoring windows on retired trials are not evidence of production activation."""
+    status = version["status"]
+    if status == "ACTIVE":
+        return True
+    if status not in ("ARCHIVED", "RETIRED"):
+        return False
+    summary = version.get("summary") or {}
+    if summary.get("retired_from") == "SHADOW":
+        return False
+    if summary.get("retired_from") == "ACTIVE" or version.get("promoted_at"):
+        return True
+    # Legacy releases may lack promoted_at. Never infer activation from a trial's creation.
+    tag = version["version_tag"].lower()
+    trial = "@shadow-" in version["version_id"].lower() or tag.startswith("shadow") or tag.endswith("-影")
+    return not trial and bool(summary.get("activation_windows") or (
+        not version.get("parent_version_id") and not summary.get("retired_at")
+    ))
+
+
 def get_strategy_history_payload(
     db: DuckDBClient,
     *,
@@ -235,8 +255,7 @@ def get_strategy_history_payload(
     history = list_strategy_versions(db)
     if not as_of and strategy_id and is_retired_strategy(strategy_id):
         # Explicit ledger access is read-only, including records across old releases.
-        active = [v for v in history if v["strategy_id"] == strategy_id
-                  and v["status"] in ("ACTIVE", "ARCHIVED", "RETIRED")]
+        active = [v for v in history if v["strategy_id"] == strategy_id and _official_release(v)]
     else:
         active = [v for v in at_close(history, as_of, db) if v["status"] == "ACTIVE"]
     active_ids = [v["version_id"] for v in active]
@@ -294,6 +313,7 @@ def get_strategy_history_payload(
         items.append(
             {
                 "trade_date": str(r["trade_date"])[:10],
+                "version_id": r["version_id"],
                 "strategy_id": sid,
                 "strategy_name": spec["short_name"],
                 "symbol": str(r["symbol"]),

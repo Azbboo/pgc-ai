@@ -1,17 +1,22 @@
 """One vote per stock. Daily decisions never read subsequent outcomes."""
 
+import json
 from collections import defaultdict
+from datetime import UTC
 from statistics import fmean
 
 from app.domains.market.pulse_fields import observed
-from app.engines.strategy_arena import STRATEGY_BY_ID
+from app.domains.strategy.tracking import RULESET, eligible_release, published_spec
+from app.engines.strategy_arena import STRATEGY_BY_ID, is_retired_strategy
 
+from .clocks import cn_time
 from .members import constituents
 from .store import rows
 from .subtheme_catalog import BY_CODE
 
 
-def strategy_hits(db, day, minute=None, *, fresh_since="00:00"):
+def strategy_hits(db, day, minute=None, *, fresh_since="00:00", live_only=False):
+    current = live_only or str(day) == cn_time().date().isoformat()
     if minute:
         result = rows(
             db,
@@ -31,6 +36,8 @@ def strategy_hits(db, day, minute=None, *, fresh_since="00:00"):
         )
     hits = {}
     for r in result:
+        if current and is_retired_strategy(r["strategy_id"]):
+            continue
         score = observed(r["score"])
         if score is None or not r["symbol"] or not r["strategy_id"]:
             continue
@@ -71,8 +78,29 @@ def _standard(db, day, hits):
     return groups
 
 
-def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=None):
-    hits = strategy_hits(db, day, minute) if hits is None else hits
+def _actionable(db, day, stocks, *, live_only=False):
+    versions = {}
+    now = cn_time()
+    if not live_only and str(day) < now.date().isoformat():
+        releases = rows(
+            db,
+            """SELECT trade_date, published_at, json_extract(payload, '$.versions') AS versions
+               FROM strategy_close_archive WHERE trade_date=? AND ruleset=? AND published_at<=?""",
+            [day, RULESET, now.astimezone(UTC).replace(tzinfo=None)],
+        )
+        if releases and eligible_release(releases[0]["trade_date"], releases[0]["published_at"]):
+            raw = releases[0]["versions"]
+            versions = json.loads(raw) if isinstance(raw, str) else raw or {}
+
+    def core(sid):
+        spec = STRATEGY_BY_ID.get(sid, {"strategy_id": sid})
+        return not published_spec(spec, versions.get(sid)).get("is_observation_demoted")
+
+    return {s: r for s, r in stocks.items() if any(core(sid) for sid in r["strategies"])}
+
+
+def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=None, live_only=False):
+    hits = strategy_hits(db, day, minute, live_only=live_only) if hits is None else hits
     if len(hits) < 3:
         return []
     facts = {r["subtheme_code"]: r for r in pulses}
@@ -105,19 +133,8 @@ def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=Non
     # Compare with the previous published session, never a later measurement of today.
     prior = rows(db, "SELECT max(trade_date) AS prev FROM strategy_daily_picks WHERE trade_date<?", [day])
     if prior and (prev := prior[0]["prev"]):
-        old = strategy_hits(db, prev)
-
-        def actionable(stocks):
-            return {
-                s: r
-                for s, r in stocks.items()
-                if any(
-                    not STRATEGY_BY_ID.get(sid, {}).get("is_observation_demoted") for sid in r["strategies"]
-                )
-            }
-
-        old = actionable(old)
-        current = actionable(hits)
+        old = _actionable(db, prev, strategy_hits(db, prev))
+        current = _actionable(db, day, hits, live_only=live_only)
         before = _standard(db, prev, old)
         if old and current:
             for key, symbols in _standard(db, day, current).items():

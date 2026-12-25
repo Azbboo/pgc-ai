@@ -15,6 +15,8 @@ Row = dict[str, Any]
 
 def summary_object(raw: Any) -> Row:
     # PostgreSQL returns a decoded object, DuckDB a JSON string.
+    if isinstance(raw, str) and not raw.strip():
+        return {}
     value = json.loads(raw) if isinstance(raw, str) else raw
     return dict(value) if isinstance(value, dict) else {}
 
@@ -110,9 +112,9 @@ def _version_at_cutoff(rows: list[Row], cutoff: datetime) -> str | None:
         vid = row["version_id"]
         active = row["status"] == "ACTIVE"
         summary = summary_object(row["summary_json"])
+        if summary.get("retired_from") == "SHADOW":
+            continue
         if row["status"] == "RETIRED":
-            if summary.get("retired_from") == "SHADOW":
-                continue
             # A retired strategy has no successor. A legacy sibling without
             # a recorded end must not become the fallback after retirement.
             if summary.get("retired_at") and utc_timestamp(summary["retired_at"]) < cutoff:

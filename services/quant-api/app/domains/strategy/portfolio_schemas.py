@@ -39,6 +39,21 @@ class StrategyPortfolioSummary(BaseModel):
     equity_curve: list[PortfolioPoint] = Field(default_factory=list)
 
 
+class StrategyHistoryItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    version_id: str
+    strategy_id: str
+    trade_date: str
+    symbol: str
+
+
+class StrategyHistoryResponse(BaseModel):
+    total: int
+    items: list[StrategyHistoryItem]
+    history_notice: str
+    summary: dict[str, object] | None = None
+
+
 class StrategyPerformanceResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
     global_portfolio: StrategyPortfolioSummary | None = None

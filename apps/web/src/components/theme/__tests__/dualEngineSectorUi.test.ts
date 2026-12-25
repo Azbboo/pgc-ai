@@ -109,7 +109,7 @@ describe("ADR-007 Phase 2 Dual-Engine Sector UI Guardrails", () => {
     ];
     expect(trendIds).toHaveLength(6);
     for (const id of trendIds) {
-      const query = new URLSearchParams({ scene: id, display: "timeline" });
+      const query = new URLSearchParams({ scene: id, day: "2026-12-21", display: "timeline" });
       expect(readScreen(query, false)).toMatchObject({ selectionId: id, displayMode: "timeline" });
       expect(isTrendStrategy(id)).toBe(true);
     }

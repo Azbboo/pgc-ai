@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.domains.strategy.repository import list_strategy_versions
-from app.engines.strategy_arena.models import STRATEGY_BY_ID
+from app.engines.strategy_arena.models import STRATEGY_BY_ID, is_retired_strategy
 from app.engines.strategy_arena.selection import (
     filter_auction_candidates_by_params as filter_auction_candidates_by_params,
 )
@@ -38,7 +38,7 @@ def load_active_auction_params(db: DuckDBClient, *, archived:bool=False) -> dict
         return defaults
     for ver in active_vers:
         sid = str(ver.get("strategy_id") or "")
-        if sid in defaults and isinstance(ver.get("params"), dict):
+        if sid in defaults and not is_retired_strategy(sid) and isinstance(ver.get("params"), dict):
             if ver["params"]:
                 defaults[sid] = dict(ver["params"])
     return defaults

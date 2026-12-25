@@ -9,6 +9,7 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.strategy import activation, impact, tracking
+from app.domains.strategy.change_locks import lock_manual_change
 from app.domains.strategy.compact_rows import release_os_memory
 from app.domains.strategy.repository import (
     _parse_json,
@@ -246,6 +247,7 @@ def act_on_proposal(
 ) -> dict[str, Any]:
     """Handle user decision on an Agent proposal: adopt (promote active) | shadow (spawn shadow test) | dismiss."""
     with db.oltp_transaction() as tx:
+        lock_manual_change(tx, proposal_id, proposal=True)
         result = _resolve(tx, proposal_id, action, review_key)
     return _after_change(db,result,force=True,settings=settings)
 
@@ -387,6 +389,7 @@ def rollback_strategy_version(
 ) -> dict[str, Any]:
     """Promote only verified shadows, or restore a previously active strategy."""
     with db.oltp_transaction() as tx:
+        lock_manual_change(tx, version_id)
         target = tx.fetchone_dict("SELECT * FROM strategy_versions WHERE version_id=?", [version_id])
         if not target:
             raise ValueError("未找到目标策略版本")
@@ -448,6 +451,7 @@ def retire_strategy_version(
 ) -> dict[str, Any]:
     """Retire and archive a SHADOW strategy version cleanly without affecting ACTIVE."""
     with db.oltp_transaction() as tx:
+        lock_manual_change(tx, version_id)
         impact.verify(tx, version_id, "retire", review_key)
         return _retire(tx, version_id)
 
@@ -464,6 +468,7 @@ def _retire(db: DuckDBClient, version_id: str) -> dict[str, Any]:
     now = datetime.now(UTC).replace(tzinfo=None)
     summary = activation.summary_object(target.get("summary_json"))
     summary["retired_at"] = now.isoformat() + "Z"
+    summary["retired_from"] = "SHADOW"
     if not db.execute_returning_one(
         """UPDATE strategy_versions SET status='ARCHIVED', summary_json=?
            WHERE version_id=? AND status='SHADOW' RETURNING version_id""",

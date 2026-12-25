@@ -31,13 +31,13 @@ def _minute(day, at):
     return None
 
 
-def arena_clusters(db, day, *, cutoff_cn=None, pulses=None):
+def arena_clusters(db, day, *, cutoff_cn=None, pulses=None, live_only=False):
     at = observation_time(cutoff_cn)
     if not day or str(day) > str(at.date()) or (str(day) == str(at.date()) and at.time() < time(9, 30)):
         return []
     if pulses is None:
         pulses = pulse_rows(db, day, at)
-    return strategy_clusters(db, day, minute=_minute(day, at), pulses=pulses)
+    return strategy_clusters(db, day, minute=_minute(day, at), pulses=pulses, live_only=live_only)
 
 
 def cross_market(db, trade_date: date | None = None, as_of: date | None = None, include_members=False):
@@ -65,7 +65,7 @@ def cross_market(db, trade_date: date | None = None, as_of: date | None = None, 
         trade_date=day,
         us_trends=us_trends(db, day, now),
         subthemes=pulses,
-        strategy_clusters=arena_clusters(db, day, cutoff_cn=now, pulses=data),
+        strategy_clusters=arena_clusters(db, day, cutoff_cn=now, pulses=data, live_only=not trade_date and not as_of),
     )
 
 

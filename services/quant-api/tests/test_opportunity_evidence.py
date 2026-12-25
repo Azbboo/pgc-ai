@@ -9,7 +9,8 @@ from app.engines.strategy_arena.registry import STRATEGY_EVALUATORS, evaluate_st
 
 DAY = "2026-11-04"
 SYMBOL = "600111.SH"
-FIRST, SECOND, THIRD = "first_board", "vol_breakout", "weak_to_strong"
+# Three core strategies on this pre-cutover day, including vol_breakout before its demotion.
+FIRST, SECOND, THIRD = "first_board", "vol_breakout", "r08_weak_to_strong"
 
 
 def meta(key, status="normal", blocked=False):

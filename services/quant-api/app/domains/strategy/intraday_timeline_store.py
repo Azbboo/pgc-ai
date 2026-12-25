@@ -10,6 +10,7 @@ from typing import Any
 from duckdb import CatalogException
 
 from app.config import Settings
+from app.engines.strategy_arena import LIVE_STRATEGY_IDS
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -113,10 +114,15 @@ def merge_timeline_rows(trade_date: str, cached: list[Row], persisted: list[Row]
     return list(latest.values())
 
 
+def live_timeline_rows(rows: list[Row]) -> list[Row]:
+    """Filter current observations only. Historical readers use the raw daily archive."""
+    return [row for row in rows if row["strategy_id"] in LIVE_STRATEGY_IDS]
+
+
 def load_timeline_state(
     db: DuckDBClient, settings: Settings, trade_date: str, *, persisted_rows: list[Row] | None = None,
 ) -> list[Row]:
-    cached = load_timeline_rows_redis(settings, trade_date)
+    cached = live_timeline_rows(load_timeline_rows_redis(settings, trade_date))
     if persisted_rows is not None:
-        return merge_timeline_rows(trade_date, cached, persisted_rows)
-    return cached or load_timeline_rows_db(db, trade_date)
+        return merge_timeline_rows(trade_date, cached, live_timeline_rows(persisted_rows))
+    return cached or live_timeline_rows(load_timeline_rows_db(db, trade_date))

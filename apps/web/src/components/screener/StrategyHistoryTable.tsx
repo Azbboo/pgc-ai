@@ -249,7 +249,7 @@ export function StrategyHistoryTable({
                   data-unfilled={awaitingEntry(it) || undefined}
                   data-stock-name={it.name}
                   data-preview-day={it.trade_date}
-                  key={`${it.trade_date}-${it.strategy_id}-${it.symbol}`}
+                  key={`${it.trade_date}-${it.version_id}-${it.symbol}`}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     onContextMenu({ x: e.clientX, y: e.clientY, symbol: it.symbol, name: it.name });

@@ -19,6 +19,7 @@ from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.sector.membership import SECTOR_CODE_SQL
 from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.trading_agent.pick_ranking import breakout_ceiling
+from app.engines.strategy_arena import RETIRED_STRATEGY_IDS
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
@@ -238,11 +239,12 @@ def build_market_candidates(
             add(sym, f"主线共振·{next(iter(themes[sym]))}", resonance_sector=next(iter(themes[sym])))
 
     if live:
-        signals = strategy_hits(db, trade_date, at.strftime("%H:%M"))
+        signals = strategy_hits(db, trade_date, at.strftime("%H:%M"), live_only=True)
         for stock in sorted(signals.values(), key=lambda r: (-r["score"], r["symbol"]))[:14]:
             add(stock["symbol"], "策略雷达", strategy_hit=True, industry=stock["industry"])
     else:
-        # Only the original ranked picks are known on this day. Outcomes are settled later.
+        # Filter before per-symbol ranking and the global limit so retired hits cannot consume slots.
+        excluded = sorted(RETIRED_STRATEGY_IDS) if str(trade_date) == str(now.date()) else []
         for row in _rows(
             db,
             """WITH ranked AS (
@@ -251,11 +253,12 @@ def build_market_candidates(
                              WHEN regexp_matches(strategy_id, 'dip|trend|pullback|breakout') THEN 0 ELSE 1 END AS priority
                  FROM strategy_daily_picks
                  WHERE trade_date=? AND grade <> 'AVOID' AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+                   AND strategy_id NOT IN (SELECT unnest(?::VARCHAR[]))
                )
                SELECT * FROM ranked
                QUALIFY row_number() OVER (PARTITION BY sym ORDER BY priority, rank_idx, score DESC)=1
                ORDER BY priority, rank_idx, score DESC, sym LIMIT 14""",
-            [sorted(up), trade_date],
+            [sorted(up), trade_date, excluded],
         ):
             add(row["sym"], "策略雷达", strategy_hit=True, industry=row["industry"])
 

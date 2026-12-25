@@ -160,7 +160,7 @@ def get_strategy_arena_payload(
         sid = result["selected_strategy"]["strategy_id"]
         result.update(arena_timeline(db, result["items"], result["trade_date"], sid, sector_code, sector_level, cfg, cutoff))
     if day := result.get("trade_date"):
-        result["strategy_clusters"] = arena_clusters(db, day, cutoff_cn=now)
+        result["strategy_clusters"] = arena_clusters(db, day, cutoff_cn=now, live_only=not trade_date)
     return result
 
 
@@ -252,6 +252,7 @@ def _build_arena(
             continue
         track = get_strategy_track(sid)
         ver = active_versions.get(sid)
+        spec = tracking.published_spec(spec, ver if archive else None)
         builtin_tag = BUILTIN_UPGRADES.get(sid, {}).get("version_tag", "v1.0")
         summary = (ver or {}).get("summary") or {}
         stage_mat = summary.get("stage_matrix") or []
@@ -327,7 +328,8 @@ def _build_arena(
                 "avg_t20_pct": safe_float(summary.get("avg_t20_pct"), 0.0),
                 "big_noodle_rate": safe_float(summary.get("big_noodle_rate"), 0.0),
                 "portfolio_return_pct": safe_float(summary.get("portfolio_return_pct"), 0.0),
-                "is_observation_demoted": bool(spec.get("is_observation_demoted", False)),
+                "is_retired": spec["is_retired"],
+                "is_observation_demoted": spec["is_observation_demoted"],
                 "observation_warning": str(spec.get("observation_warning") or ""),
                 "verified_picks": int(summary.get("verified_picks") or 0),
                 "stage_win_rate": safe_float((stage_row or {}).get("win_rate"), safe_float(summary.get("win_rate"), 0.0)),
@@ -416,7 +418,7 @@ def _build_arena(
                                      latest_td)[strategy_id] if latest_td else []
         else:
             picks = picks_by_sid.get(strategy_id, [])
-        base_spec = dict(STRATEGY_BY_ID[strategy_id])
+        base_spec = dict(tracking.published_spec(STRATEGY_BY_ID[strategy_id], sel_ver if archive else None))
         base_spec["strategy_track"] = sel_track
         base_spec["eval_horizon"] = "T10_T20" if sel_track == "TREND_ROTATION" else "T1_T3"
         base_spec["guide"] = get_strategy_guide(strategy_id, eff_params, version_tag=(sel_ver or {}).get("version_tag"))

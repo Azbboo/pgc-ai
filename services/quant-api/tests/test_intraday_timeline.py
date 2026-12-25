@@ -22,13 +22,13 @@ from app.domains.strategy.intraday_timeline_store import (
     upsert_timeline_rows_db,
 )
 from app.domains.strategy.repository import clear_bundle_cache
-from app.engines.strategy_arena import AUCTION_STRATEGY_IDS
+from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, LIVE_STRATEGY_IDS
 from app.infra.oltp_store import DualLayerStorageClient, classify_sql_layer
 from app.infra.redis_client import get_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, get_db
 
-DAY, SID, OTHER = "2026-12-08", "vol_breakout", "weak_to_strong"
+DAY, SID, OTHER = "2026-12-08", "vol_breakout", "first_board"
 A, B, C = "600001.SH", "600002.SH", "600003.SH"
 SEALED = {"limit_type": "U", "is_break": False}
 KEY = "pgc:strategy:intraday_timeline:v1:" + DAY
@@ -100,7 +100,7 @@ def test_limit_up_protects_even_when_strategy_no_longer_hits(hits, status):
     assert tick("09:40", lp=SEALED)[0]["status"] == "LIMIT_UP"
 
 
-@pytest.mark.parametrize("sid", sorted(AUCTION_STRATEGY_IDS))
+@pytest.mark.parametrize("sid", sorted(AUCTION_STRATEGY_IDS & LIVE_STRATEGY_IDS))
 def test_auction_lock_tracks_price_and_limit_break_without_new_hits(db, monkeypatch, sid):
     def observe(rows, at, price, lp=None):
         return apply_intraday_timeline_tick(
@@ -262,7 +262,7 @@ def test_cross_strategy_trail_anchor_and_filter_independent_summary(db):
 def test_sector_as_of_filter_sort_and_five_buckets(db):
     rows = []
     for i, at in enumerate(["09:25", "09:30", "10:30", "13:00", "14:30"]):
-        sid = SID if i else "auction_hunter"
+        sid = SID if i else "r08_weak_to_strong"
         sym = f"60000{i}.SH"
         rows.append(apply_intraday_timeline_tick(
             [], trade_date=DAY, tick_hhmm=at, bars_map={sym: bar(10)},

@@ -13,11 +13,11 @@ import duckdb
 
 from app.config import get_settings
 from app.domains.strategy.activation import summary_object, utc_timestamp
+from app.domains.strategy.change_locks import retirement_rows
 from app.engines.strategy_arena import RETIRED_STRATEGY_IDS
 from app.infra.oltp_store import PostgresOLTPStore
 
 _IDS = sorted(RETIRED_STRATEGY_IDS)
-_SCOPE = "strategy_id IN (" + ",".join("?" for _ in _IDS) + ")"
 
 
 def _closed_summary(row: dict[str, Any], end: str) -> str:
@@ -38,17 +38,7 @@ def apply_catalog_retirements(db, retired_at: str | None = None, *, dry_run: boo
     now = datetime.now(UTC).replace(tzinfo=None)
     end = (utc_timestamp(retired_at) if retired_at is not None else now).isoformat() + "Z"
     with db.oltp_transaction() as tx:
-        postgres = isinstance(getattr(tx, "oltp", tx), PostgresOLTPStore)
-        lock = " FOR UPDATE" if postgres and not dry_run else ""
-        # Lock proposals before versions, matching the promotion path.
-        proposals = tx.fetchall_dicts(
-            f"""SELECT proposal_id FROM strategy_evolution_proposals
-                WHERE {_SCOPE} AND status IN ('PROPOSED','SHADOW') ORDER BY proposal_id{lock}""", _IDS,
-        )
-        versions = tx.fetchall_dicts(
-            f"""SELECT version_id, status, created_at, promoted_at, summary_json FROM strategy_versions
-                WHERE {_SCOPE} AND status IN ('ACTIVE','SHADOW') ORDER BY version_id{lock}""", _IDS,
-        )
+        proposals, versions = retirement_rows(tx, _IDS, dry_run=dry_run)
         for row in versions:
             summary = _closed_summary(row, end)
             if not dry_run:

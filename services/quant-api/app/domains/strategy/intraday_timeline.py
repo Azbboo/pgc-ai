@@ -10,6 +10,7 @@ from app.domains.market import sessions
 from app.domains.strategy.intraday_timeline_store import (
     Row,
     decode_row,
+    live_timeline_rows,
     load_timeline_rows_db,
     save_timeline_rows_redis,
     upsert_timeline_rows_db,
@@ -176,10 +177,10 @@ def apply_intraday_timeline_tick(
     if (not capture_window(tick_hhmm) or not sessions.session_day(date.fromisoformat(trade_date))
             or not bars_map or len(bars_map) < min_bars):
         return {"skipped": True, "rows": rows}
-    state = {(r["strategy_id"], r["symbol"]): dict(r) for r in rows if r["trade_date"] == trade_date}
+    state = {(r["strategy_id"], r["symbol"]): dict(r) for r in live_timeline_rows(rows) if r["trade_date"] == trade_date}
     hits = {
         (sid, str(hit["symbol"]).upper()): hit
-        for sid, picks in picks_by_sid.items() if can_enter(sid, tick_hhmm, auctions)
+        for sid, picks in picks_by_sid.items() if sid in LIVE_STRATEGY_IDS and can_enter(sid, tick_hhmm, auctions)
         for hit in picks if hit.get("symbol")
     }
     for (sid, sym), row in state.items():
@@ -260,5 +261,5 @@ def settle_intraday_timeline_outcomes(
             changed.append(row)
     upsert_timeline_rows_db(db, changed)
     if any(r["trade_date"] == today for r in changed):
-        save_timeline_rows_redis(settings or get_settings(), today, load_timeline_rows_db(db, today))
+        save_timeline_rows_redis(settings or get_settings(), today, live_timeline_rows(load_timeline_rows_db(db, today)))
     return {"skipped": False, "closed": closed, "t1_closed": next_closed}

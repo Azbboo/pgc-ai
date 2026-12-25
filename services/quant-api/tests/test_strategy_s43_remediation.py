@@ -17,6 +17,7 @@ from app.domains.strategy import query_service as query
 from app.domains.strategy import repository
 from app.engines.strategy_arena import (
     LEGACY_V1_PARAMS,
+    STRATEGY_BY_ID,
     evaluate_strategy_on_date,
     get_exit_profile,
     get_strategy_guide,
@@ -214,20 +215,20 @@ def test_version_profiles_and_guides_follow_rolled_back_params(sid):
     assert simulate_dual_track_metrics(market(sid), [], strategy_id=sid, version_tag="v1.0")["exit_mode_label"] == v1.label
 
 
-def test_live_and_historical_auction_rollback_do_not_add_v2_gates(db):
+def test_retired_auction_uses_stable_defaults_while_old_rules_remain_replayable(db):
     repository.ensure_default_strategy_versions(db)
     sid = "r09_anti_nuke"
-    # Existing pre-cutover v1 data can still feed the independent radar.
+    # A stale v1 row must not change the independent radar at cutover.
     db.execute("""INSERT INTO strategy_versions
         (version_id,strategy_id,strategy_name,version_tag,status,params_json,summary_json)
         VALUES (?,?,?,'v1.0','ACTIVE',?,'{}')""", [sid + "@v1.0", sid, sid, json.dumps(LEGACY_V1_PARAMS[sid])])
     params = load_active_auction_params(db)[sid]
-    assert params == LEGACY_V1_PARAMS[sid]
+    assert params == STRATEGY_BY_ID[sid]["default_params"]
     b = market(sid)
     b.limits_by_date[PREV] = {SYM: {**SEALED, "is_break": True}}
     b.auction_by_date[TD][SYM].update(auc_to_pre_vol_pct=1.6, open_bid_pct=-.4)
-    assert not picks(b, sid)
-    assert evaluate_strategy_on_date(b, sid, params, TD)[0]["score"] == 69.9
+    assert not picks(b, sid) and not evaluate_strategy_on_date(b, sid, params, TD)
+    assert evaluate_strategy_on_date(b, sid, LEGACY_V1_PARAMS[sid], TD)[0]["score"] == 69.9
 
 
 @pytest.mark.parametrize("locked_days", [1, 6])
