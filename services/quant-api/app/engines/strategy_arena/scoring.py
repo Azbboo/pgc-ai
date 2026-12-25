@@ -220,12 +220,13 @@ def score_day(bundle: MarketHistoryBundle, day: str, candidates: dict[str, list[
     for sid, samples in samples_by_strategy.items():
         picks = candidates[sid]
         for phase, values in samples.items():
+            ref_phase = "CLOSE" if day == bundle.intraday_day and phase == "INTRADAY" else phase
             reference = []
             for d in window:
                 prior_samples = history.get(d, {}).get(sid, ())
                 if isinstance(prior_samples, dict):
-                    reference.extend(prior_samples.get(phase, ()))
-                elif getattr(prior_samples, "phase", clock(sid)) == phase:
+                    reference.extend(prior_samples.get(ref_phase, ()))
+                elif getattr(prior_samples, "phase", clock(sid)) == ref_phase:
                     reference.extend(prior_samples)
             _rank_group(groups[phase][sid], sorted(reference), sorted(values))
         # Keep the historical array representation for ordinary single-phase scans.
