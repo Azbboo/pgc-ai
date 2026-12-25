@@ -13,7 +13,7 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
-from .board_scale import scale_params_for_symbol
+from .board_scale import daily_limits
 from .evaluators_rebound_flow import eval_broken_board_rebound as eval_broken_board_rebound
 from .evaluators_rebound_flow import eval_hotmoney_resonance as eval_hotmoney_resonance
 from .evaluators_trend import _make_trend_levels, _resolve_symbol_sector_info, is_trend_fundamental_mine
@@ -26,6 +26,7 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "mainline_leader_dip")
     legacy = legacy_rules("mainline_leader_dip", params)
+    limits_for = daily_limits(params)
     date_idx = ctx.date_idx
     day_bars = ctx.day_bars
     stage_key = ctx.stage_key
@@ -44,7 +45,7 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"])
-        limits = params if legacy else scale_params_for_symbol(params, sym)
+        limits = params if legacy else limits_for(sym)
         amt = safe_float(bar["amount_yi"])
         c = safe_float(bar["close"])
         pct = safe_float(bar["pct_chg"])
@@ -160,6 +161,7 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "weak_to_strong")
     legacy = legacy_rules("weak_to_strong", params)
+    limits_for = daily_limits(params)
     date_idx = ctx.date_idx
     day_bars = ctx.day_bars
     stage_key = ctx.stage_key
@@ -180,7 +182,7 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"])
-        limits = params if legacy else scale_params_for_symbol(params, sym)
+        limits = params if legacy else limits_for(sym)
         amt = safe_float(bar["amount_yi"])
         c = safe_float(bar["close"])
         o = safe_float(bar["open"])

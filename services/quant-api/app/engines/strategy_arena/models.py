@@ -18,6 +18,7 @@ from app.domains.market.emotion_cycle import (
     EMOTION_STAGES as EMOTION_STAGES,
 )
 from app.domains.market.pulse_fields import observed
+from app.engines.strategy_arena.eval_cache import BundleEvalCache, _RollingStatsView
 from app.engines.strategy_arena.strategy_catalog import STRATEGY_CATALOG
 from app.engines.strategy_arena.upgrades import BUILTIN_UPGRADES as BUILTIN_UPGRADES
 from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS as LEGACY_V1_PARAMS
@@ -98,6 +99,7 @@ class MarketHistoryBundle:
 
     # None preserves manually assembled bundles. An empty loaded mapping means no auction themes.
     auction_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] | None = None
+    eval_cache: BundleEvalCache = field(default_factory=BundleEvalCache, repr=False, compare=False)
 
     @property
     def evaluation_dates(self) -> list[str]:
@@ -177,8 +179,22 @@ def _compute_symbol_rolling_stats(
     bundle: MarketHistoryBundle,
     symbol: str,
     date_idx: int,
-) -> dict[str, Any]:
+) -> dict[str, Any] | _RollingStatsView:
     """Compute strictly lookback-only rolling MA5..MA120 / vol / trend / ATR stats at `date_idx`."""
+    cache = bundle.eval_cache
+    if not bundle.decision_anchor or not cache.accepts(bundle):
+        return _rolling_stats(bundle, symbol, date_idx)
+    key = bundle.decision_anchor, date_idx, symbol
+    values = cache.rolling_stats.get(key)
+    if values is None:
+        stats = _rolling_stats(bundle, symbol, date_idx)
+        if not stats:
+            return {}
+        values = cache.rolling_stats[key] = _RollingStatsView.compact(stats)
+    return _RollingStatsView(values, bundle.dates, bundle.bars_by_sym[symbol], date_idx)
+
+
+def _rolling_stats(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -> dict[str, Any]:
     sym_bars = bundle.bars_by_sym.get(symbol)
     if not sym_bars:
         return {}

@@ -9,6 +9,7 @@ from datetime import date, datetime
 from typing import Any
 
 from app.engines.strategy_arena import MarketHistoryBundle, build_attribution_and_proposal
+from app.engines.strategy_arena.eval_cache import evolution_batch
 from app.engines.strategy_arena.evolution import verification_window
 from app.storage.duckdb_client import DuckDBClient
 
@@ -28,6 +29,7 @@ def upsert_track_proposals(
     """Generate and persist/dismiss evolution proposals for one verified strategy track."""
     created = 0
     dismissed = 0
+    bundle = evolution_batch(bundle)
     for sid, pack in active_results.items():
         v = pack["version"]
         prop = builder(

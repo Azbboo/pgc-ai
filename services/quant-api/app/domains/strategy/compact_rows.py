@@ -132,6 +132,11 @@ class _CompactRow(MutableMapping[str, Any]):
         if extra is not None:
             yield from extra
 
+    def __bool__(self) -> bool:
+        if self._FIELDS and getattr(self, self._FIELDS[0]) is not _MISSING:
+            return True
+        return len(self) != 0
+
     def __len__(self) -> int:
         count = sum(1 for field in self._FIELDS if getattr(self, field) is not _MISSING)
         return count + (len(self._extra) if self._extra is not None else 0)
@@ -202,6 +207,29 @@ class BarRow(_CompactRow):
     @property
     def prices_aliased(self) -> bool:
         return self._raw_ohlcp is _RAW_SAME
+
+    @classmethod
+    def from_decision(cls, row: Any) -> BarRow:
+        """Compact a through_signal result without rounding or altering sparse keys."""
+        if isinstance(row, cls):
+            return row
+        bar = cls.__new__(cls)
+        for key in cls._FIELDS:
+            setattr(bar, key, row.get(key, _MISSING))
+        bar._extra = None
+        if row.get("qfq_ratio") == 1. and all(
+            k in row and row[k] == row.get(price) for k, price in zip(_RAW_FIELDS, _IDX_TO_PRICE, strict=True)
+        ):
+            bar._raw_ohlcp = _RAW_SAME
+            bar.mark_unadjusted_qfq()
+        else:
+            bar._raw_ohlcp = [row.get(k, _MISSING) for k in _RAW_FIELDS]
+        for key in row:
+            if key not in cls._FIELD_SET and key not in _RAW_TO_IDX:
+                if bar._extra is None:
+                    bar._extra = {}
+                bar._extra[key] = row[key]
+        return bar
 
     def mark_unadjusted_qfq(self) -> None:
         """Fast path for ``apply_dynamic_qfq_to_bars`` when bar starts at QFQ ratio 1.0."""

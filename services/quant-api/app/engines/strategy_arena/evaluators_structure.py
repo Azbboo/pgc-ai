@@ -1,11 +1,12 @@
 """Confirmed daily structures, using only bars through the signal session."""
 
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 
 from app.utils.math_safe import safe_float, safe_pct_change
 
-from .board_scale import daily_scale, scale_params_for_symbol
+from .board_scale import daily_limits, daily_scale
 from .chan_structure import evaluate_chan_buy_signal
 from .evaluators_trend import _make_trend_levels, _resolve_symbol_sector_info, is_trend_fundamental_mine
 from .exit_simulator import get_exit_profile
@@ -66,6 +67,11 @@ def _evaluate(ctx: EvalContext, sid: str) -> list[Row]:
     chan = sid == "chan_structure_buy"
     p, bundle, td = ctx.params, ctx.bundle, ctx.trade_date
     picks = []
+    limits_for = daily_limits(p)
+    cache = bundle.eval_cache
+    memo = None
+    if cache.accepts(bundle):
+        memo = cache.chan_signals if chan else cache.breakout_pullback
     for bar in ctx.day_bars:
         bar = original(bar)
         sym = bar["symbol"]
@@ -79,17 +85,27 @@ def _evaluate(ctx: EvalContext, sid: str) -> list[Row]:
         stage = sector.get("lifecycle_stage")
         if stage == "CROWDED":
             continue
+        limits = limits_for(sym)
+        max_box_ratio = 1 + safe_float(limits.get("max_box_amp_pct"), 20) / 100
+        key = (bundle.decision_anchor, ctx.date_idx, sym)
+        if not chan:
+            key += (max_box_ratio,)
+        if memo is not None and key in memo and memo[key] is None:
+            continue
         history = bundle.bars_by_sym.get(sym, {})
         bars = [history[d] for d in bundle.dates[:ctx.date_idx + 1] if d in history]
         if len(bars) < 22 or td not in history:
             continue
         prefix = through_signal(bars)
-        limits = scale_params_for_symbol(p, sym)
-        max_box_ratio = 1 + safe_float(limits.get("max_box_amp_pct"), 20) / 100
         base = safe_float(prefix[-11].get("close"))
         if base <= 0 or (c / base - 1) * 100 >= min(65 * daily_scale(sym), limits["max_gain_10d_pct"]):
             continue
-        signal = evaluate_chan_buy_signal(prefix) if chan else breakout_pullback(prefix, max_box_ratio=max_box_ratio)
+        if memo is not None and key in memo:
+            signal = memo[key]
+        else:
+            signal = evaluate_chan_buy_signal(prefix) if chan else breakout_pullback(prefix, max_box_ratio=max_box_ratio)
+            if memo is not None:
+                memo[key] = MappingProxyType(signal) if signal is not None else None
         if not signal:
             continue
         view = bundle

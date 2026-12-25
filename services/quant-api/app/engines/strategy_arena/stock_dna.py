@@ -161,4 +161,6 @@ def scan_dna(ctx: EvalContext, symbol: str, *, scale_mode: ScaleMode = "daily") 
     key = (ctx.date_idx, symbol, scale_mode)
     if key not in ctx.dna_cache:
         ctx.dna_cache[key] = compute_stock_dna(ctx.bundle, symbol, ctx.date_idx, scale_mode=scale_mode)
-    return ctx.dna_cache[key]
+    result = ctx.dna_cache[key]
+    cache = ctx.bundle.eval_cache
+    return result.copy() if cache.enabled and ctx.dna_cache is cache.dna_cache else result

@@ -6,6 +6,8 @@ from typing import Any
 from app.domains.strategy.compact_rows import BarRow
 from app.utils.math_safe import safe_float, safe_pct_change
 
+from .eval_cache import DecisionBars
+
 Bar = dict[str, Any]
 PRICE_FIELDS = ("open", "high", "low", "close", "prev_close")
 
@@ -80,11 +82,7 @@ def through_signal(bars: list[Bar]) -> list[Bar]:
     return result[::-1]
 
 
-def decision_prices(bundle, day: str):
-    """Re-anchor only affected prefixes. Never mutate the settlement tape or share a future scale."""
-    if bundle.decision_anchor == day:
-        return bundle
-    histories = bundle.bars_by_sym
+def _uncached_prefixes(histories, day):
     changed = {}
     for symbol, history in histories.items():
         last = history.get(day)
@@ -95,12 +93,25 @@ def decision_prices(bundle, day: str):
         dates = sorted(d for d in history if d <= day)
         bars = through_signal([history[d] for d in dates])
         changed[symbol] = dict(zip(dates, bars, strict=True))
+    return changed
+
+
+def decision_prices(bundle, day: str):
+    """Re-anchor only affected prefixes. Never mutate the settlement tape or share a future scale."""
+    if bundle.decision_anchor == day:
+        return bundle
+    histories = bundle.bars_by_sym
+    cache = bundle.eval_cache
+    active = cache.accepts(bundle) and histories is cache.bars and not bundle.decision_anchor
+    changed = cache.prefixes(day) if active else _uncached_prefixes(histories, day)
     daily = bundle.bars_by_date
     if changed:
-        histories = histories | changed
         daily = dict(daily)
+        histories = DecisionBars(histories, changed, day, daily) if active else dict(histories) | changed
         # Evaluators enumerate only their decision session. Lookbacks use bars_by_sym.
         daily[day] = [changed.get(bar["symbol"], {}).get(day, bar) for bar in daily.get(day, ())]
+    elif active and day != cache.latest:
+        histories = DecisionBars(histories, changed, day, daily)
     return replace(bundle, bars_by_sym=histories, bars_by_date=daily, decision_anchor=day)
 
 

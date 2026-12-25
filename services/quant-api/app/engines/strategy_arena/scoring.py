@@ -2,8 +2,10 @@
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
+from collections.abc import Mapping
 from math import fsum
 from statistics import fmean
+from types import MappingProxyType
 from typing import Any
 
 from app.domains.cross_market.subtheme_catalog import CATALOG
@@ -53,18 +55,39 @@ def _ranks(values: dict[str, float]) -> dict[str, float]:
     return {k: percentile(ordered, v) for k, v in values.items()}
 
 
-def board_ranks(bundle: MarketHistoryBundle, day: str) -> dict[str, float]:
+def board_ranks(bundle: MarketHistoryBundle, day: str) -> Mapping[str, float]:
+    cache = bundle.eval_cache
+    active = (cache.accepts(bundle) and bundle.bars_by_sym is cache.bars
+              and bundle.capital_flow_by_date is cache.capital)
+    rows = bundle.capital_flow_by_date.get(day)
+    if active and day in cache.board_ranks:
+        source, result = cache.board_ranks[day]
+        if source is rows:
+            return result
     pools: tuple[dict[str, float], dict[str, float]] = ({}, {})
-    for sym, row in bundle.capital_flow_by_date.get(day, {}).items():
+    for sym, row in (rows or {}).items():
         bar = bundle.bars_by_sym.get(sym, {}).get(day, {})
         amount = safe_float(bar.get("raw_amount_yi", bar.get("amount_yi")))
         net = main_flow(row, amount)
         if net is not None:
             pools[board_scale_for_symbol(sym) > 1][sym] = net / amount
-    return _ranks(pools[0]) | _ranks(pools[1])
+    result = _ranks(pools[0]) | _ranks(pools[1])
+    if active:
+        result = MappingProxyType(result)
+        cache.board_ranks[day] = rows, result
+    return result
 
 
-def etf_ranks(bundle: MarketHistoryBundle, day: str) -> dict[str, float]:
+def etf_ranks(bundle: MarketHistoryBundle, day: str) -> Mapping[str, float]:
+    cache = bundle.eval_cache
+    if not cache.accepts(bundle) or bundle.etf_flow_by_date is not cache.etfs:
+        return _etf_ranks(bundle, day)
+    if day not in cache.etf_ranks_by_day:
+        cache.etf_ranks_by_day[day] = MappingProxyType(_etf_ranks(bundle, day))
+    return cache.etf_ranks_by_day[day]
+
+
+def _etf_ranks(bundle: MarketHistoryBundle, day: str) -> dict[str, float]:
     """Compare like units. Require consecutive observed sessions including the signal."""
     end = bundle.date_to_idx[day] + 1
     dates = bundle.dates[max(0, end - 5):end]

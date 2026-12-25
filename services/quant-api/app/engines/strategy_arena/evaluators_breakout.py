@@ -13,7 +13,7 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
-from .board_scale import scale_params_for_symbol
+from .board_scale import daily_limits
 from .evaluators_first_board import _classify_seal_and_break_risk as _classify_seal_and_break_risk
 from .evaluators_first_board import eval_first_board as eval_first_board
 from .evaluators_trend import _make_trend_levels, _quality_bonus
@@ -26,6 +26,7 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "vol_breakout")
     legacy = legacy_rules("vol_breakout", params)
+    limits_for = daily_limits(params)
     date_idx = ctx.date_idx
     day_bars = ctx.day_bars
     stage_key = ctx.stage_key
@@ -44,7 +45,7 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"])
-        limits = params if legacy else scale_params_for_symbol(params, sym)
+        limits = params if legacy else limits_for(sym)
         c = safe_float(bar["close"])
         o = safe_float(bar["open"])
         pct = safe_float(bar["pct_chg"])
@@ -137,6 +138,7 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "first_board_pullback")
     legacy = legacy_rules("first_board_pullback", params)
+    limits_for = daily_limits(params)
     trade_date = ctx.trade_date
     date_idx = ctx.date_idx
     stage_key = ctx.stage_key
@@ -190,7 +192,7 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
         if not (min_shrink <= shrink <= max_shrink):
             continue
 
-        limits = params if legacy else scale_params_for_symbol(params, sym)
+        limits = params if legacy else limits_for(sym)
         pct = round(safe_float(cur["pct_chg"]), 2)
         if not (limits["min_pct_chg"] <= pct <= limits["max_pct_chg"]):
             continue

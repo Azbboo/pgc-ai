@@ -22,7 +22,7 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
-from .board_scale import scale_params_for_symbol
+from .board_scale import daily_limits
 from .exit_risk import platform_support
 from .exit_simulator import DEFENSIVE_ROTATION_PROFILE, TREND_ROTATION_PROFILE, ExitProfile
 from .selection import daily_evidence, effective_params, legacy_rules, quality_note
@@ -177,6 +177,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = on_date(ctx.bundle, ctx.trade_date)
     params = effective_params(ctx, "sector_resonance_trend")
     legacy = legacy_rules("sector_resonance_trend", params)
+    limits_for = daily_limits(params)
     td = ctx.trade_date
     date_idx = ctx.date_idx
     min_amt = safe_float(params["min_amount_yi"])
@@ -198,7 +199,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"]).upper()
-        limits = params if legacy else scale_params_for_symbol(params, sym)
+        limits = params if legacy else limits_for(sym)
         if is_trend_fundamental_mine(bundle, sym):
             continue
         amt = safe_float(bar.get("amount_yi"))
@@ -318,6 +319,7 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = on_date(ctx.bundle, ctx.trade_date)
     params = effective_params(ctx, "inst_vcp_breakout")
     legacy = legacy_rules("inst_vcp_breakout", params)
+    limits_for = daily_limits(params)
     td = ctx.trade_date
     date_idx = ctx.date_idx
     min_amt = safe_float(params["min_amount_yi"])
@@ -333,7 +335,7 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         if "ST" in name.upper() or "退" in name:
             continue
         sym = str(bar["symbol"]).upper()
-        limits = params if legacy else scale_params_for_symbol(params, sym)
+        limits = params if legacy else limits_for(sym)
         if is_trend_fundamental_mine(bundle, sym):
             continue
         amt = safe_float(bar.get("amount_yi"))

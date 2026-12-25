@@ -262,7 +262,13 @@ def ranked_scan(
     from .scoring import score_day
     from .upgrades import LEGACY_V1_PARAMS
 
-    scan = replace(bundle, scan_dna_cache={})
+    cache = bundle.eval_cache
+    dna = bundle.scan_dna_cache
+    if dna is None or (cache.enabled and dna is cache.dna_cache):
+        # DNA reads original prices and limit observations strictly before date_idx.
+        valid = cache.accepts(bundle) and bundle.limits_by_date is cache.limits and not bundle.decision_anchor
+        dna = cache.dna_cache if valid else {}
+    scan = replace(bundle, scan_dna_cache=dna)
     native, ranked = {}, {}
     contexts = {}
     for sid, version in versions.items():
