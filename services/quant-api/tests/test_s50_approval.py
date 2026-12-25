@@ -11,13 +11,15 @@ from app.engines.strategy_arena.feedback_bridge import build_feedback_driven_mut
 from app.engines.strategy_arena.mutation_space import generate_bounded_mutations
 from app.storage.duckdb_client import DuckDBClient
 
-SID = "hotmoney_resonance"
+SID = "vol_breakout"
 BASE, VID = SID + "@v2.0", SID + "@shadow-test"
-PARAMS = STRATEGY_BY_ID[SID]["default_params"]
+PARAMS = STRATEGY_BY_ID[SID]["default_params"] | {"entry_mode": "NEXT_OPEN"}
 
 
 @pytest.fixture
-def db():
+def db(monkeypatch):
+    # Exercise a next-open variant on a live parent now that the seat strategy is retired.
+    monkeypatch.setitem(STRATEGY_BY_ID[SID], "default_params", PARAMS)
     store = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     repository.ensure_default_strategy_versions(store)
     store.execute("""INSERT INTO strategy_versions

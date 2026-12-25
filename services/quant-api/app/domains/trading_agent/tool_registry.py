@@ -31,7 +31,7 @@ from app.domains.trading_agent.tool_schemas import (
     get_openai_tool_schemas,
     humanize_arb_rule_id,
 )
-from app.engines.strategy_arena import STRATEGY_BY_ID
+from app.engines.strategy_arena import STRATEGY_BY_ID, is_retired_strategy
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 
@@ -91,6 +91,8 @@ def create_validated_proposal(
         sid = str(clean_payload.get("strategy_id") or "").strip()
         if sid not in STRATEGY_BY_ID:
             return {"blocked": True, "reason": f"未知策略标识 {sid}，仅允许对已注册策略提交影子进化提案"}
+        if is_retired_strategy(sid):
+            return {"blocked": True, "reason": "该策略已退役，不能提交进化提案"}
         spec = STRATEGY_BY_ID[sid]
         name = str(spec["name"])
         raw_params = clean_payload.get("proposed_params")

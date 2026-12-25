@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -17,15 +18,18 @@ from app.domains.strategy.query_service import (
 )
 from app.domains.strategy.repository import clear_bundle_cache, load_market_history_bundle
 from app.domains.strategy.verification_service import sync_and_verify_strategy_arena
+from app.domains.strategy.version_params import version_exit
 from app.engines.strategy_arena import simulate_dual_track_metrics
 from app.storage.duckdb_client import DuckDBClient
 from app.storage.seed_loader import seed_database_if_empty
+from tests.strategy_evolution_samples import seed_breakout_samples
 
 
 def test_lightweight_strategy_endpoints_never_load_full_bundle(tmp_path) -> None:
     db_path = tmp_path / "oom_guard.duckdb"
     rw_db = DuckDBClient(db_path, DEFAULT_SCHEMA_PATH)
     seed_database_if_empty(rw_db, force=True)
+    seed_breakout_samples(rw_db)
     sync_and_verify_strategy_arena(rw_db, days=30, run_evolution=True, force_rescan=True, hydrate_remote=False)
     rw_db.close()
 
@@ -54,6 +58,7 @@ def test_performance_bundle_matches_full_bundle_metrics_exactly(tmp_path) -> Non
     db = DuckDBClient(tmp_path / "perf_parity.duckdb", DEFAULT_SCHEMA_PATH)
     try:
         seed_database_if_empty(db, force=True)
+        seed_breakout_samples(db)
         sync_and_verify_strategy_arena(db, days=30, run_evolution=False, force_rescan=True, hydrate_remote=False)
 
         clear_bundle_cache()
@@ -62,16 +67,16 @@ def test_performance_bundle_matches_full_bundle_metrics_exactly(tmp_path) -> Non
 
         # Verify split-trail & T+1 strategies produce bit-for-bit identical metrics vs full bundle
         by_vid = {item["version_id"]: item for item in perf_payload["leaderboard"]}
+        assert sum(item["verified_picks"] for item in by_vid.values()) > 0
         for ver in strategy_repo.list_strategy_versions(db, status_filter="ACTIVE"):
             vid = ver["version_id"]
             sid = ver["strategy_id"]
-            if vid not in by_vid:
-                continue
+            assert vid in by_vid
             min_td = perf_payload["start_date"]
             rows = db.fetchall_dicts(
                 """
                 SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.industry, p.rank_idx,
-                       p.score, p.grade, p.entry_close, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
+                       p.factors_json, p.score, p.grade, p.entry_close, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
                        o.next_open_pct, o.next_high_pct, o.next_close_pct,
                        o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct,
                        o.t10_max_pct, o.t10_close_pct, o.t20_max_pct, o.t20_close_pct,
@@ -86,11 +91,13 @@ def test_performance_bundle_matches_full_bundle_metrics_exactly(tmp_path) -> Non
             )
             for r in rows:
                 r["trade_date"] = str(r["trade_date"])[:10]
+                # Recompute from the full quotes with the same frozen entry risk inputs.
+                r["factors"] = json.loads(r.pop("factors_json"))
             expected = simulate_dual_track_metrics(
                 full_bundle,
                 rows,
                 max_daily_picks=int((ver.get("params") or {}).get("max_daily_picks", 3)),
-                strategy_id=sid,
+                strategy_id=sid, version_tag=version_exit(ver),
             )
             actual = by_vid[vid]
             assert actual["verified_picks"] == expected["verified_picks"]

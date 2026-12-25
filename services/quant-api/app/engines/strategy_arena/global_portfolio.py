@@ -15,11 +15,11 @@ from .exit_simulator import COST_ONE_WAY, get_exit_profile, simulate_trade_exit_
 from .models import AUCTION_STRATEGY_IDS, EMOTION_CAP_MAP, MarketHistoryBundle
 from .outcomes import entry_day, portfolio_eligible, resolve_canonical_entry_price, traded, unbuyable
 from .scoring import clean_industry, risk_track
+from .strategy_catalog import CORE_ACTIVE_STRATEGY_IDS, LIVE_STRATEGY_IDS
 
 Row = dict[str, Any]
-ACTIVE_5 = frozenset({"vol_breakout", "first_board", "r08_weak_to_strong",
-                      "trend_core_dip_v2", "consumer_dividend_rotation"})
-SHADOW_CORE8 = ACTIVE_5 | {"sector_resonance_trend", "inst_vcp_breakout", "mainline_leader_dip"}
+ACTIVE_4 = CORE_ACTIVE_STRATEGY_IDS
+SHADOW_CORE6 = LIVE_STRATEGY_IDS
 SLOTS = 10
 
 
@@ -120,7 +120,7 @@ def _enter(bundle, day, opening, rows, positions, cash, cap, weights, baseline, 
         budget = nav * cap
         room = budget - sum(p.value for p in positions)
         if not baseline:
-            room = min(room, budget * weights[track] - sum(p.value for p in positions if p.track == track))
+            room = min(room, budget * weights.get(track, 0.) - sum(p.value for p in positions if p.track == track))
         cost = min(cash, room, budget / SLOTS * scale)
         if cost <= nav * 1e-6:
             continue
@@ -175,7 +175,8 @@ def simulate_global_portfolio(
     """Daily closing NAV starts at one. The opening auction uses yesterday's budget."""
     if contributions is not None:
         contributions.clear()
-    orders = _orders(bundle, picks, SHADOW_CORE8 if shadow else ACTIVE_5)
+    whitelist = SHADOW_CORE6 if shadow else ACTIVE_4
+    orders = _orders(bundle, picks, whitelist)
     positions: list[Holding] = []
     nav, curve, returns = [1.], [], []
     cash = peak = 1.
@@ -215,7 +216,8 @@ def simulate_global_portfolio(
         for p in positions:
             contributions[p.strategy_id] += p.value
     sharpe = safe_div(fmean(returns) * sqrt(250), stdev(returns)) if len(returns) > 1 else 0.
-    return dict(name="p0" if baseline else "shadow_core8" if shadow else "active_5",
+    return dict(name="p0" if baseline else "shadow_core6" if shadow else "active_4",
+                strategy_ids=sorted(whitelist),
                 total_return_pct=round((nav[-1] - 1) * 100, 3), max_drawdown_pct=round(drawdown * 100, 3),
                 sharpe=round(sharpe, 3), breaker_active=active, breaker_days=sum(p["breaker_active"] for p in curve),
                 avg_exposure_pct=round(100 * fmean(p["exposure"] for p in curve), 3) if curve else 0.,

@@ -67,6 +67,8 @@ def strategy_impact(
 ) -> impact.StrategyImpact:
     try:
         return impact.preview(db, ref, action)
+    except impact.RetiredStrategyError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(404, detail="找不到可核对的策略版本或提案") from exc
 
@@ -272,6 +274,8 @@ def version_rollback(
         )
     except impact.ReviewChanged as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except impact.RetiredStrategyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409 if before else 404, detail=str(exc)) from exc
     after = get_version_snapshot(db, version_id)

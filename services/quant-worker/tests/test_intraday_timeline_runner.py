@@ -18,15 +18,15 @@ from app.domains.strategy import live_intraday_service as live  # noqa: E402
 from app.domains.strategy import query_service  # noqa: E402
 from app.domains.strategy.intraday_timeline import is_confirmed_signal  # noqa: E402
 from app.domains.strategy.intraday_timeline_store import load_timeline_rows_db  # noqa: E402
-from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
-from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID  # noqa: E402
+from app.domains.strategy.repository import clear_bundle_cache, ensure_default_strategy_versions  # noqa: E402
+from app.engines.strategy_arena import LIVE_STRATEGY_IDS  # noqa: E402
 from app.infra.redis_client import get_redis_runtime  # noqa: E402
 from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 
 TD = "2026-12-08"
 A, B, C = "600000.SH", "600001.SH", "600002.SH"
-AUCTION, MOMENTUM = "r08_weak_to_strong", "vol_breakout"
+AUCTION, TREND = "r08_weak_to_strong", "trend_core_dip_v2"
 
 
 def when(at, day=TD):
@@ -38,6 +38,7 @@ def db():
     client = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     client.execute("INSERT INTO screener_daily_snapshot VALUES ('2026-12-07', ?, '样本',10,10,10,10,10,0,100,2,1)", [A])
     client.execute("INSERT INTO daily_auction (trade_date, symbol, m_price) VALUES (?, ?, 10.2)", [TD, A])
+    ensure_default_strategy_versions(client)
     yield client
     clear_bundle_cache()
     client.close()
@@ -69,7 +70,7 @@ def feed(monkeypatch):
         if sid == AUCTION:
             assert bundle.auction_by_date[TD][A]["m_price"] == 10.2
             return [{"symbol": sym, "price": 10.2, "score": 87} for sym in state.auction_picks]
-        return [{"symbol": C, "score": 82}] if sid == MOMENTUM else []
+        return [{"symbol": C, "score": 82}] if sid == TREND else []
 
     monkeypatch.setattr(live, "_fetch_live_daily_cached", daily)
     monkeypatch.setattr(live, "_fetch_live_limit_pool_cached", pool)
@@ -116,19 +117,19 @@ def test_auction_0925_cutoff_and_continuous_60_second_scan(db, feed, monkeypatch
 
     assert observe("09:24")["skipped"]
     assert observe("09:25")["saved"] == 1
-    assert set(feed.evaluated) == AUCTION_STRATEGY_IDS | {"broken_board_rebound"}
+    assert set(feed.evaluated) == {AUCTION}
     first = load_timeline_rows_db(db, TD)[0]
     assert first["first_seen_at"] == "09:25" and first["first_price"] == 10.4
     assert first["peak_price_after"] == 10.4
     feed.price = 10.6
     assert observe("09:30")["saved"] == 2
-    assert set(feed.evaluated) == set(STRATEGY_BY_ID)
+    assert set(feed.evaluated) == LIVE_STRATEGY_IDS
     assert observe("09:35")["saved"] == 2
     get_redis_runtime(cfg).delete_key(f"pgc:strategy:intraday_timeline:v1:{TD}")
     feed.auction_picks.append(B)
     feed.sealed, feed.price = True, 11
     assert observe("09:36")["saved"] == 2
-    assert set(feed.evaluated) == set(STRATEGY_BY_ID) - AUCTION_STRATEGY_IDS - {"broken_board_rebound"}
+    assert set(feed.evaluated) == LIVE_STRATEGY_IDS - {AUCTION}
     rows = {r["symbol"]: r for r in load_timeline_rows_db(db, TD)}
     assert B not in rows and rows[A]["first_seen_at"] == "09:25"
     assert rows[A]["latest_price"] == rows[A]["peak_price_after"] == 11
@@ -165,7 +166,7 @@ def test_broadcast_only_on_first_hit_even_after_cache_loss(db, feed, monkeypatch
     rt = get_redis_runtime(feed.cfg)
     send = Mock()
     monkeypatch.setattr(rt, "publish_event", send)
-    picks = {MOMENTUM: [{"symbol": C, "grade": "A", "score": 85, "signal_tag": "温和放量"}]}
+    picks = {TREND: [{"symbol": C, "grade": "A", "score": 85, "signal_tag": "趋势低吸"}]}
     monkeypatch.setattr(runner, "_scan_strategies", Mock(return_value=picks))
 
     run = runner.run_intraday_timeline_tick
@@ -194,11 +195,11 @@ def test_failed_mirror_write_cannot_regress_history_or_downgrade_resonance(db, f
     first = {"symbol": C, "grade": "A", "score": 82}
     fresh = {"symbol": A, "grade": "S", "score": 94}
     scan = Mock(side_effect=[
-        {MOMENTUM: [first]},
-        {MOMENTUM: [first, fresh], "first_board": [fresh]},
-        {MOMENTUM: [first, fresh], "first_board": [fresh]},
-        {MOMENTUM: [first, fresh], "first_board": [fresh]},
-        {MOMENTUM: [first, fresh]},
+        {TREND: [first]},
+        {TREND: [first, fresh], "first_board": [fresh]},
+        {TREND: [first, fresh], "first_board": [fresh]},
+        {TREND: [first, fresh], "first_board": [fresh]},
+        {TREND: [first, fresh]},
     ])
     monkeypatch.setattr(runner, "_scan_strategies", scan)
     run = runner.run_intraday_timeline_tick
@@ -215,8 +216,8 @@ def test_failed_mirror_write_cannot_regress_history_or_downgrade_resonance(db, f
     assert result["saved"] == 3 and result["signals_published"] == 0
     for state in (load_timeline_rows_db(db, TD), rt.get_json(key)):
         rows = {(r["strategy_id"], r["symbol"]): r for r in state}
-        assert rows[MOMENTUM, C]["hit_count"] == 5 and rows[MOMENTUM, C]["peak_price_after"] == 10.9
-        assert rows[MOMENTUM, A]["first_seen_at"] == "09:37" and rows[MOMENTUM, A]["hit_count"] == 4
+        assert rows[TREND, C]["hit_count"] == 5 and rows[TREND, C]["peak_price_after"] == 10.9
+        assert rows[TREND, A]["first_seen_at"] == "09:37" and rows[TREND, A]["hit_count"] == 4
         assert rows["first_board", A]["status"] == "FADED"
     assert [call.args[0]["item"]["is_resonance"] for call in send.call_args_list] == [False, True]
 
@@ -226,7 +227,7 @@ def test_failed_mirror_write_cannot_regress_history_or_downgrade_resonance(db, f
     ("13:00:00", 1), ("15:00:00", 1), ("15:00:01", 0), ("15:01:30", 0),
 ])
 def test_grace_period_persists_without_broadcast(db, feed, monkeypatch, at, expected):
-    sid = AUCTION if at.startswith("09:25") else MOMENTUM
+    sid = AUCTION if at.startswith("09:25") else TREND
     picks = {sid: [{"symbol": A, "grade": "S", "score": 93}]}
     monkeypatch.setattr(runner, "_scan_strategies", Mock(return_value=picks))
     publish = Mock(wraps=runner.publish_intraday_strategy_signals)
@@ -331,7 +332,8 @@ def test_daemon_drives_timeline_once_per_minute_independently(db, monkeypatch, e
     assert events == ["ingest"] + (["tick"] * 3 if enabled else [])
 
 
-def test_auction_window_respects_the_active_rebound_version():
+def test_auction_window_requires_an_active_live_version():
     sid = "broken_board_rebound"
-    assert sid in runner.opening_ids({})
-    assert sid not in runner.opening_ids({sid: {"params": {"min_amount_yi": 3}}})
+    assert not runner.opening_ids({})
+    active = {"status": "ACTIVE", "params": {"entry_mode": "AUCTION_OPEN"}}
+    assert runner.opening_ids({sid: active, AUCTION: {"status": "SHADOW"}, TREND: active}) == {TREND}

@@ -67,11 +67,11 @@ def test_strategy_evolution_proposal_writeback_matches_schema(m1_db: DuckDBClien
     pid = f"prop_{uuid.uuid4().hex[:10]}"
     now = datetime.now(UTC).replace(tzinfo=None)
     payload = {
-        "strategy_id": "first_board_pullback",
+        "strategy_id": "vol_breakout",
         "proposed_version_tag": "v2.1-agent",
-        "proposed_params": {"max_shrink_ratio": 0.65, "blocked_stages": ["ebb"]},
+        "proposed_params": {"max_vol_mult": 2.25, "blocked_stages": ["ebb"]},
         "expected_gain": {"win_rate": 58.0, "portfolio_return_pct": 14.2},
-        "diff_items": [{"field": "缩量上限", "old": "0.80", "new": "0.65"}],
+        "diff_items": [{"field": "放量上限", "old": "2.60", "new": "2.25"}],
     }
     m1_db.execute(
         """
@@ -79,8 +79,8 @@ def test_strategy_evolution_proposal_writeback_matches_schema(m1_db: DuckDBClien
             proposal_id, run_id, brief_id, user_id, market, asset_class, symbol, name,
             proposal_type, title, rationale, payload_json, risk_check_json, status,
             target_ref_id, expires_at, created_at
-        ) VALUES (?, 'run_1', '', '', 'CN_A', 'EQUITY', '', '首板回头', 'STRATEGY_EVOLUTION',
-                  '收紧缩量门槛影子提案', '近30日大面多来自放量分歧', ?, '{"passed":true}', 'PENDING', '', ?, ?)
+        ) VALUES (?, 'run_1', '', '', 'CN_A', 'EQUITY', '', '温和放量启动', 'STRATEGY_EVOLUTION',
+                  '收紧放量门槛影子提案', '近30日大面多来自放量分歧', ?, '{"passed":true}', 'PENDING', '', ?, ?)
         """,
         [pid, json.dumps(payload, ensure_ascii=False), now + timedelta(hours=1), now],
     )
@@ -107,8 +107,7 @@ def test_strategy_evolution_proposal_writeback_matches_schema(m1_db: DuckDBClien
     # Must be consumable cleanly by strategy evolution UI & shadow promotion
     evo_payload = get_strategy_evolution_payload(m1_db)
     assert any(p["proposal_id"] == ev_id for p in evo_payload["proposals"])
-    assert "套选股策略中" in evo_payload["overall_brief"]
-    assert "6 套选股策略中" not in evo_payload["overall_brief"]
+    assert "6 套选股策略中" in evo_payload["overall_brief"]
 
     shadow_res = act_on_proposal(m1_db, ev_id, "shadow")
     assert shadow_res["ok"] is True

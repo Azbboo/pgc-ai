@@ -354,7 +354,11 @@ def test_ensure_default_strategy_versions_v2_migration_and_rollback_idempotency(
 
     versions = ensure_default_strategy_versions(db)
     active_by_sid = {v["strategy_id"]: v for v in versions if v["status"] == "ACTIVE"}
+    for sid in ("first_board_pullback", "broken_board_rebound"):
+        assert [v["version_id"] for v in versions if v["strategy_id"] == sid] == [f"{sid}@v1.0"]
     for sid in BUILTIN_UPGRADES:
+        if STRATEGY_BY_ID[sid]["is_retired"]:
+            continue
         tag = "v1.1" if sid == "vol_breakout" else BUILTIN_UPGRADES[sid]["version_tag"]
         assert active_by_sid[sid]["version_id"] == f"{sid}@{tag}"
         v1 = next(v for v in versions if v["version_id"] == f"{sid}@v1.0")

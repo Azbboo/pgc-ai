@@ -39,11 +39,11 @@ it("按总仓折算单轨上限并呈现影子摘要", () => {
       gross_cap: .35, regime_label: "弱势防御轮动", track_weights: { short_term: .2, defensive: .55 },
       strategy_tracks: { vol_breakout: "short_term" },
     }} />
-    <PortfolioStrip active={{ total_return_pct: 2, breaker_active: true, breaker_days: 3, sharpe: .75 }}
-      shadow={{ total_return_pct: -1.1 }} />
+    <PortfolioStrip active={{ strategy_ids: ["a", "b", "c", "d"], total_return_pct: 2, breaker_active: true, breaker_days: 3, sharpe: .75 }}
+      shadow={{ strategy_ids: ["a", "b", "c", "d", "e", "f"], total_return_pct: -1.1 }} />
   </>);
   expect(html).toMatch(/弱势防御轮动.*35%.*短线.*7%/);
-  expect(html).toMatch(/主战全局风控组合.*半仓熔断.*影子观察/);
+  expect(html).toMatch(/主战全局风控组合（4 套）.*另加 2 套观察策略.*半仓熔断.*影子观察（6 套）/);
   expect(html).not.toMatch(forbidden);
 });
 

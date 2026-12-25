@@ -18,7 +18,7 @@ from app.engines.strategy_arena.models import MarketHistoryBundle
 from tests.test_review_briefing_camps import DAY, SYM, seat, summary
 from tests.test_review_briefing_camps import db as db
 
-SID = "mainline_leader_dip"
+SID = "trend_core_dip_v2"
 BRANCH = "星辰测试路营业部"
 BUILTIN = "华泰证券深圳彩田路证券营业部"
 

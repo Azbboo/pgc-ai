@@ -152,7 +152,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
     handleSyncWatchAndAlerts,
     handleTransitionPool,
     handleDeletePool,
-  } = useBattlePlanActions(arena, selectionId, setSelectedSyms);
+  } = useBattlePlanActions(arena, displayedId, setSelectedSyms);
 
   const inPoolSet = new Set(historical ? [] : researchPool.map((p) => p.symbol));
   const signalActions = {
@@ -281,7 +281,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                 strategies={arena?.strategies ?? []}
                 categories={arena?.categories}
                 resonanceSummary={arena?.resonance_summary}
-                selectedId={selectionId}
+                selectedId={changing ? selectionId : displayedId}
                 mobileOpen={mobileNavOpen}
                 onCloseMobile={() => setMobileNavOpen(false)}
                 onCollapseDesktop={() => setNavCollapsed(true)}

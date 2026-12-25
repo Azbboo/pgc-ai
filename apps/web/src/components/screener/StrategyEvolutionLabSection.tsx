@@ -16,7 +16,7 @@ import {
 import { fmtPct } from "@/lib/formatters";
 import type { ShadowForwardEval, StrategyEvolutionPayload } from "@/types/terminal";
 import { EvolutionProposalCard } from "./EvolutionProposalCard";
-import { groupVersionsByStrategy, pctTone } from "./strategyEvolutionUtils";
+import { groupVersionsByStrategy, pctTone, type StrategyVersionGroup } from "./strategyEvolutionUtils";
 
 function parseShadowForward(summary: Record<string, unknown>): ShadowForwardEval | null {
   const raw = summary?.shadow_forward;
@@ -71,6 +71,166 @@ export function StrategyEvolutionLabSection({
 
   const toggleGroup = (sid: string, open: boolean) =>
     setExpandedGroups((prev) => ({ ...prev, [sid]: !open }));
+
+  const liveGroups = versionGroups.filter((group) => !group.retired);
+  const retiredGroups = versionGroups.filter((group) => group.retired);
+  const renderGroup = (grp: StrategyVersionGroup, grpIdx: number) => {
+    const isOpen = expandedGroups[grp.strategy_id] ?? (grp.retired || focusedStrategy !== "ALL" || grpIdx === 0);
+    return (
+      <div key={grp.strategy_id} className="overflow-hidden rounded-subtle bg-subtle/60">
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => toggleGroup(grp.strategy_id, isOpen)}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 text-left transition-colors hover:bg-subtle/60"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {isOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink2" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink2" />
+            )}
+            <span className="truncate text-xs font-bold text-ink1">{grp.strategy_name}</span>
+            {grp.activeVersionTag && (
+              <span className="font-mono-num tabular-nums rounded-subtle bg-up/15 px-1.5 py-0.5 text-[11px] font-bold text-up">
+                当前 {grp.activeVersionTag}
+              </span>
+            )}
+            {grp.shadowCount > 0 && (
+              <span className="rounded-subtle bg-purpleWarn/15 px-1.5 py-0.5 text-[11px] font-semibold text-purpleWarn">
+                {grp.shadowCount} 影子跟测
+              </span>
+            )}
+          </div>
+          <span className="font-mono-num tabular-nums shrink-0 text-[10px] text-ink2">
+            共 {grp.versions.length} 版
+          </span>
+        </button>
+
+        {isOpen && (
+          <div className="bg-panel/70 px-3 py-2">
+            <ol className="relative space-y-2 border-l border-hairline pl-4">
+              {grp.versions.map((v) => {
+                const summ = v.summary as Record<string, unknown>;
+                const portRet = Number(summ?.portfolio_return_pct);
+                const winRate = Number(summ?.win_rate ?? 0);
+                const shadowFwd = v.status === "SHADOW" ? parseShadowForward(summ) : null;
+                const shadowTone =
+                  shadowFwd?.verdict === "READY_TO_PROMOTE"
+                    ? "border-up/40 bg-up/15 text-up"
+                    : shadowFwd?.verdict === "RECOMMEND_RETIRE"
+                      ? "border-down/40 bg-down/15 text-down"
+                      : "border-purpleWarn/40 bg-purpleWarn/15 text-purpleWarn";
+                const dotCls =
+                  v.status === "ACTIVE"
+                    ? "border-up bg-up"
+                    : v.status === "SHADOW"
+                      ? "border-purpleWarn bg-purpleWarn"
+                      : "border-hairline bg-panel";
+                return (
+                  <li
+                    key={v.version_id}
+                    className="relative flex flex-wrap items-center justify-between gap-2 rounded-subtle border border-hairline/70 bg-rail/60 px-3 py-2 text-[11px]"
+                  >
+                    <span
+                      className={`absolute -left-[21px] top-3.5 h-2.5 w-2.5 rounded-full border-2 ${dotCls}`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono-num tabular-nums font-bold text-optic">{v.version_tag}</span>
+                        <span
+                          className={`rounded-subtle px-1.5 py-0.5 text-[11px] font-bold ${
+                            v.status === "ACTIVE"
+                              ? "bg-up/15 text-up"
+                              : v.status === "SHADOW"
+                                ? "bg-purpleWarn/15 text-purpleWarn"
+                                : "bg-subtle text-ink2"
+                          }`}
+                        >
+                          {v.status === "ACTIVE"
+                            ? "当前生效"
+                            : v.status === "SHADOW"
+                              ? "影子跟测"
+                              : v.status === "RETIRED" ? "已退役" : "已归档"}
+                        </span>
+                        {Number.isFinite(portRet) && Number(summ?.verified_picks) > 0 && (
+                          <span className="font-mono-num tabular-nums text-[10px] text-ink2">
+                            模拟 <b className={pctTone(portRet)}>{fmtPct(portRet)}</b>
+                            {" · "}回测胜率{" "}
+                            {Number.isFinite(winRate) && Number(summ?.verified_picks) > 0
+                              ? winRate.toFixed(1) + "%"
+                              : "待验证"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-ink2">
+                        {v.change_note || "基线默认规则版本"}
+                      </div>
+                      {shadowFwd && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-subtle border px-1.5 py-0.5 text-[11px] font-semibold ${shadowTone}`}
+                          >
+                            {shadowFwd.verdict_label}
+                          </span>
+                          {shadowFwd.forward_picks > 0 && (
+                            <span className="font-mono-num tabular-nums text-[11px] text-ink2">
+                              可比日上涨占比 {Number(shadowFwd.shadow_win_rate ?? 0).toFixed(1)}% ·
+                              平均涨跌 {fmtPct(Number(shadowFwd.shadow_avg_close_pct ?? 0))} · 超额{" "}
+                              {Number(shadowFwd.excess_avg_close_pct ?? 0) >= 0 ? "+" : ""}
+                              {Number(shadowFwd.excess_avg_close_pct ?? 0).toFixed(2)}%
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {isAdmin && v.status === "SHADOW" && (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={actingId === v.version_id}
+                          title={shadowFwd?.verdict_label}
+                          onClick={() => onRollback(v.version_id)}
+                          className="flex items-center gap-1 rounded-subtle bg-up px-2 py-1 text-[10px] font-bold text-white hover:opacity-90 disabled:opacity-40"
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          {shadowFwd?.verdict === "READY_TO_PROMOTE" ? "转正启用" : "核对转正条件"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actingId === v.version_id}
+                          onClick={() => onRetireShadow(v.version_id)}
+                          className="flex items-center gap-1 rounded-subtle border border-down/50 bg-down/10 px-2 py-1 text-[10px] font-semibold text-down hover:bg-down hover:text-white disabled:opacity-40"
+                        >
+                          <ArchiveX className="h-3 w-3" />
+                          淘汰归档
+                        </button>
+                      </div>
+                    )}
+
+                    {isAdmin &&
+                      !grp.retired && v.status === "ARCHIVED" &&
+                      (!v.version_id.includes("@shadow-") || v.promoted_at) && (
+                        <button
+                          type="button"
+                          disabled={actingId === v.version_id}
+                          onClick={() => onRollback(v.version_id)}
+                          className="flex shrink-0 items-center gap-1 rounded-subtle border border-optic/50 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-40"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          回滚启用
+                        </button>
+                      )}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-3">
@@ -129,7 +289,7 @@ export function StrategyEvolutionLabSection({
             <GitBranch className="h-3.5 w-3.5 text-optic" />
             <span className="text-xs font-bold text-ink1">策略版本演进时间线</span>
             <span className="font-mono-num tabular-nums rounded-subtle bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-              {versionGroups.length} 套策略 · {versionGroups.reduce((s, g) => s + g.versions.length, 0)}{" "}
+              {liveGroups.length} 套在役策略 · {liveGroups.reduce((s, g) => s + g.versions.length, 0)}{" "}
               个版本
             </span>
           </div>
@@ -139,161 +299,15 @@ export function StrategyEvolutionLabSection({
           <EmptyState title="暂无策略版本" />
         ) : (
           <div className="space-y-1.5">
-            {versionGroups.map((grp, grpIdx) => {
-              const isOpen = expandedGroups[grp.strategy_id] ?? (focusedStrategy !== "ALL" || grpIdx === 0);
-              return (
-                <div key={grp.strategy_id} className="overflow-hidden rounded-subtle bg-subtle/60">
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleGroup(grp.strategy_id, isOpen)}
-                    className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 text-left transition-colors hover:bg-subtle/60"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {isOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink2" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink2" />
-                      )}
-                      <span className="truncate text-xs font-bold text-ink1">{grp.strategy_name}</span>
-                      <span className="font-mono-num tabular-nums rounded-subtle bg-up/15 px-1.5 py-0.5 text-[11px] font-bold text-up">
-                        当前 {grp.activeVersionTag}
-                      </span>
-                      {grp.shadowCount > 0 && (
-                        <span className="rounded-subtle bg-purpleWarn/15 px-1.5 py-0.5 text-[11px] font-semibold text-purpleWarn">
-                          {grp.shadowCount} 影子跟测
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-mono-num tabular-nums shrink-0 text-[10px] text-ink2">
-                      共 {grp.versions.length} 版
-                    </span>
-                  </button>
-
-                  {isOpen && (
-                    <div className="bg-panel/70 px-3 py-2">
-                      <ol className="relative space-y-2 border-l border-hairline pl-4">
-                        {grp.versions.map((v) => {
-                          const summ = v.summary as Record<string, unknown>;
-                          const portRet = Number(summ?.portfolio_return_pct);
-                          const winRate = Number(summ?.win_rate ?? 0);
-                          const shadowFwd = v.status === "SHADOW" ? parseShadowForward(summ) : null;
-                          const shadowTone =
-                            shadowFwd?.verdict === "READY_TO_PROMOTE"
-                              ? "border-up/40 bg-up/15 text-up"
-                              : shadowFwd?.verdict === "RECOMMEND_RETIRE"
-                                ? "border-down/40 bg-down/15 text-down"
-                                : "border-purpleWarn/40 bg-purpleWarn/15 text-purpleWarn";
-                          const dotCls =
-                            v.status === "ACTIVE"
-                              ? "border-up bg-up"
-                              : v.status === "SHADOW"
-                                ? "border-purpleWarn bg-purpleWarn"
-                                : "border-hairline bg-panel";
-                          return (
-                            <li
-                              key={v.version_id}
-                              className="relative flex flex-wrap items-center justify-between gap-2 rounded-subtle border border-hairline/70 bg-rail/60 px-3 py-2 text-[11px]"
-                            >
-                              <span
-                                className={`absolute -left-[21px] top-3.5 h-2.5 w-2.5 rounded-full border-2 ${dotCls}`}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-mono-num tabular-nums font-bold text-optic">{v.version_tag}</span>
-                                  <span
-                                    className={`rounded-subtle px-1.5 py-0.5 text-[11px] font-bold ${
-                                      v.status === "ACTIVE"
-                                        ? "bg-up/15 text-up"
-                                        : v.status === "SHADOW"
-                                          ? "bg-purpleWarn/15 text-purpleWarn"
-                                          : "bg-subtle text-ink2"
-                                    }`}
-                                  >
-                                    {v.status === "ACTIVE"
-                                      ? "当前生效"
-                                      : v.status === "SHADOW"
-                                        ? "影子跟测"
-                                        : "已归档"}
-                                  </span>
-                                  {Number.isFinite(portRet) && Number(summ?.verified_picks) > 0 && (
-                                    <span className="font-mono-num tabular-nums text-[10px] text-ink2">
-                                      模拟 <b className={pctTone(portRet)}>{fmtPct(portRet)}</b>
-                                      {" · "}回测胜率{" "}
-                                      {Number.isFinite(winRate) && Number(summ?.verified_picks) > 0
-                                        ? winRate.toFixed(1) + "%"
-                                        : "待验证"}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="mt-0.5 text-[11px] text-ink2">
-                                  {v.change_note || "基线默认规则版本"}
-                                </div>
-                                {shadowFwd && (
-                                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                                    <span
-                                      className={`rounded-subtle border px-1.5 py-0.5 text-[11px] font-semibold ${shadowTone}`}
-                                    >
-                                      {shadowFwd.verdict_label}
-                                    </span>
-                                    {shadowFwd.forward_picks > 0 && (
-                                      <span className="font-mono-num tabular-nums text-[11px] text-ink2">
-                                        可比日上涨占比 {Number(shadowFwd.shadow_win_rate ?? 0).toFixed(1)}% ·
-                                        平均涨跌 {fmtPct(Number(shadowFwd.shadow_avg_close_pct ?? 0))} · 超额{" "}
-                                        {Number(shadowFwd.excess_avg_close_pct ?? 0) >= 0 ? "+" : ""}
-                                        {Number(shadowFwd.excess_avg_close_pct ?? 0).toFixed(2)}%
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-
-                              {isAdmin && v.status === "SHADOW" && (
-                                <div className="flex shrink-0 items-center gap-2">
-                                  <button
-                                    type="button"
-                                    disabled={actingId === v.version_id}
-                                    title={shadowFwd?.verdict_label}
-                                    onClick={() => onRollback(v.version_id)}
-                                    className="flex items-center gap-1 rounded-subtle bg-up px-2 py-1 text-[10px] font-bold text-white hover:opacity-90 disabled:opacity-40"
-                                  >
-                                    <CheckCircle2 className="h-3 w-3" />
-                                    {shadowFwd?.verdict === "READY_TO_PROMOTE" ? "转正启用" : "核对转正条件"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={actingId === v.version_id}
-                                    onClick={() => onRetireShadow(v.version_id)}
-                                    className="flex items-center gap-1 rounded-subtle border border-down/50 bg-down/10 px-2 py-1 text-[10px] font-semibold text-down hover:bg-down hover:text-white disabled:opacity-40"
-                                  >
-                                    <ArchiveX className="h-3 w-3" />
-                                    淘汰归档
-                                  </button>
-                                </div>
-                              )}
-
-                              {isAdmin &&
-                                v.status === "ARCHIVED" &&
-                                (!v.version_id.includes("@shadow-") || v.promoted_at) && (
-                                  <button
-                                    type="button"
-                                    disabled={actingId === v.version_id}
-                                    onClick={() => onRollback(v.version_id)}
-                                    className="flex shrink-0 items-center gap-1 rounded-subtle border border-optic/50 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-40"
-                                  >
-                                    <RotateCcw className="h-3 w-3" />
-                                    回滚启用
-                                  </button>
-                                )}
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {liveGroups.map(renderGroup)}
+            {retiredGroups.length > 0 && (
+              <details className="rounded-subtle border border-hairline px-2">
+                <summary className="cursor-pointer py-2 text-xs text-ink2">
+                  已退役历史策略（{retiredGroups.length} 套）
+                </summary>
+                <div className="space-y-1.5 pb-2">{retiredGroups.map(renderGroup)}</div>
+              </details>
+            )}
           </div>
         )}
       </section>

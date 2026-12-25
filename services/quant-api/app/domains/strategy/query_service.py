@@ -32,6 +32,8 @@ from app.engines.strategy_arena import (
     BUILTIN_UPGRADES,
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
+    LIVE_STRATEGY_CATALOG,
+    LIVE_STRATEGY_IDS,
     STRATEGY_BY_ID,
     STRATEGY_CATALOG,
     STRATEGY_CATEGORIES,
@@ -40,6 +42,7 @@ from app.engines.strategy_arena import (
     get_strategy_category,
     get_strategy_guide,
     get_strategy_track,
+    is_retired_strategy,
 )
 from app.engines.strategy_arena.registry import ranked_scan
 from app.engines.strategy_arena.scoring import clock
@@ -59,10 +62,11 @@ def _scan_all_strategies_cached(
     live_status: dict[str, Any],
     force_refresh: bool,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Evaluate all registered strategies for `latest_td` with a short-TTL cache."""
+    """Evaluate all live strategies for `latest_td` with a short-TTL cache."""
     if not latest_td:
-        return {spec["strategy_id"]: [] for spec in STRATEGY_CATALOG}
+        return {spec["strategy_id"]: [] for spec in LIVE_STRATEGY_CATALOG}
 
+    active_versions = {sid: v for sid, v in active_versions.items() if sid in LIVE_STRATEGY_IDS}
     versions_sig = tuple(
         (
             spec["strategy_id"],
@@ -74,7 +78,7 @@ def _scan_all_strategies_cached(
                 ensure_ascii=False,
             ),
         )
-        for spec in STRATEGY_CATALOG
+        for spec in LIVE_STRATEGY_CATALOG
     )
     cache_key = (
         latest_td, eff_bundle.intraday_day,
@@ -98,7 +102,8 @@ def _scan_strategies(
     eff_bundle: MarketHistoryBundle, active_versions: dict[str, dict[str, Any]], latest_td: str,
     *, strategy_ids: set[str] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    versions = {sid: active_versions.get(sid, {}) for sid in STRATEGY_BY_ID
+    live_ids = (spec["strategy_id"] for spec in LIVE_STRATEGY_CATALOG)
+    versions = {sid: active_versions.get(sid, {}) for sid in live_ids
                 if strategy_ids is None or sid in strategy_ids}
     return ranked_scan(eff_bundle, latest_td, versions, dict(eff_bundle.score_history),
                        evaluate=evaluate_strategy_on_date, display=True)
@@ -211,7 +216,12 @@ def _build_arena(
         active_versions = archive["versions"] if archive else {}
         live_status.update(is_trading_session=False, updated_at=latest_td)
     else:
-        active_versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
+        active_versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")
+                           if v["strategy_id"] in LIVE_STRATEGY_IDS}
+    if is_retired_strategy(strategy_id):
+        if not archive or strategy_id not in active_versions:
+            strategy_id = "r08_weak_to_strong"
+        override_params = None
     mode = (override_params or {}).get("entry_mode") or (active_versions.get(strategy_id, {}).get("params") or {}).get("entry_mode")
     phase = "auction" if clock(strategy_id, mode) == "AUCTION_OPEN" else "intraday" if intraday else "close"
     if phase != "close":
@@ -235,8 +245,11 @@ def _build_arena(
     )
 
     strategies_summary: list[dict[str, Any]] = []
-    for spec in STRATEGY_CATALOG:
+    catalog = STRATEGY_CATALOG if archive else LIVE_STRATEGY_CATALOG
+    for spec in catalog:
         sid = spec["strategy_id"]
+        if spec["is_retired"] and sid not in active_versions:
+            continue
         track = get_strategy_track(sid)
         ver = active_versions.get(sid)
         builtin_tag = BUILTIN_UPGRADES.get(sid, {}).get("version_tag", "v1.0")
@@ -444,7 +457,10 @@ def _build_arena(
         selected_strategy_payload["tagline"] = f"{notice} · {selected_strategy_payload['tagline']}"
 
     pending_proposals = 0 if trade_date else int(
-        db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals WHERE status = 'PROPOSED'") or 0
+        db.fetch_scalar(
+            "SELECT COUNT(*) FROM strategy_evolution_proposals WHERE status='PROPOSED' "
+            f"AND strategy_id IN ({','.join('?' for _ in LIVE_STRATEGY_IDS)})", sorted(LIVE_STRATEGY_IDS),
+        ) or 0
     )
 
     return {

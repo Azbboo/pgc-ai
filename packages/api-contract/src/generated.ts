@@ -4081,6 +4081,7 @@ export interface components {
       max_drawdown_pct?: number;
       name?: string;
       sharpe?: number;
+      strategy_ids?: string[];
       total_return_pct?: number;
     };
     StrategyTimelineItem: {

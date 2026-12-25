@@ -351,7 +351,7 @@ def test_overlay_copies_on_write_and_keeps_limit_pool_raw(monkeypatch):
 
 
 @pytest.mark.parametrize("old", ["v1.1-a1db", "v2.0"])
-@pytest.mark.parametrize("sid", ["first_board_pullback", "first_board", "consumer_dividend_rotation"])
+@pytest.mark.parametrize("sid", ["trend_core_dip_v2", "first_board", "consumer_dividend_rotation"])
 def test_promote_baseline_once_then_respect_manual_rollback(old, sid):
     db = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     try:
@@ -366,6 +366,9 @@ def test_promote_baseline_once_then_respect_manual_rollback(old, sid):
         active = {v["strategy_id"]: v["version_id"] for v in initial if v["status"] == "ACTIVE"}
         assert active[sid] == f"{sid}@" + BUILTIN_UPGRADES[sid]["version_tag"]
         for key in DAILY + AUCTIONS:
+            if STRATEGY_BY_ID[key]["is_retired"]:
+                assert key not in active
+                continue
             assert active[key] == f"{key}@" + BUILTIN_UPGRADES[key]["version_tag"]
         db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE strategy_id=?", [sid])
         db.execute("UPDATE strategy_versions SET status='ACTIVE' WHERE version_id=?", [f"{sid}@{old}"])
@@ -381,7 +384,7 @@ def test_metadata_guides_knobs_and_exit_levels():
     assert demoted == {
         "weak_to_strong", "first_board_pullback", "r09_anti_nuke", "chan_structure_buy", "breakout_pullback_vcp",
         "mainline_leader_dip", "hotmoney_resonance", "broken_board_rebound",
-        "auction_hunter", "r03_leader_relay", "sector_resonance_trend", "inst_vcp_breakout",
+        "auction_hunter", "r03_leader_relay", "sector_resonance_trend", "inst_vcp_breakout", "vol_breakout",
     }
     for sid, spec in STRATEGY_BY_ID.items():
         p = spec["default_params"]
@@ -454,19 +457,19 @@ def test_four_swing_profiles_and_next_close_mapping():
 def test_single_scan_memo_is_shared_temporarily_and_respects_changed_history(monkeypatch):
     from unittest.mock import Mock
 
-    from app.domains.strategy.query_service import _scan_strategies
     from app.engines.strategy_arena import stock_dna
+    from app.engines.strategy_arena.registry import ranked_scan
 
     b = market()
     calculate = Mock(wraps=compute_stock_dna)
     monkeypatch.setattr(stock_dna, "compute_stock_dna", calculate)
     ids = {"sector_resonance_trend", "vol_breakout"}
-    first = _scan_strategies(b, {}, TD, strategy_ids=ids)
+    first = ranked_scan(b, TD, {sid: {} for sid in ids}, {}, display=True)
     assert all(first.values()) and calculate.call_count == 1
     assert b.scan_dna_cache is None
     for day in DAYS[-20:-15]:
         b.bars_by_sym[SYM][day].update(high=10.45)
-    second = _scan_strategies(b, {}, TD, strategy_ids=ids)
+    second = ranked_scan(b, TD, {sid: {} for sid in ids}, {}, display=True)
     assert not any(second.values()) and calculate.call_count == 2
     assert b.scan_dna_cache is None
 

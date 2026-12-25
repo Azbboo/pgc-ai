@@ -28,6 +28,7 @@ class PortfolioPoint(BaseModel):
 
 
 class StrategyPortfolioSummary(BaseModel):
+    strategy_ids: list[str] = Field(default_factory=list)
     name: str = ""
     total_return_pct: float = 0.
     max_drawdown_pct: float = 0.

@@ -15,6 +15,7 @@ from app.domains.strategy.version_params import comparable, version_params
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
     EMOTION_LABEL_MAP,
+    LIVE_STRATEGY_IDS,
     STRATEGY_BY_ID,
     derive_emotion_stage_from_pulse,
     evaluate_strategy_on_date,
@@ -225,7 +226,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         return False
     if db.fetch_scalar("SELECT count(*) FROM strategy_close_archive WHERE trade_date=?", [day]):
         return False
-    versions = {v["strategy_id"]: v for v in list_strategy_versions(db, "ACTIVE") if v["strategy_id"] in STRATEGY_BY_ID}
+    versions = {v["strategy_id"]: v for v in list_strategy_versions(db, "ACTIVE") if v["strategy_id"] in LIVE_STRATEGY_IDS}
     if not versions:
         return False
     records = db.fetchall_tuples(

@@ -20,11 +20,12 @@ HUNTER = "auction_hunter"
 DIP = "mainline_leader_dip"
 
 
-def test_five_active_strategies_and_twelve_under_observation():
+def test_four_core_strategies_and_two_live_observations():
     active = {sid for sid, spec in STRATEGY_BY_ID.items() if not spec.get("is_observation_demoted")}
-    assert active == {"trend_core_dip_v2", "consumer_dividend_rotation", "first_board", "vol_breakout", "r08_weak_to_strong"}
-    assert len(STRATEGY_BY_ID) - len(active) == 12
-    for sid in ("sector_resonance_trend", "inst_vcp_breakout"):
+    assert active == {"trend_core_dip_v2", "consumer_dividend_rotation", "first_board", "r08_weak_to_strong"}
+    live = {sid for sid, spec in STRATEGY_BY_ID.items() if not spec["is_retired"]}
+    assert live - active == {"vol_breakout", "inst_vcp_breakout"}
+    for sid in live - active:
         assert get_strategy_guide(sid)["category"] == "observation"
 
 

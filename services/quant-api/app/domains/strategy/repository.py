@@ -16,6 +16,7 @@ from app.domains.strategy.score_inputs import daily_batches, score_history
 from app.domains.strategy.version_params import version_exit, version_params
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
+    LIVE_STRATEGY_CATALOG,
     get_strategy_track,
     resolve_canonical_entry_price,
 )
@@ -26,7 +27,6 @@ from app.engines.strategy_arena.registry import ranked_scan
 from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.engines.strategy_arena_engine import (
     BUILTIN_UPGRADES,
-    STRATEGY_CATALOG,
     MarketHistoryBundle,
     compute_pick_outcome,
     evaluate_strategy_on_date,
@@ -95,7 +95,7 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
     insert_rows: list[tuple[Any, ...]] = []
     archive_vids: list[str] = []
 
-    for spec in STRATEGY_CATALOG:
+    for spec in LIVE_STRATEGY_CATALOG:
         sid = spec["strategy_id"]
         track = get_strategy_track(sid)
         upgrade = BUILTIN_UPGRADES.get(sid)

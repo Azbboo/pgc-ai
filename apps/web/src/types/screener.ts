@@ -292,7 +292,7 @@ export interface StrategyLeaderboardRow {
   strategy_name: string;
   short_name: string;
   version_tag: string;
-  status: "ACTIVE" | "SHADOW" | "ARCHIVED";
+  status: "ACTIVE" | "SHADOW" | "ARCHIVED" | "RETIRED";
   verified_picks: number;
   win_rate: number;
   meat_rate: number;
@@ -346,7 +346,7 @@ export interface StrategyPerformancePayload {
     version_id: string;
     strategy_id: StrategyId;
     label: string;
-    status: "ACTIVE" | "SHADOW" | "ARCHIVED";
+    status: "ACTIVE" | "SHADOW" | "ARCHIVED" | "RETIRED";
     points: StrategyEquityPoint[];
   }>;
   benchmark_curve: StrategyEquityPoint[];
@@ -415,7 +415,7 @@ export interface StrategyVersionRecord {
   strategy_name: string;
   version_tag: string;
   parent_version_id: string;
-  status: "ACTIVE" | "SHADOW" | "ARCHIVED";
+  status: "ACTIVE" | "SHADOW" | "ARCHIVED" | "RETIRED";
   params: Record<string, unknown>;
   summary: Record<string, unknown>;
   change_note: string;

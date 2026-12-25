@@ -153,7 +153,7 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
                     "properties": {
                         "strategy_id": {
                             "type": "string",
-                            "description": "可选策略ID（如 resonance / r08_weak_to_strong / first_board / first_board_pullback），默认返回共振视图",
+                            "description": "可选策略ID（如 resonance / r08_weak_to_strong / first_board / trend_core_dip_v2），默认返回共振视图",
                         },
                         "limit": {"type": "integer", "description": "返回前 N 只候选标的（默认 8，最大 15）"},
                     },
@@ -250,7 +250,7 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
                     "properties": {
                         "strategy_id": {
                             "type": "string",
-                            "description": "标准策略ID，如 r08_weak_to_strong / first_board_pullback",
+                            "description": "标准策略ID，如 r08_weak_to_strong / trend_core_dip_v2",
                         },
                         "title": {"type": "string", "description": "简明纯中文优化标题"},
                         "rationale": {"type": "string", "description": "基于实盘/回测归因的参数调整依据"},

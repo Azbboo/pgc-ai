@@ -10,6 +10,7 @@ from app.domains.copilot.metering import (
     record_background_llm_usage,
     should_degrade_llm_for_budget,
 )
+from app.engines.strategy_arena import RETIRED_STRATEGY_IDS
 from app.services.agent_service import SYSTEM_TRADER_PROMPT, _call_openai_compat_llm, _resolve_llm_effective
 from app.storage.duckdb_client import DuckDBClient
 
@@ -26,16 +27,17 @@ async def polish_top_pending_proposal_with_llm(
     """
     limit_n = max(1, min(5, int(max_proposals)))
     pending_rows = db.fetchall_dicts(
-        """
+        f"""
         SELECT proposal_id, strategy_id, strategy_name, title, created_at,
                diff_items_json, proposed_params_json, baseline_metrics_json,
                proposed_metrics_json, attribution_json, engine_mode
         FROM strategy_evolution_proposals
         WHERE status = 'PROPOSED' AND COALESCE(engine_mode, '量化归因引擎') != '大模型归因审查'
+          AND strategy_id NOT IN ({','.join('?' for _ in RETIRED_STRATEGY_IDS)})
         ORDER BY created_at DESC
         LIMIT ?
         """,
-        [limit_n],
+        [*sorted(RETIRED_STRATEGY_IDS), limit_n],
     )
     if not pending_rows:
         return 0

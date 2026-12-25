@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.domains.strategy.activation import store_metrics
+from app.domains.strategy.activation import at_close, store_metrics
 from app.domains.strategy.bundle_loader import load_recent_trade_dates
 from app.domains.strategy.compact_rows import release_os_memory
 from app.domains.strategy.proposal_store import upsert_track_proposals
@@ -29,6 +29,7 @@ from app.engines.strategy_arena import (
     build_attribution_and_proposal,
     compute_pick_outcome,
     get_strategy_track,
+    is_retired_strategy,
     load_evolution_feedback_context,
     simulate_dual_track_metrics,
 )
@@ -202,6 +203,8 @@ def rescan_single_strategy_version(
         target = next((v for v in versions if v["version_id"] == version_id), None)
         if not target:
             return {"ok": False, "reason": "version_not_found", "version_id": version_id}
+        if target["status"] == "RETIRED" or is_retired_strategy(target["strategy_id"]):
+            return {"ok": False, "reason": "strategy_retired", "version_id": version_id}
         track = get_strategy_track(target["strategy_id"])
         try:
             bundle = verification_window(
@@ -338,8 +341,7 @@ def sync_and_verify_strategy_arena(
             sync_info = ensure_screener_window(db, days=days, force=False, settings=cfg)
             clear_bundle_cache()
 
-        versions = list_strategy_versions(db)
-        active_and_shadow = [v for v in versions if v["status"] in ("ACTIVE", "SHADOW")]
+        active_and_shadow = at_close(list_strategy_versions(db), None)
         # Group scoring peers together without changing legacy verification horizons.
         trend_versions = [v for v in active_and_shadow if risk_track(v["strategy_id"]) != "short_term"]
         short_versions = [v for v in active_and_shadow if risk_track(v["strategy_id"]) == "short_term"]
@@ -363,12 +365,8 @@ def sync_and_verify_strategy_arena(
         if not tracks_plan:
             tracks_plan.append(("SHORT_TERM", [], True))
 
-        latest_td = ""
-        history_days = 0
-        start_date = ""
-        audited_plan_cnt = 0
-        proposals_created = 0
-        proposals_dismissed = 0
+        latest_td = start_date = ""
+        history_days = audited_plan_cnt = proposals_created = proposals_dismissed = 0
 
         for track, track_versions, do_audit in tracks_plan:
             try:
@@ -401,7 +399,7 @@ def sync_and_verify_strategy_arena(
             "latest_trade_date": latest_td,
             "history_days": history_days,
             "start_date": start_date,
-            "strategies_verified": len(active_and_shadow),
+            "strategies_verified": len({v["strategy_id"] for v in active_and_shadow if v["status"] == "ACTIVE"}),
             "battle_plan_audited": audited_plan_cnt,
             "proposals_generated": proposals_created,
             "proposals_dismissed": proposals_dismissed,

@@ -21,12 +21,13 @@ def test_arena_and_portfolio_are_optional_and_dated(db, public_workspace):
     for day, close in zip(days, [10, 10.2, 11], strict=True):
         db.execute("""INSERT INTO screener_daily_snapshot VALUES
             (?, '600001.SH','样本',10,11,9.9,?,10,0,100000,2,1)""", [day, close])
+    vid = db.fetch_scalar("SELECT version_id FROM strategy_versions WHERE strategy_id='first_board' AND status='ACTIVE'")
     factors = json.dumps(dict(score_samples=[.7, .9], atr_14_pct=4, risk_themes=["电子"]))
     db.execute("""INSERT INTO strategy_daily_picks (trade_date,version_id,strategy_id,symbol,name,
                 rank_idx,score,grade,entry_close,industry,factors_json)
-                VALUES (?,?,?,'600001.SH','样本',1,92,'S',10,'半导体',?)""", [days[0], VERSION, SID, factors])
-    assert score_history(db, days, {SID: {"version_id": VERSION}}) == {days[0]: {SID: [.7, .9]}}
-    assert not score_history(db, days, {SID: {"version_id": "other"}})
+                VALUES (?,?,?,'600001.SH','样本',1,92,'S',10,'半导体',?)""", [days[0], vid, "first_board", factors])
+    assert score_history(db, days, {"first_board": {"version_id": vid}}) == {days[0]: {"first_board": [.7, .9]}}
+    assert not score_history(db, days, {"first_board": {"version_id": "other"}})
     api = "/api/v1/strategy/"
     arena = client.get(api + "arena", params={"trade_date": days[1], "strategy_id": SID}).json()
     assert arena["market_regime"]["trade_date"] == days[1]
@@ -35,11 +36,13 @@ def test_arena_and_portfolio_are_optional_and_dated(db, public_workspace):
     arena.pop("market_regime")
     assert StrategyArenaResponse.model_validate(arena).market_regime is None
     perf = client.get(api + "performance", params={"as_of": days[1]}).json()
-    assert perf["shadow_portfolio"]["name"] == "shadow_core8"
-    assert perf["global_portfolio"]["name"] == "active_5"
+    assert perf["shadow_portfolio"]["name"] == "shadow_core6"
+    assert perf["global_portfolio"]["name"] == "active_4"
     curve = perf["global_portfolio"]["equity_curve"]
     assert curve[-1]["trade_date"] == days[1] and curve[0]["exposure"] > 0
-    assert len(perf["leaderboard"]) == 17
+    assert len(perf["leaderboard"]) == 6
+    assert len(perf["shadow_portfolio"]["strategy_ids"]) == 6
+    assert len(perf["global_portfolio"]["strategy_ids"]) == 4
     assert StrategyPerformanceResponse.model_validate({"leaderboard": []}).model_dump(exclude_unset=True) == {
         "leaderboard": [],
     }

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from app.domains.strategy import tracking
 from app.domains.strategy.repository import _parse_json
 from app.domains.strategy.version_params import version_params
+from app.engines.strategy_arena import is_retired_strategy
 from app.engines.strategy_arena.evolution import MIN_OOS_VERIFIED_SAMPLES, MIN_TOTAL_VERIFIED_SAMPLES
 from app.engines.strategy_arena.guides import format_active_params_thresholds
 from app.storage.duckdb_client import DuckDBClient
@@ -20,6 +21,10 @@ from app.utils.math_safe import safe_float
 
 Action = Literal["adopt", "shadow", "dismiss", "rollback", "retire"]
 Row = dict[str, Any]
+
+
+class RetiredStrategyError(ValueError):
+    """The requested action is unavailable for a retired strategy or version."""
 
 
 class ReviewChanged(ValueError):
@@ -162,6 +167,8 @@ def preview(db: DuckDBClient, ref: str, action: Action, *, locked: Row | None = 
     if not row:
         raise ValueError("找不到该提案或策略版本")
     sid = row["strategy_id"]
+    if action in ("adopt", "shadow", "rollback") and (is_retired_strategy(sid) or row["status"] == "RETIRED"):
+        raise RetiredStrategyError("该策略或版本已退役，不能启用")
     active = db.fetchall_dicts(
         "SELECT * FROM strategy_versions WHERE strategy_id=? AND status='ACTIVE'", [sid]
     )

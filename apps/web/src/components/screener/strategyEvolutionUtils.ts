@@ -277,13 +277,14 @@ export interface StrategyVersionGroup {
   strategy_name: string;
   activeVersionTag: string;
   shadowCount: number;
+  retired: boolean;
   versions: StrategyVersionRecord[];
 }
 
 function versionStatusRank(status: StrategyVersionRecord["status"]): number {
   if (status === "ACTIVE") return 0;
   if (status === "SHADOW") return 1;
-  return 2;
+  return status === "RETIRED" ? 3 : 2;
 }
 
 export function groupVersionsByStrategy(
@@ -309,12 +310,14 @@ export function groupVersionsByStrategy(
       if (rankDiff !== 0) return rankDiff;
       return String(b.created_at || "").localeCompare(String(a.created_at || ""));
     });
-    const active = sorted.find((x) => x.status === "ACTIVE") ?? sorted[0];
+    const active = sorted.find((x) => x.status === "ACTIVE");
+    const shadowCount = sorted.filter((x) => x.status === "SHADOW").length;
     groups.push({
       strategy_id: sid as StrategyId,
-      strategy_name: active?.strategy_name || sid,
-      activeVersionTag: active?.version_tag || "v1.0",
-      shadowCount: sorted.filter((x) => x.status === "SHADOW").length,
+      strategy_name: sorted[0]?.strategy_name || sid,
+      activeVersionTag: active?.version_tag || "",
+      shadowCount,
+      retired: !active && !shadowCount,
       versions: sorted,
     });
   }

@@ -343,10 +343,10 @@ def test_four_trend_strategies_t10_t20_evolution_and_arena_api(public_workspace,
     try:
         app = create_app()
         with TestClient(app) as client:
-            resp = client.get(f"/api/v1/strategy/arena?strategy_id=sector_resonance_trend&trade_date={td_focus}")
+            resp = client.get(f"/api/v1/strategy/arena?strategy_id=trend_core_dip_v2&trade_date={td_focus}")
             assert resp.status_code == 200
             body = resp.json()
-            assert len(body["strategies"]) == 17
+            assert len(body["strategies"]) == 6
             assert any(c["key"] == "trend_rotation" for c in body["categories"])
             assert body["selected_strategy"]["strategy_track"] == "TREND_ROTATION"
             assert body["selected_strategy"]["eval_horizon"] == "T10_T20"

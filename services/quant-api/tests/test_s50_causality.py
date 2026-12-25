@@ -80,7 +80,7 @@ def test_alias_revision_cutoff(active, created, updated, tagged, expected):
     assert len(picks(b, SID)) == expected
 
 
-@pytest.mark.parametrize("sid,expected", [(BREAK, 120), (SID, 60)])
+@pytest.mark.parametrize("sid,expected", [("trend_core_dip_v2", 120), ("vol_breakout", 60)])
 def test_sync_and_queue_score_same_window_without_narrowing_cache(monkeypatch, sid, expected):
     shared = MarketHistoryBundle(DAYS, {}, {}, {}, {}, {}, {}, {}, {})
     v = dict(strategy_id=sid, version_id="ver", status="ACTIVE", params=STRATEGY_BY_ID[sid]["default_params"])

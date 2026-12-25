@@ -7,7 +7,7 @@ from app.domains.market.regime_router import regime_series
 from app.domains.market.sessions import recent_sessions
 from app.domains.strategy.version_params import version_exit
 from app.engines.strategy_arena.as_of import Revisions
-from app.engines.strategy_arena.global_portfolio import SHADOW_CORE8, simulate_global_portfolio
+from app.engines.strategy_arena.global_portfolio import SHADOW_CORE6, simulate_global_portfolio
 
 
 def _legacy_groups(db, bundle, picks):
@@ -66,7 +66,7 @@ def portfolio_summary(db, bundle, dates, versions):
     picks = []
     for version, rows in versions:
         sid = version["strategy_id"]
-        if version["status"] == "ACTIVE" and sid in SHADOW_CORE8:
+        if version["status"] == "ACTIVE" and sid in SHADOW_CORE6:
             tag = version_exit(version)
             picks.extend({**row, "strategy_id": sid, "version_tag": tag} for row in rows)
     if not picks:

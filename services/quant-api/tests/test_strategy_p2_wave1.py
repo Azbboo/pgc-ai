@@ -415,10 +415,10 @@ def test_barrage_hysteresis_transitions_and_flash_filter(db):
         return {"trade_date": td, "strategy_id": sid, "symbol": sym, "first_grade": "A", "hit_count": hits, "status": status}
 
     # Continuous strategy: 1->2 silent, 2->3 fires once, 3->4 silent, fade+re-entry silent
-    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("vol_breakout", 1)], next_rows=[row("vol_breakout", 2)], picks_by_sid={"vol_breakout": [pick]}, bars_map=bars)["published"] == 0
-    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("vol_breakout", 2)], next_rows=[row("vol_breakout", 3)], picks_by_sid={"vol_breakout": [pick]}, bars_map=bars)["published"] == 1
-    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("vol_breakout", 3)], next_rows=[row("vol_breakout", 4)], picks_by_sid={"vol_breakout": [pick]}, bars_map=bars)["published"] == 0
-    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("vol_breakout", 3, "FADED")], next_rows=[row("vol_breakout", 4, "ACTIVE")], picks_by_sid={"vol_breakout": [pick]}, bars_map=bars)["published"] == 0
+    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("trend_core_dip_v2", 1)], next_rows=[row("trend_core_dip_v2", 2)], picks_by_sid={"trend_core_dip_v2": [pick]}, bars_map=bars)["published"] == 0
+    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("trend_core_dip_v2", 2)], next_rows=[row("trend_core_dip_v2", 3)], picks_by_sid={"trend_core_dip_v2": [pick]}, bars_map=bars)["published"] == 1
+    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("trend_core_dip_v2", 3)], next_rows=[row("trend_core_dip_v2", 4)], picks_by_sid={"trend_core_dip_v2": [pick]}, bars_map=bars)["published"] == 0
+    assert barrage_sig.publish_intraday_strategy_signals(db, rt, trade_date=td, prev_rows=[row("trend_core_dip_v2", 3, "FADED")], next_rows=[row("trend_core_dip_v2", 4, "ACTIVE")], picks_by_sid={"trend_core_dip_v2": [pick]}, bars_map=bars)["published"] == 0
 
     # Sealed first_board: hit 1 silent, hit 2 fires once
     sym2 = "000002.SZ"

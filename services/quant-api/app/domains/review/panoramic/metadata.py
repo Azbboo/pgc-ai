@@ -30,7 +30,7 @@ def _version_history(db: DuckDBClient) -> list[Row]:
     return db.fetchall_dicts(
         """SELECT strategy_id, version_id, version_tag, parent_version_id,
                   status, created_at, promoted_at, summary_json
-           FROM strategy_versions WHERE status IN ('ACTIVE', 'ARCHIVED')
+           FROM strategy_versions WHERE status IN ('ACTIVE', 'ARCHIVED', 'RETIRED')
            ORDER BY strategy_id, version_id""",
     )
 

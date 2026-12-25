@@ -23,7 +23,7 @@ from app.ws.barrage_ws import Subscription
 
 TD = "2026-12-08"
 X, Y, Z = "600001.SH", "000002.SZ", "920001.BJ"
-FIRST, VOL, DIP = "first_board", "vol_breakout", "consumer_dividend_rotation"
+FIRST, TREND, DIP = "first_board", "trend_core_dip_v2", "consumer_dividend_rotation"
 ADMIN = AuthUser(user_id="mod-1", username="moderator", display_name="版主", role="admin")
 TRADER = AuthUser(user_id="trader-1", username="member", display_name="股民")
 BASE = "/api/v1/barrage"
@@ -119,12 +119,12 @@ def test_first_hit_only_normalized_grade_and_real_change(db):
 def test_exclusions_auction_open_and_label_safety(db):
     rt = Mock()
     excluded = {
-        sid: [hit()] for sid in ("first_board_pullback", "weak_to_strong", "r09_anti_nuke", "auction_hunter", "mainline_leader_dip", "unknown")
+        sid: [hit()] for sid in ("first_board_pullback", "weak_to_strong", "r09_anti_nuke", "auction_hunter", "mainline_leader_dip", "vol_breakout", "inst_vcp_breakout", "unknown")
     }
     excluded.update(
         {
             FIRST: [hit(grade="B"), hit(Y, grade="S", factors={"tail_hard_block": True}), hit("", "A")],
-            VOL: [hit("TSLA"), hit(Z, grade="S+")],
+            TREND: [hit("TSLA"), hit(Z, grade="S+")],
         }
     )
     assert tick(db, rt, excluded)["published"] == 0
@@ -183,28 +183,28 @@ def test_blocked_auction_does_not_create_later_resonance(db, markers):
     single = rt.publish_event.call_args.args[0]["item"]
     assert not single["is_resonance"] and single["message_id"].startswith("sig_s_")
     assert single["author_label"] == "首板精选"
-    assert tick(db, rt, {VOL: [hit()]}, prev=[*prev, row(FIRST)])["published"] == 1
-    assert rt.publish_event.call_args.args[0]["item"]["content"].startswith("双策略共振（首板精选+温和放量）")
+    assert tick(db, rt, {TREND: [hit()]}, prev=[*prev, row(FIRST)])["published"] == 1
+    assert rt.publish_event.call_args.args[0]["item"]["content"].startswith("双策略共振（首板精选+趋势低吸）")
 
 
 def test_same_tick_merge_later_upgrade_and_restart_dedup(tmp_path):
     path = tmp_path / "history.duckdb"
     rt = Mock()
-    picks = {VOL: [hit(score=99)], FIRST: [hit(grade="S", score=80, signal_tag="低位首板")]}
+    picks = {TREND: [hit(score=99)], FIRST: [hit(grade="S", score=80, signal_tag="低位首板")]}
     previous = [row("weak_to_strong"), row(DIP, grade="B"), row(DIP, td="2026-12-07")]
     db = DuckDBClient(path, DEFAULT_SCHEMA_PATH)
     try:
         assert tick(db, rt, picks, prev=previous)["published"] == 1
         item = rt.publish_event.call_args.args[0]["item"]
         assert item["author_label"] == "多策略共振" and item["is_resonance"]
-        assert item["content"] == "双策略共振（温和放量+首板精选）· S级 80分 · 低位首板"
+        assert item["content"] == "双策略共振（趋势低吸+首板精选）· S级 80分 · 低位首板"
         assert item["message_id"] == "sig_r_" + sha256(f"{TD}|{X}|R".encode()).hexdigest()[:24]
         assert tick(db, rt, {FIRST: [hit(Y)]})["published"] == 1
-        assert tick(db, rt, {VOL: [hit(Y)]}, prev=[row(FIRST, Y, "s")])["published"] == 1
+        assert tick(db, rt, {TREND: [hit(Y)]}, prev=[row(FIRST, Y, "s")])["published"] == 1
         assert rt.publish_event.call_args.args[0]["item"]["content"].startswith(
-            "双策略共振（首板精选+温和放量）"
+            "双策略共振（首板精选+趋势低吸）"
         )
-        assert tick(db, rt, {DIP: [hit(Y)]}, prev=[row(VOL, Y), row(FIRST, Y)])["published"] == 0
+        assert tick(db, rt, {DIP: [hit(Y)]}, prev=[row(TREND, Y), row(FIRST, Y)])["published"] == 0
         assert rt.publish_event.call_count == 3
     finally:
         db.close()
@@ -224,15 +224,15 @@ def test_burst_quota_prioritizes_resonance_then_grade_score_and_symbol(db):
     a, b, c, d, e, f = [f"60001{i}.SH" for i in range(6)]
     picks = {
         FIRST: [hit(c, "S", 99), hit(X, "S", 95), hit(Y, "A", 60)],
-        VOL: [hit(d, "S", 97), hit(X, "A", 99), hit(Y, "A", 65)],
+        TREND: [hit(d, "S", 97), hit(X, "A", 99), hit(Y, "A", 65)],
         DIP: [hit(f, "A", 97), hit(e, "A", 98), hit(Y, "A", 70, signal_tag="强" * 60)],
         "r08_weak_to_strong": [hit(b, "S", 86), hit(a, "S", 86)],
     }
     assert tick(db, rt, picks)["published"] == 5
     items = [call.args[0]["item"] for call in rt.publish_event.call_args_list]
     assert [i["symbol"] for i in items] == [X, Y, a, b, e]
-    assert items[0]["content"].startswith("双策略共振（首板精选+温和放量）· S级 95分")
-    assert items[1]["content"] == "3策略共振（首板精选+温和放量等3策略）· A级 70分"
+    assert items[0]["content"].startswith("双策略共振（首板精选+趋势低吸）· S级 95分")
+    assert items[1]["content"] == "3策略共振（首板精选+趋势低吸等3策略）· A级 70分"
     assert all(len(i["content"]) <= 60 and len(i["message_id"]) == 30 for i in items)
 
 
@@ -241,7 +241,7 @@ def test_source_symbol_hot_symbols_and_human_reactions(http, db):
     db.execute("INSERT OR REPLACE INTO stock_directory(symbol,code,name) VALUES (?,?,'样本')", [Y, Y[:6]])
     human = http.post(MESSAGES, headers=auth, json={"content": "看好", "symbol": Y, "stance": "BULL"}).json()
     assert not human["is_resonance"]
-    assert tick(db, get_redis_runtime(), {FIRST: [hit(), hit(Y)], VOL: [hit()]})["published"] == 2
+    assert tick(db, get_redis_runtime(), {FIRST: [hit(), hit(Y)], TREND: [hit()]})["published"] == 2
 
     def feed(**params):
         return http.get(RECENT, headers=auth, params=params).json()
@@ -334,7 +334,7 @@ def test_admin_preview_real_pick_audit_and_throttle(http, db):
     assert http.post(PREVIEW, headers=headers(TRADER)).status_code == 403
     set_barrage_strategy_signals_enabled(db, False)
     add_pick(db, Y, 99, {"tail_hard_block": True})
-    add_pick(db, Z, 100, {}, sid="weak_to_strong")
+    add_pick(db, Z, 100, {}, sid="vol_breakout")
     add_pick(db, X, 92, {"dna_tag": "股性干净稳健"})
     db.execute(
         """INSERT INTO daily_quotes (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,
@@ -433,7 +433,7 @@ def test_separate_stores_and_intraday_fallback(monkeypatch):
             """INSERT INTO strategy_intraday_signals (trade_date,strategy_id,symbol,name,first_seen_at,
                first_price,first_pct_chg,first_grade,first_score,first_signal_tag,last_seen_at,last_active_at)
                VALUES (?,?,?,'样本','09:48',10,2,'A',84,'放量上攻','09:49','09:49')""",
-            [TD, VOL, X],
+            [TD, TREND, X],
         )
         item = signals.publish_admin_test_strategy_signal(db, RedisRuntime(), ADMIN)
         assert item.symbol == X and item.content == "实盘示例 · A级 84分 · 放量上攻"

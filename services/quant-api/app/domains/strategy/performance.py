@@ -21,6 +21,7 @@ from app.engines.strategy_arena import (
     STRATEGY_BY_ID,
     get_exit_profile,
     get_strategy_track,
+    is_retired_strategy,
     simulate_dual_track_metrics,
 )
 from app.engines.strategy_arena.benchmark import build_benchmark_curve
@@ -231,7 +232,13 @@ def get_strategy_history_payload(
         return {"total": 0, "items": [], "history_notice": "暂无历史验真记录"}
 
     min_td = dates[-min(len(dates), max(5, days))]
-    active = [v for v in at_close(list_strategy_versions(db), as_of, db) if v["status"] == "ACTIVE"]
+    history = list_strategy_versions(db)
+    if not as_of and strategy_id and is_retired_strategy(strategy_id):
+        # Explicit ledger access is read-only, including records across old releases.
+        active = [v for v in history if v["strategy_id"] == strategy_id
+                  and v["status"] in ("ACTIVE", "ARCHIVED", "RETIRED")]
+    else:
+        active = [v for v in at_close(history, as_of, db) if v["status"] == "ACTIVE"]
     active_ids = [v["version_id"] for v in active]
     version_tag = next((version_exit(v) for v in active if v["strategy_id"] == strategy_id), None)
     if not active_ids:

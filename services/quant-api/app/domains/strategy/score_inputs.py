@@ -99,12 +99,13 @@ def daily_batches(db, bundle, versions, *, force: bool, limit: int, evaluate):
 def with_history(db, bundle, day: str, versions: dict[str, dict]):
     from dataclasses import replace
 
-    from app.engines.strategy_arena.models import BUILTIN_UPGRADES, STRATEGY_BY_ID
+    from app.engines.strategy_arena.models import BUILTIN_UPGRADES, LIVE_STRATEGY_IDS
 
     end = bundle.date_to_idx[day]
-    defaults = {s: {"version_id": s + "@" + BUILTIN_UPGRADES.get(s, {}).get("version_tag", "v1.0")}
-                for s in STRATEGY_BY_ID}
-    history = score_history(db, bundle.dates[max(0, end - 25):end], defaults | versions)
+    if not versions:
+        versions = {s: {"version_id": s + "@" + BUILTIN_UPGRADES.get(s, {}).get("version_tag", "v1.0")}
+                    for s in LIVE_STRATEGY_IDS}
+    history = score_history(db, bundle.dates[max(0, end - 25):end], versions)
     return replace(bundle, score_history=history)
 
 

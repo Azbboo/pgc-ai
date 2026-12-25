@@ -22,7 +22,7 @@ from app.domains.strategy.verification_service import (
     compute_shadow_forward_eval,
 )
 from app.domains.strategy.version_params import version_exit
-from app.engines.strategy_arena import get_strategy_track
+from app.engines.strategy_arena import RETIRED_STRATEGY_IDS, get_strategy_track, is_retired_strategy
 from app.engines.strategy_arena.evolution import (
     RESCAN_DAYS,
     track_eval_days,
@@ -43,17 +43,19 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
     latest_td = dates[-1] if dates else ""
 
     prop_rows = db.fetchall_dicts(
-        """
+        f"""
         SELECT proposal_id, CAST(trade_date AS VARCHAR) AS trade_date, strategy_id, strategy_name,
                base_version_id, proposed_version_tag, title, diagnosis_text,
                diff_items_json, proposed_params_json, baseline_metrics_json,
                proposed_metrics_json, attribution_json, status, shadow_version_id,
                engine_mode, created_at, resolved_at
         FROM strategy_evolution_proposals
+        WHERE status NOT IN ('PROPOSED', 'SHADOW')
+           OR strategy_id NOT IN ({','.join('?' for _ in RETIRED_STRATEGY_IDS)})
         ORDER BY CASE status WHEN 'PROPOSED' THEN 1 WHEN 'SHADOW' THEN 2 WHEN 'ADOPTED' THEN 3 ELSE 4 END,
                  created_at DESC
         LIMIT 30
-        """
+        """, sorted(RETIRED_STRATEGY_IDS),
     )
     proposals = []
     for r in prop_rows:
@@ -84,6 +86,10 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
         )
 
     versions = list_strategy_versions(db)
+    # Before the operational cutover old ACTIVE rows must already be read-only in the lab.
+    for v in versions:
+        if is_retired_strategy(v["strategy_id"]) and v["status"] in ("ACTIVE", "SHADOW"):
+            v["status"] = "RETIRED"
     active_versions = [v for v in versions if v["status"] == "ACTIVE"]
     shadow_versions = [v for v in versions if v["status"] == "SHADOW"]
 
@@ -173,6 +179,8 @@ def _rescan_or_enqueue_version(
     ver_obj = next((v for v in versions if v["version_id"] == version_id), None)
     if not ver_obj:
         raise ValueError("暂无可复核的行情或版本")
+    if ver_obj["status"] == "RETIRED" or is_retired_strategy(ver_obj["strategy_id"]):
+        raise ValueError("退役策略不可重扫")
     track = get_strategy_track(ver_obj["strategy_id"])
     try:
         bundle = verification_window(
@@ -255,6 +263,8 @@ def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | 
     sname = str(row["strategy_name"])
     base_vid = str(row["base_version_id"])
     if action != "dismiss":
+        if is_retired_strategy(sid):
+            raise impact.RetiredStrategyError("该策略已退役，不能采纳或加入跟测")
         current = db.execute_returning_one(
             """UPDATE strategy_versions SET status='ACTIVE'
                WHERE strategy_id=? AND version_id=? AND status='ACTIVE' RETURNING version_id,version_tag,params_json""",
@@ -381,6 +391,8 @@ def rollback_strategy_version(
         if not target:
             raise ValueError("未找到目标策略版本")
         sid, sname, vtag = target["strategy_id"], target["strategy_name"], target["version_tag"]
+        if target["status"] == "RETIRED" or is_retired_strategy(sid):
+            raise impact.RetiredStrategyError("该策略或版本已退役，不能回滚启用")
         now = datetime.now(UTC).replace(tzinfo=None)
         if review_key:
             tx.execute("UPDATE strategy_versions SET status=status WHERE strategy_id=? AND status='ACTIVE'", [sid])

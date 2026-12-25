@@ -29,6 +29,7 @@ from app.engines.strategy_arena.stock_dna import (
     is_bar_sealed_limit_up,
 )
 from app.storage.duckdb_client import DuckDBClient
+from tests.strategy_activation_samples import seed_retired_fixture
 from tests.test_strategy_dna_v2 import AUCTIONS, DAYS, DUMP, PREV, SEALED, SYM, TD, market, picks
 
 HUNTER = "auction_hunter"
@@ -104,8 +105,8 @@ def test_missing_temperature_and_close_survive_persistence_and_history(db, monke
     b.pulse_by_date.clear()
     b.bars_by_sym[SYM][TD]["close"] = close
     b.evaluation_days = 1
-    v = next(v for v in repository.ensure_default_strategy_versions(db)
-             if v["strategy_id"] == HUNTER and v["status"] == "ACTIVE")
+    seed_retired_fixture(db, HUNTER)
+    v = next(v for v in repository.list_strategy_versions(db, "RETIRED") if v["strategy_id"] == HUNTER)
     v["params"]["min_sector_score"] = 10
     pick, = picks(b, HUNTER, min_sector_score=10)
     assert pick["factors"]["close_price"] is None and pick["price"] == 10.3

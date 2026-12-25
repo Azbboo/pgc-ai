@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from app.domains.audit.logger import write_audit_log
 from app.domains.membership.entitlement import get_user_quota_lock
 from app.domains.trading_agent import proposal_policy, proposal_targets
+from app.engines.strategy_arena import LIVE_STRATEGY_IDS
 from app.storage.duckdb_client import DuckDBClient
 
 
@@ -206,7 +207,9 @@ def _resolve_locked(
             raise HTTPException(409, "策略建议需按原始内容单独审批")
         # Strictly create a SHADOW/PROPOSED evolution proposal — never mutate ACTIVE version directly
         ev_id = f"sevp_{uuid.uuid4().hex[:12]}"
-        strat_id = str(payload.get("strategy_id") or "first_board_pullback").strip()[:32]
+        strat_id = str(payload.get("strategy_id", "r08_weak_to_strong")).strip()
+        if strat_id not in LIVE_STRATEGY_IDS:
+            raise HTTPException(422, "该策略已退役或不存在，不能提交进化提案")
         active_ver = db.fetchone_dict(
             """
             SELECT version_id, strategy_name, version_tag, summary_json

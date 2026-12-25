@@ -26674,6 +26674,13 @@
             "title": "Sharpe",
             "type": "number"
           },
+          "strategy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strategy Ids",
+            "type": "array"
+          },
           "total_return_pct": {
             "default": 0.0,
             "title": "Total Return Pct",

@@ -77,11 +77,14 @@ export function PortfolioStrip({ active, shadow }: {
 }) {
   if (!active || !Number.isFinite(active.total_return_pct)) return null;
   const digits = "font-mono-num tabular-nums font-semibold text-ink1";
+  const coreCount = active.strategy_ids?.length;
+  const totalCount = shadow?.strategy_ids?.length;
+  const extraCount = coreCount && totalCount ? totalCount - coreCount : 0;
   return (
     <section className="pgc-surface flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card border border-hairline px-3 py-2 text-xs text-ink2">
       <span className="inline-flex items-center font-semibold text-ink1">
-        主战全局风控组合
-        <InfoTip label="组合回测口径" content="五套主战策略共用十个持仓名额，同一只股票只占一个。按日计价，买卖各收千分之一点五。近十日回撤达到百分之六时，次日仓位上限减半，回撤收窄至百分之三时解除。影子组合另加三套观察策略。"/>
+        主战全局风控组合{coreCount ? `（${coreCount} 套）` : ""}
+        <InfoTip label="组合回测口径" content={`主战策略共用十个持仓名额，同一只股票只占一个。按日计价，买卖各收千分之一点五。近十日回撤达到百分之六时，次日仓位上限减半，回撤收窄至百分之三时解除。影子组合另加${extraCount > 0 ? ` ${extraCount} 套` : ""}观察策略。`}/>
       </span>
       <span>收益 <b className={digits}>{metric(active.total_return_pct)}</b></span>
       <span>最大回撤 <b className={digits}>{metric(active.max_drawdown_pct)}</b></span>
@@ -94,7 +97,7 @@ export function PortfolioStrip({ active, shadow }: {
         </span>
       )}
       {shadow && Number.isFinite(shadow.total_return_pct) && (
-        <span className="font-mono-num tabular-nums">八策略影子观察 · 收益 {metric(shadow.total_return_pct)} · 回撤 {metric(shadow.max_drawdown_pct)}</span>
+        <span className="font-mono-num tabular-nums">影子观察{totalCount ? `（${totalCount} 套）` : ""} · 收益 {metric(shadow.total_return_pct)} · 回撤 {metric(shadow.max_drawdown_pct)}</span>
       )}
     </section>
   );

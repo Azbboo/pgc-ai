@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
+from app.engines.strategy_arena import LIVE_STRATEGY_IDS
 from app.infra.oltp_store import PostgresOLTPStore
 from app.storage.duckdb_client import DuckDBClient
 
@@ -92,7 +93,7 @@ def store_metrics(db: DuckDBClient, version_id: str, metrics: Row) -> None:
         if not row:
             return
         summary = summary_object(row["summary_json"])
-        keys = ("activation_windows", "retired_at")
+        keys = ("activation_windows", "retired_at", "retired_from")
         updated = {k: v for k, v in metrics.items() if k not in keys}
         updated.update({k: summary[k] for k in keys if k in summary})
         tx.execute("UPDATE strategy_versions SET summary_json=? WHERE version_id=?",
@@ -104,9 +105,21 @@ def _version_at_cutoff(rows: list[Row], cutoff: datetime) -> str | None:
     legacy: list[tuple[datetime, bool, str]] = []
     unexplained_prior_future: set[str] = set()
     future_archived: set[str] = set()
+    retired = False
     for row in rows:
         vid = row["version_id"]
         active = row["status"] == "ACTIVE"
+        summary = summary_object(row["summary_json"])
+        if row["status"] == "RETIRED":
+            if summary.get("retired_from") == "SHADOW":
+                continue
+            # A retired strategy has no successor. A legacy sibling without
+            # a recorded end must not become the fallback after retirement.
+            if summary.get("retired_at") and utc_timestamp(summary["retired_at"]) < cutoff:
+                retired = True
+                continue
+            if not summary.get("retired_at") and not summary.get("activation_windows"):
+                continue
         promoted = utc_timestamp(row["promoted_at"]) if row.get("promoted_at") else None
         if row["status"] == "ARCHIVED" and promoted and promoted >= cutoff:
             future_archived.add(vid)
@@ -120,7 +133,7 @@ def _version_at_cutoff(rows: list[Row], cutoff: datetime) -> str | None:
         ):
             continue
 
-        windows = summary_object(row["summary_json"]).get("activation_windows") or []
+        windows = summary.get("activation_windows") or []
         has_prior_window = False
         if windows:
             for window in windows:
@@ -140,7 +153,7 @@ def _version_at_cutoff(rows: list[Row], cutoff: datetime) -> str | None:
         return max(explicit)[2]
     # Archiving a restored version again does not recover its missing history.
     # A single archived version must not count as its own second promotion.
-    if not legacy or any(future_archived - {vid} for vid in unexplained_prior_future):
+    if retired or not legacy or any(future_archived - {vid} for vid in unexplained_prior_future):
         return None
     return max(legacy)[2]
 
@@ -163,13 +176,15 @@ def effective_versions(history: list[Row], cutoff: datetime) -> dict[str, str]:
 def _shadow_at(v: Row, cutoff: datetime, retired: dict[str, Any]) -> bool:
     vid = v["version_id"]
     tag = str(v.get("version_tag") or "").lower()
-    if not (v["status"] == "SHADOW" or "@shadow-" in vid.lower() or tag.startswith("shadow") or tag.endswith("-影")):
-        return False
     summary = v.get("summary") or {}
+    retired_shadow = v["status"] == "RETIRED" and summary.get("retired_from") == "SHADOW"
+    if not (retired_shadow or v["status"] == "SHADOW" or "@shadow-" in vid.lower() or tag.startswith("shadow") or tag.endswith("-影")):
+        return False
     try:
         if not v.get("created_at") or utc_timestamp(v["created_at"]) >= cutoff:
             return False
-        ends = [utc_timestamp(w["from"]) for w in summary.get("activation_windows") or ()]
+        # A shadow's retirement interval records monitoring, never promotion.
+        ends = [] if retired_shadow else [utc_timestamp(w["from"]) for w in summary.get("activation_windows") or ()]
         ends.extend(utc_timestamp(t) for t in (
             v.get("promoted_at"), summary.get("retired_at"), v.get("retired_at"), retired.get(vid)
         ) if t)
@@ -181,12 +196,12 @@ def _shadow_at(v: Row, cutoff: datetime, retired: dict[str, Any]) -> bool:
 def at_close(versions: list[Row], day: str | None, db: DuckDBClient | None = None) -> list[Row]:
     """Resolve the Shanghai day's active versions, including any prior rollback windows."""
     if not day:
-        return [v for v in versions if v["status"] in ("ACTIVE", "SHADOW")]
+        return [v for v in versions if v["status"] in ("ACTIVE", "SHADOW") and v["strategy_id"] in LIVE_STRATEGY_IDS]
     from app.domains.review.seat_registry import review_day_cutoff
 
     cutoff = review_day_cutoff(day)
-    history = [dict(v, summary_json=v.get("summary") or {}) for v in versions
-               if v["status"] in ("ACTIVE", "ARCHIVED")]
+    history = [dict(v, summary_json=v.get("summary") or v.get("summary_json") or {}) for v in versions
+               if v["status"] in ("ACTIVE", "ARCHIVED", "RETIRED")]
     active = effective_versions(history, cutoff)
     retired = {}
     if db and any(v["status"] == "ARCHIVED" and not v.get("promoted_at") for v in versions):

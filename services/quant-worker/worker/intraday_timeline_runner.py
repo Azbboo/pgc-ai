@@ -35,7 +35,7 @@ from app.domains.strategy.live_intraday_service import overlay_live_intraday_dat
 from app.domains.strategy.query_service import _scan_strategies  # noqa: E402
 from app.domains.strategy.repository import list_strategy_versions, load_market_history_bundle  # noqa: E402
 from app.engines.call_auction import format_tail_feature_row  # noqa: E402
-from app.engines.strategy_arena import STRATEGY_BY_ID, MarketHistoryBundle  # noqa: E402
+from app.engines.strategy_arena import LIVE_STRATEGY_IDS, MarketHistoryBundle  # noqa: E402
 from app.infra.redis_client import get_redis_runtime  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 from app.utils.math_safe import safe_float  # noqa: E402
@@ -123,12 +123,14 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
         return {"skipped": True, "reason": "insufficient_bars"}
     if at <= "09:35":
         live = _auction_inputs(db, live, td)
-    versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
+    versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")
+                if v["status"] == "ACTIVE" and v["strategy_id"] in LIVE_STRATEGY_IDS}
     auctions = opening_ids(versions)
-    ids = {sid for sid in STRATEGY_BY_ID if can_enter(sid, at, auctions)}
+    ids = {sid for sid in versions if can_enter(sid, at, auctions)}
     from app.domains.strategy.score_inputs import with_history
 
-    picks = _scan_strategies(with_history(db, live, td, versions), versions, td, strategy_ids=ids)
+    eligible = {sid: version for sid, version in versions.items() if sid in ids}
+    picks = _scan_strategies(with_history(db, live, td, eligible), eligible, td, strategy_ids=ids) if ids else {}
     # Freeze the archive before the upsert so this minute's new hits stay distinguishable.
     persisted = load_timeline_rows_db(db, td)
     prev_rows = load_timeline_state(db, settings, td, persisted_rows=persisted)

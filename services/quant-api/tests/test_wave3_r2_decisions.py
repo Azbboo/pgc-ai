@@ -63,7 +63,7 @@ def test_p0_1_no_post_close_reports_in_live_or_close(monkeypatch):
             assert len(picks) == 4
             rows = [dict(p, strategy_id=VOL, trade_date=TD) for p in picks]
             state = {TD: dict(gross_cap=1, track_weights={"short_term": 1})}
-            curve = simulate_global_portfolio(b, [TD], rows, state)["equity_curve"]
+            curve = simulate_global_portfolio(b, [TD], rows, state, shadow=True)["equity_curve"]
             assert len(curve[0]["holdings"]) == 2
             results.append(([(p["symbol"], p["score"], p["grade"], p["factors"]["s_raw"]) for p in picks], curve))
         return results
@@ -79,7 +79,7 @@ def test_p0_1_no_post_close_reports_in_live_or_close(monkeypatch):
     state = {d: dict(gross_cap=1, track_weights={"short_term": 1}) for d in (PREV, TD)}
     order = dict(symbol=target, strategy_id=VOL, trade_date=PREV, score=80,
                  factors=dict(published_through=PREV, entry_mode="CLOSE"))
-    curve = simulate_global_portfolio(b, [PREV, TD], [order], state)["equity_curve"]
+    curve = simulate_global_portfolio(b, [PREV, TD], [order], state, shadow=True)["equity_curve"]
     assert [p["holdings"] for p in curve] == [[], [target]]
 
 

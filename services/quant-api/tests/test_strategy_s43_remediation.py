@@ -1,5 +1,6 @@
 """Intraday cache identity, version isolation, and tradable exits."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
@@ -216,8 +217,10 @@ def test_version_profiles_and_guides_follow_rolled_back_params(sid):
 def test_live_and_historical_auction_rollback_do_not_add_v2_gates(db):
     repository.ensure_default_strategy_versions(db)
     sid = "r09_anti_nuke"
-    db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE strategy_id=?", [sid])
-    db.execute("UPDATE strategy_versions SET status='ACTIVE' WHERE version_id=?", [sid + "@v1.0"])
+    # Existing pre-cutover v1 data can still feed the independent radar.
+    db.execute("""INSERT INTO strategy_versions
+        (version_id,strategy_id,strategy_name,version_tag,status,params_json,summary_json)
+        VALUES (?,?,?,'v1.0','ACTIVE',?,'{}')""", [sid + "@v1.0", sid, sid, json.dumps(LEGACY_V1_PARAMS[sid])])
     params = load_active_auction_params(db)[sid]
     assert params == LEGACY_V1_PARAMS[sid]
     b = market(sid)

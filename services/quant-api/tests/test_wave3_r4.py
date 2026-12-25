@@ -123,7 +123,7 @@ def test_p0_4_arena_projection_never_loads_final_flows_or_constituent_quotes(db,
             db, sid, TD, refresh=True, sector_code=sector, sector_level="SUPER",
         )["items"]
 
-    for at, sid in (("09:25", "auction_hunter"), ("14:40", SID), ("15:30", "auction_hunter")):
+    for at, sid in (("09:25", "r08_weak_to_strong"), ("14:40", SID), ("15:30", "r08_weak_to_strong")):
         mock_feed(monkeypatch, TD, at)
         monkeypatch.setattr(query_service, "_scan_all_strategies_cached",
                             lambda *a, sid=sid, **kw: {sid: [dict(symbol=SYM, score=50., factors={})]})

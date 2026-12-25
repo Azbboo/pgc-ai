@@ -1,8 +1,8 @@
 import pytest
 
 from app.engines.strategy_arena.global_portfolio import (
-    ACTIVE_5,
-    SHADOW_CORE8,
+    ACTIVE_4,
+    SHADOW_CORE6,
     atr_scale,
     breaker,
     simulate_global_portfolio,
@@ -46,7 +46,7 @@ def test_consensus_and_industry_concept_caps():
     for p in picks:
         p["industry"] = "银行"
     twin = {**picks[-1], "strategy_id": "vol_breakout"}
-    first = run(b, picks + [twin], states)["equity_curve"][0]
+    first = run(b, picks + [twin], states, shadow=True)["equity_curve"][0]
     assert first["holdings"] == [twin["symbol"], picks[0]["symbol"]]
     for i, p in enumerate(picks):
         p.update(industry=str(i), factors=dict(risk_themes=["主线"]))
@@ -67,8 +67,8 @@ def test_locked_sale_and_fees():
 
 
 def test_shadow_isolation():
-    assert len(ACTIVE_5) == 5 and len(SHADOW_CORE8) == 8
-    assert all(STRATEGY_BY_ID[s]["is_observation_demoted"] for s in SHADOW_CORE8 - ACTIVE_5)
+    assert len(ACTIVE_4) == 4 and len(SHADOW_CORE6) == 6
+    assert all(STRATEGY_BY_ID[s]["is_observation_demoted"] for s in SHADOW_CORE6 - ACTIVE_4)
     b, picks, states = fixture()
     p = {**picks[0], "strategy_id": "inst_vcp_breakout"}
     assert not run(b, [p], states)["equity_curve"][0]["holdings"]

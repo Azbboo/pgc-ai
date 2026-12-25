@@ -248,7 +248,7 @@ def test_split_track_loading_matches_full_bundle_across_all_17_strategies(tmp_pa
         res = verification_service.sync_and_verify_strategy_arena(
             db, days=days, run_evolution=False, force_rescan=True, hydrate_remote=False,
         )
-        assert res["ok"] is True and res["strategies_verified"] == 17
+        assert res["ok"] is True and res["strategies_verified"] == 6
         assert repository._last_bundle_cache is None
     finally:
         clear_bundle_cache()

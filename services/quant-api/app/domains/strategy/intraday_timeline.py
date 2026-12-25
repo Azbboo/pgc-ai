@@ -14,7 +14,12 @@ from app.domains.strategy.intraday_timeline_store import (
     save_timeline_rows_redis,
     upsert_timeline_rows_db,
 )
-from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID, get_strategy_track
+from app.engines.strategy_arena import (
+    AUCTION_STRATEGY_IDS,
+    LIVE_STRATEGY_IDS,
+    STRATEGY_BY_ID,
+    get_strategy_track,
+)
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
@@ -49,9 +54,11 @@ def capture_window(hhmm: str) -> bool:
 
 def opening_ids(versions: dict[str, Row]) -> frozenset[str]:
     """Rolled-back versions may still use the close of the signal day."""
-    return AUCTION_STRATEGY_IDS.union(
-        sid for sid, spec in STRATEGY_BY_ID.items()
-        if (versions.get(sid, {}).get("params") or spec["default_params"]).get("entry_mode") == "AUCTION_OPEN"
+    return frozenset(
+        sid for sid, version in versions.items()
+        if sid in LIVE_STRATEGY_IDS and version.get("status") == "ACTIVE"
+        and (sid in AUCTION_STRATEGY_IDS or
+             (version.get("params") or STRATEGY_BY_ID[sid]["default_params"]).get("entry_mode") == "AUCTION_OPEN")
     )
 
 

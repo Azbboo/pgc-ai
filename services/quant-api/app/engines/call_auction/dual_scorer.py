@@ -222,7 +222,8 @@ def observation_only(cand: dict[str, Any]) -> bool:
 
     tags = cand.get("matched_strategies") or cand.get("strategy_tags") or [cand.get("strategy_id")]
     ids = (tag.get("strategy_id") if isinstance(tag, dict) else tag for tag in tags)
-    return all(STRATEGY_BY_ID.get(sid, {}).get("is_observation_demoted") for sid in ids)
+    return all(spec.get("is_observation_demoted") or spec.get("is_retired")
+               for spec in (STRATEGY_BY_ID.get(sid, {}) for sid in ids))
 
 
 async def score_candidates_dual_async(

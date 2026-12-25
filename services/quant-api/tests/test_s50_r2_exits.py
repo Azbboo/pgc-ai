@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from app.domains.strategy import performance, repository
+from app.domains.strategy import activation, performance, repository
 from app.engines.strategy_arena import compute_pick_outcome
 from tests.test_hotmoney_resonance_v2 import BUY, DAYS, SELL, SID, SIGNAL, SYM
 from tests.test_s50_settlement import VER, ledger, save
@@ -37,6 +37,9 @@ def test_default_reconstructs_legacy_sales_without_altering_the_old_record(db, m
         assert row["outcome_status"] == "COMPLETE" and row["exit_trade_date"] == SELL
         assert result["summary"]["verified"] == ledger(db, outcome_filter="WIN", **opts)["total"] == 1
         card = performance.get_strategy_performance_payload(db, strategy_id=SID, **opts)
+        if not opts:
+            assert all(r["strategy_id"] != SID for r in card["leaderboard"])
+            continue
         item = next(r for r in card["leaderboard"] if r["strategy_id"] == SID)
         assert (item["verified_picks"], item["avg_close_pct"]) == (1, 5.57)
     assert db.fetch_scalar("SELECT split_trail_ret_pct FROM strategy_pick_outcomes") is None
@@ -77,6 +80,9 @@ def test_realized_loss_only_in_detail_filter_and_both_summaries(db, market, sale
         assert row["is_big_noodle"] is expected
         assert result["summary"]["noodles"] == ledger(db, as_of=end, outcome_filter="NOODLE")["total"] == int(expected)
         card = performance.get_strategy_performance_payload(db, strategy_id=SID, as_of=end)
+        if end is None:
+            assert all(r["strategy_id"] != SID for r in card["leaderboard"] + card["heatmap"])
+            continue
         score = next(r for r in card["leaderboard"] if r["strategy_id"] == SID)
         assert score["verified_picks"] == int(end != SELL)
         assert score["big_noodle_rate"] == 100 * expected
@@ -156,7 +162,9 @@ def test_pending_does_not_count_if_newer_quotes_arrive_before_verification(db, m
     save(db, market)
     refresh(db, cut(market, SELL), True)
     assert ledger(db)["summary"]["verified"] == 0
-    card = performance.get_strategy_performance_payload(db, strategy_id=SID)
+    # Use the original roster, retaining the default pending-settlement path.
+    roster = activation.at_close(repository.list_strategy_versions(db), SELL, db)
+    card = performance._scorecard(db, roster, 45, SID, None)
     row = next(r for r in card["leaderboard"] if r["strategy_id"] == SID)
     assert (row["verified_picks"], row["big_noodle_rate"]) == (0, 0)
     assert all(not c["count"] for h in card["heatmap"] if h["strategy_id"] == SID for c in h["cells"])

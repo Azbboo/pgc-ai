@@ -20,7 +20,7 @@ from app.domains.barrage.service import timestamp, utc_now
 from app.domains.strategy.intraday_timeline import is_confirmed_signal
 from app.domains.strategy.intraday_timeline_store import Row, load_timeline_rows_db, merge_timeline_rows
 from app.domains.strategy.repository import list_strategy_versions
-from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID
+from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID, is_retired_strategy
 from app.infra.redis_client import RedisRuntime
 from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL
 from app.storage.duckdb_client import DuckDBClient
@@ -43,7 +43,7 @@ _INSERT = """
 
 
 def _eligible_strategy(sid: str) -> bool:
-    return sid in STRATEGY_BY_ID and not STRATEGY_BY_ID[sid].get("is_observation_demoted")
+    return sid in STRATEGY_BY_ID and not is_retired_strategy(sid) and not STRATEGY_BY_ID[sid].get("is_observation_demoted")
 
 
 def _is_tail_blocked_row(row: Row) -> bool:

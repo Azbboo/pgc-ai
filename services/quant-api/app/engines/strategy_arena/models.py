@@ -19,7 +19,24 @@ from app.domains.market.emotion_cycle import (
 )
 from app.domains.market.pulse_fields import observed
 from app.engines.strategy_arena.eval_cache import BundleEvalCache, _RollingStatsView
-from app.engines.strategy_arena.strategy_catalog import STRATEGY_CATALOG
+from app.engines.strategy_arena.strategy_catalog import (
+    CORE_ACTIVE_STRATEGY_IDS as CORE_ACTIVE_STRATEGY_IDS,
+)
+from app.engines.strategy_arena.strategy_catalog import (
+    LIVE_STRATEGY_CATALOG as LIVE_STRATEGY_CATALOG,
+)
+from app.engines.strategy_arena.strategy_catalog import (
+    LIVE_STRATEGY_IDS as LIVE_STRATEGY_IDS,
+)
+from app.engines.strategy_arena.strategy_catalog import (
+    RETIRED_STRATEGY_IDS as RETIRED_STRATEGY_IDS,
+)
+from app.engines.strategy_arena.strategy_catalog import (
+    STRATEGY_CATALOG,
+)
+from app.engines.strategy_arena.strategy_catalog import (
+    is_retired_strategy as is_retired_strategy,
+)
 from app.engines.strategy_arena.upgrades import BUILTIN_UPGRADES as BUILTIN_UPGRADES
 from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS as LEGACY_V1_PARAMS
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change

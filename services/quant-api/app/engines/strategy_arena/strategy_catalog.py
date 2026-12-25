@@ -364,8 +364,20 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
     *STRUCTURE_PRESETS,
 ]
 
-# Five active strategies and twelve observation slots, including three catalog defaults.
+# Keep every evaluator and descriptor available to dated archives and the auction radar.
+RETIRED_STRATEGY_IDS = frozenset({
+    "auction_hunter", "sector_resonance_trend", "mainline_leader_dip", "breakout_pullback_vcp",
+    "first_board_pullback", "weak_to_strong", "hotmoney_resonance", "r09_anti_nuke",
+    "r03_leader_relay", "broken_board_rebound", "chan_structure_buy",
+})
+
+
+def is_retired_strategy(strategy_id: str) -> bool:
+    return strategy_id in RETIRED_STRATEGY_IDS
+
+
 _OBSERVATION = {
+    "vol_breakout": "放量启动后仍需跟踪承接表现，仅供观察，不计入主战组合。",
     "sector_resonance_trend": "板块起势后个股延续性仍需跟踪，暂列观察。",
     "inst_vcp_breakout": "放量突破后的次日承接仍需跟踪，暂列观察。",
     "chan_structure_buy": "长窗口样本外单笔平均亏损，短窗口仅平仓一笔，暂列观察。",
@@ -377,5 +389,14 @@ _OBSERVATION = {
     "r03_leader_relay": "长短两个窗口的样本外各平仓一笔，均为亏损，暂列观察。",
 }
 for _spec in STRATEGY_CATALOG:
-    if _warning := _OBSERVATION.get(_spec["strategy_id"]):
-        _spec.update(is_observation_demoted=True, observation_warning=_warning)
+    _sid = _spec["strategy_id"]
+    _spec["is_retired"] = is_retired_strategy(_sid)
+    _spec["is_observation_demoted"] = _spec["is_retired"] or _sid in _OBSERVATION
+    if _warning := _OBSERVATION.get(_sid):
+        _spec["observation_warning"] = _warning
+
+LIVE_STRATEGY_CATALOG = tuple(spec for spec in STRATEGY_CATALOG if not spec["is_retired"])
+LIVE_STRATEGY_IDS = frozenset(spec["strategy_id"] for spec in LIVE_STRATEGY_CATALOG)
+CORE_ACTIVE_STRATEGY_IDS = frozenset(
+    spec["strategy_id"] for spec in LIVE_STRATEGY_CATALOG if not spec["is_observation_demoted"]
+)

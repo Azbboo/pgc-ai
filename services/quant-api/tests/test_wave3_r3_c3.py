@@ -12,8 +12,8 @@ from app.domains.sector.inputs import _load_sector_inputs_from_db
 from app.domains.strategy import live_intraday_service as live
 from app.domains.strategy.activation import at_close
 from app.engines.strategy_arena.global_portfolio import (
-    ACTIVE_5,
-    SHADOW_CORE8,
+    ACTIVE_4,
+    SHADOW_CORE6,
     atr_scale,
     simulate_global_portfolio,
 )
@@ -64,11 +64,11 @@ def test_light_risk_parity_and_cash_flows_reconcile():
     picks[1]["factors"]["atr_14_pct"] = 10.
     b.bars_by_sym[picks[0]["symbol"]]["02"].update(close=10.3)
     contributions = {}
-    book = simulate_global_portfolio(b, b.dates, picks[:2], states, contributions=contributions)
+    book = simulate_global_portfolio(b, b.dates, picks[:2], states, shadow=True, contributions=contributions)
     assert set(contributions) == {FIRST, VOL}
     assert sum(contributions.values()) == pytest.approx(book["equity_curve"][-1]["nav"]-1, abs=1e-9)
-    assert len(ACTIVE_5) == 5 and SHADOW_CORE8 - ACTIVE_5 == {
-        "sector_resonance_trend", "inst_vcp_breakout", "mainline_leader_dip",
+    assert len(ACTIVE_4) == 4 and SHADOW_CORE6 - ACTIVE_4 == {
+        "vol_breakout", "inst_vcp_breakout",
     }
 
 

@@ -14,7 +14,7 @@ from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL
 from app.storage.duckdb_client import DuckDBClient
 
 TD = "2026-12-08"
-FIRST, VOL, DIP = "first_board", "vol_breakout", "consumer_dividend_rotation"
+FIRST, TREND, DIP = "first_board", "trend_core_dip_v2", "consumer_dividend_rotation"
 A, B, C, D, E, F, G, H = [f"60010{i}.SH" for i in range(8)]
 
 
@@ -63,14 +63,14 @@ def test_stale_mirror_merges_missing_and_newer_persisted_hits(db):
     # A and D are missing, B is stale, C is newer in the mirror.
     previous = [prior(FIRST, B, "B"), prior(FIRST, C, "S", "09:45")]
     items = publish(
-        db, [(VOL, A, "A", 95), (VOL, B, "A", 94), (DIP, C, "S", 90), (FIRST, D, "S", 99)], previous
+        db, [(TREND, A, "A", 95), (TREND, B, "A", 94), (DIP, C, "S", 90), (FIRST, D, "S", 99)], previous
     )
     assert [item["symbol"] for item in items] == [C, A, B]
     assert all(item["is_resonance"] for item in items)
 
 
 def test_cannot_downgrade_a_resonance_even_if_history_is_missing(db):
-    items = publish(db, [(FIRST, A, "S", 98), (VOL, A, "A", 90)])
+    items = publish(db, [(FIRST, A, "S", 98), (TREND, A, "A", 90)])
     assert items[0]["message_id"].startswith("sig_r_")
     assert publish(db, [(DIP, A, "A", 85)]) == []
     db.execute("UPDATE barrage_messages SET is_deleted=TRUE")
@@ -81,14 +81,14 @@ def test_cannot_downgrade_a_resonance_even_if_history_is_missing(db):
 def test_one_new_strategy_can_upgrade_only_two_of_five_prior_hits(db):
     symbols = [A, B, C, D, E]
     previous = [prior(FIRST, sym) for sym in symbols]
-    items = publish(db, [(VOL, sym, "S", 95 + i) for i, sym in enumerate(symbols)], previous)
+    items = publish(db, [(TREND, sym, "S", 95 + i) for i, sym in enumerate(symbols)], previous)
     assert [item["symbol"] for item in items] == [E, D]
     assert all(item["is_resonance"] for item in items)
 
 
 def test_five_two_strategy_s_hits_outrank_three_strategy_a_hit(db):
-    observations = [(sid, F, "A", 70) for sid in (FIRST, VOL, DIP)]
-    partners = [VOL, VOL, DIP, DIP, "r08_weak_to_strong"]
+    observations = [(sid, F, "A", 70) for sid in (FIRST, TREND, DIP)]
+    partners = [TREND, TREND, DIP, DIP, "r08_weak_to_strong"]
     for score, (sym, partner) in enumerate(zip([A, B, C, D, E], partners, strict=True), 95):
         observations.extend([(FIRST, sym, "S", score), (partner, sym, "S", score)])
     items = publish(db, observations)
@@ -98,7 +98,7 @@ def test_five_two_strategy_s_hits_outrank_three_strategy_a_hit(db):
 
 def test_score_then_strategy_count_break_resonance_ties(db):
     previous = [prior(FIRST, sym) for sym in (A, B, C)] + [prior(DIP, C)]
-    items = publish(db, [(VOL, A, "S", 96), (VOL, C, "S", 96), (DIP, B, "S", 97)], previous)
+    items = publish(db, [(TREND, A, "S", 96), (TREND, C, "S", 96), (DIP, B, "S", 97)], previous)
     assert [item["symbol"] for item in items] == [B, C, A]
 
 
@@ -108,8 +108,8 @@ def test_conflicts_spend_neither_strategy_nor_global_quota(db):
     fresh = [
         (FIRST, C, "S", 97),
         (FIRST, D, "S", 96),
-        (VOL, E, "S", 95),
-        (VOL, F, "S", 94),
+        (TREND, E, "S", 95),
+        (TREND, F, "S", 94),
         (DIP, G, "S", 93),
         (DIP, H, "S", 92),
     ]

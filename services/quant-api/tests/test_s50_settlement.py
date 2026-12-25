@@ -11,7 +11,7 @@ from app.engines.strategy_arena import backtest_strategy_params, compute_pick_ou
 from app.engines.strategy_arena.outcomes import locked_entry
 from app.routes.strategy import router
 from app.storage.duckdb_client import DuckDBClient, get_db
-from tests.strategy_activation_samples import activate_fixture_versions
+from tests.strategy_activation_samples import activate_fixture_versions, seed_retired_fixture
 from tests.test_hotmoney_resonance_v2 import BUY, DAYS, SELL, SID, SIGNAL, SYM, P, history
 
 VER = dict(version_id=SID + "@v2.0", version_tag="v2.0", strategy_id=SID, params=P)
@@ -31,6 +31,8 @@ def db():
     store = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     repository.ensure_default_strategy_versions(store)
     activate_fixture_versions(store)
+    seed_retired_fixture(store, SID)
+    seed_retired_fixture(store, "auction_hunter")
     yield store
     store.close()
 
@@ -136,7 +138,8 @@ def test_exact_opening_limit_in_raw_cents(market, symbol, limit, near, auction):
 
 @pytest.mark.parametrize("sid,mode", [("auction_hunter", "AUCTION_OPEN"), ("first_board", "CLOSE")])
 def test_first_sellable_day_for_same_day_entries(db, market, monkeypatch, sid, mode):
-    version = next(v for v in repository.list_strategy_versions(db, "ACTIVE") if v["strategy_id"] == sid)
+    version = next(v for v in repository.list_strategy_versions(db)
+                   if v["strategy_id"] == sid and v["status"] in ("ACTIVE", "RETIRED"))
     market.bars_by_sym[SYM][BUY].update(open=9, high=9, low=9, close=9, prev_close=10, pct_chg=-10, qfq_ratio=1)
     market.bars_by_sym[SYM][SELL].update(open=9.4, high=9.8, low=9.3, close=9.7, prev_close=9, pct_chg=7.78)
     market.auction_by_date[SIGNAL] = {SYM: {"m_price": 10, "auc_pct_chg": 0}}
