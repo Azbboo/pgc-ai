@@ -134,7 +134,7 @@ def _fetch_live_daily_cached(
             except (TypeError, ValueError):
                 return {}
             cutoff = (cutoff_cn or _cst_now()).replace(tzinfo=None)
-            if observed.date().isoformat() != today_cn or observed.hour >= 15 or observed > cutoff:
+            if observed.date().isoformat() != today_cn or observed > cutoff:
                 return {}
         if opening_quotes is not None:
             opening_quotes.update(snapshot.get("opening_quotes") or {})
@@ -223,6 +223,7 @@ def overlay_live_intraday_data(
     settings: Settings | None = None,
     force_refresh: bool = False,
     target_trade_date: str | None = None,
+    timeline_capture: bool = False,
     now_cn: datetime | None = None,
     opening_quotes: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[MarketHistoryBundle, dict[str, Any], list[dict[str, Any]]]:
@@ -240,7 +241,10 @@ def overlay_live_intraday_data(
     data_source = "收盘行情快照"
 
     today_request = target_trade_date in (None, today_cn)
-    if today_request and cn_now.hour < 15 and today_cn in bundle.date_to_idx:
+    # Only the timeline worker may record a closing print during its settlement grace period.
+    closing_tick = (timeline_capture and cn_now.hour == 15 and cn_now.minute < 2
+                    and session_day(cn_now.date()))
+    if today_request and (cn_now.hour < 15 or closing_tick) and today_cn in bundle.date_to_idx:
         # Even a cache-only request must not expose a closing print or a cached final limit pool.
         eff_bundle = replace(
             bundle, **intraday_inputs(bundle, today_cn),
@@ -250,7 +254,7 @@ def overlay_live_intraday_data(
             **{k: {d: v for d, v in getattr(bundle, k).items() if d < today_cn}
                for k in ("limits_by_date", "pulse_by_date", "emotion_by_date", "atr_reference")},
         )
-    if today_request and trading_session and cfg.has_meoz_api_key():
+    if today_request and (trading_session or closing_tick) and cfg.has_meoz_api_key():
         live_lp = _fetch_live_limit_pool_cached(cfg, today_cn, force_refresh=force_refresh)
         if live_lp and (live_lp.get("fetched_at") or "") > cn_now.strftime("%H:%M:%S"):
             live_lp = None

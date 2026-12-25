@@ -99,13 +99,13 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
         return {"skipped": True, "reason": "outside_window"}
     opening: dict[str, Row] | None = {} if at <= "09:35" else None
     live, meta, _ = overlay_live_intraday_data(
-        base, settings=settings, force_refresh=False, now_cn=observed, opening_quotes=opening,
+        base, settings=settings, force_refresh=False, now_cn=observed, opening_quotes=opening, timeline_capture=True,
     )
     received = now or sessions.now_cn()
     at = received.strftime("%H:%M")
     if received.date() != observed.date() or not capture_window(at):
         return {"skipped": True, "reason": "outside_window"}
-    # A limits-only overlay may have retained a cached, adjusted daily bar.
+    # A limits-only observation cannot supply a new candle.
     day_bars = live.bars_by_date.get(td)
     if not meta["is_live"] or td not in live.date_to_idx:
         return {"skipped": True, "reason": "no_live_snapshot"}

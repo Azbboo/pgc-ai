@@ -154,6 +154,7 @@ def test_auction_open_without_a_candle_or_limit_pool(db, feed, monkeypatch):
     monkeypatch.setattr(live, "get_meoz_adapter", lambda cfg: adapter)
     monkeypatch.setattr(live, "_fetch_live_limit_pool_cached", lambda *a, **kw: None)
     monkeypatch.setattr(live, "_fetch_live_daily_cached", feed.raw_daily_fetch)
+    monkeypatch.setattr(live, "_cst_now", lambda: when("09:25:20"))
     result = runner.run_intraday_timeline_tick(db, feed.cfg, now_cn=when("09:25:20"))
     assert result["saved"] == 1
     row = load_timeline_rows_db(db, TD)[0]
