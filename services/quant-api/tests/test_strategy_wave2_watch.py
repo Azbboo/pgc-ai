@@ -52,8 +52,8 @@ def candidates(db):
 def theme_rows(db):
     db.executemany(
         """INSERT INTO sector_universe_daily
-           (trade_date,level,sector_code,sector_name,lifecycle_stage,resonance_score)
-           VALUES (?,'CONCEPT',?,?,'FERMENTING',?)""",
+           (trade_date,parent_sector_id,level,sector_code,sector_name,lifecycle_stage,resonance_score)
+           VALUES (?,'lag1-v1:','CONCEPT',?,?,'FERMENTING',?)""",
         [(DAY, "主线", "主线", 90), (DAY, "次强", "次强", 70)],
     )
 

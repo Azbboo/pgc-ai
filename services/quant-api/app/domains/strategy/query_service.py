@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from fastapi import HTTPException
@@ -15,6 +16,7 @@ from app.domains.strategy import opportunities, tracking
 from app.domains.strategy.intraday_timeline_query import arena_timeline
 from app.domains.strategy.live_intraday_service import (
     is_ashare_intraday_session,
+    observation_cutoff,
     overlay_live_intraday_data,
 )
 from app.domains.strategy.performance import (
@@ -122,8 +124,9 @@ def get_strategy_arena_payload(
     prepared = None
     if hot and cfg.has_meoz_api_key():
         prepared = overlay_live_intraday_data(
-            _ensure_arena_ready(db), settings=cfg, force_refresh=refresh, now_cn=now,
+            _ensure_arena_ready(db), settings=cfg, force_refresh=refresh, now_cn=now, realtime=True,
         )
+    cutoff = observation_cutoff(now, prepared is not None)
     observation = prepared[1] if prepared else {}
 
     before_close = (not trade_date or trade_date == now.date().isoformat()) and now.hour < 15
@@ -131,7 +134,7 @@ def get_strategy_arena_payload(
     def compute() -> dict[str, Any]:
         return _build_arena(
             db, strategy_id, trade_date, override_params, sector_code=sector_code,
-            sector_level=sector_level, refresh=refresh, settings=cfg, defer_timeline=hot, prepared=prepared,
+            sector_level=sector_level, refresh=refresh, settings=cfg, defer_timeline=hot, prepared=prepared, request_time=cutoff,
         )
 
     if override_params:
@@ -150,7 +153,7 @@ def get_strategy_arena_payload(
     # The expensive scan keeps its 60s TTL. Annotate only the per-request copy with live prices.
     if hot and "items" in result:
         sid = result["selected_strategy"]["strategy_id"]
-        result.update(arena_timeline(db, result["items"], result["trade_date"], sid, sector_code, sector_level, cfg))
+        result.update(arena_timeline(db, result["items"], result["trade_date"], sid, sector_code, sector_level, cfg, cutoff))
     if day := result.get("trade_date"):
         result["strategy_clusters"] = arena_clusters(db, day, cutoff_cn=now)
     return result
@@ -167,6 +170,7 @@ def _build_arena(
     refresh: bool = False,
     settings: Settings | None = None,
     defer_timeline: bool = False,
+    request_time: datetime | None = None,
     prepared: tuple[MarketHistoryBundle, dict[str, Any], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Return today's multi-strategy selector metadata, live quadrant picks, resonance & playbooks."""
@@ -185,11 +189,12 @@ def _build_arena(
     if not is_resonance and not all_scenes and strategy_id not in STRATEGY_BY_ID:
         strategy_id = "r08_weak_to_strong"
 
+    now = request_time or sessions.now_cn()
     eff_bundle, live_status, broken_alerts = prepared or overlay_live_intraday_data(
         bundle,
         settings=settings,
         force_refresh=refresh,
-        target_trade_date=trade_date, now_cn=sessions.now_cn(),
+        target_trade_date=trade_date, now_cn=now, realtime=True,
     )
 
     latest_td = (
@@ -420,12 +425,13 @@ def _build_arena(
             if not row.get("unified_grade"):
                 row["risk_unverified"] = True
     elif picks and latest_td:
-        picks = opportunities.verdicts_for(db, picks, latest_td, settings, dated=bool(trade_date))
+        picks = opportunities.verdicts_for(db, picks, latest_td, settings, dated=bool(trade_date), phase=phase)
 
     sector_scope_meta = None
     if sector_code and sector_code.strip():
         picks, sector_scope_meta = opportunities.scoped(
-            db, picks, sector_code.strip(), sector_level, latest_td, stage_key, temp,
+            db, picks, sector_code.strip(), sector_level, latest_td, stage_key, temp, phase=phase,
+            live_bars=eff_bundle.bars_by_date.get(latest_td) if intraday else None,
         )
 
     selected_history = has_history if is_resonance or all_scenes else bool(
@@ -470,5 +476,5 @@ def _build_arena(
         "resonance_summary": resonance_summary,
         "strategies": strategies_summary,
         **({"items": picks} if defer_timeline else
-           arena_timeline(db, picks, latest_td, strategy_id, sector_code, sector_level, settings)),
+           arena_timeline(db, picks, latest_td, strategy_id, sector_code, sector_level, settings, now)),
     }

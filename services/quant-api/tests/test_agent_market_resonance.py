@@ -109,8 +109,8 @@ def market(db):
     )
     db.execute(
         """INSERT INTO sector_universe_daily
-        (trade_date,level,sector_code,sector_name,resonance_score,lifecycle_stage)
-        VALUES (?,'CONCEPT','801519k','机器人',90,'EMERGING')""",
+        (trade_date,parent_sector_id,level,sector_code,sector_name,resonance_score,lifecycle_stage)
+        VALUES (?,'lag1-v1:','CONCEPT','801519k','机器人',90,'EMERGING')""",
         [DAY],
     )
     db.executemany(
@@ -330,8 +330,8 @@ async def test_real_bar_setup_grades_and_persisted_evidence(db, open_gate):
     setup_bars(db, RADAR, dip=True)
     db.execute(
         """INSERT INTO sector_universe_daily
-           (trade_date,level,sector_code,sector_name,resonance_score,lifecycle_stage)
-           VALUES (?,'CONCEPT','robot','机器人',90,'FERMENTING')""", [DAY],
+           (trade_date,parent_sector_id,level,sector_code,sector_name,resonance_score,lifecycle_stage)
+           VALUES (?,'lag1-v1:','CONCEPT','robot','机器人',90,'FERMENTING')""", [DAY],
     )
     db.execute(
         """INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)

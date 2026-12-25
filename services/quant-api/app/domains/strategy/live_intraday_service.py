@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import time
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
+from app.domains.market import sessions
 from app.domains.market.live_cycle import intraday_pulse, live_bar, matches_day
 from app.domains.market.sessions import session_day
 from app.domains.strategy.intraday_projection import project_intraday_bars, with_previous_day
@@ -21,7 +22,40 @@ from app.utils.math_safe import safe_div, safe_float
 
 
 def _cst_now() -> datetime:
-    return datetime.now(UTC) + timedelta(hours=8)
+    return sessions.now_cn()
+
+
+def _local(value: datetime) -> datetime:
+    return value.astimezone(sessions.CN).replace(tzinfo=None) if value.tzinfo else value
+
+
+def observation_cutoff(start: datetime, realtime: bool) -> datetime:
+    """Advance a live read through completion only within its starting session."""
+    if not realtime:
+        return start
+    end = _cst_now()
+    a, b = _local(start), _local(end)
+    if a.date() != b.date() or b <= a:
+        return start
+    for boundary in ("09:25", "09:30", "11:30", "13:00", "15:00", "15:02"):
+        if a.strftime("%H:%M") < boundary <= b.strftime("%H:%M"):
+            return start
+    return end
+
+
+def _visible(snapshot: dict[str, Any], day: str, cutoff: datetime, *, pool: bool = False) -> bool:
+    if snapshot.get("trade_date", day) != day:
+        return False
+    stamp = snapshot.get("observed_at")
+    if pool and stamp is None and snapshot.get("fetched_at"):
+        stamp = f"{day}T{snapshot['fetched_at']}"
+    if not isinstance(stamp, str) or len(stamp) < 19:
+        return False
+    try:
+        when = _local(datetime.fromisoformat(stamp))
+    except ValueError:
+        return False
+    return when.date().isoformat() == day and when <= _local(cutoff)
 
 
 def is_ashare_intraday_session(now: datetime | None = None) -> bool:
@@ -39,6 +73,7 @@ def _fetch_live_limit_pool_cached(
     *,
     force_refresh: bool = False,
     cache_only: bool = False,
+    cutoff_cn: datetime | None = None,
 ) -> dict[str, Any] | None:
     """Fetch today's real-time MeoZ `limit_pool` with a 20s Redis single-flight cache."""
     rt = get_redis_runtime(settings)
@@ -46,7 +81,7 @@ def _fetch_live_limit_pool_cached(
     if not force_refresh:
         existing = rt.get_json(hot_key)
         if isinstance(existing, dict) and existing.get("limits"):
-            return existing
+            return existing if _visible(existing, today_cn, cutoff_cn or _cst_now(), pool=True) else None
     if cache_only:
         return None
 
@@ -93,9 +128,10 @@ def _fetch_live_limit_pool_cached(
         if not limits:
             return {}
 
+        observed = _local(_cst_now())
         return {
-            "trade_date": today_cn,
-            "fetched_at": _cst_now().strftime("%H:%M:%S"),
+            "trade_date": today_cn, "observed_at": observed.isoformat(),
+            "fetched_at": observed.strftime("%H:%M:%S"),
             "limits": limits,
         }
 
@@ -109,7 +145,7 @@ def _fetch_live_limit_pool_cached(
     if isinstance(res, dict) and res.get("limits"):
         if force_refresh:
             rt.set_json(hot_key, res, ttl_seconds=20.0)
-        return res
+        return res if _visible(res, today_cn, cutoff_cn or _cst_now(), pool=True) else None
     return None
 
 
@@ -120,6 +156,7 @@ def _fetch_live_daily_cached(
     force_refresh: bool = False,
     cache_only: bool = False,
     cutoff_cn: datetime | None = None,
+    realtime: bool = False,
     opening_quotes: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Best-effort 30s Redis cached intraday full-market `daily` snapshot for accurate open/low/prev_close."""
@@ -127,15 +164,9 @@ def _fetch_live_daily_cached(
     hot_key = f"pgc:strategy:live_daily:v2:{today_cn}"
 
     def _bars(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        if not cache_only:
-            # The date key alone cannot prove a cached candle was available at the requested time.
-            try:
-                observed = datetime.fromisoformat(snapshot.get("observed_at")).replace(tzinfo=None)
-            except (TypeError, ValueError):
-                return {}
-            cutoff = (cutoff_cn or _cst_now()).replace(tzinfo=None)
-            if observed.date().isoformat() != today_cn or observed > cutoff:
-                return {}
+        cutoff = observation_cutoff(cutoff_cn, realtime) if cutoff_cn else _cst_now()
+        if not _visible(snapshot, today_cn, cutoff):
+            return {}
         if opening_quotes is not None:
             opening_quotes.update(snapshot.get("opening_quotes") or {})
         return dict(snapshot.get("bars") or {})
@@ -180,7 +211,7 @@ def _fetch_live_daily_cached(
                         "prev_close": safe_float(row.get("pre_close")), "name": row.get("name"),
                     }
         return {"trade_date": today_cn, "bars": bars, "opening_quotes": opening,
-                "observed_at": _cst_now().replace(tzinfo=None).isoformat(timespec="seconds")} if bars or opening else {}
+                "observed_at": _local(_cst_now()).isoformat()} if bars or opening else {}
 
     sf_key = f"{hot_key}:f:{int(time.time() // 5)}" if force_refresh else hot_key
     res = rt.single_flight(
@@ -225,11 +256,14 @@ def overlay_live_intraday_data(
     target_trade_date: str | None = None,
     timeline_capture: bool = False,
     now_cn: datetime | None = None,
+    realtime: bool | None = None,
     opening_quotes: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[MarketHistoryBundle, dict[str, Any], list[dict[str, Any]]]:
     """Overlay real-time intraday `limit_pool` & bars onto a shallow copy of `bundle` without DuckDB writes."""
     cfg = settings or get_settings()
     cn_now = now_cn or _cst_now()
+    if realtime is None:
+        realtime = now_cn is None
     today_cn = cn_now.date().isoformat()
     trading_session = is_ashare_intraday_session(cn_now)
 
@@ -256,7 +290,9 @@ def overlay_live_intraday_data(
         )
     if today_request and (trading_session or closing_tick) and cfg.has_meoz_api_key():
         live_lp = _fetch_live_limit_pool_cached(cfg, today_cn, force_refresh=force_refresh)
-        if live_lp and (live_lp.get("fetched_at") or "") > cn_now.strftime("%H:%M:%S"):
+        if live_lp and ("fetched_at" in live_lp or "observed_at" in live_lp) and not _visible(
+            live_lp, today_cn, observation_cutoff(cn_now, realtime), pool=True,
+        ):
             live_lp = None
         if not live_lp and opening_quotes is not None and cn_now.strftime("%H:%M") < "09:30":
             live_lp = {"trade_date": today_cn, "limits": {}}
@@ -265,9 +301,10 @@ def overlay_live_intraday_data(
             live_limits: dict[str, dict[str, Any]] = dict(live_lp["limits"])
             kwargs = {"opening_quotes": opening_quotes} if opening_quotes is not None else {}
             live_bars_map = _fetch_live_daily_cached(
-                cfg, live_td, force_refresh=force_refresh, cutoff_cn=cn_now, **kwargs,
+                cfg, live_td, force_refresh=force_refresh, cutoff_cn=cn_now, realtime=realtime, **kwargs,
             )
 
+            cn_now = observation_cutoff(cn_now, realtime)
             observed_bars = live_bars_map
             bars_fingerprint = _bars_fingerprint(observed_bars)
             if live_bars_map and live_td == today_cn:

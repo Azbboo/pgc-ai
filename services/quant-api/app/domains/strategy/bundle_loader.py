@@ -17,6 +17,7 @@ from typing import Any
 from app.domains.market.emotion_service import strategy_inputs
 from app.domains.market.industry_history import revisions
 from app.domains.market.sessions import session_day
+from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL, PARENT_PREFIX
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.domains.strategy.compact_rows import (
     BarRow,
@@ -402,7 +403,7 @@ def load_adr007_bundle_extras(
     sector_universe_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in _safe_fetchall(
         db,
-        """
+        f"""
         SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
                parent_sector_id, member_count, adv_count, red_ratio_pct, avg_pct,
                median_pct, rs_1d_pct, rs_5d_pct, rs_20d_pct, amount_yi, vol_ratio_5d,
@@ -411,11 +412,13 @@ def load_adr007_bundle_extras(
                above_ma10, above_ma20, rank_today, rank_delta_3d,
                resonance_score, lifecycle_stage
         FROM sector_universe_daily
-        WHERE trade_date BETWEEN ? AND ?
+        WHERE trade_date BETWEEN ? AND ? AND {CAUSAL_SECTOR_SQL}
         """,
         [min_td, max_td],
     ):
         td = _intern(str(r["td"])[:10])
+        r["parent_sector_id"] = r["parent_sector_id"].removeprefix(PARENT_PREFIX)
+        r["has_etf_5d"] = r["etf_net_5d_yi"] is not None
         bucket = sector_universe_by_date.setdefault(td, {})
         bucket[f"{r['level']}:{r['sector_code']}"] = r
         bucket.setdefault(_intern(str(r["sector_code"])), r)

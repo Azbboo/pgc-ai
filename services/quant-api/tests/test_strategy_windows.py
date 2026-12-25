@@ -105,8 +105,8 @@ def populate(db):
         ),
         (
             "sector_universe_daily",
-            "level,sector_code,sector_name,lifecycle_stage",
-            "'SUPER','SUPER_FIN_PROP','金融地产','EMERGING'",
+            "level,sector_code,sector_name,lifecycle_stage,parent_sector_id",
+            "'SUPER','SUPER_FIN_PROP','金融地产','EMERGING','lag1-v1:SUPER_FIN_PROP'",
         ),
         ("theme_daily_flow", "theme_code,theme_name,mf_net_yi,above_ma10", "'T1','主线',5,true"),
         ("index_benchmark_daily", "symbol,close,pct_chg", "'000300.SH',3000,0"),

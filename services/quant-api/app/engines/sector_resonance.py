@@ -23,6 +23,7 @@ from __future__ import annotations
 from statistics import median
 from typing import Any
 
+from app.domains.market.pulse_fields import observed
 from app.engines.sector_decision import assess, describe_phase
 from app.utils.math_safe import clamp, safe_div, safe_float
 
@@ -196,7 +197,7 @@ def compute_sector_universe_series(
         published = etf_by_d.get(prev_td, ()) if prev_td and prev_td < td else ()
         for er in published:
             sid = str(er.get("super_sector_id") or "")
-            flow = er.get("est_net_inflow_yi")
+            flow = observed(er.get("est_net_inflow_yi"))
             if sid and flow is not None:
                 etf_today_by_super[sid] = etf_today_by_super.get(sid, 0.0) + safe_float(flow)
 
@@ -287,7 +288,7 @@ def compute_sector_universe_series(
             etf_days.append(bool(parent_id and parent_id in etf_today_by_super))
             etf_h = sec_etf_hist.setdefault(scode, [])
             etf_h.append(etf_today)
-            etf_5d = round(sum(etf_h[-5:]), 3)
+            etf_5d = round(sum(etf_h[-5:]), 3) if len(etf_days) >= 5 and all(etf_days[-5:]) else None
 
             cat_cnt = int(day_cat.get(scode, 0) or day_cat.get(parent_id, 0) or 0)
             strong_ratio = safe_div(strong_3_cnt, n, 0.0)
@@ -323,7 +324,7 @@ def compute_sector_universe_series(
                     "has_mf": use_theme or bool(flows),
                     "mf_covered": n if use_theme else len(flows),
                     "has_mf_5d": len(mf_days) >= 5 and all(mf_days[-5:]),
-                    "has_etf_5d": len(etf_days) >= 5 and all(etf_days[-5:]),
+                    "has_etf_5d": etf_5d is not None,
                     "adv_count": adv_cnt,
                     "red_ratio_pct": red_ratio,
                     "avg_pct": avg_pct,

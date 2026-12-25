@@ -7,13 +7,15 @@ from typing import Any
 
 from app.config import Settings
 from app.domains.market.emotion_service import get_latest_market_emotion
+from app.domains.market.sessions import prior_session
 from app.domains.review.seat_analytics_service import get_cached_trader_winrate_map
+from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.sector.super_sectors import normalize_theme_key, resolve_super_sector_for_industry
 from app.engines.unified_selection.gate import evaluate_layer1_gate
 from app.engines.unified_selection.models import UnifiedSelectionVerdict
 from app.engines.unified_selection.scorer import build_layer3_overlay, compute_layer2_objective
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import clamp, safe_float
+from app.utils.math_safe import clamp
 
 
 def _safe_fetchall(db: DuckDBClient, sql: str, params: list[Any] | None = None) -> list[dict[str, Any]]:
@@ -84,7 +86,7 @@ def evaluate_unified_stock(
         except Exception:
             sw_map = {}
 
-    etf_net_5d = safe_float((sector_row or {}).get("etf_net_5d_yi"), 0.0) if sector_row else None
+    etf_net_5d = sector_row.get("etf_net_5d_yi") if (sector_row or {}).get("has_etf_5d") else None
     layer2 = compute_layer2_objective(
         db,
         sym,
@@ -95,7 +97,7 @@ def evaluate_unified_stock(
         lhb_seats_rows=lhb_seats_map.get(sym) if isinstance(lhb_seats_map, dict) else None,
         lhb_summary_row=lhb_summary_map.get(sym) if isinstance(lhb_summary_map, dict) else None,
         seat_winrate_map=sw_map,
-        capital_flow_row=cap_flow_map.get(sym) if isinstance(cap_flow_map, dict) else None,
+        capital_flow_row=cap_flow_map.get(sym, {}) if isinstance(cap_flow_map, dict) else None,
         etf_net_5d_yi=etf_net_5d,
         sector_row=sector_row,
     )
@@ -154,10 +156,17 @@ def evaluate_unified_batch(
     strategy_track: str = "SHORT_TERM",
     settings: Settings | None = None,
     point_in_time: bool = False,
+    decision_phase: str = "close",
 ) -> dict[str, UnifiedSelectionVerdict]:
     """Batch-evaluate candidates with shared preloaded OLAP/Redis context (zero N+1 queries)."""
     if not items:
         return {}
+    # Bound the shared tables and all per-symbol fallbacks by the same published session.
+    if decision_phase in {"auction", "intraday"}:
+        trade_date = prior_session(trade_date) if trade_date else None
+        if not trade_date:
+            return {}
+        point_in_time = True
     emo = get_latest_market_emotion(db, trade_date=trade_date)
     td = str(trade_date or emo.get("trade_date") or "")[:10]
 
@@ -327,12 +336,13 @@ def evaluate_unified_batch(
 
         sec_rows = _safe_fetchall(
             db,
-            """
+            f"""
             SELECT level, sector_code, sector_name, rs_1d_pct, rs_5d_pct, etf_net_5d_yi,
+                   etf_net_5d_yi IS NOT NULL AS has_etf_5d,
                    resonance_score, lifecycle_stage
             FROM sector_universe_daily
             WHERE trade_date = (SELECT MAX(trade_date) FROM sector_universe_daily WHERE trade_date <= ?)
-              AND level = 'SUPER'
+              AND level = 'SUPER' AND {CAUSAL_SECTOR_SQL}
             """,
             [td],
         )

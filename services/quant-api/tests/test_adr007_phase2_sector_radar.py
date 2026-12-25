@@ -246,7 +246,7 @@ def test_four_dim_sector_resonance_zero_future_leakage_and_consumer_lifecycle(tm
     assert cons_d5["etf_net_5d_yi"] == 0
     day6_board = get_dual_engine_sector_board(db, level="SUPER", trade_date=dates[6])
     cons_d6 = next(s for s in day6_board["sectors"] if s["sector_code"] == "SUPER_CONSUMER")
-    assert cons_d6["etf_net_5d_yi"] == 2.9
+    assert not cons_d6["has_etf_5d"] and cons_d6["etf_net_5d_yi"] == 0
     assert cons_d5["catalyst_cnt_72h"] >= 4
 
     # Sub-industry level also catches 百货 & 超市连锁 with 0 limit-ups!

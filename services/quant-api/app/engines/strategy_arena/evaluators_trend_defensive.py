@@ -248,7 +248,7 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
             score += 3.0
         if ft in _POSITIVE_FORECASTS or (legacy and roe >= 10.0):
             score += 4.0
-        if mf_net > 0.1 or etf_5d > 0.3:
+        if mf_net > 0.1 or (etf_5d is not None and etf_5d > 0.3):
             score += 5.0
         score = round(clamp(score, 45.0, 97.0), 1)
         grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
@@ -283,7 +283,7 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
                     "dv_ratio": round(dv, 2),
                     "pe_ttm": round(pe, 1),
                     "vol_mult": vm,
-                    "etf_net_5d_yi": round(etf_5d, 2),
+                    "etf_net_5d_yi": etf_5d,
                 },
                 "levels": _legacy_trend_levels(c, ma10, ma20) if legacy else _make_trend_levels(c, ma10, ma20, DEFENSIVE_ROTATION_PROFILE, ma5=st["ma5"]),
             }

@@ -183,8 +183,8 @@ def test_accumulation_uses_two_prior_lhb_days_and_no_future(db):
 def test_sector_data_and_etf_missing_stay_dated(db):
     for day in (DAY, AFTER):
         db.execute("""INSERT INTO sector_universe_daily
-            (trade_date,level,sector_name,sector_code,mf_net_yi,mf_net_5d_yi)
-            VALUES (?,'CONCEPT','算力','A',1,2), (?,'INDUSTRY','调整','B',8,-1)""", [day, day])
+            (trade_date,parent_sector_id,level,sector_name,sector_code,mf_net_yi,mf_net_5d_yi)
+            VALUES (?,'lag1-v1:','CONCEPT','算力','A',1,2), (?,'lag1-v1:','INDUSTRY','调整','B',8,-1)""", [day, day])
     db.execute("INSERT INTO etf_daily_flow (trade_date,etf_symbol,sub_sector_name,est_net_inflow_yi) VALUES (?,'a','算力',99)", [AFTER])
     camps = _build_offline_panoramic(db, DAY)["capital_camps"]
     assert not camps["has_etf_flow"] and not camps["has_lhb_data"]

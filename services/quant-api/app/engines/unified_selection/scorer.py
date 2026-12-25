@@ -209,7 +209,7 @@ def compute_layer2_objective(
             cap_etf_bonus += 2.0
         if mg >= 0.2:
             cap_etf_bonus += 1.0
-    if etf_net_5d_yi is not None:
+    if etf_net_5d_yi is not None and (sector_row or {}).get("has_etf_5d"):
         if safe_float(etf_net_5d_yi) >= 1.5:
             cap_etf_bonus += 2.5
         elif safe_float(etf_net_5d_yi) >= 0.3:

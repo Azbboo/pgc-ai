@@ -100,6 +100,7 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
     opening: dict[str, Row] | None = {} if at <= "09:35" else None
     live, meta, _ = overlay_live_intraday_data(
         base, settings=settings, force_refresh=False, now_cn=observed, opening_quotes=opening, timeline_capture=True,
+        realtime=now is None,
     )
     received = now or sessions.now_cn()
     at = received.strftime("%H:%M")

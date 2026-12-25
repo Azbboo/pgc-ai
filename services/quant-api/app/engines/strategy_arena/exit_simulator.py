@@ -280,6 +280,14 @@ def simulate_trade_exit_on_bundle(
         o = safe_float(bar.get("open"))
         c = safe_float(bar["close"])
         locked = not liquid or _is_locked_limit_down(sym, bar)
+        # A queued partial is already executable at the open, before the day's range is known.
+        if pending_partial and not locked and o > 0:
+            realized_pnl_frac += profile.tp1_fraction * _sell_ret(o)
+            if fills is not None:
+                fills.append((b_td, profile.tp1_fraction, o))
+            rem_weight -= profile.tp1_fraction
+            pending_partial = False
+            tp1_hit = True
         if pending:
             if locked or (o <= 0 and _is_locked_limit_down(sym, bar, at_close=True)):
                 continue

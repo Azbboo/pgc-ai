@@ -8,6 +8,7 @@ from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.lhb_loader import Row, local_lhb, unique_seats
 from app.domains.review.seat_registry import aliases_for_day
+from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.strategy.seat_profiles import is_dominant_fake_inst
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div
@@ -219,8 +220,8 @@ def _sectors(db: DuckDBClient, day: str) -> tuple[bool, list[Row]]:
     )
     by_name = {r["sub_sector_name"]: observed(r["net"]) for r in funds if r["sub_sector_name"]}
     sectors = db.fetchall_dicts(
-        """SELECT sector_name, level, mf_net_yi, mf_net_5d_yi, rs_5d_pct, red_ratio_pct
-           FROM sector_universe_daily WHERE trade_date = ? AND level IN ('CONCEPT', 'INDUSTRY')
+        f"""SELECT sector_name, level, mf_net_yi, mf_net_5d_yi, rs_5d_pct, red_ratio_pct
+           FROM sector_universe_daily WHERE {CAUSAL_SECTOR_SQL} AND trade_date = ? AND level IN ('CONCEPT', 'INDUSTRY')
            AND mf_net_yi > 0 AND mf_net_5d_yi > 0 AND isfinite(mf_net_yi) AND isfinite(mf_net_5d_yi)
            ORDER BY mf_net_yi DESC, mf_net_5d_yi DESC, sector_code LIMIT 5""", [day],
     )

@@ -27,6 +27,7 @@ from app.domains.screener.fundamental_sector_hydrator import (
     hydrate_stock_fundamental_risk,
 )
 from app.domains.sector.radar_service import refresh_sector_universe
+from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.sector.super_sectors import CURATED_SECTOR_ETFS
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
@@ -465,7 +466,9 @@ def hydrate_dual_engine_wide_tables(
         summary["sector_map"] = hydrate_sector_member_map(db, latest_td, adapter=adapter, settings=cfg)
 
     try:
-        has_uni = int(db.fetch_scalar("SELECT COUNT(*) FROM sector_universe_daily WHERE trade_date = ?", [latest_td]) or 0)
+        has_uni = int(db.fetch_scalar(
+            f"SELECT COUNT(*) FROM sector_universe_daily WHERE trade_date = ? AND {CAUSAL_SECTOR_SQL}", [latest_td],
+        ) or 0)
         if has_uni == 0 or full_history or force or refresh_latest:
             summary["sector_universe"] = refresh_sector_universe(
                 db,

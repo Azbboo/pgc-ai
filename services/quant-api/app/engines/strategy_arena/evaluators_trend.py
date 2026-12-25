@@ -11,6 +11,7 @@ import math
 from statistics import median
 from typing import Any
 
+from app.domains.market.pulse_fields import observed
 from app.domains.sector.super_sectors import resolve_super_sector_for_industry
 from app.engines.strategy_arena.as_of import on_date
 from app.engines.strategy_arena.models import (
@@ -145,15 +146,18 @@ def _make_trend_levels(
     return base
 
 
-def _etf_inflow_for_super(bundle: MarketHistoryBundle, date_idx: int, super_code: str) -> float:
-    if not super_code:
-        return 0.0
+def _etf_inflow_for_super(bundle: MarketHistoryBundle, date_idx: int, super_code: str) -> float | None:
+    """Native evidence, like the sector row, needs five consecutive published observations."""
+    if not super_code or date_idx < 4:
+        return None
     total = 0.0
-    for i in range(max(0, date_idx - 4), date_idx + 1):
-        td = bundle.dates[i]
-        for er in bundle.etf_flow_by_date.get(td) or []:
-            if str(er.get("super_sector_id") or "") == super_code:
-                total += safe_float(er.get("est_net_inflow_yi"), 0.0)
+    for day in bundle.dates[date_idx - 4:date_idx + 1]:
+        values = [flow for row in bundle.etf_flow_by_date.get(day, ())
+                  if row.get("super_sector_id") == super_code
+                  and (flow := observed(row.get("est_net_inflow_yi"))) is not None]
+        if not values:
+            return None
+        total += sum(values)
     return round(total, 2)
 
 
@@ -261,7 +265,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
             score += 6.0
         if mf_net > 0.15:
             score += 5.0
-        if etf_5d > 0.3:
+        if (etf_5d is not None and etf_5d > 0.3):
             score += 4.0
         score += min(5.0, math.log1p(amt) * 1.4)
         score += _quality_bonus(evidence, params, close_bonus=5.0)
@@ -301,7 +305,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
                     "resonance_score": round(sec_score, 1),
                     "rs_20d_pct": rs_20d,
                     "vol_mult": vm,
-                    "etf_net_5d_yi": round(etf_5d, 2),
+                    "etf_net_5d_yi": etf_5d,
                 },
                 "levels": _legacy_trend_levels(c, ma10, ma20) if legacy else _make_trend_levels(c, ma10, ma20, ma5=st["ma5"]),
             }

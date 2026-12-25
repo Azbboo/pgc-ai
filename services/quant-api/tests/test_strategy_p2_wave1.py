@@ -172,8 +172,8 @@ def test_market_candidates_per_level_5d_causal_fallback(db):
     )
     db.execute(
         """INSERT INTO sector_universe_daily
-           (trade_date, level, sector_code, sector_name, lifecycle_stage, resonance_score)
-           VALUES (?, 'CONCEPT', 'AI', '人工智能', 'FERMENTING', 88.0)""",
+           (trade_date,parent_sector_id, level, sector_code, sector_name, lifecycle_stage, resonance_score)
+           VALUES (?, 'lag1-v1:', 'CONCEPT', 'AI', '人工智能', 'FERMENTING', 88.0)""",
         [td],
     )
     db.executemany(

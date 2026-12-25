@@ -71,12 +71,13 @@ def _default_trade_date(db: DuckDBClient, now: datetime) -> str:
     return str(latest or sessions.closed_through(now).isoformat())
 
 
-def _live_rows(rows: list[Row], cfg: Settings, td: str, at: str) -> list[Row]:
+def _live_rows(rows: list[Row], cfg: Settings, td: str, cutoff: datetime) -> list[Row]:
     if not rows:
         return []
+    at = cutoff.strftime("%H:%M")
     # Only peek. A cache miss must not create a single-flight lock, fetch upstream or publish a tick.
-    bars = live._fetch_live_daily_cached(cfg, td, force_refresh=False, cache_only=True)
-    pool = live._fetch_live_limit_pool_cached(cfg, td, force_refresh=False, cache_only=True)
+    bars = live._fetch_live_daily_cached(cfg, td, force_refresh=False, cache_only=True, cutoff_cn=cutoff)
+    pool = live._fetch_live_limit_pool_cached(cfg, td, force_refresh=False, cache_only=True, cutoff_cn=cutoff)
     limits = pool.get("limits", {}) if pool and pool.get("trade_date", td) == td else {}
     for r in rows:
         bar = bars.get(r["symbol"]) or {}
@@ -173,8 +174,9 @@ def get_strategy_timeline_payload(
     db: DuckDBClient, strategy_id: str = "opportunities", trade_date: str | None = None, *,
     sector_code: str | None = None, sector_level: str = "CONCEPT", status: TimelineFilter = "ALL",
     hide_flash: bool = False, sort_by: TimelineSort = "latest_first", settings: Settings | None = None,
+    cutoff_cn: datetime | None = None,
 ) -> Row:
-    now = sessions.now_cn()
+    now = cutoff_cn or sessions.now_cn()
     today = now.date().isoformat()
     at = now.strftime("%H:%M")
     td = trade_date or _default_trade_date(db, now)
@@ -190,7 +192,8 @@ def get_strategy_timeline_payload(
         cfg = settings or get_settings()
         rows = load_timeline_state(db, cfg, td)
         if intraday:
-            rows = _live_rows(rows, cfg, td, at)
+            rows = [r for r in rows if r["last_seen_at"] <= at and r["updated_at"] <= now.strftime("%Y-%m-%d %H:%M:%S")]
+            rows = _live_rows(rows, cfg, td, now)
     else:
         rows = load_timeline_rows_db(db, td)
     groups: dict[str, dict[str, Row]] = defaultdict(dict)
@@ -227,7 +230,7 @@ def get_strategy_timeline_payload(
 
 def arena_timeline(
     db: DuckDBClient, picks: list[Row], td: str, strategy_id: str,
-    sector_code: str | None, sector_level: str, settings: Settings | None,
+    sector_code: str | None, sector_level: str, settings: Settings | None, cutoff_cn: datetime | None = None,
 ) -> Row:
     """Annotate copies. A timeline failure must not affect the independent arena scan."""
     empty = {"has_data": False, "total_triggered": 0, "active_count": 0, "limit_up_count": 0,
@@ -237,7 +240,7 @@ def arena_timeline(
         return fallback
     try:
         timeline = get_strategy_timeline_payload(
-            db, strategy_id, td, sector_code=sector_code, sector_level=sector_level, settings=settings,
+            db, strategy_id, td, sector_code=sector_code, sector_level=sector_level, settings=settings, cutoff_cn=cutoff_cn,
         )
         remaining = {r["symbol"]: r for r in timeline["items"]}
         annotated = []

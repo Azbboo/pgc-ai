@@ -17,6 +17,7 @@ from app.domains.market.industry_history import industries_at
 from app.domains.market.sessions import recent_sessions
 from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.sector.membership import SECTOR_CODE_SQL
+from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.trading_agent.pick_ranking import breakout_ceiling
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
@@ -135,7 +136,7 @@ def build_market_candidates(
         f"""WITH sectors AS (
               SELECT level, {SECTOR_CODE_SQL} AS code, sector_name, resonance_score
               FROM sector_universe_daily
-              WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
+              WHERE {CAUSAL_SECTOR_SQL} AND trade_date=? AND level IN ('CONCEPT','INDUSTRY')
                 AND lifecycle_stage IN ('EMERGING','FERMENTING') AND trim(sector_name)<>''
                 AND isfinite(resonance_score)
               ORDER BY resonance_score DESC, level, code LIMIT 10

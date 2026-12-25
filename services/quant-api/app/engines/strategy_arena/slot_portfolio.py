@@ -1,4 +1,4 @@
-"""Settle each phase of multi-day portfolios on its own execution clock."""
+"""One cash ledger per book. Opening allocations precede any closing settlements."""
 from typing import Any
 
 from app.utils.math_safe import safe_div, safe_float, safe_mean
@@ -8,163 +8,127 @@ from .benchmark import benchmark_days
 from .models import EMOTION_CAP_MAP, EMOTION_LABEL_MAP, MarketHistoryBundle, derive_emotion_stage_from_pulse
 from .outcomes import portfolio_eligible, traded
 
+Row = dict[str, Any]
+_OPEN = {"AUCTION_OPEN", "NEXT_OPEN"}
+
+
+def _reading(bundle: MarketHistoryBundle, i: int, batch: list[Row]) -> tuple[str, int | None]:
+    if i < 0:
+        first = batch[0] if batch else {}
+        return first.get("emotion_stage") or "unknown", first.get("emotion_temp")
+    day = bundle.dates[i]
+    record = bundle.emotion_by_date.get(day) or {}
+    pulse = bundle.pulse_by_date.get(day) or {}
+    previous = bundle.pulse_by_date.get(bundle.dates[i - 1]) if i else None
+    reading = {**pulse, **record}
+    if reading.get("sentiment_temp") is None:
+        reading["sentiment_temp"] = reading.get("emotion_score")
+    return derive_emotion_stage_from_pulse(reading, previous)
+
 
 def simulate_multiday_slot_portfolio(
     bundle: MarketHistoryBundle,
     timeline: list[str],
-    by_date: dict[str, list[dict[str, Any]]],
+    by_date: dict[str, list[Row]],
     *,
     max_slots: int = 3,
     max_per_industry: int = 1,
-) -> dict[str, Any]:
-    """Concentrated multi-day slot portfolio (disciplined emotion cap + industry cap vs unconstrained)."""
-    cash_disc = 100.0
-    pos_disc: dict[str, dict[str, Any]] = {}
-    peak_disc = 100.0
-    max_dd_disc = 0.0
-
-    cash_raw = 100.0
-    pos_raw: dict[str, dict[str, Any]] = {}
-    peak_raw = 100.0
-    max_dd_raw = 0.0
-
-    equity_curve: list[dict[str, Any]] = []
-
+    cost_pct: float = .30,
+) -> Row:
+    """Process each order on its own clock, without looking ahead to later order types."""
+    cash = [100., 100.]
+    equity = cash.copy()
+    peak = cash.copy()
+    drawdown = [0., 0.]
+    held: list[list[Row]] = [[], []]
+    curve = []
     signal_returns: dict[str, list[float]] = {}
 
-    def _mtm_equity(cash: float, positions: dict[str, dict[str, Any]], td: str, mark: str = "close") -> float:
-        pv = 0.0
-        for sym, pos in positions.items():
-            b = bundle.bars_by_sym.get(sym, {}).get(td)
-            if traded(b) and safe_float(b.get(mark), 0.0) > 0:
-                pos["last_px"] = safe_float(b[mark], pos["last_px"])
-            pv += pos["alloc"] * max(0.2, min(3.0, safe_div(pos["last_px"], pos["entry_px"], 1.0)))
-        return cash + pv
+    def mark(book: int, day: str, field: str) -> float:
+        value = cash[book]
+        for pos in held[book]:
+            bar = bundle.bars_by_sym.get(pos["symbol"], {}).get(day)
+            if traded(bar) and safe_float(bar.get(field)) > 0:
+                pos["last"] = safe_float(bar[field])
+            value += pos["alloc"] * max(.2, min(3., safe_div(pos["last"], pos["basis"], 1.)))
+        return value
+
+    def settle(book: int, day: str) -> None:
+        pending = []
+        for pos in held[book]:
+            if pos["exit"] and pos["exit"] <= day:
+                cash[book] += pos["alloc"] * (1 + pos["net"] / 100)
+            else:
+                pending.append(pos)
+        held[book] = pending
 
     for td, sh_ret, cy_ret in benchmark_days(bundle, timeline):
-        day_picks = sorted(
-            (p for p in by_date.get(td, []) if portfolio_eligible(p)
+        picks = sorted(
+            (p for p in by_date.get(td, []) if portfolio_eligible(p) and not p.get("_metric_only")
              and (td not in bundle.bars_by_sym.get(p["symbol"], {}) or traded(bundle.bars_by_sym[p["symbol"]][td]))),
             key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score")), x["symbol"]),
         )
-        idx = bundle.date_to_idx[td]
         for opening in (True, False):
             if not opening:
-                # 1. Settle positions exiting on or before td
-                for sym in [s for s, p in pos_disc.items() if p["exit_td"] is not None and p["exit_td"] <= td]:
-                    p = pos_disc.pop(sym)
-                    cash_disc += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
-                for sym in [s for s, p in pos_raw.items() if p["exit_td"] is not None and p["exit_td"] <= td]:
-                    p = pos_raw.pop(sym)
-                    cash_raw += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
-
-            batch = [p for p in day_picks if (p.get("entry_mode") in ("AUCTION_OPEN", "NEXT_OPEN")) == opening]
-            if not batch and (opening or any(p.get("entry_mode") in ("AUCTION_OPEN", "NEXT_OPEN") for p in day_picks)):
+                settle(0, td)
+                settle(1, td)
+            batch = [p for p in picks if (p.get("entry_mode") in _OPEN) == opening]
+            if not batch and (opening or picks):
                 continue
-            mark = "open" if opening else "close"
-            i = idx - int(opening)
-            asof = bundle.dates[i] if i >= 0 else ""
-            pulse = bundle.emotion_by_date.get(asof) or bundle.pulse_by_date.get(asof)
-            previous = bundle.pulse_by_date.get(bundle.dates[i - 1]) if i > 0 else None
-            stage_key, temp = derive_emotion_stage_from_pulse(pulse, previous)
-            pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
+            i = bundle.date_to_idx[td] - int(opening)
+            stage, temp = _reading(bundle, i, batch)
+            cap = EMOTION_CAP_MAP.get(stage, 0)
+            if not batch:
+                continue
+            pool = [p for p in batch if p.get("grade") in ("S", "A")] or batch
+            for p in pool[:max_slots]:
+                if p.get("exit_trade_date") and p.get("exit_net_ret_pct") is not None:
+                    signal_returns.setdefault(p["exit_trade_date"], []).append(safe_float(p["exit_net_ret_pct"]))
 
-            if batch:
-                sa_picks = [x for x in batch if x.get("grade") in ("S", "A")]
-                pool = sa_picks if sa_picks else batch
-                # Report the signal return only when it becomes observable.
-                for cand in pool[:max_slots]:
-                    exit_td = cand.get("exit_trade_date")
-                    if exit_td is not None and cand.get("exit_net_ret_pct") is not None:
-                        signal_returns.setdefault(exit_td, []).append(safe_float(cand["exit_net_ret_pct"]))
-
-                # Disciplined entries: respect emotion cap & max_per_industry
-                cur_disc_eq = _mtm_equity(cash_disc, pos_disc, td, mark)
-                target_invested = cur_disc_eq * (pos_cap / 100.0)
-                cur_invested = cur_disc_eq - cash_disc
-                avail_budget = max(0.0, min(cash_disc, target_invested - cur_invested))
-                slot_size = cur_disc_eq / max(1, max_slots)
-
-                industries = industries_on(bundle, asof)
-                for cand in pool:
-                    if len(pos_disc) >= max_slots or avail_budget < slot_size * 0.35:
+            industries = industries_on(bundle, bundle.dates[i] if i >= 0 else "")
+            for book, fraction in enumerate((cap / 100, 1.)):
+                positions = held[book]
+                nav = mark(book, td, "open" if opening else "close")
+                budget = min(cash[book], nav * fraction - (nav - cash[book]))
+                if opening:
+                    # T+1 opening orders reserve half a day's cap before today's sales.
+                    budget = min(budget, nav * fraction / 2)
+                    slot = budget / max(1, min(len(pool), max_slots))
+                else:
+                    slot = nav / max(1, max_slots)
+                for p in (pool[:max_slots] if opening else pool):
+                    if budget <= 0 or budget < slot * .35:
                         break
-                    sym = str(cand["symbol"]).upper()
-                    if sym in pos_disc:
+                    sym = p["symbol"].upper()
+                    industry = p.get("industry") or industries.get(sym, "其他")
+                    if not opening:
+                        if len(positions) >= max_slots or any(x["symbol"] == sym for x in positions):
+                            continue
+                        if not book and sum(x["industry"] == industry for x in positions) >= max_per_industry:
+                            continue
+                    price = safe_float(p.get("entry_close") or p.get("price"))
+                    if price <= 0:
                         continue
-                    ind = str(cand.get("industry") or industries.get(sym, "其他"))
-                    if sum(1 for p in pos_disc.values() if p["industry"] == ind) >= max_per_industry:
-                        continue
-                    entry_px = safe_float(cand.get("entry_close") or cand.get("price"), 0.0)
-                    if entry_px <= 0:
-                        continue
-                    alloc = min(avail_budget, slot_size)
-                    cash_disc -= alloc
-                    avail_budget -= alloc
-                    pos_disc[sym] = {
-                        "industry": ind,
-                        "entry_px": entry_px,
-                        "last_px": entry_px,
-                        "exit_td": cand.get("exit_trade_date"),
-                        "net_ret_pct": safe_float(cand.get("exit_net_ret_pct")),
-                        "alloc": alloc,
-                    }
+                    alloc = min(budget, slot)
+                    cash[book] -= alloc
+                    budget -= alloc
+                    # The opening mark includes the entry leg. A settled net already includes both legs.
+                    positions.append(dict(
+                        symbol=sym, industry=industry, alloc=alloc, last=price,
+                        basis=price * (1 + cost_pct / 200) if opening else price,
+                        exit=p.get("exit_trade_date"), net=safe_float(p.get("exit_net_ret_pct")),
+                    ))
 
-                # Unconstrained entries: 100% cap, no industry cap
-                cur_raw_eq = _mtm_equity(cash_raw, pos_raw, td, mark)
-                raw_slot = cur_raw_eq / max(1, max_slots)
-                for cand in pool:
-                    if len(pos_raw) >= max_slots or cash_raw < raw_slot * 0.35:
-                        break
-                    sym = str(cand["symbol"]).upper()
-                    if sym in pos_raw:
-                        continue
-                    entry_px = safe_float(cand.get("entry_close") or cand.get("price"), 0.0)
-                    if entry_px <= 0:
-                        continue
-                    alloc = min(cash_raw, raw_slot)
-                    cash_raw -= alloc
-                    pos_raw[sym] = {
-                        "industry": "",
-                        "entry_px": entry_px,
-                        "last_px": entry_px,
-                        "exit_td": cand.get("exit_trade_date"),
-                        "net_ret_pct": safe_float(cand.get("exit_net_ret_pct")),
-                        "alloc": alloc,
-                    }
-
-        eq_disc = _mtm_equity(cash_disc, pos_disc, td)
-        peak_disc = max(peak_disc, eq_disc)
-        max_dd_disc = max(max_dd_disc, safe_div(peak_disc - eq_disc, peak_disc, 0.0) * 100.0)
-
-        eq_raw = _mtm_equity(cash_raw, pos_raw, td)
-        peak_raw = max(peak_raw, eq_raw)
-        max_dd_raw = max(max_dd_raw, safe_div(peak_raw - eq_raw, peak_raw, 0.0) * 100.0)
-
-        equity_curve.append(
-            {
-                "trade_date": td,
-                "mmdd": td[5:],
-                "stage_key": stage_key,
-                "stage_label": EMOTION_LABEL_MAP.get(stage_key, "待补"),
-                "temp": temp,
-                "pos_cap_pct": pos_cap,
-                "picks_count": len(day_picks),
-                "day_signal_pct": round(safe_mean(signal_returns.pop(td, [])), 2),
-                "disc_return_pct": round(eq_disc - 100.0, 2),
-                "disc_equity_wan": round(eq_disc, 2),
-                "raw_return_pct": round(eq_raw - 100.0, 2),
-                "sh_return_pct": sh_ret,
-                "cy_return_pct": cy_ret,
-            }
-        )
-
-    final_disc = _mtm_equity(cash_disc, pos_disc, timeline[-1]) if timeline else 100.0
-    final_raw = _mtm_equity(cash_raw, pos_raw, timeline[-1]) if timeline else 100.0
-    return {
-        "eq_disc": final_disc,
-        "max_dd_disc": max_dd_disc,
-        "eq_raw": final_raw,
-        "max_dd_raw": max_dd_raw,
-        "equity_curve": equity_curve,
-    }
+        for book in (0, 1):
+            equity[book] = mark(book, td, "close")
+            peak[book] = max(peak[book], equity[book])
+            drawdown[book] = max(drawdown[book], safe_div(peak[book] - equity[book], peak[book]) * 100)
+        curve.append(dict(
+            trade_date=td, mmdd=td[5:], stage_key=stage, stage_label=EMOTION_LABEL_MAP.get(stage, "待补"),
+            temp=temp, pos_cap_pct=cap, picks_count=len(picks),
+            day_signal_pct=round(safe_mean(signal_returns.pop(td, [])), 2),
+            disc_return_pct=round(equity[0] - 100., 2), disc_equity_wan=round(equity[0], 2),
+            raw_return_pct=round(equity[1] - 100., 2), sh_return_pct=sh_ret, cy_return_pct=cy_ret,
+        ))
+    return dict(eq_disc=equity[0], max_dd_disc=drawdown[0], eq_raw=equity[1],
+                max_dd_raw=drawdown[1], equity_curve=curve)

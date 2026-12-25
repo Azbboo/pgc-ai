@@ -123,7 +123,7 @@ def test_auction_lock_tracks_price_and_limit_break_without_new_hits(db, monkeypa
     monkeypatch.setattr(sessions, "now_cn", lambda: cn("10:20"))
     cfg = get_settings()
     save_timeline_rows_redis(cfg, DAY, rows)
-    get_redis_runtime(cfg).set_json(f"pgc:strategy:live_limit_pool:v2:{DAY}", {"limits": {A: broken}})
+    get_redis_runtime(cfg).set_json(f"pgc:strategy:live_limit_pool:v2:{DAY}", {"fetched_at": "10:19:59", "limits": {A: broken}})
     assert query.get_strategy_timeline_payload(db, sid)["items"][0]["status"] == "ACTIVE"
     row = observe(rows, "10:20", 10.1, broken)[0]
     assert (row["status"], row["exited_at"], row["last_active_at"]) == ("ACTIVE", "", "09:26")
@@ -352,8 +352,8 @@ def test_live_display_reads_only_no_cache_or_archive_writes(db, monkeypatch):
     runtime = get_redis_runtime(cfg)
     upsert_timeline_rows_db(db, tick("09:41", price=10.5))
     save_timeline_rows_redis(cfg, DAY, tick("09:41", price=10))
-    runtime.set_json(f"pgc:strategy:live_daily:v2:{DAY}", {"bars": {A: bar(11)}})
-    runtime.set_json(f"pgc:strategy:live_limit_pool:v2:{DAY}", {"limits": {A: SEALED}})
+    runtime.set_json(f"pgc:strategy:live_daily:v2:{DAY}", {"observed_at": f"{DAY}T10:00:59", "bars": {A: bar(11)}})
+    runtime.set_json(f"pgc:strategy:live_limit_pool:v2:{DAY}", {"fetched_at": "10:00:59", "limits": {A: SEALED}})
     before = db.snapshot_version
     monkeypatch.setattr(runtime, "set_json", lambda *a, **kw: pytest.fail("wrote cache"))
     monkeypatch.setattr(runtime, "single_flight", lambda *a, **kw: pytest.fail("loaded on cache miss"))
@@ -420,7 +420,7 @@ def test_arena_reuses_scan_but_reads_fresh_redis_per_request(db, monkeypatch):
     assert "intraday_trace" not in read()
     save_timeline_rows_redis(cfg, DAY, tick("09:40", price=10))
     assert read()["intraday_trace"]["after_trigger_pct"] == 0
-    runtime.set_json(f"pgc:strategy:live_daily:v2:{DAY}", {"bars": {A: bar(10.4)}})
+    runtime.set_json(f"pgc:strategy:live_daily:v2:{DAY}", {"observed_at": f"{DAY}T10:00:59", "bars": {A: bar(10.4)}})
     assert read()["intraday_trace"]["after_trigger_pct"] == 4
     assert scanned.count(SID) == 1
     runtime.delete_key(KEY)

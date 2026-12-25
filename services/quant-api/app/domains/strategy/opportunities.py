@@ -6,7 +6,10 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
+from app.domains.market.sessions import prior_session
+from app.domains.sector.membership import membership_timeline, resolve_sector_def
 from app.engines.strategy_arena import STRATEGY_BY_ID
+from app.engines.strategy_arena.scoring import clock
 from app.utils.math_safe import safe_float
 
 Row = dict[str, Any]
@@ -141,17 +144,23 @@ def resonance(scans: dict[str, list[Row]], strategies: list[Row], stage: str) ->
     return items[:48], len(eligible), len(strategies) - len(eligible)
 
 
-def verdicts_for(db: Any, rows: list[Row], day: str, settings: Any, *, dated: bool = False) -> list[Row]:
+def verdicts_for(db: Any, rows: list[Row], day: str, settings: Any, *, dated: bool = False,
+                 phase: str = "close") -> list[Row]:
     """Keep vetoed candidates auditable. Never promote a missing verdict as clean."""
     from app.engines.unified_selection import evaluate_unified_batch
 
-    for track in ("SHORT_TERM", "TREND_ROTATION"):
-        group = [p for p in rows if (p.get("strategy_track") or "SHORT_TERM") == track]
-        if not group:
-            continue
+    groups = defaultdict(list)
+    for row in rows:
+        factors = row.get("factors") or {}
+        source = row.get("source_strategy") or row.get("strategy_id") or ""
+        mode = factors.get("score_clock") or clock(source, row.get("entry_mode") or factors.get("entry_mode"))
+        decision = "auction" if mode == "AUCTION_OPEN" else "intraday" if mode == "INTRADAY" else phase
+        groups[row.get("strategy_track") or "SHORT_TERM", decision].append(row)
+    for (track, decision), group in groups.items():
         try:
             verdicts = evaluate_unified_batch(
                 db, group, trade_date=day, strategy_track=track, settings=settings, point_in_time=dated,
+                decision_phase=decision,
             )
         except Exception:
             verdicts = {}
@@ -170,22 +179,45 @@ def verdicts_for(db: Any, rows: list[Row], day: str, settings: Any, *, dated: bo
     return rows
 
 
+def _live_members(db: Any, sector_code: str, level: str, day: str, bars: list[Row]) -> Row:
+    """Join dated membership to this request's observed prices, without querying closing candles."""
+    prior = prior_session(day)
+    if not prior:
+        raise ValueError("缺少前一交易日")
+    definitions = membership_timeline(db, [prior], level, named=False)[prior]
+    _, code, sector = resolve_sector_def({level: definitions}, sector_code, level)
+    if not sector:
+        raise ValueError("缺少板块成分")
+    members = sector["members"]
+    items = []
+    for bar in bars:
+        symbol = bar["symbol"]
+        if symbol not in members or bar.get("trade_date") != day or safe_float(bar.get("close")) <= 0:
+            continue
+        items.append(dict(symbol=symbol, name=bar.get("name"), price=bar["close"], pct_chg=bar.get("pct_chg"),
+                          amount_yi=bar.get("raw_amount_yi", bar.get("amount_yi"))))
+    items.sort(key=lambda r: (-safe_float(r["pct_chg"]), r["symbol"]))
+    return dict(trade_date=day, sector_code=code, sector_name=sector["sector_name"], level=level,
+                member_count=len(members), members=members, items=items)
+
+
 def scoped(db: Any, picks: list[Row], sector_code: str, sector_level: str,
-           latest_td: str, stage_key: str, temp: int | None) -> tuple[list[Row], Row]:
+           latest_td: str, stage_key: str, temp: int | None, *, phase: str = "close",
+           live_bars: list[Row] | None = None) -> tuple[list[Row], Row]:
     try:
         from app.domains.sector.radar_service import get_sector_constituents
 
-        sec_res = get_sector_constituents(
-            db,
-            sector_code.strip(),
-            level=sector_level or "CONCEPT",
-            trade_date=latest_td or None,
-            limit=100,
-        )
+        if phase in {"auction", "intraday"}:
+            sec_res = _live_members(db, sector_code.strip(), sector_level or "CONCEPT", latest_td,
+                                    (live_bars or []) if phase == "intraday" else [])
+        else:
+            sec_res = get_sector_constituents(
+                db, sector_code.strip(), level=sector_level or "CONCEPT", trade_date=latest_td or None, limit=100,
+            )
         if sec_res["trade_date"] != latest_td:
             raise ValueError("该日缺板块快照")
         sec_items = sec_res.get("items") or []
-        sec_syms = {str(it["symbol"]).upper() for it in sec_items}
+        sec_syms = sec_res.get("members") or {str(it["symbol"]).upper() for it in sec_items}
         matched_picks = [p for p in picks if str(p.get("symbol") or "").upper() in sec_syms]
         seen_syms = {str(p.get("symbol") or "").upper() for p in matched_picks}
         supplemented: list[dict[str, Any]] = []

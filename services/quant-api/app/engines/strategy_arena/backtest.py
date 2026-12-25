@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.engines.strategy_arena.benchmark import benchmark_days
 from app.engines.strategy_arena.exit_risk import exit_version_tag, risk_inputs
 from app.engines.strategy_arena.exit_simulator import (
     get_exit_profile,
@@ -13,14 +12,10 @@ from app.engines.strategy_arena.exit_simulator import (
 )
 from app.engines.strategy_arena.models import (
     AUCTION_STRATEGY_IDS,
-    EMOTION_CAP_MAP,
-    EMOTION_LABEL_MAP,
     EMOTION_STAGES,
     MarketHistoryBundle,
-    derive_emotion_stage_from_pulse,
     get_strategy_track,
 )
-from app.engines.strategy_arena.opening_portfolio import simulate_openings
 from app.engines.strategy_arena.outcomes import (
     compute_pick_outcome,
     entry_day,
@@ -32,7 +27,7 @@ from app.engines.strategy_arena.outcomes import (
 )
 from app.engines.strategy_arena.registry import evaluate_strategy_on_date, ranked_scan
 from app.engines.strategy_arena.selection import legacy_rules
-from app.utils.math_safe import clamp, safe_div, safe_float
+from app.utils.math_safe import safe_div, safe_float
 
 
 def entry_mode_for(pick: dict[str, Any]) -> str:
@@ -80,18 +75,13 @@ def simulate_dual_track_metrics(
     default = "AUCTION_OPEN" if strategy_id in AUCTION_STRATEGY_IDS else "CLOSE"
     if strategy_id == "hotmoney_resonance" and version_tag and not version_tag.startswith("v1."):
         default = "NEXT_OPEN"
-    tradable = [dict(p, entry_mode=entry_mode_for(p) or default) for p in picks_with_outcomes
-                if p.get("outcome_status") != "UNBUYABLE"]
-    modes = {p["entry_mode"] for p in tradable} or {default}
+    # Signal statistics include observable outcomes even if the portfolio cannot fund them.
+    observations = [dict(p, entry_mode=entry_mode_for(p) or default) for p in picks_with_outcomes
+                    if p.get("outcome_status") != "UNBUYABLE"]
+    modes = {p["entry_mode"] for p in observations if portfolio_eligible(p)} or {default}
     is_auction, next_open = modes == {"AUCTION_OPEN"}, modes == {"NEXT_OPEN"}
-    opening = bool(modes & {"AUCTION_OPEN", "NEXT_OPEN"})
     eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
-    # Even a one-day close strategy can occupy a slot for longer during a suspension
-    # or a locked lower limit. Retain the legacy metric-only path for archives without prices.
-    use_multiday = profile.mode == "split_trail" or (opening and "CLOSE" in modes) or (not opening and bool(strategy_id) and any(
-        p.get("exit_trade_date") or str(p["trade_date"])[:10] in bundle.bars_by_sym.get(p["symbol"], {})
-        for p in picks_with_outcomes
-    ))
+    use_multiday = profile.mode == "split_trail"
     primary_metric_label = (
         "策略平仓均益" if use_multiday else ("次日兑现均益" if is_auction else "次日收盘均益")
     )
@@ -100,73 +90,72 @@ def simulate_dual_track_metrics(
     )
     if next_open:
         primary_metric_label, primary_win_label = "次日开盘买入平仓均益", "次日开盘买入平仓胜率"
-    t1_verified = [p for p in tradable if not _pending(p) and p.get("next_close_pct") is not None]
-    closed_verified = t1_verified
-    portfolio_entries = t1_verified
-    multiday_rets: list[float] = []
+    portfolio_entries, closed_verified = [], []
     hold_days_list: list[int] = []
     tp1_hits = escape_3d_hits = 0
-    if use_multiday or opening:
-        portfolio_entries, closed_verified = [], []
-        for p in tradable:
-            mode = p["entry_mode"]
-            td, sym = str(p["trade_date"])[:10], str(p["symbol"]).upper()
-            day = entry_day(bundle, td, mode)
-            at_open = mode in {"NEXT_OPEN", "AUCTION_OPEN"}
-            saved = _saved_exit(p, bundle, day) if cost_pct == .30 else None
-            quotes = bundle.bars_by_sym.get(sym, {})
-            if not day or ((at_open or day in quotes) and not saved and unbuyable(bundle, sym, day, at_open)):
-                continue
-            stored = safe_float(p.get("canonical_entry_price") or p.get("entry_close") or p.get("price"))
-            ep = resolve_canonical_entry_price(bundle, sym, td, stored, strategy_id=strategy_id, entry_mode=mode)
-            if saved and (ep <= 0 or day == saved["exit_trade_date"]):
-                ep = stored
-            exit_td = str(p.get("next_trade_date") or "")[:10]
-            # Only legacy closing observations without surviving quotes can stand in for a sale.
-            archived = (not at_open and p.get("next_close_pct") is not None and exit_td > day
-                        and (not bundle.dates or exit_td <= bundle.dates[-1])
-                        and not any(d > day and safe_float(b.get("close")) > 0 for d, b in quotes.items()))
-            ex = None
-            if not _pending(p):
-                if archived:
-                    ex = dict(exit_trade_date=exit_td, net_ret_pct=safe_float(p["next_close_pct"]) - archive_cost,
-                              hold_days=1)
-                elif ep > 0:
-                    ex = simulate_trade_exit_on_bundle(
-                        bundle, sym, td, ep, profile, entry_mode=mode, one_way_cost=cost_pct / 200,
-                        **risk_inputs(p.get("factors")),
-                    )
-            if saved:
-                ex = {**(ex or {}), **saved}
-            elif (mode == "AUCTION_OPEN" and not use_multiday and "outcome_status" not in p
-                  and not p.get("next_trade_date") and p.get("next_close_pct") is not None):
-                if exit_day := entry_day(bundle, day, "NEXT_OPEN"):
-                    ex = dict(exit_trade_date=exit_day, net_ret_pct=p["next_close_pct"] - cost_pct, hold_days=1)
-            if ep <= 0 and ex is None:
-                continue
-            entry = {**p, "trade_date": day, "entry_close": ep,
-                     "exit_trade_date": ex["exit_trade_date"] if ex else None,
-                     "exit_net_ret_pct": ex["net_ret_pct"] if ex else None}
+    for p in observations:
+        mode = p["entry_mode"]
+        td, sym = str(p["trade_date"])[:10], str(p["symbol"]).upper()
+        day = entry_day(bundle, td, mode)
+        at_open = mode in {"NEXT_OPEN", "AUCTION_OPEN"}
+        saved = _saved_exit(p, bundle, day) if cost_pct == .30 else None
+        quotes = bundle.bars_by_sym.get(sym, {})
+        # Keep price-less legacy observations separate from executable orders.
+        if not at_open and not use_multiday and not saved and day not in quotes:
+            if not _pending(p) and p.get("next_close_pct") is not None:
+                closed_verified.append(p)
+                if portfolio_eligible(p):
+                    portfolio_entries.append(dict(p, _metric_only=True))
+            continue
+        if not day or ((at_open or day in quotes) and not saved and unbuyable(bundle, sym, day, at_open)):
+            continue
+        stored = safe_float(p.get("canonical_entry_price") or p.get("entry_close") or p.get("price"))
+        ep = resolve_canonical_entry_price(bundle, sym, td, stored, strategy_id=strategy_id, entry_mode=mode)
+        if saved and (ep <= 0 or day == saved["exit_trade_date"]):
+            ep = stored
+        exit_td = str(p.get("next_trade_date") or "")[:10]
+        # Only legacy closing observations without surviving quotes can stand in for a sale.
+        archived = (not at_open and p.get("next_close_pct") is not None and exit_td > day
+                    and (not bundle.dates or exit_td <= bundle.dates[-1])
+                    and not any(d > day and safe_float(b.get("close")) > 0 for d, b in quotes.items()))
+        ex = None
+        if not _pending(p):
+            if archived:
+                ex = dict(exit_trade_date=exit_td, net_ret_pct=safe_float(p["next_close_pct"]) - archive_cost,
+                          hold_days=1)
+            elif ep > 0:
+                ex = simulate_trade_exit_on_bundle(
+                    bundle, sym, td, ep, profile, entry_mode=mode, one_way_cost=cost_pct / 200,
+                    **risk_inputs(p.get("factors")),
+                )
+        if saved:
+            ex = {**(ex or {}), **saved}
+        elif (mode == "AUCTION_OPEN" and not use_multiday and "outcome_status" not in p
+              and not p.get("next_trade_date") and p.get("next_close_pct") is not None):
+            if exit_day := entry_day(bundle, day, "NEXT_OPEN"):
+                ex = dict(exit_trade_date=exit_day, net_ret_pct=p["next_close_pct"] - cost_pct, hold_days=1)
+        if ep <= 0 and ex is None:
+            continue
+        entry = {**p, "trade_date": day, "entry_close": ep,
+                 "exit_trade_date": ex["exit_trade_date"] if ex else None,
+                 "exit_net_ret_pct": ex["net_ret_pct"] if ex else None}
+        if portfolio_eligible(entry):
             portfolio_entries.append(entry)
-            if ex:
-                closed_verified.append(entry)
-                if use_multiday:
-                    multiday_rets.append(ex["net_ret_pct"])
-                    hold_days_list.append(int(ex["hold_days"]))
-                    tp1_hits += bool(ex.get("tp1_hit"))
-                    escape_3d_hits += bool(ex.get("escape_3d"))
+        if ex:
+            closed_verified.append(entry)
+            if use_multiday:
+                hold_days_list.append(int(ex["hold_days"]))
+                tp1_hits += bool(ex.get("tp1_hit"))
+                escape_3d_hits += bool(ex.get("escape_3d"))
 
     # Portfolio time is determined by entries and the evaluation cutoff, even without a settlement.
     portfolio_by_date: dict[str, list[dict[str, Any]]] = {}
-    # Keep observable signal outcomes in Track A, but never fund ineligible observations in either book.
     for p in portfolio_entries:
-        if not portfolio_eligible(p):
-            continue
         portfolio_by_date.setdefault(str(p["trade_date"])[:10], []).append(p)
     timeline = []
     if portfolio_by_date and bundle.dates:
         min_td = min(portfolio_by_date)
-        max_td = bundle.dates[-1] if use_multiday or opening else max(portfolio_by_date)
+        max_td = bundle.dates[-1] if any(not p.get("_metric_only") for p in portfolio_entries) else max(portfolio_by_date)
         timeline = [d for d in bundle.dates if min_td <= d <= max_td]
 
     total_picks = len(picks_with_outcomes)
@@ -181,9 +170,7 @@ def simulate_dual_track_metrics(
     t20s = [safe_float(p["t20_close_pct"]) for p in closed_verified if p.get("t20_close_pct") is not None]
     dd20s = [safe_float(p["max_dd_20d_pct"]) for p in closed_verified if p.get("max_dd_20d_pct") is not None]
 
-    eval_rets = multiday_rets if (use_multiday and multiday_rets) else closes
-    if opening:
-        eval_rets = [p["exit_net_ret_pct"] for p in closed_verified]
+    eval_rets = [safe_float(p.get("exit_net_ret_pct", p.get("next_close_pct"))) for p in closed_verified]
     wins = [c for c in eval_rets if c > 0]
     losses = [abs(c) for c in eval_rets if c < 0]
     win_rate = round(safe_div(len(wins), len(eval_rets), 0.0) * 100.0, 1)
@@ -195,85 +182,14 @@ def simulate_dual_track_metrics(
     avg_loss = safe_div(sum(losses), len(losses), 0.0)
     pl_ratio = round(safe_div(avg_win, max(avg_loss, 0.25), 0.0), 2) if wins else 0.0
 
-    if use_multiday:
-        port_res = simulate_multiday_slot_portfolio(
-            bundle,
-            timeline,
-            portfolio_by_date,
-            max_slots=max_daily_picks,
-            max_per_industry=1,
-        )
-        eq_disc = port_res["eq_disc"]
-        max_dd_disc = port_res["max_dd_disc"]
-        eq_raw = port_res["eq_raw"]
-        max_dd_raw = port_res["max_dd_raw"]
-        equity_curve = port_res["equity_curve"]
-    elif opening:
-        eq_disc, max_dd_disc, eq_raw, max_dd_raw, equity_curve = simulate_openings(
-            bundle, timeline, portfolio_by_date, max_daily_picks, cost_pct,
-        )
-    else:
-        eq_disc = 100.0
-        peak_disc = 100.0
-        max_dd_disc = 0.0
-
-        eq_raw = 100.0
-        peak_raw = 100.0
-        max_dd_raw = 0.0
-
-        equity_curve = []
-        for td, sh_ret, cy_ret in benchmark_days(bundle, timeline):
-            day_picks = sorted(portfolio_by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
-            pulse = bundle.pulse_by_date.get(td)
-            d_idx = bundle.date_to_idx.get(td, 0)
-            prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
-            stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
-
-            day_signal_avg = 0.0
-            day_disc_ret = 0.0
-            day_raw_ret = 0.0
-            pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
-
-            if day_picks:
-                sa_picks = [x for x in day_picks if x.get("grade") in ("S", "A")][:max_daily_picks]
-                chosen = sa_picks if sa_picks else day_picks[:max_daily_picks]
-                day_signal_avg = safe_div(
-                    sum(clamp(safe_float(x["next_close_pct"]), -35.0, 45.0) for x in chosen),
-                    len(chosen),
-                    0.0,
-                )
-
-                if pos_cap > 0:
-                    weight = pos_cap / 100.0
-                    day_disc_ret = weight * (day_signal_avg - cost_pct)
-                eq_disc *= max(0.3, min(1.6, 1.0 + day_disc_ret / 100.0))
-                peak_disc = max(peak_disc, eq_disc)
-                dd_disc = safe_div(peak_disc - eq_disc, peak_disc, 0.0) * 100.0
-                max_dd_disc = max(max_dd_disc, dd_disc)
-
-                day_raw_ret = day_signal_avg - cost_pct
-                eq_raw *= max(0.3, min(1.6, 1.0 + day_raw_ret / 100.0))
-                peak_raw = max(peak_raw, eq_raw)
-                dd_raw = safe_div(peak_raw - eq_raw, peak_raw, 0.0) * 100.0
-                max_dd_raw = max(max_dd_raw, dd_raw)
-
-            equity_curve.append(
-                {
-                    "trade_date": td,
-                    "mmdd": td[5:],
-                    "stage_key": stage_key,
-                    "stage_label": EMOTION_LABEL_MAP.get(stage_key, "待补"),
-                    "temp": temp,
-                    "pos_cap_pct": pos_cap,
-                    "picks_count": len(day_picks),
-                    "day_signal_pct": round(day_signal_avg, 2),
-                    "disc_return_pct": round(eq_disc - 100.0, 2),
-                    "disc_equity_wan": round(eq_disc, 2),
-                    "raw_return_pct": round(eq_raw - 100.0, 2),
-                    "sh_return_pct": sh_ret,
-                    "cy_return_pct": cy_ret,
-                }
-            )
+    port_res = simulate_multiday_slot_portfolio(
+        bundle, timeline, portfolio_by_date, max_slots=max_daily_picks, max_per_industry=1, cost_pct=cost_pct,
+    )
+    eq_disc = port_res["eq_disc"]
+    max_dd_disc = port_res["max_dd_disc"]
+    eq_raw = port_res["eq_raw"]
+    max_dd_raw = port_res["max_dd_raw"]
+    equity_curve = port_res["equity_curve"]
 
     # 6-emotion-stage breakdown
     stage_matrix: list[dict[str, Any]] = []
@@ -295,7 +211,7 @@ def simulate_dual_track_metrics(
             )
             continue
         sub_c = [
-            safe_float(p["exit_net_ret_pct"]) if ((use_multiday or opening) and p.get("exit_net_ret_pct") is not None) else safe_float(p["next_close_pct"])
+            safe_float(p["exit_net_ret_pct"]) if p.get("exit_net_ret_pct") is not None else safe_float(p["next_close_pct"])
             for p in sub
         ]
         sw = round(safe_div(sum(1 for c in sub_c if c > 0), cnt, 0.0) * 100.0, 1)

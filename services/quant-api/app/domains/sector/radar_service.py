@@ -22,6 +22,7 @@ from app.domains.sector.discovery import discovery_details, discovery_page
 from app.domains.sector.inputs import _load_sector_inputs_from_db
 from app.domains.sector.membership import resolve_sector_def, strip_sector_prefix
 from app.domains.sector.rotation import trailing_returns
+from app.domains.sector.sector_source import PARENT_PREFIX
 from app.engines.sector_resonance import LIFECYCLE_LABELS_CN, compute_sector_universe_series
 from app.infra.snapshot_cache import snapshot_cache
 from app.storage.duckdb_client import DuckDBClient
@@ -72,7 +73,7 @@ def refresh_sector_universe(
             r["level"],
             r["sector_code"],
             r["sector_name"],
-            r["parent_sector_id"],
+            PARENT_PREFIX + r["parent_sector_id"],
             int(r["member_count"]),
             int(r["adv_count"]),
             safe_float(r["red_ratio_pct"]),
@@ -86,7 +87,7 @@ def refresh_sector_universe(
             safe_float(r["mkt_amt_share_pct"]),
             safe_float(r["mf_net_yi"]),
             safe_float(r["mf_net_5d_yi"]),
-            safe_float(r["etf_net_5d_yi"]),
+            r["etf_net_5d_yi"] if r.get("has_etf_5d") else None,
             int(r["zt_cnt"]),
             int(r["zt_sub_industries"]),
             int(r["catalyst_cnt_72h"]),
@@ -144,6 +145,9 @@ def _build_board(
 
     for row in today_rows:
         row.setdefault("archived", False)
+        # Only the public board needs a number for its fixed-decimal display.
+        if not row.get("has_etf_5d"):
+            row["etf_net_5d_yi"] = 0.
         code = row["sector_code"]
         row["sparkline"] = trailing_returns(hist_by_code.get(code, {}), spark_dates)
         mems = ((stored[td_iso] if td_iso in stored else sdefs).get(code) or {}).get("members") or set()
