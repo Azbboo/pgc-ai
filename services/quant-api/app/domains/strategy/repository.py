@@ -342,8 +342,7 @@ def _persist_version_picks_and_outcomes(
     first = bundle.date_to_idx[window[0]]
     history = {}
     if scans is None:
-        peers = {v["strategy_id"]: v for v in list_strategy_versions(db, "ACTIVE")}
-        history = score_history(db, bundle.dates[max(0, first - 25):], peers | {sid: version})
+        history = score_history(db, bundle.dates[max(0, first - 25):], {sid: version})
     for td in target_dates:
         if scans is not None:
             picks = scans.pop(td)
@@ -375,7 +374,8 @@ def _persist_version_picks_and_outcomes(
                 )
             )
     if scans is None and version.get("status") == "ACTIVE":
-        bundle.score_history.update(history)
+        for day, sample in history.items():
+            bundle.score_history.setdefault(day, {}).update(sample)
     pick_batch = outcome_store.refresh_latest(db, bounds, force_rescan, previous, pick_batch)
     if pick_batch:
         db.executemany(

@@ -94,7 +94,7 @@ def _load_sector_inputs_from_db(
             ORDER BY trade_date DESC
             LIMIT ?
             """,
-            [end_trade_date, max(10, int(days))],
+            [end_trade_date, max(10, int(days)) + 1],
         )
     else:
         date_rows = db.fetchall_dicts(
@@ -104,7 +104,7 @@ def _load_sector_inputs_from_db(
             ORDER BY trade_date DESC
             LIMIT ?
             """,
-            [max(10, int(days))],
+            [max(10, int(days)) + 1],
         )
     str_pool: dict[str, str] = {}
 
@@ -114,6 +114,8 @@ def _load_sector_inputs_from_db(
     dates = sorted(intern(str(r["td"])[:10]) for r in date_rows if r.get("td"))
     if not dates:
         return {"dates": []}
+    # Keep one extra session for the publication lag, without extending the output window.
+    prior_etf_day = dates.pop(0) if len(dates) > max(10, int(days)) else None
     min_td, max_td = dates[0], dates[-1]
 
     bars_by_date: dict[str, list[Any]] = {d: [] for d in dates}
@@ -184,9 +186,9 @@ def _load_sector_inputs_from_db(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, etf_symbol, super_sector_id, est_net_inflow_yi
         FROM etf_daily_flow
-        WHERE trade_date BETWEEN ? AND ?
+        WHERE trade_date >= ? AND trade_date < ?
         """,
-        [min_td, max_td],
+        [prior_etf_day or min_td, max_td],
     ):
         etf_flow_by_date.setdefault(str(r["td"])[:10], []).append(r)
 
@@ -243,6 +245,7 @@ def _load_sector_inputs_from_db(
         "bars_by_date": bars_by_date,
         "limits_by_date": limits_by_date,
         "capital_flow_by_date": capital_flow_by_date,
+        "prior_etf_day": prior_etf_day,
         "etf_flow_by_date": etf_flow_by_date,
         "theme_flow_by_date": theme_flow_by_date,
         "catalyst_counts_by_date": catalyst_counts_by_date,

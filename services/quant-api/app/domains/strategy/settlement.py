@@ -36,7 +36,7 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
     factors = _parse_json(row.get("factors_json"), {})
     if not isinstance(factors, dict):
         factors = {}
-    mode = (version.get("params") or {}).get("entry_mode") or factors.get("entry_mode") or (
+    mode = row.get("entry_mode") or factors.get("entry_mode") or (version.get("params") or {}).get("entry_mode") or (
         "AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else "CLOSE"
     )
     mode = execution_mode(str(row["trade_date"])[:10], mode, factors)

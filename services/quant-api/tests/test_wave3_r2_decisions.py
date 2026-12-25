@@ -14,7 +14,7 @@ from app.engines.strategy_arena import STRATEGY_BY_ID, backtest_strategy_params
 from app.engines.strategy_arena.global_portfolio import simulate_global_portfolio
 from app.engines.strategy_arena.models import _compute_symbol_rolling_stats
 from app.engines.strategy_arena.registry import ranked_scan
-from app.engines.strategy_arena.scoring import score_day
+from app.engines.strategy_arena.scoring import Samples, score_day
 from app.infra.snapshot_cache import clear_snapshot_caches
 from tests.test_score_regime import market as empty_market
 from tests.test_strategy_dna_v2 import DAYS, PREV, SYM, TD, market
@@ -152,7 +152,7 @@ def test_p0_3_later_split_cannot_repaint_ma_or_ranked_signal():
     assert b.bars_by_sym[SYM][TD]["close"] == pytest.approx(10.4*10.5/10.7)
 
 
-def test_p1_1_previous_25_sessions_same_track_and_clock_only():
+def test_p1_1_previous_25_sessions_same_strategy_and_clock_only():
     b = empty_market()
 
     def rank(history):
@@ -162,7 +162,9 @@ def test_p1_1_previous_25_sessions_same_track_and_clock_only():
 
     ignored = {"004": {VOL: [1.]}, "029": {"auction_hunter": [1.], "trend_core_dip_v2": [1.],
                                            "hotmoney_resonance": [1.]}, "031": {VOL: [1.]}}
-    assert rank({**ignored, "005": {"first_board": [.4]*4}}) == [80.]*4
+    assert rank({**ignored, "005": {"first_board": [.4]*4}}) == [50.]*4
+    assert rank({**ignored, "005": {VOL: Samples([.4]*4, "NEXT_OPEN")}}) == [50.]*4
+    assert rank({**ignored, "005": {VOL: Samples([.4]*4, "CLOSE")}}) == [80.]*4
     assert rank({"029": {VOL: [.4]*4}}) == [80.]*4
     assert rank(deepcopy(ignored)) == [50.]*4
 

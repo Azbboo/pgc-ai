@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -131,7 +131,7 @@ def test_bug_a_live_intraday_preserves_adr006_and_adr007_wide_tables(tmp_path) -
         eff, meta, _fb_rows = overlay_live_intraday_data(
             bundle,
             settings=Settings(MEOZ_API_KEY="test-key-redacted"),
-            force_refresh=True,
+            force_refresh=True, now_cn=datetime.fromisoformat(live_day + "T10:15:00+08:00"),
         )
 
     assert meta["is_live"] is True

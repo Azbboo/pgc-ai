@@ -26,6 +26,7 @@ from app.engines.strategy_arena.outcomes import (
     entry_day,
     execution_mode,
     is_big_loss,
+    portfolio_eligible,
     resolve_canonical_entry_price,
     unbuyable,
 )
@@ -76,15 +77,18 @@ def simulate_dual_track_metrics(
     cost_pct = 0.30 if cost_pct is None else cost_pct
     profile = get_exit_profile(strategy_id, version_tag)
     track = get_strategy_track(strategy_id)
-    modes = {entry_mode_for(p) for p in picks_with_outcomes}
-    is_auction = strategy_id in AUCTION_STRATEGY_IDS or "AUCTION_OPEN" in modes
-    next_open = "NEXT_OPEN" in modes or (strategy_id == "hotmoney_resonance" and bool(version_tag)
-                                         and not version_tag.startswith("v1."))
-    opening = is_auction or next_open
+    default = "AUCTION_OPEN" if strategy_id in AUCTION_STRATEGY_IDS else "CLOSE"
+    if strategy_id == "hotmoney_resonance" and version_tag and not version_tag.startswith("v1."):
+        default = "NEXT_OPEN"
+    tradable = [dict(p, entry_mode=entry_mode_for(p) or default) for p in picks_with_outcomes
+                if p.get("outcome_status") != "UNBUYABLE"]
+    modes = {p["entry_mode"] for p in tradable} or {default}
+    is_auction, next_open = modes == {"AUCTION_OPEN"}, modes == {"NEXT_OPEN"}
+    opening = bool(modes & {"AUCTION_OPEN", "NEXT_OPEN"})
     eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
     # Even a one-day close strategy can occupy a slot for longer during a suspension
     # or a locked lower limit. Retain the legacy metric-only path for archives without prices.
-    use_multiday = profile.mode == "split_trail" or (not opening and bool(strategy_id) and any(
+    use_multiday = profile.mode == "split_trail" or (opening and "CLOSE" in modes) or (not opening and bool(strategy_id) and any(
         p.get("exit_trade_date") or str(p["trade_date"])[:10] in bundle.bars_by_sym.get(p["symbol"], {})
         for p in picks_with_outcomes
     ))
@@ -96,98 +100,68 @@ def simulate_dual_track_metrics(
     )
     if next_open:
         primary_metric_label, primary_win_label = "次日开盘买入平仓均益", "次日开盘买入平仓胜率"
-    tradable = [p for p in picks_with_outcomes if p.get("outcome_status") != "UNBUYABLE"]
     t1_verified = [p for p in tradable if not _pending(p) and p.get("next_close_pct") is not None]
     closed_verified = t1_verified
     portfolio_entries = t1_verified
     multiday_rets: list[float] = []
     hold_days_list: list[int] = []
     tp1_hits = escape_3d_hits = 0
-    if use_multiday:
-        # A later inability to sell cannot free a slot on the original entry date.
+    if use_multiday or opening:
         portfolio_entries, closed_verified = [], []
         for p in tradable:
-            sym = str(p.get("symbol") or "").upper()
-            td = str(p.get("trade_date") or "")[:10]
-            if td in bundle.bars_by_sym.get(sym, {}) and unbuyable(bundle, sym, td, False):
-                continue
-            ep = resolve_canonical_entry_price(
-                bundle, sym, td, safe_float(p.get("entry_close") or p.get("price")), strategy_id=strategy_id
-            )
-            observed = p.get("next_close_pct") is not None
-            exit_td = str(p.get("next_trade_date") or "")[:10]
-            archive_ready = observed and exit_td > td and (not bundle.dates or exit_td <= bundle.dates[-1])
-            sym_bars = bundle.bars_by_sym.get(sym) or {}
-            # Legacy close-only observations are usable only when no later quote survives.
-            has_forward_bars = archive_ready and any(
-                d > td and safe_float(b.get("close")) > 0 for d, b in sym_bars.items()
-            )
-            if _pending(p):
-                ex = None
-            elif archive_ready and not has_forward_bars:
-                ex = {
-                    "exit_trade_date": exit_td,
-                    "net_ret_pct": safe_float(p["next_close_pct"]) - archive_cost,
-                    "hold_days": 1,
-                }
-            else:
-                ex = simulate_trade_exit_on_bundle(
-                    bundle, sym, td, ep, profile, **risk_inputs(p.get("factors")),
-                ) if ep > 0 else None
-            if cost_pct == .30:
-                saved = _saved_exit(p, bundle, td)
-                if saved:
-                    ex = {**(ex or {}), **saved}
-            if ep <= 0 and ex is None:
-                continue
-            entry = {
-                **p, "entry_close": ep, "exit_trade_date": ex["exit_trade_date"] if ex else None,
-                "exit_net_ret_pct": ex["net_ret_pct"] if ex else None,
-            }
-            portfolio_entries.append(entry)
-            if ex is not None:
-                closed_verified.append(entry)
-                multiday_rets.append(ex["net_ret_pct"])
-                hold_days_list.append(int(ex["hold_days"]))
-                tp1_hits += bool(ex.get("tp1_hit"))
-                escape_3d_hits += bool(ex.get("escape_3d"))
-
-    elif opening:
-        portfolio_entries, closed_verified = [], []
-        for p in tradable:
-            mode = "NEXT_OPEN" if next_open else "AUCTION_OPEN"
-            td, sym = str(p["trade_date"])[:10], p["symbol"]
+            mode = p["entry_mode"]
+            td, sym = str(p["trade_date"])[:10], str(p["symbol"]).upper()
             day = entry_day(bundle, td, mode)
+            at_open = mode in {"NEXT_OPEN", "AUCTION_OPEN"}
             saved = _saved_exit(p, bundle, day) if cost_pct == .30 else None
-            if not day or (not saved and unbuyable(bundle, sym, day, True)):
+            quotes = bundle.bars_by_sym.get(sym, {})
+            if not day or ((at_open or day in quotes) and not saved and unbuyable(bundle, sym, day, at_open)):
                 continue
             stored = safe_float(p.get("canonical_entry_price") or p.get("entry_close") or p.get("price"))
             ep = resolve_canonical_entry_price(bundle, sym, td, stored, strategy_id=strategy_id, entry_mode=mode)
             if saved and (ep <= 0 or day == saved["exit_trade_date"]):
                 ep = stored
-            if ep <= 0:
+            exit_td = str(p.get("next_trade_date") or "")[:10]
+            # Only legacy closing observations without surviving quotes can stand in for a sale.
+            archived = (not at_open and p.get("next_close_pct") is not None and exit_td > day
+                        and (not bundle.dates or exit_td <= bundle.dates[-1])
+                        and not any(d > day and safe_float(b.get("close")) > 0 for d, b in quotes.items()))
+            ex = None
+            if not _pending(p):
+                if archived:
+                    ex = dict(exit_trade_date=exit_td, net_ret_pct=safe_float(p["next_close_pct"]) - archive_cost,
+                              hold_days=1)
+                elif ep > 0:
+                    ex = simulate_trade_exit_on_bundle(
+                        bundle, sym, td, ep, profile, entry_mode=mode, one_way_cost=cost_pct / 200,
+                        **risk_inputs(p.get("factors")),
+                    )
+            if saved:
+                ex = {**(ex or {}), **saved}
+            elif (mode == "AUCTION_OPEN" and not use_multiday and "outcome_status" not in p
+                  and not p.get("next_trade_date") and p.get("next_close_pct") is not None):
+                if exit_day := entry_day(bundle, day, "NEXT_OPEN"):
+                    ex = dict(exit_trade_date=exit_day, net_ret_pct=p["next_close_pct"] - cost_pct, hold_days=1)
+            if ep <= 0 and ex is None:
                 continue
-            ex = saved
-            if not ex and not _pending(p):
-                ex = simulate_trade_exit_on_bundle(
-                    bundle, sym, td, ep, profile, entry_mode=mode, one_way_cost=cost_pct / 200,
-                    **risk_inputs(p.get("factors")),
-                )
-            # Legacy metric-only callers can supply a settled quote without a dated outcome.
-            if "outcome_status" not in p and not p.get("next_trade_date") and p.get("next_close_pct") is not None:
-                exit_day = entry_day(bundle, day, "NEXT_OPEN")
-                if exit_day:
-                    ex = dict(exit_trade_date=exit_day, net_ret_pct=p["next_close_pct"] - cost_pct)
             entry = {**p, "trade_date": day, "entry_close": ep,
                      "exit_trade_date": ex["exit_trade_date"] if ex else None,
                      "exit_net_ret_pct": ex["net_ret_pct"] if ex else None}
             portfolio_entries.append(entry)
             if ex:
                 closed_verified.append(entry)
+                if use_multiday:
+                    multiday_rets.append(ex["net_ret_pct"])
+                    hold_days_list.append(int(ex["hold_days"]))
+                    tp1_hits += bool(ex.get("tp1_hit"))
+                    escape_3d_hits += bool(ex.get("escape_3d"))
 
     # Portfolio time is determined by entries and the evaluation cutoff, even without a settlement.
     portfolio_by_date: dict[str, list[dict[str, Any]]] = {}
+    # Keep observable signal outcomes in Track A, but never fund ineligible observations in either book.
     for p in portfolio_entries:
+        if not portfolio_eligible(p):
+            continue
         portfolio_by_date.setdefault(str(p["trade_date"])[:10], []).append(p)
     timeline = []
     if portfolio_by_date and bundle.dates:
@@ -411,9 +385,10 @@ def backtest_strategy_params(
     days = bundle.evaluation_dates
     start = bundle.date_to_idx[days[0]] if days else 0
     warmup = bundle.dates[max(0, start - 25):start]
-    history = {day: {sid: values for sid, values in peers.items()
-                     if sid != strategy_id or (day in warmup and not recompute_history)}
-               for day, peers in bundle.score_history.items()}
+    history = {} if recompute_history else {
+        day: {strategy_id: bundle.score_history[day][strategy_id]} for day in warmup
+        if strategy_id in bundle.score_history.get(day, {})
+    }
     versions = {strategy_id: dict(params=params, version_tag=version_tag)}
     if recompute_history:
         for td in warmup:

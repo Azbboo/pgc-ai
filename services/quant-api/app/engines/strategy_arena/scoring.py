@@ -19,9 +19,9 @@ from .observed import main_flow
 from .stock_dna import compute_stock_dna
 
 Row = dict[str, Any]
-History = dict[str, dict[str, list[float]]]
-WEIGHTS = dict(low_atr_14=.45, dna_score=.20, raw_score=.15, mf_pct_board=.10,
-               etf_inflow_3d5d=.05, lhb_real=.03, s56_us=.02)
+History = dict[str, dict[str, list[float] | dict[str, list[float]]]]
+WEIGHTS = dict(low_atr_14=.20, dna_score=.30, raw_score=.25, mf_pct_board=.12,
+               etf_inflow_3d5d=.05, lhb_real=.05, s56_us=.03)
 SMALL = {"sector_resonance_trend", "inst_vcp_breakout", "mainline_leader_dip",
          "chan_structure_buy", "breakout_pullback_vcp"}
 
@@ -106,7 +106,7 @@ def grade(score: float, dna: float | None, atr: float | None, noise: bool) -> tu
 
 
 def _seats(row: Row) -> tuple[float | None, bool]:
-    if any(row.get(k) for k in ("has_fake_inst", "has_lasa_crowd", "has_quant_dominant")):
+    if any(row.get(k) for k in ("has_fake_inst", "is_dominant_fake_inst", "has_lasa_crowd", "has_quant_dominant")):
         return 0., True
     if not row:
         return None, False
@@ -200,44 +200,36 @@ def score_day(bundle: MarketHistoryBundle, day: str, candidates: dict[str, list[
     """Score a complete day before slicing. History belongs to this scan, never a process singleton."""
     idx = bundle.date_to_idx[day]
     window = bundle.dates[max(0, idx - 25):idx]
-    tracks, reference = defaultdict(list), defaultdict(list)
-    groups = defaultdict(dict)
+    groups = defaultdict(lambda: defaultdict(list))
     for sid, picks in candidates.items():
-        first = picks[0] if picks else {}
-        mode = first.get("entry_mode") or (first.get("factors") or {}).get("entry_mode")
-        phase = clock(sid, mode)
-        if day == bundle.intraday_day and phase == "CLOSE":
-            phase = "INTRADAY"
-        groups[phase][sid] = picks
+        for pick in picks:
+            mode = pick.get("entry_mode") or (pick.get("factors") or {}).get("entry_mode")
+            phase = clock(sid, mode)
+            if day == bundle.intraday_day and phase == "CLOSE":
+                phase = "INTRADAY"
+            groups[phase][sid].append(pick)
 
-    today = {}
+    samples_by_strategy = defaultdict(dict)
     for phase, group in groups.items():
         if phase == "AUCTION_OPEN" and not idx:
             continue
         _score_group(bundle, day, group, phase)
         for sid, picks in group.items():
-            today[sid] = Samples((p["factors"]["s_raw"] for p in picks), phase)
-    for d in window:
-        for sid, values in history.get(d, {}).items():
-            reference[getattr(values, "phase", clock(sid)), risk_track(sid)].extend(values)
-    for sid, values in (history.get(day, {}) | today).items():
-        tracks[getattr(values, "phase", clock(sid)), risk_track(sid)].extend(values)
-    for pool in (*tracks.values(), *reference.values()):
-        pool.sort()
-    for sid, samples in today.items():
-        key = samples.phase, risk_track(sid)
-        rolling, peers = reference[key], tracks[key]
+            samples_by_strategy[sid][phase] = Samples((p["factors"]["s_raw"] for p in picks), phase)
+    today = {}
+    for sid, samples in samples_by_strategy.items():
         picks = candidates[sid]
-        for p in picks:
-            f = p["factors"]
-            prior = percentile(rolling, f["s_raw"])
-            current = percentile(peers, f["s_raw"]) if len(peers) >= 4 else prior
-            score = round(100 * (.6 * prior + .4 * current), 4)
-            g, reason = grade(score, f["score_dna"], (f["atr_14_pct"] or 0) / 100 or None, f["seat_noise"])
-            if f.get("tail_hard_block"):
-                g, reason = "B", "竞价尾段砸盘降档"
-            f.update(percentile_score=score, s_veto_reason=reason)
-            p.update(score=score, grade=g)
+        for phase, values in samples.items():
+            reference = []
+            for d in window:
+                prior_samples = history.get(d, {}).get(sid, ())
+                if isinstance(prior_samples, dict):
+                    reference.extend(prior_samples.get(phase, ()))
+                elif getattr(prior_samples, "phase", clock(sid)) == phase:
+                    reference.extend(prior_samples)
+            _rank_group(groups[phase][sid], sorted(reference), sorted(values))
+        # Keep the historical array representation for ordinary single-phase scans.
+        today[sid] = next(iter(samples.values())) if len(samples) == 1 else samples
         # Hunter ties already carry the exact, unrounded auction order.
         picks.sort(key=lambda p: (bool(p["factors"].get("tail_hard_block")), -p["score"],
                                   "" if sid == "auction_hunter" else p["symbol"]))
@@ -245,5 +237,18 @@ def score_day(bundle: MarketHistoryBundle, day: str, candidates: dict[str, list[
             p["rank_idx"] = rank
         if picks:
             # Preserve the full comparison set even if the ledger only stores the top twelve.
-            picks[0]["factors"]["score_samples"] = samples
+            picks[0]["factors"]["score_samples"] = today[sid]
     history[day] = {**history.get(day, {}), **today}
+
+
+def _rank_group(picks: list[Row], rolling: list[float], peers: list[float]) -> None:
+    for p in picks:
+        f = p["factors"]
+        prior = percentile(rolling, f["s_raw"])
+        current = percentile(peers, f["s_raw"]) if rolling and len(peers) >= 4 else prior
+        score = round(100 * (.6 * prior + .4 * current), 4)
+        g, reason = grade(score, f["score_dna"], (f["atr_14_pct"] or 0) / 100 or None, f["seat_noise"])
+        if f.get("tail_hard_block"):
+            g, reason = "B", "竞价尾段砸盘降档"
+        f.update(percentile_score=score, s_veto_reason=reason)
+        p.update(score=score, grade=g)

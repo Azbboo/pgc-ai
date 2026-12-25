@@ -450,9 +450,12 @@ def _retire(db: DuckDBClient, version_id: str) -> dict[str, Any]:
     sname = str(target["strategy_name"])
     vtag = str(target["version_tag"])
     now = datetime.now(UTC).replace(tzinfo=None)
+    summary = activation.summary_object(target.get("summary_json"))
+    summary["retired_at"] = now.isoformat() + "Z"
     if not db.execute_returning_one(
-        "UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id=? AND status='SHADOW' RETURNING version_id",
-        [version_id],
+        """UPDATE strategy_versions SET status='ARCHIVED', summary_json=?
+           WHERE version_id=? AND status='SHADOW' RETURNING version_id""",
+        [json.dumps(summary, ensure_ascii=False), version_id],
     ):
         raise ValueError("目标版本已变化，请重新核对")
     db.execute(

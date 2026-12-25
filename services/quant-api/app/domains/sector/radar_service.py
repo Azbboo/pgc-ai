@@ -57,6 +57,7 @@ def refresh_sector_universe(
             industry_map=inp["industry_map"],
             industries_by_date=inp["industries_by_date"],
             capital_flow_by_date=inp["capital_flow_by_date"],
+            prior_etf_day=inp.get("prior_etf_day"),
             etf_flow_by_date=inp["etf_flow_by_date"],
             theme_flow_by_date=inp["theme_flow_by_date"],
             catalyst_counts_by_date=inp["catalyst_counts_by_date"],

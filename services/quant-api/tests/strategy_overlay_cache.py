@@ -1,7 +1,7 @@
 """Live overlay and historical cache isolation."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from app.config import DEFAULT_SCHEMA_PATH, Settings
 from app.domains.strategy.live_intraday_service import overlay_live_intraday_data
@@ -45,13 +45,13 @@ def test_overlay_live_intraday_data_works_with_readonly_db_and_surfaces_broken_a
     )
     monkeypatch.setattr(
         "app.domains.strategy.live_intraday_service._fetch_live_daily_cached",
-        lambda _cfg, today_cn, force_refresh=False: {},
+        lambda _cfg, today_cn, **kwargs: {},
     )
 
     eff_bundle, live_status, broken_alerts = overlay_live_intraday_data(
         bundle,
         settings=Settings(duckdb_read_only=True),
-        force_refresh=False,
+        force_refresh=False, now_cn=datetime(2026, 12, 24, 10, 16),
     )
     assert live_status["is_live"] is True
     assert live_status["updated_at"] == "10:15:30"

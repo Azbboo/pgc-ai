@@ -76,7 +76,8 @@ def route(dates: list[str], emotions: dict[str, Row], indices: dict[str, Row], d
     cap = _linear(trend, ((-1., .18), (-.4, .35), (.4, .65), (1., .85)))
     defense = _linear(trend, ((-1., .55), (-.4, .50), (.4, .20)))
     short = (.26 + .09 * trend) * heat
-    growth = (1 - defense - short)
+    growth = 1 - defense - short
+    defense = min(defense, .35)  # Leave the excess in cash. Do not enlarge either trend sleeve.
     small = .5 + .30 * clamp((rs or 0.) / .06, -1., 1.)
     style = "小盘占优" if (rs or 0) > .015 else "大盘偏强" if (rs or 0) < -.015 else "风格均衡"
     if trend <= -.4:

@@ -92,9 +92,9 @@ def store_metrics(db: DuckDBClient, version_id: str, metrics: Row) -> None:
         if not row:
             return
         summary = summary_object(row["summary_json"])
-        updated = {k: v for k, v in metrics.items() if k != "activation_windows"}
-        if "activation_windows" in summary:
-            updated["activation_windows"] = summary["activation_windows"]
+        keys = ("activation_windows", "retired_at")
+        updated = {k: v for k, v in metrics.items() if k not in keys}
+        updated.update({k: summary[k] for k in keys if k in summary})
         tx.execute("UPDATE strategy_versions SET summary_json=? WHERE version_id=?",
                    [json.dumps(updated, ensure_ascii=False), version_id])
 
@@ -160,7 +160,25 @@ def effective_versions(history: list[Row], cutoff: datetime) -> dict[str, str]:
     return versions
 
 
-def at_close(versions: list[Row], day: str | None) -> list[Row]:
+def _shadow_at(v: Row, cutoff: datetime, retired: dict[str, Any]) -> bool:
+    vid = v["version_id"]
+    tag = str(v.get("version_tag") or "").lower()
+    if not (v["status"] == "SHADOW" or "@shadow-" in vid.lower() or tag.startswith("shadow") or tag.endswith("-影")):
+        return False
+    summary = v.get("summary") or {}
+    try:
+        if not v.get("created_at") or utc_timestamp(v["created_at"]) >= cutoff:
+            return False
+        ends = [utc_timestamp(w["from"]) for w in summary.get("activation_windows") or ()]
+        ends.extend(utc_timestamp(t) for t in (
+            v.get("promoted_at"), summary.get("retired_at"), v.get("retired_at"), retired.get(vid)
+        ) if t)
+        return min(ends) >= cutoff if ends else v["status"] == "SHADOW"
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
+
+def at_close(versions: list[Row], day: str | None, db: DuckDBClient | None = None) -> list[Row]:
     """Resolve the Shanghai day's active versions, including any prior rollback windows."""
     if not day:
         return [v for v in versions if v["status"] in ("ACTIVE", "SHADOW")]
@@ -170,10 +188,17 @@ def at_close(versions: list[Row], day: str | None) -> list[Row]:
     history = [dict(v, summary_json=v.get("summary") or {}) for v in versions
                if v["status"] in ("ACTIVE", "ARCHIVED")]
     active = effective_versions(history, cutoff)
+    retired = {}
+    if db and any(v["status"] == "ARCHIVED" and not v.get("promoted_at") for v in versions):
+        # Before retirement was frozen in summary_json the proposal carried its timestamp.
+        retired = dict(db.fetchall_tuples(
+            """SELECT shadow_version_id, min(resolved_at) FROM strategy_evolution_proposals
+               WHERE status='DISMISSED' AND shadow_version_id IS NOT NULL GROUP BY shadow_version_id"""
+        ))
     result = []
     for v in versions:
         if v["version_id"] == active.get(v["strategy_id"]):
             result.append(dict(v, status="ACTIVE"))
-        elif v["status"] == "SHADOW" and v.get("created_at") and utc_timestamp(v["created_at"]) < cutoff:
-            result.append(v)
+        elif _shadow_at(v, cutoff, retired):
+            result.append(dict(v, status="SHADOW"))
     return result

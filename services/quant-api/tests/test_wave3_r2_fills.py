@@ -85,7 +85,7 @@ def test_p0_6_no_purchases_sales_or_reductions_while_halted():
     assert simulate_trade_exit_on_bundle(b, sym, "01", 10, get_exit_profile("first_board"))["exit_trade_date"] == "03"
     fills = []
     simulate_trade_exit_on_bundle(b, sym, "01", 10, get_exit_profile(DIP), fills=fills)
-    assert not fills
+    assert fills == [("03", 1., 10.)]  # No halted fill. The breached stop executes on resumption.
     bars["02"].update(vol=1, high=10, low=10)
     assert simulate_trade_exit_on_bundle(b, sym, "01", 10, get_exit_profile("first_board"))["exit_trade_date"] == "02"
 

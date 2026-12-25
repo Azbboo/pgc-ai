@@ -28,7 +28,7 @@ def run(b, picks, states, **kw):
 
 
 def test_breaker_lag_hysteresis_and_scale():
-    assert [atr_scale(x) for x in (None, 0, .01, .038, .1)] == [1, 1, 1.5, 1, .5]
+    assert [atr_scale(x) for x in (None, 0, .01, .038, .1)] == [1, 1, 1.15, 1, .85]
     assert breaker([1., .94], False)
     assert breaker([1., .96], True)
     assert not breaker([1., .97], True)

@@ -109,6 +109,7 @@ def compute_sector_universe_series(
     theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] | None = None,
     catalyst_counts_by_date: dict[str, dict[str, int]] | None = None,
     definitions: dict[str, dict[str, dict[str, Any]]] | None = None,
+    prior_etf_day: str | None = None,
     min_members: int = 5,
     industries_by_date: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
@@ -191,10 +192,13 @@ def compute_sector_universe_series(
 
         # Aggregate ETF daily net inflow per super_sector_id
         etf_today_by_super: dict[str, float] = {}
-        for er in etf_by_d.get(td, []):
+        prev_td = ordered_dates[position - 1] if position else prior_etf_day
+        published = etf_by_d.get(prev_td, ()) if prev_td and prev_td < td else ()
+        for er in published:
             sid = str(er.get("super_sector_id") or "")
-            if sid:
-                etf_today_by_super[sid] = etf_today_by_super.get(sid, 0.0) + safe_float(er.get("est_net_inflow_yi"), 0.0)
+            flow = er.get("est_net_inflow_yi")
+            if sid and flow is not None:
+                etf_today_by_super[sid] = etf_today_by_super.get(sid, 0.0) + safe_float(flow)
 
         day_candidates: list[dict[str, Any]] = []
         available = definitions.get(td, {}) if definitions is not None else sector_defs

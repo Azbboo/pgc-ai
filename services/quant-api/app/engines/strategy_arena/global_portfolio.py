@@ -13,7 +13,7 @@ from .backtest import entry_mode_for
 from .exit_risk import risk_inputs, signal_atr_fraction
 from .exit_simulator import COST_ONE_WAY, get_exit_profile, simulate_trade_exit_on_bundle
 from .models import AUCTION_STRATEGY_IDS, EMOTION_CAP_MAP, MarketHistoryBundle
-from .outcomes import entry_day, resolve_canonical_entry_price, traded, unbuyable
+from .outcomes import entry_day, portfolio_eligible, resolve_canonical_entry_price, traded, unbuyable
 from .scoring import clean_industry, risk_track
 
 Row = dict[str, Any]
@@ -24,7 +24,7 @@ SLOTS = 10
 
 
 def atr_scale(atr: float | None) -> float:
-    return clamp(.038 / atr, .5, 1.5) if atr and atr > 0 else 1.
+    return clamp(.038 / atr, .85, 1.15) if atr and atr > 0 else 1.
 
 
 def breaker(nav: list[float], active: bool) -> bool:
@@ -45,6 +45,8 @@ class Holding:
     units: float
     mark: float
     fills: list[tuple[str, float, float]]
+    strategy_id: str = ""
+    contributions: dict[str, float] | None = None
 
     @property
     def value(self) -> float:
@@ -53,7 +55,10 @@ class Holding:
     def sell(self, fraction: float, price: float) -> float:
         quantity = self.units * fraction
         self.units -= quantity
-        return quantity * price * (1 - COST_ONE_WAY)
+        proceeds = quantity * price * (1 - COST_ONE_WAY)
+        if self.contributions is not None:
+            self.contributions[self.strategy_id] += proceeds
+        return proceeds
 
 
 def _rank(rows: list[Row], baseline: bool) -> list[Row]:
@@ -81,9 +86,7 @@ def _orders(bundle, picks, allowed):
     orders = defaultdict(list)
     for p in picks:
         sid = p["strategy_id"]
-        factors = p.get("factors") or {}
-        if (sid not in allowed or factors.get("tail_hard_block") or p.get("insufficient_history")
-                or factors.get("insufficient_history")):
+        if sid not in allowed or not portfolio_eligible(p):
             continue
         mode = entry_mode_for(p) or ("AUCTION_OPEN" if sid in AUCTION_STRATEGY_IDS else "CLOSE")
         buy_day = entry_day(bundle, p["trade_date"], mode)
@@ -93,7 +96,7 @@ def _orders(bundle, picks, allowed):
     return orders
 
 
-def _enter(bundle, day, opening, rows, positions, cash, cap, weights, baseline):
+def _enter(bundle, day, opening, rows, positions, cash, cap, weights, baseline, contributions=None):
     nav = cash + sum(p.value for p in positions)
     for row in _rank(rows, baseline):
         if len(positions) >= SLOTS or cash <= 0 or cap <= 0:
@@ -129,7 +132,10 @@ def _enter(bundle, day, opening, rows, positions, cash, cap, weights, baseline):
             entry_mode=mode, fills=fills, **risk,
         )
         cash -= cost
-        positions.append(Holding(sym, track, industry, themes, day, cost / (price * (1 + COST_ONE_WAY)), price, fills))
+        if contributions is not None:
+            contributions[sid] = contributions.get(sid, 0.) - cost
+        units = cost / (price * (1 + COST_ONE_WAY))
+        positions.append(Holding(sym, track, industry, themes, day, units, price, fills, sid, contributions))
     return cash
 
 
@@ -164,9 +170,11 @@ def _close(bundle, positions, cash, cap, weights, day, baseline):
 
 def simulate_global_portfolio(
     bundle: MarketHistoryBundle, dates: list[str], picks: list[Row], regimes: dict[str, Row],
-    *, shadow: bool = False, baseline: bool = False,
+    *, shadow: bool = False, baseline: bool = False, contributions: dict[str, float] | None = None,
 ) -> Row:
     """Daily closing NAV starts at one. The opening auction uses yesterday's budget."""
+    if contributions is not None:
+        contributions.clear()
     orders = _orders(bundle, picks, SHADOW_CORE8 if shadow else ACTIVE_5)
     positions: list[Holding] = []
     nav, curve, returns = [1.], [], []
@@ -192,7 +200,8 @@ def simulate_global_portfolio(
                         p.mark = mark
             else:
                 cash = _close(bundle, positions, cash, cap, weights, day, baseline)
-            cash = _enter(bundle, day, opening, orders[day, opening], positions, cash, cap, weights, baseline)
+            cash = _enter(bundle, day, opening, orders[day, opening], positions, cash, cap, weights,
+                          baseline, contributions)
         gross = sum(p.value for p in positions)
         equity = gross + cash
         returns.append(safe_div(equity, nav[-1], 1.) - 1)
@@ -201,6 +210,10 @@ def simulate_global_portfolio(
         drawdown = min(drawdown, equity / peak - 1.)
         curve.append(dict(trade_date=day, nav=round(equity, 9), exposure=safe_div(gross, equity),
                           gross_cap=cap, breaker_active=active, holdings=[p.symbol for p in positions]))
+    if contributions is not None:
+        # Attribute remaining marks to the admitted order, just like fees and cash flows.
+        for p in positions:
+            contributions[p.strategy_id] += p.value
     sharpe = safe_div(fmean(returns) * sqrt(250), stdev(returns)) if len(returns) > 1 else 0.
     return dict(name="p0" if baseline else "shadow_core8" if shadow else "active_5",
                 total_return_pct=round((nav[-1] - 1) * 100, 3), max_drawdown_pct=round(drawdown * 100, 3),

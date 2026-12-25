@@ -238,8 +238,13 @@ def test_locked_time_exit_waits_for_first_sellable_open_or_stays_pending(locked_
     # Stay above the weak-close threshold until the time exit comes due.
     for d in b.dates[1:8]:
         bars[d].update(close=10.1, pct_chg=1.)
+    # Isolate a time exit from the higher-priority intraday stop.
+    bars[b.dates[7]].update(high=10.6, close=10.6)
+    px = 10.6
     for d in b.dates[8:]:
-        bars[d].update(open=9., high=9., low=9., close=9., pct_chg=-10.)
+        prior = px
+        px = round(prior * .9, 2)
+        bars[d].update(open=px, high=px, low=px, close=px, prev_close=prior, pct_chg=-10.)
     assert simulate_trade_exit_on_bundle(b, SYM, entry, 10, profile) is None
     pending = [{"symbol": SYM, "trade_date": entry, "entry_close": 10, "next_close_pct": 0}]
     assert simulate_dual_track_metrics(b, pending, strategy_id="vol_breakout")["verified_picks"] == 0

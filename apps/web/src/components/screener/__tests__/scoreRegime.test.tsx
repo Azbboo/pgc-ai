@@ -25,11 +25,11 @@ it.each(["S", "A", "B"] as const)("评级和降档原因 %s", (grade) => {
   const html = render(<ScoreBadge grade={grade} score={score} factors={factors} className="" />);
   expect(html).toContain(grade + "级");
   expect(html).toMatch(/title=".*百分位分/);
-  if (grade !== "B") expect(html).toContain("同类前 10%");
+  if (grade !== "B") expect(html).toContain("同策略前 10%");
   if (grade === "A") expect(html).toContain("波动偏高降档");
   expect(html).toContain("行业资金 50（缺数按中性）");
   expect(html).toContain("波动稳健 76");
-  expect(html).toContain("同类策略按相同时点比较，前25个交易日占六成，当日占四成");
+  expect(html).toContain("同策略按相同时点比较，前25个交易日占六成，当日占四成。当日不足四只时只看前者。");
   expect(html).not.toMatch(forbidden);
 });
 
@@ -51,6 +51,6 @@ it("旧记录不虚构分位与仓位", () => {
   expect(render(<BudgetReading selection="opportunities" />)).toBe("");
   expect(render(<PortfolioStrip />)).toBe("");
   const old = render(<ScoreBadge grade="A" score={80} className="" factors={{}} />);
-  expect(old).not.toMatch(/百分位|同类前|缺数/);
+  expect(old).not.toMatch(/百分位|同策略前|缺数/);
   expect(old).toContain("80分");
 });

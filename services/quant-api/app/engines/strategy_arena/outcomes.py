@@ -28,6 +28,12 @@ def entry_day(bundle: MarketHistoryBundle, day: str, mode: str) -> str:
     return bundle.dates[idx + 1] if idx is not None and idx + 1 < len(bundle.dates) else ""
 
 
+def portfolio_eligible(pick: dict[str, Any]) -> bool:
+    factors = pick.get("factors") or {}
+    return not (pick.get("outcome_status") == "UNBUYABLE" or factors.get("tail_hard_block")
+                or pick.get("insufficient_history") or factors.get("insufficient_history"))
+
+
 def traded(bar: dict[str, Any] | None) -> bool:
     """A carried quote alone is not evidence that an order could execute."""
     return bool(bar and not (bar.get("suspended") or bar.get("is_suspended"))
@@ -92,10 +98,10 @@ def resolve_canonical_entry_price(
             return 0.0
         raw = safe_float(bundle.auction_by_date.get(trade_date, {}).get(sym, {}).get("m_price"))
         ratio = safe_float(bar.get("qfq_ratio"), 1.0)
-        return round(raw * ratio, 4) if raw > 0 and ratio > 0 else safe_float(bar.get("open"))
+        return raw * ratio if raw > 0 and ratio > 0 else safe_float(bar.get("open"))
     b0 = bundle.bars_by_sym.get(sym, {}).get(trade_date)
     stored = safe_float(stored_entry_close, 0.0)
-    is_auction = entry_mode == "AUCTION_OPEN" or strategy_id in AUCTION_STRATEGY_IDS
+    is_auction = entry_mode == "AUCTION_OPEN" or (not entry_mode and strategy_id in AUCTION_STRATEGY_IDS)
     if b0 is not None:
         qfq_ratio = safe_float(b0.get("qfq_ratio"), 1.0)
         o0 = safe_float(b0.get("open"), 0.0)
@@ -106,7 +112,7 @@ def resolve_canonical_entry_price(
             auc_row = (bundle.auction_by_date.get(trade_date) or {}).get(sym)
             raw_mp = safe_float((auc_row or {}).get("m_price"), 0.0)
             if raw_mp > 0.0:
-                return round(raw_mp * qfq_ratio, 4)
+                return raw_mp * qfq_ratio
             if o0 > 0.0:
                 return o0
         elif strategy_id:
@@ -121,7 +127,7 @@ def resolve_canonical_entry_price(
                 return stored
             raw_o0 = safe_float(b0.get("raw_open"), 0.0)
             if stored > 0.0 and raw_o0 > 0.0 and abs(stored - raw_o0) / raw_o0 <= 0.03:
-                return round(stored * qfq_ratio, 4)
+                return stored * qfq_ratio
             if c0 > 0.0:
                 return c0
     return stored
@@ -144,7 +150,7 @@ def compute_pick_outcome(
     trade_date = entry_day(bundle, signal_day, entry_mode)
     d_idx = bundle.date_to_idx.get(trade_date)
     sym = str(symbol or "").upper()
-    opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"} or strategy_id in AUCTION_STRATEGY_IDS
+    opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"} or (not entry_mode and strategy_id in AUCTION_STRATEGY_IDS)
     # An absent quote has no executable price and may still arrive with a later refresh.
     if d_idx is None or trade_date not in bundle.bars_by_sym.get(sym, {}):
         return {"outcome_status": "PENDING", "is_big_noodle": False}

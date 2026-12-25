@@ -52,9 +52,10 @@ def get_strategy_performance_payload(
     as_of: str | None = None,
 ) -> dict[str, Any]:
     """Score active and shadow strategies using only outcomes observable through as_of."""
-    versions = at_close(list_strategy_versions(db), as_of)
+    versions = at_close(list_strategy_versions(db), as_of, db)
     signature = tuple(
-        (v["strategy_id"], v["version_id"], v["status"], v["version_tag"], json.dumps(v["params"], sort_keys=True),
+        (v["strategy_id"], v["version_id"], v["status"], v["version_tag"], str(v.get("created_at")),
+         json.dumps(v["params"], sort_keys=True),
          json.dumps(v.get("summary", {}).get("activation_windows"), sort_keys=True))
         for v in versions
     )
@@ -230,7 +231,7 @@ def get_strategy_history_payload(
         return {"total": 0, "items": [], "history_notice": "暂无历史验真记录"}
 
     min_td = dates[-min(len(dates), max(5, days))]
-    active = [v for v in at_close(list_strategy_versions(db), as_of) if v["status"] == "ACTIVE"]
+    active = [v for v in at_close(list_strategy_versions(db), as_of, db) if v["status"] == "ACTIVE"]
     active_ids = [v["version_id"] for v in active]
     version_tag = next((version_exit(v) for v in active if v["strategy_id"] == strategy_id), None)
     if not active_ids:

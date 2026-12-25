@@ -25,12 +25,12 @@ def _cst_now() -> datetime:
 
 
 def is_ashare_intraday_session(now: datetime | None = None) -> bool:
-    """Return True during A-share live trading & post-close settlement window (09:15~15:10 CST, Mon-Fri)."""
+    """Return True during A-share live trading window (09:15 until 15:00 CST, Mon-Fri)."""
     cn = now or _cst_now()
     if not session_day(cn.date()):
         return False
     hhmm = cn.hour * 60 + cn.minute
-    return (9 * 60 + 15) <= hhmm <= (15 * 60 + 10)
+    return (9 * 60 + 15) <= hhmm < 15 * 60
 
 
 def _fetch_live_limit_pool_cached(
@@ -119,6 +119,7 @@ def _fetch_live_daily_cached(
     *,
     force_refresh: bool = False,
     cache_only: bool = False,
+    cutoff_cn: datetime | None = None,
     opening_quotes: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Best-effort 30s Redis cached intraday full-market `daily` snapshot for accurate open/low/prev_close."""
@@ -126,6 +127,15 @@ def _fetch_live_daily_cached(
     hot_key = f"pgc:strategy:live_daily:v2:{today_cn}"
 
     def _bars(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        if not cache_only:
+            # The date key alone cannot prove a cached candle was available at the requested time.
+            try:
+                observed = datetime.fromisoformat(snapshot.get("observed_at")).replace(tzinfo=None)
+            except (TypeError, ValueError):
+                return {}
+            cutoff = (cutoff_cn or _cst_now()).replace(tzinfo=None)
+            if observed.date().isoformat() != today_cn or observed.hour >= 15 or observed > cutoff:
+                return {}
         if opening_quotes is not None:
             opening_quotes.update(snapshot.get("opening_quotes") or {})
         return dict(snapshot.get("bars") or {})
@@ -169,7 +179,8 @@ def _fetch_live_daily_cached(
                         "symbol": sym, "trade_date": today_cn, "open": safe_float(row["open"]),
                         "prev_close": safe_float(row.get("pre_close")), "name": row.get("name"),
                     }
-        return {"trade_date": today_cn, "bars": bars, "opening_quotes": opening} if bars or opening else {}
+        return {"trade_date": today_cn, "bars": bars, "opening_quotes": opening,
+                "observed_at": _cst_now().replace(tzinfo=None).isoformat(timespec="seconds")} if bars or opening else {}
 
     sf_key = f"{hot_key}:f:{int(time.time() // 5)}" if force_refresh else hot_key
     res = rt.single_flight(
@@ -203,7 +214,7 @@ def intraday_inputs(bundle: MarketHistoryBundle, live_td: str) -> dict[str, Any]
     published = {key: {d: v for d, v in getattr(bundle, key).items() if d < live_td} for key in daily}
     originals = {k: published[k] for k in fallback_fields}
     overlays = {**published, **{k: with_previous_day(v, live_td) for k, v in originals.items()}}
-    return dict(intraday_day=live_td, intraday_fallbacks={live_td: originals}, **overlays)
+    return dict(decision_anchor="", scan_dna_cache=None, intraday_day=live_td, intraday_fallbacks={live_td: originals}, **overlays)
 
 
 def overlay_live_intraday_data(
@@ -228,15 +239,30 @@ def overlay_live_intraday_data(
     updated_at = ""
     data_source = "收盘行情快照"
 
-    if target_trade_date is None and cfg.has_meoz_api_key() and (trading_session or force_refresh):
+    today_request = target_trade_date in (None, today_cn)
+    if today_request and cn_now.hour < 15 and today_cn in bundle.date_to_idx:
+        # Even a cache-only request must not expose a closing print or a cached final limit pool.
+        eff_bundle = replace(
+            bundle, **intraday_inputs(bundle, today_cn),
+            bars_by_date={**bundle.bars_by_date, today_cn: []},
+            bars_by_sym={sym: {d: v for d, v in rows.items() if d != today_cn} if today_cn in rows else rows
+                         for sym, rows in bundle.bars_by_sym.items()},
+            **{k: {d: v for d, v in getattr(bundle, k).items() if d < today_cn}
+               for k in ("limits_by_date", "pulse_by_date", "emotion_by_date", "atr_reference")},
+        )
+    if today_request and trading_session and cfg.has_meoz_api_key():
         live_lp = _fetch_live_limit_pool_cached(cfg, today_cn, force_refresh=force_refresh)
+        if live_lp and (live_lp.get("fetched_at") or "") > cn_now.strftime("%H:%M:%S"):
+            live_lp = None
         if not live_lp and opening_quotes is not None and cn_now.strftime("%H:%M") < "09:30":
             live_lp = {"trade_date": today_cn, "limits": {}}
-        if live_lp and isinstance(live_lp.get("limits"), dict):
+        if live_lp and live_lp.get("trade_date", today_cn) == today_cn and isinstance(live_lp.get("limits"), dict):
             live_td = str(live_lp.get("trade_date") or today_cn)[:10]
             live_limits: dict[str, dict[str, Any]] = dict(live_lp["limits"])
             kwargs = {"opening_quotes": opening_quotes} if opening_quotes is not None else {}
-            live_bars_map = _fetch_live_daily_cached(cfg, live_td, force_refresh=force_refresh, **kwargs)
+            live_bars_map = _fetch_live_daily_cached(
+                cfg, live_td, force_refresh=force_refresh, cutoff_cn=cn_now, **kwargs,
+            )
 
             observed_bars = live_bars_map
             bars_fingerprint = _bars_fingerprint(observed_bars)
@@ -251,22 +277,16 @@ def overlay_live_intraday_data(
             limits_by_date[live_td] = live_limits
 
             bars_by_date = dict(bundle.bars_by_date)
-            bars_by_sym = dict(bundle.bars_by_sym)
+            bars_by_sym = dict(eff_bundle.bars_by_sym)
 
             pulse_by_date = {d: v for d, v in bundle.pulse_by_date.items() if d < live_td}
             emotion_by_date = {d: v for d, v in bundle.emotion_by_date.items() if d < live_td}
-            if live_bars_map or live_td not in bars_by_date:
-                # A limits-only update has no daily OHLC. Keep the observed pool,
-                # never create candles or carry the last close's emotion forward.
-                bars_by_date[live_td] = list(live_bars_map.values())
-                for sym, history in bars_by_sym.items():
-                    if live_td in history and sym not in live_bars_map:
-                        bars_by_sym[sym] = {td: bar for td, bar in history.items() if td != live_td}
-                for sym, bar in live_bars_map.items():
-                    bars_by_sym[sym] = {**bars_by_sym.get(sym, {}), live_td: bar}
-                idx = date_to_idx[live_td]
-                previous = pulse_by_date.get(dates[idx - 1], {}) if idx else {}
-                pulse_by_date[live_td] = intraday_pulse(live_td, observed_bars, live_limits, previous)
+            bars_by_date[live_td] = list(live_bars_map.values())
+            for sym, bar in live_bars_map.items():
+                bars_by_sym[sym] = {**bars_by_sym.get(sym, {}), live_td: bar}
+            idx = date_to_idx[live_td]
+            previous = pulse_by_date.get(dates[idx - 1], {}) if idx else {}
+            pulse_by_date[live_td] = intraday_pulse(live_td, observed_bars, live_limits, previous)
 
             eff_bundle = replace(
                 bundle, dates=dates, date_to_idx=date_to_idx,

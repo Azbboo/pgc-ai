@@ -14,15 +14,10 @@ from math import fsum
 from typing import Any
 
 from app.engines.call_auction.seal_state_machine import is_locked_lower as _is_locked_limit_down
-from app.engines.strategy_arena.as_of import industries_on
-from app.engines.strategy_arena.benchmark import benchmark_days
 from app.engines.strategy_arena.models import (
-    EMOTION_CAP_MAP,
-    EMOTION_LABEL_MAP,
     MarketHistoryBundle,
-    derive_emotion_stage_from_pulse,
 )
-from app.utils.math_safe import safe_div, safe_float, safe_mean
+from app.utils.math_safe import safe_float
 
 from .exit_risk import (
     capped_support,
@@ -33,6 +28,7 @@ from .exit_risk import (
     trailing_ma,
 )
 from .outcomes import entry_day, resolve_canonical_entry_price, traded, unbuyable
+from .slot_portfolio import simulate_multiday_slot_portfolio as simulate_multiday_slot_portfolio
 from .stock_dna import limit_up_threshold
 
 COST_ONE_WAY = 0.0015  # 0.15% each side = 0.30% round-trip
@@ -268,14 +264,22 @@ def simulate_trade_exit_on_bundle(
     tp1_hit = False
     peak_px = buy_px
     pending = ""
+    pending_partial = False
 
     def _sell_ret(exit_p: float) -> float:
         return (exit_p * (1.0 - one_way_cost)) / (buy_px * (1.0 + one_way_cost)) - 1.0
 
-    for pos, (b_idx, b_td, bar) in enumerate(fwd, 1):
+    pos = 0
+    for b_idx in range(d_idx + 1, fwd[-1][0] + 1):
+        b_td = bundle.dates[b_idx]
+        bar = sym_bars.get(b_td)
+        if not bar or safe_float(bar.get("close")) <= 0:
+            continue
+        liquid = traded(bar)
+        pos += int(liquid)
         o = safe_float(bar.get("open"))
         c = safe_float(bar["close"])
-        locked = _is_locked_limit_down(sym, bar)
+        locked = not liquid or _is_locked_limit_down(sym, bar)
         if pending:
             if locked or (o <= 0 and _is_locked_limit_down(sym, bar, at_close=True)):
                 continue
@@ -285,38 +289,45 @@ def simulate_trade_exit_on_bundle(
 
         h = safe_float(bar.get("high"), max(o, c))
         low = safe_float(bar.get("low"), min(o or c, c))
-        peak_px = max(peak_px, h)
-        if not locked:
-            # A gap fills at the open. When both intraday thresholds trade, assume the stop first.
-            active_hard = max(hard_stop_px, buy_px * 1.003) if tp1_hit else hard_stop_px
-            if (o > 0 and price_cmp(o, active_hard) <= 0) or (low > 0 and price_cmp(low, active_hard) <= 0):
-                final_exit_reason = "BE_STOP" if tp1_hit else "HARD_STOP"
-                final_exit_px = min(o or active_hard, active_hard)
-                break
-            tp1_px = buy_px * (1.0 + profile.tp1_pct)
-            if not tp1_hit and price_cmp(h, tp1_px) >= 0:
-                realized_pnl_frac += profile.tp1_fraction * _sell_ret(max(o, tp1_px))
+        # Unavailable liquidity can delay a stop, never cancel it. The hard floor takes priority.
+        active_hard = max(hard_stop_px, buy_px * 1.003) if tp1_hit else hard_stop_px
+        if any(px > 0 and price_cmp(px, active_hard) <= 0 for px in (o, low, c)):
+            final_exit_reason = "BE_STOP" if tp1_hit else "HARD_STOP"
+            if locked:
+                pending = final_exit_reason
+                continue
+            final_exit_px = min(o or active_hard, active_hard)
+            break
+        if liquid:
+            peak_px = max(peak_px, h)
+        tp1_px = buy_px * (1.0 + profile.tp1_pct)
+        if not tp1_hit and (pending_partial or price_cmp(h, tp1_px) >= 0):
+            if locked:
+                pending_partial = True
+            else:
+                execution = (o or c) if pending_partial else max(o, tp1_px)
+                realized_pnl_frac += profile.tp1_fraction * _sell_ret(execution)
                 if fills is not None:
-                    fills.append((b_td, profile.tp1_fraction, max(o, tp1_px)))
+                    fills.append((b_td, profile.tp1_fraction, execution))
                 rem_weight -= profile.tp1_fraction
                 tp1_hit = True
 
-        close_locked = _is_locked_limit_down(sym, bar, at_close=True)
+        close_locked = not liquid or _is_locked_limit_down(sym, bar, at_close=True)
         reason = ""
-        if not tp1_hit and price_cmp(c, struct_stop_px) < 0 and (profile.dynamic or not close_locked):
+        if not tp1_hit and price_cmp(c, struct_stop_px) < 0:
             reason = "STRUCT_STOP"
         elif (
             profile.dynamic and not tp1_hit and pos == 5 and price_cmp(c, buy_px) <= 0
             and price_cmp(c, fsum(safe_float(row["close"]) for _, _, row in fwd[:pos]) / pos) < 0
         ):
             reason = "EARLY_WEAK"
-        elif not close_locked and (tp1_hit or price_cmp(peak_px, buy_px * 1.07) >= 0):
+        elif tp1_hit or price_cmp(peak_px, buy_px * 1.07) >= 0:
             ma_val = trailing_ma(bundle, sym, b_idx, profile.trail_ma, c)
             trail_dd_px = peak_px * (1.0 - profile.trail_dd_pct)
             trailing = price_cmp(c, ma_val * .992) < 0 or price_cmp(c, trail_dd_px) <= 0
             if trailing and not _is_sealed_limit_up(bundle, sym, b_td, bar):
                 reason = "TRAIL_TP"
-        if pos >= profile.max_hold and (not reason or close_locked):
+        if pos >= profile.max_hold and not reason:
             reason = "TIME"
         if reason:
             if close_locked:
@@ -342,157 +353,4 @@ def simulate_trade_exit_on_bundle(
         "mae_3d_pct": round(mae_3d_pct, 2),
         "mfe_3d_pct": round(mfe_3d_pct, 2),
         "escape_3d": escape_3d,
-    }
-
-
-def simulate_multiday_slot_portfolio(
-    bundle: MarketHistoryBundle,
-    timeline: list[str],
-    by_date: dict[str, list[dict[str, Any]]],
-    *,
-    max_slots: int = 3,
-    max_per_industry: int = 1,
-) -> dict[str, Any]:
-    """Concentrated multi-day slot portfolio (disciplined emotion cap + industry cap vs unconstrained)."""
-    cash_disc = 100.0
-    pos_disc: dict[str, dict[str, Any]] = {}
-    peak_disc = 100.0
-    max_dd_disc = 0.0
-
-    cash_raw = 100.0
-    pos_raw: dict[str, dict[str, Any]] = {}
-    peak_raw = 100.0
-    max_dd_raw = 0.0
-
-    equity_curve: list[dict[str, Any]] = []
-
-    signal_returns: dict[str, list[float]] = {}
-
-    def _mtm_equity(cash: float, positions: dict[str, dict[str, Any]], td: str) -> float:
-        pv = 0.0
-        for sym, pos in positions.items():
-            b = bundle.bars_by_sym.get(sym, {}).get(td)
-            if traded(b) and safe_float(b.get("close"), 0.0) > 0:
-                pos["last_px"] = safe_float(b["close"], pos["last_px"])
-            pv += pos["alloc"] * max(0.2, min(3.0, safe_div(pos["last_px"], pos["entry_px"], 1.0)))
-        return cash + pv
-
-    for td, sh_ret, cy_ret in benchmark_days(bundle, timeline):
-        # 1. Settle positions exiting on or before td
-        for sym in [s for s, p in pos_disc.items() if p["exit_td"] is not None and p["exit_td"] <= td]:
-            p = pos_disc.pop(sym)
-            cash_disc += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
-        for sym in [s for s, p in pos_raw.items() if p["exit_td"] is not None and p["exit_td"] <= td]:
-            p = pos_raw.pop(sym)
-            cash_raw += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
-
-        day_picks = sorted(
-            (p for p in by_date.get(td, []) if p.get("outcome_status") != "UNBUYABLE"
-             and (td not in bundle.bars_by_sym.get(p["symbol"], {}) or traded(bundle.bars_by_sym[p["symbol"]][td]))),
-            key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score")), x["symbol"]),
-        )
-        pulse = bundle.pulse_by_date.get(td)
-        d_idx = bundle.date_to_idx.get(td, 0)
-        prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
-        stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
-        pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
-
-        if day_picks:
-            sa_picks = [x for x in day_picks if x.get("grade") in ("S", "A")]
-            pool = sa_picks if sa_picks else day_picks
-            # Report the signal return only when it becomes observable.
-            for cand in pool[:max_slots]:
-                exit_td = cand.get("exit_trade_date")
-                if exit_td is not None and cand.get("exit_net_ret_pct") is not None:
-                    signal_returns.setdefault(exit_td, []).append(safe_float(cand["exit_net_ret_pct"]))
-
-            # Disciplined entries: respect emotion cap & max_per_industry
-            cur_disc_eq = _mtm_equity(cash_disc, pos_disc, td)
-            target_invested = cur_disc_eq * (pos_cap / 100.0)
-            cur_invested = cur_disc_eq - cash_disc
-            avail_budget = max(0.0, min(cash_disc, target_invested - cur_invested))
-            slot_size = cur_disc_eq / max(1, max_slots)
-
-            industries = industries_on(bundle, td)
-            for cand in pool:
-                if len(pos_disc) >= max_slots or avail_budget < slot_size * 0.35:
-                    break
-                sym = str(cand["symbol"]).upper()
-                if sym in pos_disc:
-                    continue
-                ind = str(cand.get("industry") or industries.get(sym, "其他"))
-                if sum(1 for p in pos_disc.values() if p["industry"] == ind) >= max_per_industry:
-                    continue
-                entry_px = safe_float(cand.get("entry_close") or cand.get("price"), 0.0)
-                if entry_px <= 0:
-                    continue
-                alloc = min(avail_budget, slot_size)
-                cash_disc -= alloc
-                avail_budget -= alloc
-                pos_disc[sym] = {
-                    "industry": ind,
-                    "entry_px": entry_px,
-                    "last_px": entry_px,
-                    "exit_td": cand.get("exit_trade_date"),
-                    "net_ret_pct": safe_float(cand.get("exit_net_ret_pct")),
-                    "alloc": alloc,
-                }
-
-            # Unconstrained entries: 100% cap, no industry cap
-            cur_raw_eq = _mtm_equity(cash_raw, pos_raw, td)
-            raw_slot = cur_raw_eq / max(1, max_slots)
-            for cand in pool:
-                if len(pos_raw) >= max_slots or cash_raw < raw_slot * 0.35:
-                    break
-                sym = str(cand["symbol"]).upper()
-                if sym in pos_raw:
-                    continue
-                entry_px = safe_float(cand.get("entry_close") or cand.get("price"), 0.0)
-                if entry_px <= 0:
-                    continue
-                alloc = min(cash_raw, raw_slot)
-                cash_raw -= alloc
-                pos_raw[sym] = {
-                    "industry": "",
-                    "entry_px": entry_px,
-                    "last_px": entry_px,
-                    "exit_td": cand.get("exit_trade_date"),
-                    "net_ret_pct": safe_float(cand.get("exit_net_ret_pct")),
-                    "alloc": alloc,
-                }
-
-        eq_disc = _mtm_equity(cash_disc, pos_disc, td)
-        peak_disc = max(peak_disc, eq_disc)
-        max_dd_disc = max(max_dd_disc, safe_div(peak_disc - eq_disc, peak_disc, 0.0) * 100.0)
-
-        eq_raw = _mtm_equity(cash_raw, pos_raw, td)
-        peak_raw = max(peak_raw, eq_raw)
-        max_dd_raw = max(max_dd_raw, safe_div(peak_raw - eq_raw, peak_raw, 0.0) * 100.0)
-
-        equity_curve.append(
-            {
-                "trade_date": td,
-                "mmdd": td[5:],
-                "stage_key": stage_key,
-                "stage_label": EMOTION_LABEL_MAP.get(stage_key, "待补"),
-                "temp": temp,
-                "pos_cap_pct": pos_cap,
-                "picks_count": len(day_picks),
-                "day_signal_pct": round(safe_mean(signal_returns.pop(td, [])), 2),
-                "disc_return_pct": round(eq_disc - 100.0, 2),
-                "disc_equity_wan": round(eq_disc, 2),
-                "raw_return_pct": round(eq_raw - 100.0, 2),
-                "sh_return_pct": sh_ret,
-                "cy_return_pct": cy_ret,
-            }
-        )
-
-    final_disc = _mtm_equity(cash_disc, pos_disc, timeline[-1]) if timeline else 100.0
-    final_raw = _mtm_equity(cash_raw, pos_raw, timeline[-1]) if timeline else 100.0
-    return {
-        "eq_disc": final_disc,
-        "max_dd_disc": max_dd_disc,
-        "eq_raw": final_raw,
-        "max_dd_raw": max_dd_raw,
-        "equity_curve": equity_curve,
     }

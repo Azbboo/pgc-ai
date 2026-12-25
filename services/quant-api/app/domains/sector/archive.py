@@ -22,6 +22,7 @@ LEVELS = ("CONCEPT", "INDUSTRY", "SUPER")
 
 def rank_history(inp: Row, level: str) -> list[Row]:
     return compute_sector_universe_series(
+        prior_etf_day=inp.get("prior_etf_day"),
         dates=inp["dates"], level=level, sector_defs=inp["defs_by_level"][level],
         definitions=inp["definitions"][level], industries_by_date=inp["industries_by_date"],
         **{key: inp[key] for key in (

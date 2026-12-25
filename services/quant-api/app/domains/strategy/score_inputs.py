@@ -50,8 +50,9 @@ def score_history(db, dates: list[str], versions: dict[str, dict], *, keep_exist
     for d, sid, vid, raw, phase in db.fetchall_tuples(
         """SELECT trade_date, strategy_id, version_id, try(json_extract(factors_json, '$.score_samples')),
                   try(json_extract_string(factors_json, '$.score_clock'))
-           FROM strategy_daily_picks WHERE rank_idx=1 AND trade_date BETWEEN ? AND ?""",
-        [dates[0], dates[-1]],
+           FROM strategy_daily_picks WHERE rank_idx=1 AND trade_date BETWEEN ? AND ?
+           AND version_id IN (SELECT unnest(?::VARCHAR[]))""",
+        [dates[0], dates[-1], [v.get("version_id") for v in versions.values()]],
     ):
         if versions.get(sid, {}).get("version_id") != vid:
             continue
@@ -60,7 +61,12 @@ def score_history(db, dates: list[str], versions: dict[str, dict], *, keep_exist
         if not raw:
             continue
         values = json.loads(raw) if isinstance(raw, str) else raw
-        if isinstance(values, list):
+        if isinstance(values, dict):
+            result.setdefault(str(d)[:10], {})[sid] = {
+                k: [x for v in arr if (x := observed(v)) is not None] for k, arr in values.items()
+                if isinstance(arr, list)
+            }
+        elif isinstance(values, list):
             mode = (versions[sid].get("params") or {}).get("entry_mode")
             result.setdefault(str(d)[:10], {})[sid] = Samples(
                 (x for v in values if (x := observed(v)) is not None), phase or clock(sid, mode),
@@ -84,8 +90,8 @@ def daily_batches(db, bundle, versions, *, force: bool, limit: int, evaluate):
         scans = ranked_scan(bundle, day, todo, history, evaluate=evaluate)
         for sid, picks in scans.items():
             ready[sid][day] = picks[:limit]
-    # This verifier owns an uncached bundle. Evolution compares each mutation against
-    # the same daily peers without a second scan or a lookup of forward returns.
+    # This verifier owns an uncached bundle. Evolution rebuilds each mutation independently of
+    # these frozen baseline samples.
     bundle.score_history.update(history)
     return ready
 

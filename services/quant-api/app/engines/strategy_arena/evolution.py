@@ -317,6 +317,7 @@ def build_attribution_and_proposal(
     best_cand: dict[str, Any] | None = None
     for title, cand_params, diff_items in candidates:
         cand_params = inherit_exit_rules(strategy_id, parent_exit, cand_params)
+        # Each variant owns its prior 25-session same-strategy distribution.
         c_picks, c_full = backtest_strategy_params(
             bundle, strategy_id, cand_params, version_id=base_version_id, version_tag=parent_exit, recompute_history=True,
         )

@@ -86,7 +86,7 @@ class MarketHistoryBundle:
     atr_reference: dict[str, list[float]] = field(default_factory=dict, repr=False)
     opening_etf_ranks: dict[str, dict[str, float]] = field(default_factory=dict)
     cross_strength_by_date: dict[str, dict[str, float]] = field(default_factory=dict)
-    score_history: dict[str, dict[str, list[float]]] = field(default_factory=dict, repr=False)
+    score_history: dict[str, dict[str, list[float] | dict[str, list[float]]]] = field(default_factory=dict, repr=False)
 
     decision_anchor: str = ""
     intraday_day: str = ""

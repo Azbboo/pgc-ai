@@ -81,9 +81,9 @@ def test_profit_taken_first_never_uses_weak_close_rule():
 def test_locked_fifth_close_sells_on_first_tradable_open():
     b = market()
     history = b.bars_by_sym[SYM]
-    history[DAYS[20]].update(open=9, high=9, low=9, close=9, prev_close=10, pct_chg=-10)
+    history[DAYS[20]].update(open=9.6, high=9.6, low=9.6, close=9.6, prev_close=10.67, pct_chg=-10)
     assert simulate(until(b, 20)) is None
-    history[DAYS[21]].update(open=9.4, high=9.5, low=9.3, close=9.5, prev_close=9)
+    history[DAYS[21]].update(open=9.4, high=9.5, low=9.3, close=9.5, prev_close=9.6)
     result = simulate(until(b, 21))
     assert result["exit_reason"] == "EARLY_WEAK" and result["hold_days"] == 6
     assert result["exit_trade_date"] == DAYS[21] and result["net_ret_pct"] == -6
@@ -95,10 +95,11 @@ def test_locked_fifth_close_sells_on_first_tradable_open():
 def test_locked_exit_waits_even_if_price_recovers(sid, support, reason, day):
     b = market()
     history = b.bars_by_sym[SYM]
-    history[DAYS[day]].update(open=9, high=9, low=9, close=9, prev_close=10, pct_chg=-10)
-    history[DAYS[day+1]].update(open=8.1, high=8.1, low=8.1, close=8.1, prev_close=9, pct_chg=-10)
+    # Keep the first lock above the hard floor to isolate the original close trigger.
+    history[DAYS[day]].update(open=9.6, high=9.6, low=9.6, close=9.6, prev_close=10.67, pct_chg=-10)
+    history[DAYS[day+1]].update(open=8.64, high=8.64, low=8.64, close=8.64, prev_close=9.6, pct_chg=-10)
     assert simulate(until(b, day+1), sid, struct_low=support) is None
-    history[DAYS[day+2]].update(open=8.8, high=8.9, low=8.6, close=8.85, prev_close=8.1)
+    history[DAYS[day+2]].update(open=8.8, high=8.9, low=8.6, close=8.85, prev_close=8.64)
     result = simulate(until(b, day+2), sid, struct_low=support)
     assert result["exit_reason"] == reason and result["exit_trade_date"] == DAYS[day+2]
     assert result["hold_days"] == day + 2 - 15 and result["net_ret_pct"] == -12
@@ -160,6 +161,8 @@ def test_only_five_active_profiles_use_support():
 @pytest.mark.parametrize("sid", SUPPORTS)
 def test_signal_to_archive_and_actual_close_break(sid):
     b = market(sid)
+    if sid == "sector_resonance_trend":
+        b.benchmark_by_date = {d: {"000300.SH": {"close": 100}} for d in b.dates}
     hist = b.bars_by_sym[SYM]
     if sid in (BREAK, CHAN):
         rows = platform() if sid == BREAK else candles((14, 10, 13, 11, 17, 13.4))

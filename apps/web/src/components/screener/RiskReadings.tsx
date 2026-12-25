@@ -16,14 +16,14 @@ function scoreTip(grade: string, factors: Record<string, unknown>) {
   const value = factors?.percentile_score;
   if (typeof value !== "number" || !Number.isFinite(value)) return "";
   const breakdown = factors.factor_breakdown as Record<string, { score?: number; missing?: boolean }> | undefined;
-  const headline = `${grade}级 · 百分位分 ${value.toFixed(1)}${value >= 90 ? " · 同类前 10%" : ""}`;
+  const headline = `${grade}级 · 百分位分 ${value.toFixed(1)}${value >= 90 ? " · 同策略前 10%" : ""}`;
   const reason = typeof factors.s_veto_reason === "string" ? factors.s_veto_reason : "";
   const parts = Object.entries(labels).map(([key, label]) => {
     const item = breakdown?.[key];
     if (typeof item?.score !== "number" || !Number.isFinite(item.score)) return "";
     return `${label} ${Math.round(item.score)}${item.missing ? "（缺数按中性）" : ""}`;
   });
-  return [headline, reason, "同类策略按相同时点比较，前25个交易日占六成，当日占四成。当日不足四只时只看前者。", ...parts].filter(Boolean).join("\n");
+  return [headline, reason, "同策略按相同时点比较，前25个交易日占六成，当日占四成。当日不足四只时只看前者。", ...parts].filter(Boolean).join("\n");
 }
 
 type ScoreProps = Pick<StrategyArenaPickItem, "grade" | "score" | "factors"> & { className: string };

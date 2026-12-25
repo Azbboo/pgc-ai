@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from typing import Any
 
 from fastapi import HTTPException
@@ -15,7 +14,6 @@ from app.domains.market.emotion_service import get_market_regime
 from app.domains.strategy import opportunities, tracking
 from app.domains.strategy.intraday_timeline_query import arena_timeline
 from app.domains.strategy.live_intraday_service import (
-    intraday_inputs,
     is_ashare_intraday_session,
     overlay_live_intraday_data,
 )
@@ -122,7 +120,7 @@ def get_strategy_arena_payload(
 
     # The outer key and its cache fill must refer to exactly the same observation.
     prepared = None
-    if not trade_date and (hot or refresh) and cfg.has_meoz_api_key():
+    if hot and cfg.has_meoz_api_key():
         prepared = overlay_live_intraday_data(
             _ensure_arena_ready(db), settings=cfg, force_refresh=refresh, now_cn=now,
         )
@@ -191,7 +189,7 @@ def _build_arena(
         bundle,
         settings=settings,
         force_refresh=refresh,
-        target_trade_date=trade_date,
+        target_trade_date=trade_date, now_cn=sessions.now_cn(),
     )
 
     latest_td = (
@@ -201,24 +199,15 @@ def _build_arena(
     )
     history = tracking.observations(db, latest_td)
     archive = history[-1] if trade_date and history and history[-1]["day"] == latest_td else None
-    if trade_date:
+    intraday = bool(latest_td and eff_bundle.intraday_day == latest_td)
+    if intraday:
+        archive = None
+    if trade_date and not intraday:
         active_versions = archive["versions"] if archive else {}
         live_status.update(is_trading_session=False, updated_at=latest_td)
     else:
         active_versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
-    now = sessions.now_cn()
     mode = (override_params or {}).get("entry_mode") or (active_versions.get(strategy_id, {}).get("params") or {}).get("entry_mode")
-    intraday = bool(latest_td) and (eff_bundle.intraday_day == latest_td or (
-        latest_td == now.date().isoformat() and now.hour < 15
-    ))
-    if intraday and not eff_bundle.intraday_day:
-        # A snapshot-only request has no timestamped intraday emotion or daily publications.
-        eff_bundle = replace(
-            eff_bundle, **intraday_inputs(eff_bundle, latest_td),
-            emotion_by_date={d: r for d, r in eff_bundle.emotion_by_date.items() if d < latest_td},
-            pulse_by_date={d: r for d, r in eff_bundle.pulse_by_date.items() if d < latest_td},
-        )
-        archive = None
     phase = "auction" if clock(strategy_id, mode) == "AUCTION_OPEN" else "intraday" if intraday else "close"
     if phase != "close":
         idx = eff_bundle.date_to_idx.get(latest_td, 0)

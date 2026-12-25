@@ -13,8 +13,8 @@ def market():
 
 
 def test_neutral_and_weights():
-    assert WEIGHTS == dict(low_atr_14=.45, dna_score=.2, raw_score=.15, mf_pct_board=.10,
-                           etf_inflow_3d5d=.05, lhb_real=.03, s56_us=.02)
+    assert WEIGHTS == dict(low_atr_14=.20, dna_score=.30, raw_score=.25, mf_pct_board=.12,
+                           etf_inflow_3d5d=.05, lhb_real=.05, s56_us=.03)
     assert sum(WEIGHTS.values()) == pytest.approx(1)
     rows = {"first_board": [dict(symbol="600001.SH", factors={}, score=88)]}
     score_day(market(), "030", rows, {})
@@ -94,10 +94,11 @@ def test_route_cutoffs_and_tracks():
             row["close"] = 1000 / row["close"]
     bear = route(b.dates, b.emotion_by_date, b.benchmark_by_date, "060")
     assert .18 <= bear["gross_cap"] <= .35
-    assert .5 <= bear["track_weights"]["defensive"] <= .55
+    assert bear["track_weights"]["defensive"] == .35
+    assert sum(bear["track_weights"].values()) < 1
     flat = route(b.dates, {}, {}, "060")
     assert .35 <= flat["gross_cap"] <= .65 and flat["emotion_percentile"] == .5
-    for r in (flat, state, bear):
+    for r in (flat, state):
         assert sum(r["track_weights"].values()) == pytest.approx(1)
 
 
@@ -109,8 +110,8 @@ def test_midrank_formula_separates_auction_and_tracks():
             "inst_vcp_breakout": [dict(symbol="600008.SH", score=60)]}
     old = {"029": {"first_board": [0.] * 6}}
     score_day(b, "030", rows, old)
-    # Four first-board signals plus one close peer. Opening and trend picks are separate.
-    assert rows["first_board"][0]["score"] == pytest.approx(100 * (.6 * 1 + .4 * .9))
+    # Four first-board signals only, even with a same-track closing peer.
+    assert rows["first_board"][0]["score"] == pytest.approx(100 * (.6 * 1 + .4 * .875))
     assert rows["r08_weak_to_strong"][0]["score"] == 50
     assert rows["inst_vcp_breakout"][0]["score"] == 50
 
