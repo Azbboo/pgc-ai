@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import replace
 from struct import Struct
 from types import MappingProxyType
@@ -45,6 +46,12 @@ class _PrefixDateMap(Mapping):
     def __bool__(self):
         return any(d <= self._cutoff for d in self._data)
 
+    def copy(self):
+        return {d: dict(self._data[d]) for d in self}
+
+    def __deepcopy__(self, memo):
+        return deepcopy(self.copy(), memo)
+
 
 class DecisionBars(Mapping):
     """Only this projection may share precomputed values with the settlement tape."""
@@ -76,6 +83,7 @@ _SCALARS = ("ma5", "ma10", "ma20", "ma60", "ma120", "avg_vol20", "vol_mult_5d",
 _FIELDS = ("trade_date", "cur", "prev_bar", "prev_bars", "hist", *_SCALARS)
 _INDEX = MappingProxyType({name: i for i, name in enumerate(_SCALARS)})
 _FORMAT = Struct("=13dB")
+_MAX_MUTABLE_ENTRIES = 4096
 
 
 class _RollingStatsView(Mapping):
@@ -109,11 +117,22 @@ class _RollingStatsView(Mapping):
     def __len__(self):
         return len(_FIELDS)
 
+    def copy(self):
+        # Detach the protected bars once, preserving the ordinary stats aliases.
+        hist = [(d, dict(row)) for d, row in self["hist"]]
+        prev = [row for _, row in hist[:-1]]
+        return dict(trade_date=self["trade_date"], cur=hist[-1][1],
+                    prev_bar=prev[-1] if prev else None, prev_bars=prev, hist=hist,
+                    **dict(zip(_SCALARS, self._scalars, strict=True)))
+
+    def __deepcopy__(self, memo):
+        return deepcopy(self.copy(), memo)
+
 
 class BundleEvalCache:
-    """Default bundles are mutable and never cached. Bind only a private read-only batch."""
+    """Only the built-in proposal loop owns an exclusively read-only evaluation."""
 
-    def __init__(self, source: MarketHistoryBundle | None = None):
+    def __init__(self, source: MarketHistoryBundle | None = None, *, read_only: bool = False):
         self.enabled = source is not None
         if source is None:
             return
@@ -137,6 +156,22 @@ class BundleEvalCache:
         self.industries = source.industry_map
         self.sectors = source.symbol_sectors_by_date
         self.risks = source.fundamental_risk_by_sym
+        self._snapshot = None
+        if not read_only:
+            # Callbacks may edit even slotted rows in place. Bound the cost of
+            # checking mutable data. Never duplicate a full market for a callback.
+            tables = (self.bars, self.daily, self.limits, self.capital, self.etfs, self.sectors,
+                      getattr(self.industries, "history", {}), getattr(self.risks, "history", {}))
+            size = len(self.dates) + len(self.date_to_idx) + len(self.industries) + len(self.risks)
+            size += sum(len(t) + sum(map(len, t.values())) for t in tables)
+            if size > _MAX_MUTABLE_ENTRIES:
+                self.enabled = False
+                return
+            try:
+                self._snapshot = deepcopy(self._inputs())
+            except TypeError:  # A caller may already hold read-only mapping proxies.
+                self.enabled = False
+                return
         self.split_symbols = None
         self.qfq_epochs = {}
         self.rolling_stats = {}
@@ -148,9 +183,19 @@ class BundleEvalCache:
         self.chan_signals = {}
         self.breakout_pullback = {}
 
+    def _inputs(self):
+        # Revisions inherits dict, whose equality ignores the historical entries.
+        return (self.bars, self.daily, self.dates, self.date_to_idx, self.limits, self.capital,
+                self.etfs, self.industries, self.sectors, self.risks,
+                getattr(self.industries, "history", None), getattr(self.risks, "history", None))
+
     def accepts(self, bundle):
         if (not self.enabled or bundle.intraday_day or bundle.intraday_fallbacks
                 or bundle.dates is not self.dates or bundle.date_to_idx is not self.date_to_idx):
+            return False
+        if self._snapshot is not None and self._inputs() != self._snapshot:
+            # Retire the entire generation, including references held by projections.
+            self.enabled = False
             return False
         bars = bundle.bars_by_sym
         if bars is self.bars:
@@ -161,13 +206,18 @@ class BundleEvalCache:
         )
 
     def _index_splits(self):
+        from .signal_prices import step_split_ratio
+
         result = {}
         for sym, history in self.bars.items():
             starts, ends = [], []
             previous = None
             for d in sorted(history):
-                ratio = history[d].get("qfq_ratio", 1.)
-                if ratio != previous:
+                bar = history[d]
+                ratio = bar.get("qfq_ratio", 1.)
+                # A removed session can leave equal stored ratios on either side
+                # of a non-unit step. Only compound over adjacent observed bars.
+                if not ends or ratio != previous or step_split_ratio(history[ends[-1]], bar) != 1.:
                     starts.append(d)
                     ends.append(d)
                     previous = ratio
@@ -205,9 +255,9 @@ class BundleEvalCache:
         return changed
 
 
-def evolution_batch(bundle: MarketHistoryBundle) -> MarketHistoryBundle:
-    """A separate cache per invocation, including concurrent runs on the same source."""
+def evolution_batch(bundle: MarketHistoryBundle, *, read_only: bool = False) -> MarketHistoryBundle:
+    """Bind one track. Only opt out of mutation checks inside the private read-only loop."""
     if (bundle.intraday_day or bundle.intraday_fallbacks or bundle.decision_anchor
             or any(rows and rows[0].get("is_volume_projected") for rows in bundle.bars_by_date.values())):
         return bundle
-    return replace(bundle, eval_cache=BundleEvalCache(bundle))
+    return replace(bundle, eval_cache=BundleEvalCache(bundle, read_only=read_only))

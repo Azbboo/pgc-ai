@@ -29,7 +29,7 @@ def upsert_track_proposals(
     """Generate and persist/dismiss evolution proposals for one verified strategy track."""
     created = 0
     dismissed = 0
-    bundle = evolution_batch(bundle)
+    bundle = evolution_batch(bundle, read_only=builder is build_attribution_and_proposal)
     for sid, pack in active_results.items():
         v = pack["version"]
         prop = builder(

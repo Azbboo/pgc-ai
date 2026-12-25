@@ -52,13 +52,12 @@ def _sample(sid):
     if sid == RED:
         b.limits_by_date[BEFORE] = {SYM: {**SEALED, "limit_times": 2}}
     if sid in (CHAN, BREAK):
-        rows = candles() if sid == CHAN else platform()
+        # Keep the confirmed turns but avoid artificial limit-up wicks.
+        rows = candles((34, 30, 33, 31, 37, 34)) if sid == CHAN else platform()
         b.dates = DAYS[-len(rows):]
         b.date_to_idx = {day: i for i, day in enumerate(b.dates)}
         for day, row in zip(b.dates, rows, strict=True):
             b.bars_by_sym[SYM][day].update({**row, "trade_date": day, "pct_chg": .5})
-        if sid == CHAN:
-            b.scan_dna_cache = {(len(rows)-1, SYM, "daily"): dict(depth=0, dna_tag="样本观察中", dna_score=50)}
     for bars in b.bars_by_sym.values():
         for prev, day in zip(b.dates, b.dates[1:], strict=False):
             bars[day]["prev_close"] = bars[prev]["close"]
@@ -101,7 +100,7 @@ def test_exact_scan_backtest_and_mutations(sid, monkeypatch):
         return _exact((ranked, history, rows, metrics, trials, proposal))
 
     expected = run(source)
-    cached = evolution_batch(source)
+    cached = evolution_batch(source, read_only=True)
     assert run(cached) == expected
     assert cached.eval_cache.qfq_epochs
     if sid in (CHAN, BREAK):
@@ -118,7 +117,7 @@ def test_nonempty_evolution_proposal():
         assert result and result["attribution"]["validation_gate"]["passed"]
         return _exact(result)
 
-    assert propose(source) == propose(evolution_batch(source))
+    assert propose(source) == propose(evolution_batch(source, read_only=True))
 
 
 def test_track_reuses_one_epoch_then_drops_it(monkeypatch):
@@ -271,7 +270,7 @@ def test_distinct_25_session_histories_for_two_variants(monkeypatch):
                 row.update(high=13.18, low=12.82)
     b.evaluation_days = 35
     b.score_history[b.dates[5]] = {VOL: [.99]*30}
-    b = evolution_batch(b)
+    b = evolution_batch(b, read_only=True)
     params = dict(STRATEGY_BY_ID[VOL]["default_params"], blocked_stages=[])
     rows, metrics = backtest.backtest_strategy_params(b, VOL, params)
     assert len(rows) >= 12
@@ -330,7 +329,7 @@ def test_box_width_and_dna_are_isolated():
     assert (idx, SYM, "daily") in batch.eval_cache.dna_cache
     supplied = {}
     ranked_scan(replace(batch, scan_dna_cache=supplied), day, {BREAK: {}}, {})
-    assert supplied == batch.eval_cache.dna_cache and supplied is not batch.eval_cache.dna_cache
+    assert supplied == {}
     seen = []
 
     def observe(context, *args, **kwargs):
@@ -358,4 +357,36 @@ def test_compact_truthiness_and_local_scale_lifetime():
         with pytest.raises(TypeError):
             limits(sym)["max_pct"] = 0
     assert limits("300001.SZ") is limits("688001.SH")
+    old = limits("300001.SZ")
+    p["max_pct"] = 4.
+    assert old["max_pct"] == 4.5 and limits("300001.SZ")["max_pct"] == 6.
+    assert limits(SYM)["max_pct"] == 4.
     assert daily_limits(dict(p, max_pct=4.))("300001.SZ")["max_pct"] == 6.
+
+
+def test_mutable_compact_row_and_historical_revision_retire_the_batch():
+    source = market(VOL)
+    bar = BarRow.from_decision(source.bars_by_sym[SYM][TD])
+    source.bars_by_sym[SYM][TD] = source.bars_by_date[TD][0] = bar
+    batch = evolution_batch(source)
+    assert ranked_scan(batch, TD, {VOL: {}}, {})[VOL] and batch.eval_cache.rolling_stats
+    bar["vol"] = 1
+    assert not ranked_scan(batch, TD, {VOL: {}}, {})[VOL]
+    assert not batch.eval_cache.enabled
+
+    risks = source.fundamental_risk_by_sym = Revisions()
+    risks.record(SYM, PREV, {"roe_pct": 2})
+    risks.record(SYM, TD, {"roe_pct": 3})
+    batch = evolution_batch(source)
+    assert on_date(batch, PREV).fundamental_risk_by_sym[SYM]["roe_pct"] == 2
+    risks.history[SYM][0] = PREV, {"roe_pct": -2}
+    assert on_date(batch, PREV).fundamental_risk_by_sym[SYM]["roe_pct"] == -2
+    assert not batch.eval_cache.enabled
+
+
+def test_large_mutable_callback_bypasses_snapshot_but_read_only_loop_can_share():
+    source = proposal_market()
+    assert not evolution_batch(source).eval_cache.enabled
+    batch = evolution_batch(source, read_only=True)
+    assert batch.eval_cache.accepts(batch)
+    assert batch.eval_cache._snapshot is None

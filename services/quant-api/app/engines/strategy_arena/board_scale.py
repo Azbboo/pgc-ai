@@ -41,12 +41,17 @@ def scale_params_for_symbol(
 
 def daily_limits(params: dict[str, Any]) -> Callable[[str], Mapping[str, Any]]:
     """One evaluator invocation owns its three board scales, including the unscaled case."""
-    by_scale = {1.: MappingProxyType(params)}
+    snapshot = params.copy()
+    by_scale = {1.: MappingProxyType(snapshot)}
 
     def limits(symbol: str) -> Mapping[str, Any]:
+        nonlocal snapshot
+        if params != snapshot:
+            snapshot = params.copy()
+            by_scale.clear()
         scale = daily_scale(symbol)
         if scale not in by_scale:
-            by_scale[scale] = MappingProxyType(_scaled(params, scale))
+            by_scale[scale] = MappingProxyType(_scaled(snapshot, scale))
         return by_scale[scale]
 
     return limits
