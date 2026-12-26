@@ -45,7 +45,7 @@ function roundedPill(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 
 function clearVpvrDataset(host: HTMLDivElement) {
   if (!host.dataset) return;
-  for (const k of ["vpvrPoc", "vpvrProfit", "vpvrAvgCost", "vpvrWeightMode", "vpvrRange", "vpvrRefPrice", "vpvrWindowMode", "vpvrPocTagX", "vpvrPlotW"] as const) delete host.dataset[k];
+  for (const k of ["vpvrPoc", "vpvrProfit", "vpvrAvgCost", "vpvrWeightMode", "vpvrRange", "vpvrRefPrice", "vpvrWindowMode", "vpvrPocTagX", "vpvrPocTagY", "vpvrPocTagH", "vpvrLastPriceY", "vpvrPlotW"] as const) delete host.dataset[k];
 }
 
 function withClip(ctx: CanvasRenderingContext2D, plotW: number, maxY: number, fn: () => void) {
@@ -69,21 +69,12 @@ function paintRangeMeasure(
   const stroke = isUp === null ? pal.optic : isUp ? pal.up : pal.down;
 
   withClip(ctx, plotW, maxY, () => {
-    const left = Math.max(0, Math.min(x1, x2));
-    const right = Math.min(plotW, Math.max(x1, x2));
-    if (right > left + 0.5) {
-      ctx.fillStyle = fill;
-      ctx.fillRect(left, 0, right - left, maxY);
-    }
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.25;
-    ctx.setLineDash([4, 3]);
+    const [left, right] = [Math.max(0, Math.min(x1, x2)), Math.min(plotW, Math.max(x1, x2))];
+    if (right > left + 0.5) { ctx.fillStyle = fill; ctx.fillRect(left, 0, right - left, maxY); }
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.25; ctx.setLineDash([4, 3]);
     for (const x of [x1, x2]) {
       if (x < 0 || x > plotW) continue;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, maxY);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, maxY); ctx.stroke();
     }
     ctx.setLineDash([]);
     if (!bars) return;
@@ -91,13 +82,8 @@ function paintRangeMeasure(
       if (!bar || x < 0 || x > plotW) continue;
       const y = candle.priceToCoordinate(bar.c);
       if (y === null || y < 4 || y > maxY - 4) continue;
-      ctx.fillStyle = stroke;
-      ctx.beginPath();
-      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = pal.chartBg;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      ctx.fillStyle = stroke; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = pal.chartBg; ctx.lineWidth = 1.5; ctx.stroke();
     }
   });
 }
@@ -200,25 +186,41 @@ function paintVpvr(
     ctx.fillText(summary, pillX + 14, pillY + 14, pillW - 18);
   });
 
-  // Render POC price label strictly inside the right price-axis gutter (zero K-line occlusion).
+  // Render POC price label strictly inside the right price-axis gutter with 0px overlap on native last-price label.
   if (yPoc !== null && yPoc >= 8 && yPoc <= maxY - 4 && axisW >= 24) {
-    const tagX = plotW + 2;
-    const tagW = Math.max(22, axisW - 4);
-    const tagH = 17;
-    const tagY = Math.max(4, Math.min(maxY - tagH - 2, Math.round(yPoc - tagH / 2)));
-    const fullLabel = `POC ${vpvr.pocPrice.toFixed(2)}`;
-    const compactLabel = `¥${vpvr.pocPrice.toFixed(2)}`;
+    const [tagX, tagW, tagH, minY] = [plotW + 2, Math.max(22, axisW - 4), 17, 2];
+    const maxTagY = Math.max(minY, maxY - tagH - 2);
+    let tagY = Math.max(minY, Math.min(maxTagY, Math.round(yPoc - tagH / 2)));
+    const lastPriceY = bars[bars.length - 1] ? candle.priceToCoordinate(bars[bars.length - 1].c) : null;
+    if (lastPriceY !== null && Number.isFinite(lastPriceY)) {
+      const [gTop, gBot] = [Math.floor(lastPriceY - 13), Math.ceil(lastPriceY + 13)];
+      if (tagY < gBot && tagY + tagH > gTop) {
+        const [aboveY, belowY] = [gTop - tagH, gBot];
+        if (aboveY >= minY && belowY <= maxTagY) tagY = yPoc <= lastPriceY ? aboveY : belowY;
+        else if (aboveY >= minY) tagY = aboveY;
+        else if (belowY <= maxTagY) tagY = belowY;
+      }
+    }
+    const [full, compact] = [`POC ${vpvr.pocPrice.toFixed(2)}`, `¥${vpvr.pocPrice.toFixed(2)}`];
     ctx.save();
+    if (Math.abs(tagY + tagH / 2 - yPoc) > 1.5) {
+      ctx.strokeStyle = pal.gold; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(plotW, yPoc); ctx.lineTo(plotW + 1, yPoc);
+      ctx.lineTo(plotW + 1, tagY + tagH / 2); ctx.lineTo(tagX, tagY + tagH / 2); ctx.stroke();
+    }
     ctx.font = `700 10px ${mono}, monospace`;
-    const pocLabel = ctx.measureText(fullLabel).width <= tagW - 6 ? fullLabel : compactLabel;
+    const label = ctx.measureText(full).width <= tagW - 6 ? full : compact;
     ctx.fillStyle = pal.isLight ? "rgba(180, 83, 9, 0.96)" : "rgba(245, 158, 11, 0.94)";
-    roundedPill(ctx, tagX, tagY, tagW, tagH, 3);
-    ctx.fill();
-    ctx.fillStyle = pal.isLight ? "#ffffff" : "#0b0f17";
-    ctx.textAlign = "center";
-    ctx.fillText(pocLabel, tagX + tagW / 2, tagY + 12, tagW - 4);
+    roundedPill(ctx, tagX, tagY, tagW, tagH, 3); ctx.fill();
+    ctx.fillStyle = pal.isLight ? "#ffffff" : "#0b0f17"; ctx.textAlign = "center";
+    ctx.fillText(label, tagX + tagW / 2, tagY + 12, tagW - 4);
     ctx.restore();
-    if (host.dataset) host.dataset.vpvrPocTagX = String(Math.round(tagX));
+    if (host.dataset) {
+      Object.assign(host.dataset, {
+        vpvrPocTagX: String(Math.round(tagX)), vpvrPocTagY: String(Math.round(tagY)),
+        vpvrPocTagH: String(tagH), vpvrLastPriceY: lastPriceY !== null && Number.isFinite(lastPriceY) ? String(Math.round(lastPriceY)) : "",
+      });
+    }
   }
 }
 

@@ -4,7 +4,7 @@ import { ChanInteractiveLayer } from "./ChanInteractiveLayer";
 import { planLines } from "./planLines";
 import { amountPoint, pricePoint, createKlineSeries, sameBarHistory, withLiveCandle } from "./klineSeries";
 import { computeTdSequential } from "./tdSequential";
-import { useRangeMeasure } from "./useRangeMeasure";
+import { markChartDisposed, useRangeMeasure } from "./useRangeMeasure";
 import { RangeMeasureHud } from "./RangeMeasureHud";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
@@ -312,8 +312,9 @@ export function ProKlineChart({
       bollRefs.current = null;
       appliedBarsRef.current = [];
       stopType();
-      chart.remove();
+      markChartDisposed(chart);
       chartRef.current = null;
+      chart.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureKey, places]);

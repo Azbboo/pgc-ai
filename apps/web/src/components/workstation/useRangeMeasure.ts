@@ -6,6 +6,13 @@ import type { KlinePeriod, UniversalKlineBar } from "@/types/terminal";
 import { computeRangeMeasure, type RangeMeasureResult } from "./rangeMeasureCalc";
 import type { MeasureVisual } from "./chartOverlay";
 
+const disposedCharts = new WeakSet<IChartApi>();
+
+/** Record a chart instance as disposed before `chart.remove()` so cleanup never calls applyOptions on it. */
+export function markChartDisposed(chart: IChartApi | null | undefined) {
+  if (chart) disposedCharts.add(chart);
+}
+
 interface Params {
   hostRef: RefObject<HTMLDivElement | null>;
   chartRef: RefObject<IChartApi | null>;
@@ -40,6 +47,7 @@ const DEFAULT_SCROLL: ScrollConfig = {
   horzTouchDrag: true,
   vertTouchDrag: true,
 };
+const TOUCH_COMPAT_MOUSE_MS = 500;
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
   return (
@@ -49,9 +57,9 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Pointer + Touch + Shift+Drag + Escape controller for interactive K-line range measurement.
- * Anchors endpoints by immutable bar ISO date, locks lightweight-charts scroll/touch panning
- * during measurement, and cleanly aborts mid-drag state on Esc / stock switch / cancel.
+ * Pointer (mouse/pen) + Touch (single-channel) + Shift+Drag + Escape controller for K-line range measurement.
+ * Guards against disposed lightweight-charts instances, deduplicates touch/pointer events for two-tap mobile
+ * measurement, anchors by immutable ISO date, and locks native scroll/touch panning during measurement.
  */
 export function useRangeMeasure({
   hostRef, chartRef, bars, period, resetKey, chartKey, measureMode, disabled, onExitMode,
@@ -73,30 +81,38 @@ export function useRangeMeasure({
 
   const dragRef = useRef<DragState | null>(null);
   const epochRef = useRef(0);
+  const lastTouchTsRef = useRef(0);
   const savedScrollRef = useRef<{ chart: IChartApi; opts: ScrollConfig } | null>(null);
+
+  const safeApplyScroll = useCallback((chart: IChartApi | null | undefined, opts: ScrollConfig) => {
+    if (!chart || disposedCharts.has(chart) || chartRef.current !== chart) return;
+    try {
+      chart.applyOptions?.({ handleScroll: opts });
+    } catch { /* chart already disposed */ }
+  }, [chartRef]);
 
   const unlockScroll = useCallback(() => {
     const saved = savedScrollRef.current;
     if (!saved) return;
     savedScrollRef.current = null;
-    try {
-      saved.chart.applyOptions?.({ handleScroll: saved.opts });
-    } catch { /* chart may already be removed */ }
-  }, []);
+    safeApplyScroll(saved.chart, saved.opts);
+  }, [safeApplyScroll]);
 
   const lockScroll = useCallback(() => {
     const chart = chartRef.current;
-    if (!chart) return;
+    if (!chart || disposedCharts.has(chart)) return;
     if (savedScrollRef.current?.chart === chart) return;
     if (savedScrollRef.current) unlockScroll();
-    const raw = chart.options?.().handleScroll;
-    const opts: ScrollConfig =
-      typeof raw === "object" && raw !== null ? { ...raw } : { ...DEFAULT_SCROLL };
+    let opts: ScrollConfig = { ...DEFAULT_SCROLL };
+    try {
+      const raw = chart.options?.().handleScroll;
+      if (typeof raw === "object" && raw !== null) opts = { ...raw };
+    } catch {
+      return;
+    }
     savedScrollRef.current = { chart, opts };
-    chart.applyOptions?.({
-      handleScroll: { ...opts, pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false },
-    });
-  }, [chartRef, unlockScroll]);
+    safeApplyScroll(chart, { ...opts, pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false });
+  }, [chartRef, safeApplyScroll, unlockScroll]);
 
   const abortDrag = useCallback(() => {
     epochRef.current += 1;
@@ -125,7 +141,6 @@ export function useRangeMeasure({
     prevModeRef.current = measureMode;
   }, [measureMode, abortDrag]);
 
-  // Synchronously hold lightweight-charts scroll/touch lock whenever measureMode or shiftDrag is active
   const scrollLocked = (measureMode || shiftDragging) && !disabled;
   useEffect(() => {
     if (!scrollLocked) {
@@ -136,7 +151,6 @@ export function useRangeMeasure({
     return () => unlockScroll();
   }, [scrollLocked, chartKey, lockScroll, unlockScroll]);
 
-  // Auto-clear if either ISO endpoint scrolled out of the current bars window
   useEffect(() => {
     if (!sel) return;
     const hasAnchor = bars.some((b) => b.iso === sel.anchorIso);
@@ -169,7 +183,9 @@ export function useRangeMeasure({
     if (!host || disabled) return;
 
     const toBar = (clientX: number, clientY: number, strict: boolean): UniversalKlineBar | null => {
-      const scale = chartRef.current?.timeScale();
+      const chart = chartRef.current;
+      if (!chart || disposedCharts.has(chart)) return null;
+      const scale = chart.timeScale?.();
       const list = barsRef.current;
       if (!scale || !list.length) return null;
       const rect = host.getBoundingClientRect();
@@ -229,7 +245,10 @@ export function useRangeMeasure({
       if (wasUnmovedShift) setSel(null);
     };
 
+    // Pointer channel strictly handles mouse/pen; touch events belong exclusively to touchstart/touchmove/touchend.
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      if (e.pointerType === "mouse" && Date.now() - lastTouchTsRef.current < TOUCH_COMPAT_MOUSE_MS) return;
       if (!e.isPrimary || e.button !== 0 || isInteractiveTarget(e.target)) return;
       if (dragRef.current?.kind === "touch") return;
       const inMode = modeRef.current;
@@ -239,12 +258,14 @@ export function useRangeMeasure({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
       const d = dragRef.current;
       if (!d || d.kind === "touch" || d.id !== e.pointerId) return;
       updateGesture(e.clientX, e.clientY, e);
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
       if (dragRef.current?.kind !== "touch") finishGesture(e.pointerId);
     };
 
@@ -259,23 +280,30 @@ export function useRangeMeasure({
         e.stopPropagation();
         return;
       }
+      lastTouchTsRef.current = Date.now();
       const t = e.touches[0];
       startGesture(t.identifier, "touch", t.clientX, t.clientY, e);
     };
 
     const onTouchMove = (e: TouchEvent) => {
+      if (!modeRef.current) return;
       const d = dragRef.current;
-      if (!d || !modeRef.current) return;
+      if (!d) return;
       e.preventDefault();
       e.stopPropagation();
       if (d.kind !== "touch") return;
+      lastTouchTsRef.current = Date.now();
       const t = Array.from(e.touches).find((item) => item.identifier === d.id);
       if (t) updateGesture(t.clientX, t.clientY, e);
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       const d = dragRef.current;
-      if (!d || d.kind !== "touch") return;
+      if (!d || d.kind !== "touch") {
+        if (modeRef.current && e.changedTouches.length > 0) lastTouchTsRef.current = Date.now();
+        return;
+      }
+      lastTouchTsRef.current = Date.now();
       const ended = Array.from(e.changedTouches).some((item) => item.identifier === d.id);
       if (ended) finishGesture(d.id);
     };
