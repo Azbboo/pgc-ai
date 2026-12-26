@@ -268,6 +268,12 @@ class RedisRuntime(RedisFlightMixin, RedisCacheMixin, RedisSecurityOpsMixin, Wor
         return self._owned(key, token, 0)
 
     # --- 3. Fixed/Sliding-Window Quota & Rate Limiter ---
+    def eval_shared(self, script: str, keys: tuple[str, ...], args: tuple[Any, ...]) -> Any:
+        """Run an atomic operation that requires the shared server, propagating unavailability."""
+        if self._sync_client is None:
+            raise ConnectionError("Shared cache unavailable")
+        return self._sync_client.eval(script, len(keys), *keys, *args)
+
     def consume_quota(
         self,
         bucket_key: str,

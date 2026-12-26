@@ -10,10 +10,9 @@ from app.utils.math_safe import safe_float
 
 from .clocks import cn_time, observation_time
 from .members import constituents
-from .service import arena_clusters, pulse_rows
+from .service import arena_clusters, pulse_rows, resolve_pulses
 from .store import rows
 from .subtheme_catalog import BY_CODE
-from .subtheme_pulse import latent_directions
 
 
 def visible_pulses(day, pulses, cutoff_cn=None):
@@ -41,8 +40,10 @@ def add_subtheme_candidates(
     live_only=False,
 ):
     pools = constituents(db, day) if pools is None else pools
-    pulses = pulse_rows(db, day, cutoff_cn, live_only=live_only) if pulses is None else pulses
-    pulses = visible_pulses(day, pulses, cutoff_cn)
+    if pulses is not None:
+        pulses = visible_pulses(day, pulses, cutoff_cn)
+    if not pulses:
+        pulses = pulse_rows(db, day, cutoff_cn, live_only=live_only)
     evidence = {k for cat in catalysts for k in cat.get("subtheme_codes", []) if k in BY_CODE}
     index = {p["subtheme_code"]: p for p in pulses}
     clusters = arena_clusters(db, day, cutoff_cn=cutoff_cn, pulses=pulses, live_only=live_only)
@@ -55,7 +56,8 @@ def add_subtheme_candidates(
     # An unsealed surge must first win a watch slot. Never nominate it as a trend leader.
     quotes = {q["sym"]: q for q in eligible if q["amount_yi"] >= 1.5 and not is_quasi_zt_move(q)}
     # The independent selector already excludes sealed stocks. A broken board can still qualify.
-    for direction in latent_directions(db, day, pulses, cutoff_cn):
+    _, selected = resolve_pulses(db, day, cutoff_cn, live_only=live_only, published=pulses)
+    for direction in selected:
         for pick in direction["picks"]:
             sym = pick["symbol"]
             if pick["amount_yi"] >= 1.0 and sym not in unsealed:

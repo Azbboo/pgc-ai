@@ -15,25 +15,21 @@ logger = logging.getLogger(__name__)
 THEME_IDS = tuple(dict.fromkeys(i for t in CATALOG for i in t.kpl_theme_ids))
 
 
-def _members(table, cutoff, current):
+def _members(table):
     for row in table:
         if not isinstance(row, dict):
             continue
-        for level in [row.get("Level1"), *(row.get("Level2") or [])]:
-            if not isinstance(level, dict):
+        nested = row.get("Level2")
+        for level in [row.get("Level1"), *(nested if isinstance(nested, list) else [])]:
+            if not isinstance(level, dict) or not isinstance(level.get("Stocks"), list):
                 continue
             for stock in level.get("Stocks") or []:
                 if not isinstance(stock, dict):
                     continue
                 ts = str(stock.get("FirstShelveTime") or "").strip()
-                if re.fullmatch(r"[1-9][0-9]{9}", ts):
-                    if int(ts) > cutoff:
-                        continue
-                elif not current:
-                    continue
                 symbol = normalize_symbol(stock.get("StockID"))
                 if re.fullmatch(r"[0-9]{6}\.(SH|SZ|BJ)", symbol):
-                    yield symbol
+                    yield symbol, int(ts) if re.fullmatch(r"[1-9][0-9]{9}", ts) else None
 
 
 def sync_subtheme_kpl_members(db, adapter, trade_date, *, stop=None):
@@ -59,10 +55,14 @@ def sync_subtheme_kpl_members(db, adapter, trade_date, *, stop=None):
         table = detail.get("table")
         if not isinstance(table, list) or not table:
             continue
+        parsed = list(_members(table))
+        if not parsed:
+            continue
+        eligible = {sym for sym, ts in parsed if (day == today if ts is None else ts <= cutoff)}
         code = f"KPLLIB:{theme_id}"
         refreshed.append(code)
         name = str(detail.get("name") or "")[:120]
-        for symbol in sorted(set(_members(table, cutoff, day == today))):
+        for symbol in sorted(eligible):
             batch.append(dict(code=code, symbol=symbol, label=name))
     if refreshed:
         # Replace successful details atomically. Missing responses retain their last good snapshot.

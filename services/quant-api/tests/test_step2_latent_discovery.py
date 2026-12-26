@@ -381,7 +381,7 @@ def test_main_flow_python_sql_parity_and_missing_data(db):
         )
     assert flow_amounts(dict(main_net_amount=float("inf")))[0] is None
     assert flow_amounts(dict(main_net_amount=0, net_elg_amount=1e8))[0] == 0
-    assert flow_amounts(dict(net_elg_amount=1e8, net_lg_amount=-5e7))[0] == 0.5
+    assert flow_amounts(dict(net_elg_amount=1e8, net_lg_amount=-5e7)) == (None, None, None)
 
 
 def test_prior_adjustment_and_broken_boards(db):

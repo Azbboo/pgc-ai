@@ -179,8 +179,10 @@ def _publish(rt: RedisRuntime, item: BarrageMessageItem) -> None:
 
 
 def _signal_id(trade_date: str, symbol: str, kind: str) -> str:
+    if kind == "latent_confirm":
+        kind = "first"
     digest = sha256(f"{trade_date}|{symbol}|{kind}".encode()).hexdigest()[:24]
-    if kind in ("first", "upgrade", "latent_confirm"):
+    if kind in ("first", "upgrade"):
         prefix = "r" if kind == "upgrade" else "i"
         return f"sig_{prefix}_{digest[:22]}"
     return f"sig_{kind.lower()}_{digest}"
@@ -283,7 +285,10 @@ def publish_admin_test_strategy_signal(
     return item
 
 
-def publish_ignition_signal(db: DuckDBClient, rt: RedisRuntime, day: str, code: str, phase: str, text: str) -> bool:
+def publish_ignition_signal(
+    db: DuckDBClient, rt: RedisRuntime, day: str, code: str, phase: str, text: str,
+    *, after_commit: list | None = None,
+) -> bool:
     """System sector announcements have no stock mention and no member identity."""
     if not barrage_enabled(db) or not barrage_strategy_signals_enabled(db):
         return False
@@ -295,9 +300,13 @@ def publish_ignition_signal(db: DuckDBClient, rt: RedisRuntime, day: str, code: 
         mid, "CN_A", STRATEGY_SIGNAL_USER_ID, author, False, text, "SIGNAL", "", "", "", "[]", now,
     ]):
         return False
-    _publish(rt, BarrageMessageItem(
+    item = BarrageMessageItem(
         message_id=mid, channel="CN_A", author_label=author, is_anonymous=False, is_self=False,
         content=text, stance="SIGNAL", is_resonance=phase=="upgrade", symbol="", symbol_name="",
         symbol_market="", mentions=[], like_count=0, liked_by_me=False, created_at=timestamp(now),
-    ))
+    )
+    if after_commit is not None:
+        after_commit.append(lambda: _publish(rt, item))
+    else:
+        _publish(rt, item)
     return True

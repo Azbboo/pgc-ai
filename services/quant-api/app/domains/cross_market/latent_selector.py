@@ -4,10 +4,10 @@ from collections import defaultdict
 from statistics import fmean
 
 from app.domains.market.pulse_fields import observed
-from app.domains.sector.membership import member_lists, strip_sector_prefix
-from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
+from app.domains.sector.membership import strip_sector_prefix
 
 from .flow_guard import CLEAN_MAIN_NET_SQL
+from .members import dated_concepts
 from .store import rows
 from .theme_denylist import allowed_concept, mapped_subtheme
 
@@ -64,15 +64,7 @@ def _directions(db, day, curated):
     if len(volumes) < 6 or str(volumes[0]["trade_date"]) != day:
         return []
     market = volumes[0]["v"] / fmean(r["v"] for r in volumes[1:])
-    concepts = rows(
-        db,
-        f"""WITH dated AS (
-        SELECT * FROM sector_universe_daily WHERE trade_date IN (?,?) AND level='CONCEPT'
-        AND {CAUSAL_SECTOR_SQL})
-        SELECT a.*,b.rs_5d_pct AS rs_5d_pre FROM dated a JOIN dated b USING(sector_code)
-        WHERE a.trade_date=? AND b.trade_date<a.trade_date""",
-        [day, volumes[1]["trade_date"], day],
-    )
+    concepts = dated_concepts(db, day, volumes[1]["trade_date"])
     ranked, triggered = [], set()
     for p in [*curated, *concepts]:
         dynamic = "sector_code" in p
@@ -101,6 +93,7 @@ def _directions(db, day, curated):
                 rs_1d_pct=p["rs_1d_pct"],
                 red_ratio_pct=p["red_ratio_pct"],
                 mf_net_yi=observed(p.get("mf_net_yi")),
+                members=p.get("members", []),
                 picks=[],
                 group=group,
             )
@@ -115,6 +108,8 @@ def _directions(db, day, curated):
 
 def _dna(prior, scale):
     """Newest first, excluding the signal bar. Follow-through and sealing use up to 40 sessions."""
+    # Equal thresholds are inclusive. Round only after computing the full percentage.
+    prior = [dict(r, pct_chg=round(r["pct_chg"], 10)) for r in prior]
     follow = [b["pct_chg"] for b, a in zip(prior, prior[1:], strict=False) if a["pct_chg"] >= 3 and a["close"] > a["open"]]
     seals = sum(r["sealed"] for r in prior)
     rate = seals / max(1, seals + sum(r["broken"] for r in prior))
@@ -123,10 +118,11 @@ def _dna(prior, scale):
     recent = [r for r in prior if r["age"] <= 20]
     for r in recent:
         pct, c, h, o = r["pct_chg"], r["close"], r["high"], r["open"]
-        retrace = (h / r["prev_close"] - 1) * 100 - pct
-        pos = (c - r["low"]) / max(h - r["low"], 0.01)
+        retrace = round((h - c) * 100 / r["prev_close"], 10)
+        shadow = round((h - max(o, c)) * 100 / max(o, c), 10)
+        pos = round((c - r["low"]) / max(h - r["low"], 0.01), 10)
         healthy = scale > 1 and c > o and pct >= 2 * scale and pos >= 0.45 and not r["broken"] and retrace < 7 * scale
-        if not healthy and ((h / max(o, c) - 1) * 100 >= 3 * scale or retrace >= 4.5 * scale):
+        if not healthy and (shadow >= 3 * scale or retrace >= 4.5 * scale):
             fades += 1
         noodles += pct <= -6 * scale or (retrace >= 7 * scale and pct < 0)
         if pct >= 1.5 and c > o:
@@ -166,13 +162,13 @@ def _bars(db, day, symbols):
           AND NOT coalesce(is_suspended OR is_st_official OR major_risk_flag,false)
     )
     SELECT s.symbol,s.name,s.pct_chg,s.vol,s.amount_yi,s.open,s.low,s.close,s.high,s.prev_close,
-           coalesce(a.adj_factor,s.adj_factor) AS factor,age,net,coalesce(l.limit_type='u' AND NOT l.is_break,false) AS sealed,
+           coalesce(a.adj_factor,s.adj_factor) AS factor,a.adj_factor IS NOT NULL AS official,age,net,coalesce(l.limit_type='u' AND NOT l.is_break,false) AS sealed,
            coalesce(l.is_break OR l.limit_type='ub',false) AS broken
     FROM screener_daily_snapshot s JOIN dates USING(trade_date) JOIN eligible USING(symbol)
     LEFT JOIN stock_adj_factors a USING(trade_date,symbol)
     LEFT JOIN limit_pool_history l USING(trade_date,symbol)
     WHERE net>0 AND isfinite(s.pct_chg) AND isfinite(s.vol) AND s.vol>0
-      AND isfinite(factor) AND factor>0 AND isfinite(s.high) AND isfinite(s.prev_close)
+      AND isfinite(s.high) AND isfinite(s.prev_close)
       AND isfinite(s.open) AND isfinite(s.low) AND isfinite(s.close) AND s.open>0
       AND s.high>=greatest(s.close,s.open) AND s.low<=least(s.close,s.open)
       AND s.low>0 AND s.prev_close>0 ORDER BY age""",
@@ -186,7 +182,7 @@ def _pick(bars, wave):
     if len(bars) < 7 or bars[6]["age"] != 6:
         return None
     r = bars[0]
-    sym, pct = r["symbol"], r["pct_chg"]
+    sym, pct = r["symbol"], round(r["pct_chg"], 10)
     if r["sealed"] or sym.startswith(("4", "8", "92", "200", "900")) or sym.endswith(".BJ"):
         return None
     wide = sym.startswith(("300", "301", "688", "689"))
@@ -195,7 +191,20 @@ def _pick(bars, wave):
     vr = r["vol"] / fmean(b["vol"] for b in bars[1:6])
     if not lo <= pct <= hi or round(pos, 10) < 0.6 or vr > 2.6:
         return None
-    closes = [b["close"] * b["factor"] for b in bars if b["age"] < 20]
+    window = [b for b in bars if b["age"] < 20]
+    if any(observed(b["factor"], positive=True) is None for b in window):
+        return None
+    # A unit snapshot factor can be a schema default. Never splice two adjustment series.
+    if any(b["factor"] != 1 for b in window) and not all(b["official"] for b in window):
+        if any(b["official"] or b["factor"] == 1 for b in window):
+            return None
+    # The ex-rights reference price must bridge a factor change within one quoted cent.
+    for newer, older in zip(window, window[1:], strict=False):
+        if newer["factor"] != older["factor"]:
+            expected = older["close"] * older["factor"] / newer["factor"]
+            if round(abs(newer["prev_close"] - expected), 10) > 0.01:
+                return None
+    closes = [b["close"] * b["factor"] for b in window]
     if not all(observed(c, positive=True) for c in closes):
         return None
     ret = round((closes[0] / closes[5] - 1) * 100, 10)
@@ -209,7 +218,7 @@ def _pick(bars, wave):
             and bars[8]["age"] == 8
             and fmean(b["vol"] for b in bars[1:4]) <= 0.95 * fmean(b["vol"] for b in bars[4:9])
         )
-        if closes[1] > high * 0.975 and not shrink:
+        if round((high - closes[1]) * 100 / high, 10) < 2.5 and not shrink:
             return None
     dna = _dna(bars[1:], 2 if wide else 1)
     if dna is None:
@@ -239,21 +248,11 @@ def _pick(bars, wave):
 
 def select_latent(db, day, curated, pools):
     directions = _directions(db, day, curated)
-    if not directions:
-        return []
-    dynamic = member_lists(db, day) if any(d["source"] == "DYNAMIC_CONCEPT" for d in directions) else {}
-    symbols = set()
     for d in directions:
-        code = d["code"]
-        raw = strip_sector_prefix(code)
-        pool = (
-            pools.get(code)
-            if d["source"] == "SUBTHEME_18"
-            else (dynamic.get(code) or dynamic.get(raw) or dynamic.get("KPL:" + raw))
-        )
-        d["members"] = sorted(pool or [])
-        symbols.update(d["members"])
-    bars = _bars(db, day, sorted(symbols))
+        if d["source"] == "SUBTHEME_18":
+            d["members"] = sorted(pools.get(d["code"], []))
+    symbols = sorted({s for d in directions for s in d["members"]})
+    bars = _bars(db, day, symbols) if symbols else {}
     ranked = []
     for i, d in enumerate(directions):
         for s in d["members"]:

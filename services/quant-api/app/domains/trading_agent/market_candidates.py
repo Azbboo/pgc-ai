@@ -15,7 +15,7 @@ from app.domains.cross_market.service import pulse_rows
 from app.domains.cross_market.strategy_clusters import strategy_hits
 from app.domains.market.industry_history import industries_at
 from app.domains.market.sessions import recent_sessions
-from app.domains.market.tradability import TRADABLE_SQL
+from app.domains.market.tradability import CANDIDATE_SQL, directory_cutoff
 from app.domains.sector.membership import SECTOR_CODE_SQL
 from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.trading_agent.pick_ranking import breakout_ceiling
@@ -291,10 +291,8 @@ def build_market_candidates(
     allowed = _rows(
         db,
         f"""SELECT q.symbol FROM screener_daily_snapshot q
-            WHERE q.trade_date=? AND q.symbol IN (SELECT unnest(?::VARCHAR[])) AND {TRADABLE_SQL}
-              AND NOT EXISTS (SELECT 1 FROM stock_directory d WHERE d.symbol=q.symbol
-                 AND (upper(d.name) LIKE '%ST%' OR d.name LIKE '%退%' OR d.list_status='D'))""",
-        [trade_date, sorted(candidates)],
+            WHERE q.trade_date=? AND q.symbol IN (SELECT unnest(?::VARCHAR[])) AND {CANDIDATE_SQL}""",
+        [trade_date, sorted(candidates), directory_cutoff(trade_date, at)],
     )
     tradable = {row["symbol"] for row in allowed}
     # A catalyst or radar overlap cannot reintroduce an unqualified surge outside the relay quota.

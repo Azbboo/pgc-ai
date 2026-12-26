@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from statistics import fmean
 
 from worker.config import ensure_quant_api_importable
+from worker.ignition_delivery import deliver_once
 from worker.ignition_latent import previous_pool, scan_latent_confirm
 
 ensure_quant_api_importable()
@@ -27,10 +28,12 @@ logger = logging.getLogger(__name__)
 def _notify(db, rt, at, code, rapid, hits, gain, *, latent_name=None):
     day = str(at.date())
     prefix = f"pgc:ignition:{day}:{code}"
-    # A lease is an atomic NX reservation. Never degrade to a process-local broadcast.
     if not rt.is_redis_enabled:
         return 0
-    prior = rt.get_json(prefix + ":evidence")
+    try:
+        prior = rt.get_json(prefix + ":evidence")
+    except Exception:
+        return 0
     if latent_name:
         phase, label = "latent_confirm", "潜伏早盘确认"
     elif prior is None:
@@ -44,19 +47,6 @@ def _notify(db, rt, at, code, rapid, hits, gain, *, latent_name=None):
         phase, label = "upgrade", "共振升级"
     else:
         return 0
-    # A morning confirmation uses the same first-notification slot as a new direction.
-    reservation = "upgrade" if phase == "upgrade" else "first"
-    if not rt.acquire_lease(prefix + ":" + reservation, ttl_seconds=100800):
-        return 0
-    allowed, _, _ = rt.consume_quota(
-        f"pgc:ignition:{day}:daily_count", limit=3, window_seconds=100800, shared=True
-    )
-    if not allowed:
-        return 0
-    if reservation == "first":
-        rt.set_json(
-            prefix + ":evidence", dict(rapid=rapid, hits=hits, gain=gain), ttl_seconds=100800, shared=True
-        )
     name = latent_name or BY_CODE[code].name
     text = f"{name} · {label}，板块均涨{gain:+.2f}%"
     if rapid:
@@ -67,7 +57,7 @@ def _notify(db, rt, at, code, rapid, hits, gain, *, latent_name=None):
         source="ignition",
         phase=phase,
         priority=3,
-        subject=code + ":" + phase,
+        subject=code + (":upgrade" if phase == "upgrade" else ":first"),
         rule_type="breadth",
         sector=code,
         day=day,
@@ -75,27 +65,45 @@ def _notify(db, rt, at, code, rapid, hits, gain, *, latent_name=None):
         name=name,
         message=text,
     )
-    owners = db.fetchall_dicts(
-        """SELECT user_id FROM users WHERE status='active' AND user_id<>'user-demo-trader'
-            AND last_active_at>=? AND last_active_at<=? AND role IN ('admin','trader','member')""",
-        [
-            at.astimezone(UTC).replace(tzinfo=None) - timedelta(days=14),
-            at.astimezone(UTC).replace(tzinfo=None),
-        ],
-    )
-    for owner in owners:
-        uid = owner["user_id"]
+    events = []
+
+    def deliver(tx):
+        delivered = 0
+        owners = tx.fetchall_dicts(
+            """SELECT user_id FROM users WHERE status='active' AND user_id<>'user-demo-trader'
+                AND last_active_at>=? AND last_active_at<=? AND role IN ('admin','trader','member')""",
+            [
+                at.astimezone(UTC).replace(tzinfo=None) - timedelta(days=14),
+                at.astimezone(UTC).replace(tzinfo=None),
+            ],
+        )
+        for owner in owners:
+            uid = owner["user_id"]
+            try:
+                policy = preferences(tx, uid)
+                if policy["settings"]["discoveries"]:
+                    delivered += int(record_alert(tx, uid, "CN_A", payload, at=at, policy=policy) is not None)
+            except Exception:
+                logger.warning("Member alert unavailable")
         try:
-            policy = preferences(db, uid)
-            if policy["settings"]["discoveries"]:
-                record_alert(db, uid, "CN_A", payload, at=at, policy=policy)
+            delivered += int(bool(publish_ignition_signal(tx, rt, day, code, phase, text, after_commit=events)))
         except Exception:
-            logger.warning("Member alert unavailable")
+            # The inbox and its daily reservation are independent of the optional public announcement.
+            logger.warning("Ignition barrage failed day=%s sector=%s phase=%s", day, code, phase)
+        return delivered > 0
+
+    if not deliver_once(db, rt, day, code, phase, deliver):
+        return 0
     try:
-        publish_ignition_signal(db, rt, day, code, phase, text)
+        if phase != "upgrade":
+            rt.set_json(prefix + ":evidence", dict(rapid=rapid, hits=hits, gain=gain), ttl_seconds=100800, shared=True)
     except Exception:
-        # The inbox and its daily reservation are independent of the optional public announcement.
-        logger.warning("Ignition barrage failed day=%s sector=%s phase=%s", day, code, phase)
+        logger.warning("Ignition evidence cache unavailable for %s", day)
+    try:
+        for publish in events:
+            publish()
+    except Exception:
+        logger.warning("Ignition persisted, broadcast unavailable for %s", day)
     return 1
 
 
@@ -126,11 +134,7 @@ def scan_ignition(db, rt, at):
     if not rt.is_redis_enabled:
         return 0
     meta = rt.get_json("pgc:screener:last_sync:" + day)
-    if (
-        not isinstance(meta, dict)
-        or meta.get("trade_date") != day
-        or meta.get("is_closed_final") is not False
-    ):
+    if not isinstance(meta, dict) or meta.get("trade_date") != day or meta.get("is_closed_final") is not False:
         return 0
     ts = observed(meta.get("ts"))
     if not ts or not 0 <= at.timestamp() - ts <= 300:
@@ -141,27 +145,29 @@ def scan_ignition(db, rt, at):
     watching = {d["code"] for d in latent}
     slot = scan_slot(at)
     slot_key = slot.strftime("%H:%M")
-    prev_slot_key = (slot - timedelta(minutes=5)).strftime("%H:%M")
     quote_time = datetime.fromtimestamp(ts, sessions.CN)
     session_start = "09:30" if minute <= "11:30" else "13:00"
     lower = max(session_start, (quote_time - timedelta(minutes=7)).strftime("%H:%M"))
     upper = (quote_time - timedelta(minutes=4)).strftime("%H:%M")
+    target = quote_time - timedelta(minutes=5)
+    target_seconds = (target - target.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
     eligible = verified & set().union(*pools.values(), *(d["members"] for d in latent))
     if not eligible:
         return 0
     quotes = db.fetchall_dicts(
         """WITH earlier AS (
-            SELECT symbol,coalesce(max(price) FILTER (minute_label=?),arg_max(price,minute_label)) AS price
+            SELECT symbol,price,epoch(try_cast(minute_label AS TIME))-? AS delta
             FROM intraday_vwap_bars
             WHERE trade_date=? AND minute_label BETWEEN ? AND ?
-              AND import_batch<>'' AND isfinite(price) AND price>0 GROUP BY symbol
+              AND import_batch<>'' AND isfinite(price) AND price>0 AND delta BETWEEN -120 AND 60
+            QUALIFY row_number() OVER (PARTITION BY symbol ORDER BY abs(delta),minute_label)=1
         )
         , current_vwap AS (
             SELECT symbol,arg_max(vwap_price,minute_label) AS vwap FROM intraday_vwap_bars
             WHERE trade_date=? AND minute_label BETWEEN ? AND ? AND import_batch<>''
             AND isfinite(vwap_price) AND vwap_price>0 GROUP BY symbol
         )
-        SELECT s.symbol,s.pct_chg,s.close,s.open,s.prev_close,s.vol,v.vwap,b.price AS earlier,
+        SELECT s.symbol,s.pct_chg,s.close,s.open,s.prev_close,s.vol,v.vwap,b.price AS earlier,b.delta,
                l.symbol IS NOT NULL AS sealed
         FROM screener_daily_snapshot s LEFT JOIN earlier b ON s.symbol=b.symbol
         LEFT JOIN current_vwap v ON s.symbol=v.symbol
@@ -172,12 +178,28 @@ def scan_ignition(db, rt, at):
           AND s.amount_yi>0 AND isfinite(s.amount_yi) AND upper(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
           AND NOT EXISTS (SELECT 1 FROM stock_fundamental_risk f WHERE f.symbol=s.symbol
                           AND f.as_of_date=s.trade_date AND (f.is_st_official OR f.is_suspended))""",
-        [(quote_time - timedelta(minutes=5)).strftime("%H:%M"), day, lower, upper,
+        [target_seconds, day, lower, upper,
          day, max(session_start, (quote_time-timedelta(minutes=2)).strftime("%H:%M")),
          quote_time.strftime("%H:%M"), minute, day, sorted(eligible)],
     )
     bars = {q["symbol"]: q for q in quotes}
-    old = _reference_quotes(rt.get_json(f"pgc:ignition:quotes:{day}:{prev_slot_key}"), ts)
+    # Resolve a single baseline for both scans. Compare actual timestamps, not cache slot names.
+    slots = {scan_slot(quote_time - timedelta(minutes=m)) for m in (7, 4)}
+    slots.update((slot - timedelta(minutes=5), scan_slot(quote_time), slot))
+    for prior in sorted(slots):
+        snapshot = rt.get_json(f"pgc:ignition:quotes:{day}:" + prior.strftime("%H:%M"))
+        for sym, price in _reference_quotes(snapshot, ts).items():
+            if sym not in bars or not (price := observed(price, positive=True)):
+                continue
+            bar = bars[sym]
+            delta = float(snapshot["ts"]) - target.timestamp()
+            if bar["delta"] is None or abs(delta) < abs(bar["delta"]):
+                bar.update(earlier=price, delta=delta)
+    if quote_time.strftime("%H:%M") == "09:35":
+        for bar in bars.values():
+            opening = observed(bar["open"], positive=True)
+            if opening and bar["delta"] is not None and quote_time.second + quote_time.microsecond / 1e6 < abs(bar["delta"]):
+                bar["earlier"] = opening
     rt.set_json(
         f"pgc:ignition:quotes:{day}:{slot_key}",
         {"ts": ts, "quotes": {s: q["close"] for s, q in bars.items()}},
@@ -190,7 +212,7 @@ def scan_ignition(db, rt, at):
         "SELECT count(*) FROM screener_daily_snapshot WHERE trade_date=? AND pct_chg>0", [day]
     )
     sent = 0
-    for code, name, avg in scan_latent_confirm(db, at, meta, latent, bars, old):
+    for code, name, avg in scan_latent_confirm(db, at, meta, latent, bars, {}):
         sent += _notify(db, rt, at, code, False, 0, avg, latent_name=name)
     for code, members in pools.items():
         if code in watching:
@@ -200,7 +222,7 @@ def scan_ignition(db, rt, at):
             continue
         changes = []
         for sym in group:
-            before = observed(bars[sym]["earlier"], old.get(sym), positive=True)
+            before = observed(bars[sym]["earlier"], positive=True)
             if before:
                 changes.append((bars[sym]["close"] / before - 1) * 100)
         speed = fmean(changes) if len(changes) >= max(3, len(group) * 0.6) else None

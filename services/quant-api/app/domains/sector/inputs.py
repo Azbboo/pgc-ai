@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
+from app.domains.cross_market.flow_guard import sanitize_main_net_yi
 from app.domains.market.industry_history import revisions
 from app.domains.market.pulse_fields import observed
 from app.domains.sector.archive import read_universe
@@ -138,16 +139,6 @@ def _load_sector_inputs_from_db(
                 )
                 bar_amt_by_td_sym[(td, sym)] = safe_float(amt_v, 0.0)
 
-    def _sanitize_mf_yi(raw_yi: float | None, amt_yi: float, *, fallback_cap_yi: float = 50.0) -> float | None:
-        """Self-heal historical undivided RMB flows (<1e5 yuan) stored directly into *_yi columns."""
-        if raw_yi is None:
-            return None
-        if amt_yi > 0 and abs(raw_yi) > amt_yi * 1.05:
-            return round(raw_yi / 1e8, 4)
-        if amt_yi <= 0 and abs(raw_yi) > fallback_cap_yi:
-            return round(raw_yi / 1e8, 4)
-        return round(raw_yi, 4)
-
     limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in db.fetchall_dicts(
         """
@@ -174,7 +165,7 @@ def _load_sector_inputs_from_db(
                 td_s = intern(str(td_raw)[:10])
                 sym_u = intern(str(sym_raw).upper())
                 amt_u = bar_amt_by_td_sym.get((td_s, sym_u), 0.0)
-                mf_val = _sanitize_mf_yi(observed(mf_raw), amt_u, fallback_cap_yi=50.0)
+                mf_val = sanitize_main_net_yi(mf_raw, amt_u)
                 capital_flow_by_date.setdefault(td_s, {})[sym_u] = SectorFlowRow(td_s, sym_u, mf_val)
     except Exception:
         pass
@@ -192,6 +183,16 @@ def _load_sector_inputs_from_db(
     ):
         etf_flow_by_date.setdefault(str(r["td"])[:10], []).append(r)
 
+    def _sanitize_theme_flow(raw_yi: float | None, amt_yi: float, *, fallback_cap_yi: float = 50.0) -> float | None:
+        """Self-heal historical undivided RMB flows (<1e5 yuan) stored directly into *_yi columns."""
+        if raw_yi is None:
+            return None
+        if amt_yi > 0 and abs(raw_yi) > amt_yi * 1.05:
+            return round(raw_yi / 1e8, 4)
+        if amt_yi <= 0 and abs(raw_yi) > fallback_cap_yi:
+            return round(raw_yi / 1e8, 4)
+        return round(raw_yi, 4)
+
     theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in _safe_fetchall(
         db,
@@ -202,7 +203,7 @@ def _load_sector_inputs_from_db(
         """,
         [min_td, max_td],
     ):
-        r["mf_net_yi"] = _sanitize_mf_yi(
+        r["mf_net_yi"] = _sanitize_theme_flow(
             observed(r.get("mf_net_yi")),
             safe_float(r.get("amount_yi"), 0.0),
             fallback_cap_yi=500.0,

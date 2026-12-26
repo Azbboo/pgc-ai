@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, time
+from datetime import UTC, date, datetime, time
 
 from .clocks import cn_time, observation_time
 from .store import rows
 from .strategy_clusters import strategy_clusters
-from .subtheme_pulse import STAGES, active_subtheme, compute_pulses, latent_directions, recheck_pulse_hits
+from .subtheme_pulse import (
+    STAGES,
+    active_subtheme,
+    compute_pulses,
+    latent_directions,
+    recheck_pulse_hits,
+    reconcile_flows,
+)
 from .us_trends import HISTORY_START, us_trends
 
 
@@ -16,6 +23,8 @@ def pulse_rows(db, day, cutoff_cn=None, *, live_only=False):
     at = observation_time(cutoff_cn)
     if not day or str(day) > str(at.date()) or (str(day) == str(at.date()) and at.time() < time(9, 30)):
         return []
+    # Persisted timestamps are UTC. A later wall clock cannot widen a dated observation.
+    at = min(at, datetime.combine(date.fromisoformat(str(day)), time.max, at.tzinfo))
     data = rows(
         db,
         """SELECT * FROM subtheme_daily_pulse WHERE trade_date=?
@@ -23,9 +32,23 @@ def pulse_rows(db, day, cutoff_cn=None, *, live_only=False):
         AND updated_at<=? ORDER BY rank_today NULLS LAST,subtheme_code""",
         [day, at.astimezone(UTC).replace(tzinfo=None)],
     )
+    if not data:
+        return []
+    reconcile_flows(db, day, data)
     if live_only or str(day) == cn_time().date().isoformat():
         recheck_pulse_hits(db, day, data, minute=_minute(day, at))
     return data
+
+
+def resolve_pulses(db, day, cutoff_cn=None, *, live_only=False, published=None):
+    """Share a dated fallback for latent selection. A recomputation is not a published strategy vote."""
+    if not day:
+        return [], []
+    at = observation_time(cutoff_cn)
+    if published is None:
+        published = pulse_rows(db, day, at, live_only=live_only)
+    data = published or compute_pulses(db, day, cutoff_cn=at, live_only=live_only)
+    return data, latent_directions(db, day, data, at)
 
 
 def _minute(day, at):
@@ -55,10 +78,7 @@ def cross_market(db, trade_date: date | None = None, as_of: date | None = None, 
     if not day or day < HISTORY_START or day > end:
         return dict(trade_date=None, us_trends=[], subthemes=[], strategy_clusters=[], latent_directions=[])
     live_only = not trade_date and not as_of
-    data = pulse_rows(db, day, now, live_only=live_only) or compute_pulses(
-        db, day, cutoff_cn=now, live_only=live_only,
-    )
-    selected = latent_directions(db, day, data, now)
+    data, selected = resolve_pulses(db, day, now, live_only=live_only)
     pulses = []
     for p in data:
         item = {k: v for k, v in p.items() if not k.endswith("_json") and k != "updated_at"}
@@ -83,6 +103,7 @@ def brief_context(db, day, observation, cutoff_cn, *, live_only=False):
         (t for t in us_trends(db, day, cutoff_cn) if t["ret_1d"] is not None), key=lambda t: -t["ret_1d"]
     )
     pulses = pulse_rows(db, observation, cutoff_cn, live_only=live_only)
+    _, selected = resolve_pulses(db, observation, cutoff_cn, live_only=live_only, published=pulses)
     clusters = arena_clusters(db, observation, cutoff_cn=cutoff_cn, pulses=pulses, live_only=live_only)
     active = sorted((p for p in pulses if active_subtheme(p)), key=lambda p: p["stage"] != "EARLY_IGNITION")
 
@@ -98,7 +119,7 @@ def brief_context(db, day, observation, cutoff_cn, *, live_only=False):
             trade_date=observation,
             latent_directions=[
                 {k: d[k] for k in ("code", "name", "wave_label", "picks")}
-                for d in latent_directions(db, observation, pulses, cutoff_cn)
+                for d in selected
             ],
             subthemes=[
                 dict(

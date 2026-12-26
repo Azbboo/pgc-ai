@@ -1,0 +1,95 @@
+"""Reserve Redis capacity under a durable, per-session OLTP row lock."""
+
+import json
+import logging
+from uuid import uuid4
+
+logger = logging.getLogger(__name__)
+TTL = 100800
+LIMIT = 3
+
+# The session row serializes writers even if Redis evicts every key mid-transaction.
+# Pending owners expire quickly. A previous owner cannot refund a newer reservation.
+_RESERVE = """
+local used = tonumber(ARGV[2])
+if used >= tonumber(ARGV[3]) or ARGV[5] == 'blocked' then
+    redis.call('SET',KEYS[2],used,'EX',ARGV[4])
+    return 0
+end
+if redis.call('SET',KEYS[1],ARGV[1],'NX','EX',60) then
+    redis.call('SET',KEYS[3],ARGV[1],'EX',60)
+    redis.call('SET',KEYS[2],used+1,'EX',ARGV[4])
+    return 1
+end
+return 0
+"""
+
+_FINISH = """
+if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2] == 'commit' then
+    redis.call('EXPIRE',KEYS[1],ARGV[4])
+else
+    redis.call('DEL',KEYS[1])
+    if redis.call('GET',KEYS[3]) == ARGV[1] and tonumber(redis.call('GET',KEYS[2])) == tonumber(ARGV[3])+1 then
+        redis.call('SET',KEYS[2],ARGV[3],'EX',ARGV[4])
+    end
+end
+return 1
+"""
+
+
+class _NoDelivery(Exception):
+    pass
+
+
+def _lock_day(tx, key):
+    # The no-op upsert takes the PostgreSQL row lock. DuckDB serializes oltp_transaction locally.
+    row = tx.execute_returning_one(
+        """INSERT INTO platform_settings(setting_key,value_json) VALUES (?, '[]')
+           ON CONFLICT(setting_key) DO UPDATE SET value_json=platform_settings.value_json
+           RETURNING value_json""",
+        [key],
+    )
+    sent = json.loads(row["value_json"])
+    if not isinstance(sent, list) or not all(isinstance(v, str) and v.endswith((":first", ":upgrade")) for v in sent):
+        raise ValueError("Invalid session receipts")
+    return sent
+
+
+def deliver_once(db, rt, day, code, phase, deliver):
+    """Commit only durable inbox or public message inserts. No process-local fallback."""
+    key = f"ignition:{day}"
+    slot = code + (":upgrade" if phase == "upgrade" else ":first")
+    keys = (f"pgc:{key}:{slot}", f"pgc:{key}:daily_count", f"pgc:{key}:pending")
+    token = uuid4().hex
+    attempted = committed = False
+    try:
+        with db.oltp_transaction() as tx:
+            sent = _lock_day(tx, key)
+            blocked = slot in sent or (phase == "upgrade" and code + ":first" not in sent)
+            attempted = True
+            allowed = rt.eval_shared(_RESERVE, keys, (token, len(sent), LIMIT, TTL, "blocked" if blocked else ""))
+            if allowed != 1:
+                attempted = False
+                return False
+            if not deliver(tx):
+                raise _NoDelivery
+            saved = tx.execute_returning_one(
+                """UPDATE platform_settings SET value_json=?, updated_at=CURRENT_TIMESTAMP
+                   WHERE setting_key=? RETURNING setting_key""",
+                [json.dumps([*sent, slot]), key],
+            )
+            if not saved:
+                raise _NoDelivery
+        committed = True
+    except _NoDelivery:
+        pass
+    except Exception:
+        logger.warning("Cannot verify ignition delivery for %s", day)
+    finally:
+        if attempted:
+            try:
+                rt.eval_shared(_FINISH, keys, (token, "commit" if committed else "rollback", len(sent), TTL))
+            except Exception:
+                logger.warning("Ignition reservation settlement unavailable for %s", day)
+    return committed

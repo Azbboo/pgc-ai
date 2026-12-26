@@ -94,20 +94,20 @@ def test_stale_missing_high_open_and_thin_volume_fail_closed(db):
     assert monitor.scan_ignition(db, rt, AT) == 1
 
 
-def test_atomic_shared_quota_and_outage(monkeypatch):
+def test_atomic_shared_quota_and_outage(db, monkeypatch):
     rt = RedisRuntime("")
     rt._sync_client = fakeredis.FakeRedis(decode_responses=True)
-    fake = Mock()
-    fake.fetchall_dicts.return_value = []
-    publish = Mock()
+    db.execute("UPDATE users SET status='disabled'")
+    publish = Mock(wraps=monitor.publish_ignition_signal)
     monkeypatch.setattr(monitor, "publish_ignition_signal", publish)
     codes = list(monitor.BY_CODE)
 
     def notify(code):
-        return monitor._notify(fake, rt, AT, code, False, 2, 2)
+        return monitor._notify(db, rt, AT, code, False, 2, 2)
 
     with ThreadPoolExecutor(max_workers=6) as executor:
         assert sum(executor.map(notify, codes[:12])) == 3
+    assert db.fetch_scalar("SELECT count(*) FROM barrage_messages") == 3
     assert publish.call_count == 3 and int(rt._sync_client.get(COUNT)) == 3
     assert 100790 <= rt._sync_client.ttl(COUNT) <= 100800
     monkeypatch.setattr(rt._sync_client, "eval", Mock(side_effect=ConnectionError()))

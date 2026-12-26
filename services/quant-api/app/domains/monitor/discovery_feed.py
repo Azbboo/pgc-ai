@@ -11,9 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domains.audit.logger import write_audit_log
 from app.domains.cross_market.clocks import cn_time
-from app.domains.cross_market.service import arena_clusters, pulse_rows
+from app.domains.cross_market.service import arena_clusters, pulse_rows, resolve_pulses
 from app.domains.cross_market.subtheme_catalog import BY_CODE
-from app.domains.cross_market.subtheme_pulse import STAGES, active_subtheme, is_second_wave, latent_directions
+from app.domains.cross_market.subtheme_pulse import STAGES, active_subtheme, is_second_wave
 from app.domains.market.pulse_fields import observed
 from app.domains.monitor.discovery_review import evaluation_day, observe
 from app.domains.monitor.market_shifts import (
@@ -75,7 +75,8 @@ def ignition_discoveries(db: DuckDBClient, now: datetime, days: list) -> list[Ro
     }
     by_code = {p["subtheme_code"]: p for p in pulses}
     # Keep a single receipt per direction, even when both the tape and strategies confirm it.
-    latent = {d["code"]: d for d in latent_directions(db, day, pulses, now)}
+    _, selected = resolve_pulses(db, day, now, live_only=live_only, published=pulses)
+    latent = {d["code"]: d for d in selected}
     codes = [] if latent else [p["subtheme_code"] for p in pulses if active_subtheme(p)]
     result = []
     for code in dict.fromkeys([*latent, *groups, *codes]):

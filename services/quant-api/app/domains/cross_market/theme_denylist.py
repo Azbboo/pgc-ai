@@ -35,8 +35,8 @@ PSEUDO_THEME_REGEX = re.compile(
     r"(季报|中报|年报|预增|预盈|扭亏|送转|破净|高股息|国企|国有|央企|中特估|中字头|"
     r"低价股|百元股|大盘股|微盘股|次新|超跌|摘帽|ST|股权转让|并购重组|壳资源|举牌|再融资|"
     r"融资融券|股通|标普|MSCI|富时|可转债|REITs|专精特新|科创板|北交所|"
-    r"自贸区|经济圈|新区|自治区|省$|市$|振兴东北|西部大开发|一带一路|海峡两岸|粤港澳|"
-    r"昨日涨停|昨日连板|昨日炸板|昨日首板|财报|业绩|低价|百元|指数|沪深300|中证|上证|派系|系$|自贸|区域|板块$)", re.I
+    r"自贸区|经济圈|新区|振兴东北|西部大开发|一带一路|海峡两岸|粤港澳|"
+    r"昨日涨停|昨日连板|昨日炸板|昨日首板|财报|业绩|低价|百元|指数|沪深300|中证|上证|派系|系$|自贸|区域)", re.I
 )
 
 # Map narrow KPL themes that belong to one of the 18 subthemes so dual-source doesn't duplicate
@@ -69,10 +69,21 @@ KPL_TO_SUBTHEME_DEDUP: dict[str, str] = {
 }
 
 
+_REGIONS = frozenset((
+    "北京 天津 上海 重庆 河北 河南 云南 辽宁 黑龙江 湖南 安徽 山东 新疆 江苏 浙江 江西 湖北 广西 甘肃 山西 "
+    "内蒙古 陕西 吉林 福建 贵州 广东 青海 西藏 四川 宁夏 海南 台湾 香港 澳门"
+).split())
+_SUFFIX = re.compile(r"(?:(?:维吾尔|壮族|回族)?自治区|特别行政区|省|市|板块|概念)+$")
+_NOISE = tuple(t for t in NOISE_THEME_TOKENS if t not in _REGIONS)
+
+
 def allowed_concept(name, count):
+    name = (name or "").strip()
+    if _SUFFIX.sub("", name) in _REGIONS:
+        return False
     return bool(name and 10 <= (count or 0) <= 350 and name not in PSEUDO_THEME_EXACT
                 and not PSEUDO_THEME_REGEX.search(name)
-                and not any(token in name for token in NOISE_THEME_TOKENS))
+                and not any(token in name for token in _NOISE))
 
 
 def mapped_subtheme(code, name):

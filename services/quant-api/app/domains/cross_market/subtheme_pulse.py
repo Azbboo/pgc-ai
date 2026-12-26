@@ -267,7 +267,8 @@ def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
         {
             r["subtheme_code"]: r["rank_today"]
             for r in rows(
-                db, "SELECT subtheme_code,rank_today FROM subtheme_daily_pulse WHERE trade_date=?", [dates[3]]
+                db, "SELECT subtheme_code,rank_today FROM subtheme_daily_pulse WHERE trade_date=? AND updated_at<=?",
+                [dates[3], at.astimezone(UTC).replace(tzinfo=None)],
             )
         }
         if len(dates) >= 4
@@ -282,13 +283,7 @@ def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
     return output
 
 
-def latent_directions(db, day, data, cutoff_cn=None):
-    if not day:
-        return []
-    at = observation_time(cutoff_cn)
-    day = str(day)
-    if day > str(at.date()) or (day == str(at.date()) and at.time() < time(15)):
-        return []
+def _member_history(db, day, data):
     top = {}
     for p in data:
         try:
@@ -300,11 +295,34 @@ def latent_directions(db, day, data, cutoff_cn=None):
         ] if isinstance(group, list) else []
     pools = {k: [r["symbol"] for r in group] for k, group in top.items()}
     dates, history, bench = _history(db, day, set().union(*pools.values()))
+    return top, pools, dates, history, bench
+
+
+def reconcile_flows(db, day, data):
+    """Validate a publication in memory using its own dated membership, never today's directory."""
+    _, pools, dates, history, bench = _member_history(db, day, data)
+    for p in data:
+        groups, avg = _series(dates[:6], history, pools[p["subtheme_code"]])
+        flows = [_sum(group, "flow") for group in groups[:5]]
+        one = flows[0] if flows else None
+        five = round(sum(flows), 5) if len(flows) == 5 and None not in flows else None
+        if (one, five) != (p["mf_net_yi"], p["mf_net_5d_yi"]):
+            p.update(mf_net_yi=one, mf_net_5d_yi=five)
+            _classify_pulse(p, flows[1] if len(flows) > 1 else None, _prior_rs5(avg, bench))
+
+
+def latent_directions(db, day, data, cutoff_cn=None):
+    if not day:
+        return []
+    at = observation_time(cutoff_cn)
+    day = str(day)
+    if day > str(at.date()) or (day == str(at.date()) and at.time() < time(15)):
+        return []
+    top, pools, dates, history, bench = _member_history(db, day, data)
     curated = []
     for p in data:
         code = p["subtheme_code"]
         groups, avg = _series(dates[:6], history, pools[code])
-        # Published aggregates may predate the flow guard. Reuse the cleaned inputs for selection.
         flow = _sum(groups[0], "flow") if groups else None
         curated.append(dict(p, rs_5d_pre=_prior_rs5(avg, bench), mf_net_yi=flow))
     selected = select_latent(db, day, curated, pools)

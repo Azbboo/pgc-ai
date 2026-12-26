@@ -1,9 +1,13 @@
 """Use membership on the requested day and trailing twenty-session liquidity."""
 
 from collections import defaultdict
+from math import fsum
 
 from app.domains.market.tradability import TRADABLE_SQL
+from app.domains.sector.membership import member_lists, strip_sector_prefix
+from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 
+from .flow_guard import CLEAN_MAIN_NET_SQL
 from .store import rows
 from .subtheme_catalog import CATALOG
 
@@ -59,3 +63,31 @@ def constituents(db, day):
         limit = min(8, max(10 - len(anchors), len(anchors) // 2))
         result[t.code] = anchors + sorted(candidates, key=activity.__getitem__)[:limit]
     return result
+
+
+def dated_concepts(db, day, previous):
+    """Use the same dated membership and physical units for both gating and stock selection."""
+    concepts = rows(
+        db,
+        f"""WITH dated AS (
+        SELECT * FROM sector_universe_daily WHERE trade_date IN (?,?) AND level='CONCEPT'
+        AND {CAUSAL_SECTOR_SQL})
+        SELECT a.*,b.rs_5d_pct AS rs_5d_pre FROM dated a JOIN dated b USING(sector_code)
+        WHERE a.trade_date=? AND b.trade_date<a.trade_date""",
+        [day, previous, day],
+    )
+    if not concepts:
+        return []
+    definitions = member_lists(db, day)
+    flows = dict(db.fetchall_tuples(
+        f"""SELECT symbol, {CLEAN_MAIN_NET_SQL} FROM stock_capital_flow_daily
+            JOIN screener_daily_snapshot USING(trade_date,symbol) WHERE trade_date=?""", [day],
+    ))
+    for p in concepts:
+        code = p["sector_code"]
+        raw = strip_sector_prefix(code)
+        pool = definitions.get(code) or definitions.get(raw) or definitions.get("KPL:" + raw) or []
+        p["members"] = pool
+        clean = [flows[s] for s in pool if flows.get(s) is not None]
+        p["mf_net_yi"] = round(fsum(clean), 5) if clean else None
+    return concepts

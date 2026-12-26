@@ -22,22 +22,17 @@ def flow_amounts(row):
     """Convert explicit yuan amounts once, preserving observed zeros and missing values."""
 
     def amount(size):
-        net = row.get("net_" + size + "_amount")
-        if net is not None:
-            return observed(net)
-        buy, sell = (observed(row.get(key + "_" + size + "_amount", 0)) for key in ("buy", "sell"))
-        return buy - sell if buy is not None and sell is not None else None
+        buy, sell = (observed(row.get(f"{side}_{size}_amount")) for side in ("buy", "sell"))
+        return buy - sell if buy is not None and sell is not None and min(buy, sell) >= 0 else None
 
     def yi(value):
-        return round(value / 1e8, 4) if value is not None else None
+        return round(value / 1e8, 4) if observed(value) is not None else None
 
-    extra, large = yi(amount("elg")), yi(amount("lg"))
-    main = next(
-        (row[k] for k in ("main_net_amount", "net_mf_amount", "main_net") if row.get(k) not in (None, "")), None
-    )
+    extra, large = amount("elg"), amount("lg")
+    main = observed(row.get("main_net_amount"))
     if main is None and extra is not None and large is not None:
-        return round(extra + large, 4), extra, large
-    return yi(observed(main)), extra, large
+        main = extra + large
+    return yi(main), yi(extra), yi(large)
 
 
 def sanitize_flow_batch(db, day, merged):

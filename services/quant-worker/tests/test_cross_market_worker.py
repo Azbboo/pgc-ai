@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from threading import Event
 from unittest.mock import Mock
 
+import fakeredis
 import pytest
 from app.config import DEFAULT_SCHEMA_PATH, Settings
 from app.domains.admin.settings_store import set_barrage_strategy_signals_enabled
@@ -23,7 +24,7 @@ class Runtime:
     def __init__(self):
         self.is_redis_enabled = True
         self.cache = {}
-        self.keys = set()
+        self.redis = fakeredis.FakeRedis(decode_responses=True)
         self.sent = []
         self.tick(AT)
 
@@ -43,17 +44,14 @@ class Runtime:
     def publish_event(self, event, **kw):
         self.sent.append(event)
 
-    def consume_quota(self, bucket_key, *, limit, window_seconds, shared):
-        assert shared and limit == 3 and window_seconds == 100800
-        used = self.cache.get(bucket_key, 0)
-        self.cache[bucket_key] = min(used + 1, limit)
-        return used < limit, max(0, limit - used - 1), window_seconds
+    @property
+    def keys(self):
+        return set(self.redis.keys("*:first")) | set(self.redis.keys("*:upgrade"))
 
-    def acquire_lease(self, key, ttl_seconds):
-        assert ttl_seconds >= 86400
-        if key not in self.keys:
-            self.keys.add(key)
-            return "reserved"
+    def eval_shared(self, script, keys, args):
+        result = self.redis.eval(script, len(keys), *keys, *args)
+        self.cache[keys[1]] = int(self.redis.get(keys[1]) or 0)
+        return result
 
 
 @pytest.fixture
@@ -205,7 +203,7 @@ def test_jitter_uses_previous_slot_without_rounding_the_clock(db):
     assert not scan_ignition(db, rt, later)
 
 
-def test_previous_imported_bar_window_and_signal_lookback(db):
+def test_previous_imported_bar_window_and_signal_lookback(db, monkeypatch):
     rt = Runtime()
     at = AT.replace(hour=9, minute=41)
     rt.tick(at)
@@ -231,11 +229,13 @@ def test_previous_imported_bar_window_and_signal_lookback(db):
     rt = Runtime()
     rt.tick(at)
     assert scan_ignition(db, rt, at) == 0
+    # A cold cache cannot grant a second first notification. Use an unsent direction for lookback.
+    monkeypatch.setattr("worker.ignition_monitor.constituents", lambda *_: {"SUB:XINCHUANG": SYMS})
     db.execute("UPDATE strategy_intraday_signals SET first_seen_at='09:35',last_seen_at='09:42'")
     assert not scan_ignition(db, rt, at)
     db.execute("UPDATE strategy_intraday_signals SET last_seen_at='09:35'")
     assert scan_ignition(db, rt, at) == 1
-    assert rt.cache["pgc:ignition:2026-12-17:SUB:CYBERSEC:evidence"]["hits"] == 4
+    assert rt.cache["pgc:ignition:2026-12-17:SUB:XINCHUANG:evidence"]["hits"] == 4
 
 
 @pytest.mark.parametrize("written", [0, 5220])
