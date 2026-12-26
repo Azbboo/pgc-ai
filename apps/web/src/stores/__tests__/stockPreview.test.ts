@@ -54,14 +54,11 @@ describe("in-place stock preview", () => {
     read().stepQuickView(-1);
     expect(read()).toMatchObject({ quickViewSymbol: c, quickViewQueue: [], quickViewDay: null });
   });
-  it("accepts only valid mainland codes and dates for the current market", () => {
+  it("accepts only valid mainland codes and dates", () => {
     for (const code of ["", "US", "600410", "600410.NY", "ABC"]) read().openQuickView(code);
     read().openQuickView(b, { ...list, day: "2026-02-29" });
     expect(read().quickViewSymbol).toBeNull();
-    set({ marketMode: "US" });
-    read().openQuickView(c, list);
-    expect(read().quickViewSymbol).toBeNull();
-    set({ marketMode: "CN_A", hideResearch: true });
+    set({ hideResearch: true });
     read().openQuickView(c, { ...list, day: "2026-12-03" });
     expect(read().quickViewSymbol).toBeNull();
   });

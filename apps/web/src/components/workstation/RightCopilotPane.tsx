@@ -13,6 +13,7 @@ import {
   type AdvisorLens,
   type AdvisorThoughtState,
 } from "@/components/advisor/advisorTypes";
+import { isReadOnlySession } from "@/lib/authSession";
 import { api } from "@/lib/api";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
@@ -375,7 +376,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         {!hidden && tab === "copilot" && (
           <AdvisorControlStrip
             {...models}
-            authenticated={!!owner && owner !== "user-demo-trader"}
+            authenticated={!isReadOnlySession(owner)}
             lens={lens}
             onLens={setLens}
             deepConsult={deepConsult}

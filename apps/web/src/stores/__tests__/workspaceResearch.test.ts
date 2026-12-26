@@ -27,21 +27,19 @@ describe("private workspace", () => {
 
   it("stores presentation preferences without saving instruments, questions or capital to a layout", () => {
     useTerminalStore.setState({
-      activeSymbol: "000001.SZ", usSelectedSymbol: "AAPL", sandboxCapitalWan: 936,
-      pendingAgentQuestion: "个人记录", klinePeriod: "week", usSelectedExpiration: "2026-12-15",
+      activeSymbol: "000001.SZ", sandboxCapitalWan: 936,
+      pendingAgentQuestion: "个人记录", klinePeriod: "week",
     });
     const layout = layoutPreferences(useTerminalStore.getState());
     expect(layout.klinePeriod).toBe("week");
-    for (const key of ["activeSymbol", "usSelectedSymbol", "sandboxCapitalWan", "pendingAgentQuestion", "recentSymbols"]) {
+    for (const key of ["activeSymbol", "sandboxCapitalWan", "pendingAgentQuestion", "recentSymbols"]) {
       expect(layout).not.toHaveProperty(key);
     }
     performLocalLogout();
     const cleared = useTerminalStore.getState();
-    expect(cleared.usSelectedExpiration).toBeNull();
     expect(cleared.pendingAgentQuestion).toBeNull();
     expect(cleared.sandboxCapitalWan).toBe(useTerminalStore.getInitialState().sandboxCapitalWan);
     expect(cleared.activeSymbol).toBe(useTerminalStore.getInitialState().activeSymbol);
-    expect(cleared.usSelectedSymbol).toBe(useTerminalStore.getInitialState().usSelectedSymbol);
   });
 
   it("shows task deadlines in Shanghai and never renders invalid dates", () => {

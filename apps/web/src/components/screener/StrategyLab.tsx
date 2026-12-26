@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArrowRight, Check, FlaskConical, FolderOpen, History, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
+import { memberUserId } from "@/lib/authSession";
 import { useAuthStore } from "@/stores/useTerminalStore";
 import { StudyEditor } from "./StudyEditor";
 import { StudyResults } from "./StudyResults";
@@ -22,7 +23,7 @@ import css from "./Study.module.css";
 
 export default function StrategyLab({ open, close }: { open: boolean; close: () => void }) {
   const id = useAuthStore((s) => s.authUser?.user_id);
-  const member = id && id !== "user-demo-trader" ? id : "";
+  const member = memberUserId(id);
   const calendar = useQuery({
     queryKey: ["study-days"],
     queryFn: ({ signal }) => lab.days(signal),

@@ -2,7 +2,6 @@ import { isLocalDay } from "@/lib/decisionSource";
 import { cnSession } from "@/lib/domesticSession";
 import { VIEW_LABELS, viewToPath } from "@/lib/routes";
 import type { WorkstationView } from "@/types/terminal";
-import { US_NAV_ITEMS } from "./navItems";
 
 export const CN_FLIGHT_ACTS = [
   { id: "auction", time: "08:45", label: "早盘竞价", shortLabel: "竞价", href: "/screener?mode=auction", keyHint: "1" },
@@ -10,12 +9,6 @@ export const CN_FLIGHT_ACTS = [
   { id: "research", time: "策略", label: "选股策略", shortLabel: "策略", href: "/screener", keyHint: "3" },
   { id: "review", time: "15:00", label: "盘后复盘", shortLabel: "复盘", href: "/review", keyHint: "4" },
 ] as const;
-
-export const US_FLIGHT_ACTS = US_NAV_ITEMS.map((item) => ({
-  ...item,
-  href: viewToPath(item.id),
-  label: item.id === "us_options" ? "期权链" : item.label,
-}));
 
 export type CnAct = (typeof CN_FLIGHT_ACTS)[number]["id"];
 export type CnLocation = { act: CnAct; specialistLabel?: string };

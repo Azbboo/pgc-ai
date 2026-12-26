@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSheetField } from "@/hooks/useSheetField";
+import { memberUserId } from "@/lib/authSession";
 import { useAuthStore } from "@/stores/useAuthStore";
 import type { StrategyId } from "@/types/terminal";
 
@@ -20,8 +21,8 @@ function readPins(key: string): StrategyId[] {
  * An explicit click is the only write, including when the signed-in account changes.
  */
 export function usePinnedStrategies() {
-  const owner = useAuthStore(s => s.authUser?.user_id);
-  const key = owner && owner !== "user-demo-trader" ? "pgc_screener_pinned_strategies:v2:" + owner : "";
+  const owner = memberUserId(useAuthStore(s => s.authUser?.user_id));
+  const key = owner ? "pgc_screener_pinned_strategies:v2:" + owner : "";
   const [guest, setGuest] = useSheetField<StrategyId[]>("screener/guest-pins", []);
   const [saved, setSaved] = useState(() => ({ key, ids: readPins(key) }));
   useEffect(() => {

@@ -7,6 +7,7 @@ import type { components, ApiAlertAction, ApiAlertSettings, ApiPreferenceChange 
 import { publishMemberChange } from "@/lib/memberChanges";
 import type { MonitorRule } from "@/types/terminal";
 import type { CheckInterval } from "./checkWindows";
+import { isReadOnlySession } from "@/lib/authSession";
 import { request } from "@/lib/httpClient";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -58,7 +59,7 @@ export function useMember() {
   const user = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
-  return { user, token, enabled: !!token && !!user && !hidden && user !== "user-demo-trader" };
+  return { user, token, enabled: !isReadOnlySession(user, token) && !hidden };
 }
 
 export function useAlertSummary(market: Market) {

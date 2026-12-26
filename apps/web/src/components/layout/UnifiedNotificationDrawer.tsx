@@ -10,39 +10,32 @@ import { useAlertSummary } from "@/components/alerts/memberAlerts";
 import tray from "@/components/alerts/Tray.module.css";
 import { useTrackingCount } from "@/hooks/useTrackingAlerts";
 import { useIntelFollows } from "@/hooks/useIntelFollows";
+import { isReadOnlySession } from "@/lib/authSession";
 import { accountApi } from "@/lib/accountApi";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 export function UnifiedNotificationDrawer() {
   const open = useTerminalStore((s) => s.notificationDrawerOpen);
-  const requestedTab = useTerminalStore((s) => s.notificationDrawerTab);
+  const tab = useTerminalStore((s) => s.notificationDrawerTab);
   const setTab = useTerminalStore((s) => s.setNotificationDrawerTab);
   const close = useTerminalStore((s) => s.closeNotificationDrawer);
-  const marketMode = useTerminalStore((s) => s.marketMode);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
-  const setActiveView = useTerminalStore((s) => s.setActiveView);
-  const setUsRightTab = useTerminalStore((s) => s.setUsRightTab);
   const openGuestAuthGate = useTerminalStore((s) => s.openGuestAuthGate);
 
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
   const ruleAlerts = useRealtimeTickStore((s) => s.ruleAlerts);
-  const usRuleAlerts = useRealtimeTickStore((s) => s.usRuleAlerts);
   const clearRuleAlerts = useRealtimeTickStore((s) => s.clearRuleAlerts);
-  const clearUsRuleAlerts = useRealtimeTickStore((s) => s.clearUsRuleAlerts);
 
   const updates = useTrackingCount();
   const queryClient = useQueryClient();
-  const isUs = marketMode === "US";
-  const tab = isUs && requestedTab === "follows" ? "alerts" : requestedTab;
-  const activeAlerts = isUs ? usRuleAlerts : ruleAlerts;
   const privacy = useTerminalStore((s) => s.privacyMode || s.hideResearch || s.hideSymbols);
   const hideFollows = useTerminalStore((s) => s.hideResearch || s.hideSymbols);
-  const saved = !!authUser && !!accessToken && authUser.user_id !== "user-demo-trader";
-  const personal = useAlertSummary(isUs ? "US" : "CN_A");
+  const saved = !isReadOnlySession(authUser, accessToken);
+  const personal = useAlertSummary("CN_A");
   const count = privacy
     ? 0
-    : (saved ? (personal.data?.unread ?? activeAlerts.length) : activeAlerts.length) + (isUs ? 0 : updates);
+    : (saved ? (personal.data?.unread ?? ruleAlerts.length) : ruleAlerts.length) + updates;
 
   const followData = useIntelFollows();
 
@@ -78,7 +71,7 @@ export function UnifiedNotificationDrawer() {
               <Bell className="h-4 w-4 text-optic" />
               <Dialog.Title className="text-sm font-bold text-ink1">消息中心</Dialog.Title>
               <span className={tray.short + " rounded-full bg-subtle px-2 py-0.5 text-xs text-ink2"}>
-                {isUs ? "美股" : "A股"}
+                A股
               </span>
             </div>
             {tab === "alerts" && !privacy && (
@@ -87,23 +80,16 @@ export function UnifiedNotificationDrawer() {
                   type="button"
                   onClick={() => {
                     close();
-                    if (isUs) {
-                      setActiveView("us_options");
-                      setUsRightTab("rules");
-                      const desk = useTerminalStore.getState();
-                      desk.prefillUsRuleSymbol(desk.usSelectedSymbol);
-                    } else {
-                      openFullWatch(undefined, { rightTab: "rules" });
-                    }
+                    openFullWatch(undefined, { rightTab: "rules" });
                   }}
                   className={tray.manage}
                 >
                   管理规则
                 </button>
-                {!saved && activeAlerts.length > 0 && (
+                {!saved && ruleAlerts.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => (isUs ? clearUsRuleAlerts() : clearRuleAlerts())}
+                    onClick={() => clearRuleAlerts()}
                     className="inline-flex items-center gap-0.5 text-ink2 hover:text-statusDanger"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -123,18 +109,12 @@ export function UnifiedNotificationDrawer() {
             </Dialog.Close>
           </div>
 
-          <div
-            className={
-              "mx-3 grid gap-1 rounded-subtle bg-rail/60 p-1 text-xs " + (isUs ? "grid-cols-2" : "grid-cols-3")
-            }
-          >
+          <div className="mx-3 grid grid-cols-3 gap-1 rounded-subtle bg-rail/60 p-1 text-xs">
             {[
               { key: "alerts" as const, label: "盯盘提醒", count, Icon: Bell },
               { key: "follows" as const, label: "关注动态", count: followData.unreadCount, Icon: Radar },
               { key: "announcements" as const, label: "平台公告", count: annUnread, Icon: Megaphone },
-            ]
-              .filter((item) => !isUs || item.key !== "follows")
-              .map((item) => {
+            ].map((item) => {
                 const active = tab === item.key;
                 return (
                   <button
@@ -165,8 +145,8 @@ export function UnifiedNotificationDrawer() {
             {tab === "alerts" && !privacy && (
               <div className="space-y-2.5">
                 {saved ? (
-                  <AlertInbox key={marketMode + authUser?.user_id} market={isUs ? "US" : "CN_A"} />
-                ) : activeAlerts.length === 0 ? (
+                  <AlertInbox key={"CN_A" + authUser?.user_id} market="CN_A" />
+                ) : ruleAlerts.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-hairline bg-subtle/35 p-6 text-center text-xs text-ink2">
                     <p className="font-medium text-ink1">暂无触发中的盯盘告警</p>
                     <p className="mt-1 text-[11px]">
@@ -174,23 +154,18 @@ export function UnifiedNotificationDrawer() {
                     </p>
                   </div>
                 ) : (
-                  activeAlerts.map((a, idx) => {
-                    const sym = "symbol" in a ? a.symbol : "";
-                    const title = "name" in a ? a.name || sym : sym;
-                    const msg = "message" in a ? a.message : "";
-                    const ts = "ts" in a ? a.ts : "";
+                  ruleAlerts.map((a, idx) => {
+                    const sym = a.symbol;
+                    const title = a.name || sym;
+                    const msg = a.message;
+                    const ts = a.ts;
                     return (
                       <button
                         key={`${sym}-${idx}`}
                         type="button"
                         onClick={() => {
                           close();
-                          if (isUs) {
-                            setActiveView("us_options");
-                            setUsRightTab("rules");
-                          } else if (sym) {
-                            openFullWatch(sym, { rightTab: "rules" });
-                          }
+                          if (sym) openFullWatch(sym, { rightTab: "rules" });
                         }}
                         className="w-full rounded-lg border border-gold/35 bg-gold/5 p-3 text-left transition-colors hover:border-gold/60"
                       >

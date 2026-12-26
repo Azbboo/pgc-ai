@@ -72,7 +72,7 @@ it("独立连接只走会话凭据，回放不断线、不积压，频道和标�
   expect(state().floatingQueue).toEqual([]);
   state().setSymbolFilter(item.mentions[0]);
   expect(barrageApi.getRecent).toHaveBeenLastCalledWith(expect.objectContaining({ symbol: item.symbol }));
-  useTerminalStore.setState({ marketMode: "US", activeView: "us_options" });
+  useTerminalStore.setState({ marketMode: "US" });
   expect(state().symbolFilter).toBeNull();
   expect(barrageApi.getRecent).toHaveBeenCalledTimes(3);
   expect(ws.send).toHaveBeenLastCalledWith(JSON.stringify({ type: "channel", channel: "US" }));

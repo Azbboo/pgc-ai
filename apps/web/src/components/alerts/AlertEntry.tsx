@@ -1,8 +1,28 @@
 "use client";
 
 import { isSubthemeCode, marketLabel } from "@/lib/crossMarketApi";
-import { easternStamp } from "@/components/us/usSession";
 import { localTime, type Action, type InboxItem } from "./memberAlerts";
+
+const easternDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const easternClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "America/New_York",
+  hourCycle: "h23",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+function easternStamp(raw?: string | null) {
+  if (!raw || !/(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)) return "";
+  const instant = new Date(raw);
+  if (!Number.isFinite(instant.getTime())) return "";
+  return `${easternDate.format(instant)} ${easternClock.format(instant)}`;
+}
 
 export const priority = { 1: "个人风险", 2: "确认计划", 3: "主线变化", 4: "一般动态" };
 export const tones = { 1: "text-statusDanger", 2: "text-gold", 3: "text-optic", 4: "text-ink2" };

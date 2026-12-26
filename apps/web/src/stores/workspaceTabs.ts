@@ -2,17 +2,14 @@ import { researchCursor } from "@/lib/marketDate";
 import { readPeers } from "@/lib/decisionSource";
 import { closedPreview } from "@/stores/stockPreview";
 import { ReadingPosition } from "./readingPosition";
-import { isUsView, marketModeForView, viewToPath } from "@/lib/routes";
+import { marketModeForView, viewToPath } from "@/lib/routes";
 import type { TerminalStore } from "./useTerminalStore";
 import { snapshotWatch } from "./watchScenes";
 
 export function captureWorkspace(s: TerminalStore) {
   const {
     activeView,
-    reviewLeftTab,
-    reviewRightTab,
     previousView,
-    reviewRightCollapsed,
     reviewRightWidth,
     parkedWatch,
     watchScenes,
@@ -23,38 +20,12 @@ export function captureWorkspace(s: TerminalStore) {
     safetySpaceFocusSymbol,
   } = s;
   const historicalDay = s.dayIdx < s.rollingDays.length - 1 ? (s.rollingDays[s.dayIdx]?.iso ?? null) : null;
-  const {
-    usSelectedSymbol,
-    usSelectedExpiration,
-    usKlinePeriod,
-    usCycleFilter,
-    usRightTab,
-    usShowGexOverlay,
-    usChainMetrics,
-    usChainView,
-    usChainSide,
-    usChainRange,
-  } = s;
   return {
     ...snapshotWatch(s),
-    usSelectedSymbol,
-    usSelectedExpiration,
-    usKlinePeriod,
-    usCycleFilter,
-    usRightTab,
-    usShowGexOverlay,
-    usChainMetrics,
-    usChainView,
-    usChainSide,
-    usChainRange,
-    usPendingContract: s.usSelectedContract?.occ_symbol ?? s.usPendingContract,
     activeSymbol: s.quickViewSymbol && s.previewOrigin ? s.previewOrigin : s.activeSymbol,
     places: s.places,
     activeView,
-    reviewLeftTab,
-    reviewRightTab,
     previousView,
-    reviewRightCollapsed,
     reviewRightWidth,
     parkedWatch,
     watchScenes,
@@ -76,9 +47,6 @@ export function tabState(t: Sheet): Partial<TerminalStore> {
   return {
     ...fields,
     marketMode: marketModeForView(t.snapshot.activeView),
-    usSelectedContract: null,
-    usLabDraft: null,
-    usPrefillRuleSymbol: null,
     sheetId: t.id,
     pendingTabSearch: t.search ?? "",
     ...closedPreview,
@@ -103,8 +71,7 @@ export function newTab(current: Workspace, id: number): Sheet {
     snapshot: {
       ...current,
       places: new ReadingPosition(),
-      activeView: isUsView(current.activeView) ? "us_options" : "watch",
-      usPendingContract: null,
+      activeView: "watch",
       previousView: null,
       parkedWatch: null,
       watchScenes: {},
@@ -196,9 +163,6 @@ const filterKeys: Partial<Record<Workspace["activeView"], readonly string[]>> = 
   atlas: ["track", "part"],
   intel: ["tab", "symbol", "q"],
   agent: ["mode", "tab", "symbol", "job", "version"],
-  us_stocks: ["zone", "us", "cn", "filing"],
-  us_review: ["account", "symbol"],
-  us_flow: ["us"],
 };
 
 function filterSheet(snapshot: Workspace, search: string, separateWindow = false) {
@@ -293,11 +257,5 @@ export function windowHref(snapshot: Workspace, search: string) {
       params.set("adjust", snapshot.klineAdjustMode);
     }
   }
-  if (view === "us_options" || view === "us_lab") {
-    params.set("us", snapshot.usSelectedSymbol);
-    if (snapshot.usSelectedExpiration) params.set("expiry", snapshot.usSelectedExpiration);
-  }
-  if (view === "us_stocks" && (!params.has("zone") || params.get("zone") === "chart"))
-    params.set("us", snapshot.usSelectedSymbol);
   return viewToPath(view) + (params.size ? "?" + params : "");
 }

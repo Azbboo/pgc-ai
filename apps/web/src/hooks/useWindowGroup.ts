@@ -26,27 +26,23 @@ export function canFollow(s: TerminalStore) {
     s.stockContextMenu
   )
     return false;
-  if (s.marketMode === "US") return s.activeView === "us_options" || s.activeView === "us_stocks";
   return s.activeView === "watch" && s.watchPanel === "chart" && s.dayIdx >= 0;
 }
 
 function chosen(s: TerminalStore) {
-  return s.marketMode === "US" ? s.usSelectedSymbol : s.activeSymbol;
+  return s.activeSymbol;
 }
 
 function receive(symbol: string) {
   const s = useTerminalStore.getState();
-  if (s.marketMode === "US") s.setUsSelectedSymbol(symbol);
-  else {
-    useTerminalStore.setState({
-      ...focusChart(s, symbol),
-      activeSymbol: symbol,
-      pickMode: null,
-      chartPlan: null,
-      chartAlertVersion: null,
-      mainline: null,
-    });
-  }
+  useTerminalStore.setState({
+    ...focusChart(s, symbol),
+    activeSymbol: symbol,
+    pickMode: null,
+    chartPlan: null,
+    chartAlertVersion: null,
+    mainline: null,
+  });
   useTerminalStore.setState({ waitingSymbol: null });
 }
 

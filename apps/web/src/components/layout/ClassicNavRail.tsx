@@ -1,12 +1,11 @@
 "use client";
 
-import { useUsMarketAccess } from "@/hooks/usePublicConfig";
 import { IntentLink } from "./IntentLink";
 import { useState, type Ref } from "react";
 import {
-  Activity, BookOpenText, CandlestickChart, ChartNoAxesCombined, GitBranch, History,
-  Keyboard, Layers, Library, PanelLeftClose, PanelLeftOpen, Radar, Radio, ScanSearch, Settings,
-  Sliders, WalletCards, Waypoints, type LucideIcon,
+  BookOpenText, CandlestickChart, ChartNoAxesCombined, GitBranch, History,
+  Keyboard, Layers, Library, PanelLeftClose, PanelLeftOpen, Radio, ScanSearch, Settings,
+  WalletCards, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { viewToPath } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -14,7 +13,7 @@ import type { WorkstationView } from "@/types/terminal";
 import { PERSONAL_RESEARCH_LINKS as libraryLinks } from "./flightDeckModel";
 import { MobileNavBar } from "./MobileNavBar";
 import { NavModeSwitch } from "./NavModeSwitch";
-import { CN_NAV_ITEMS, US_NAV_ITEMS, type PrimaryNavIconKey, type PrimaryNavItem } from "./navItems";
+import { CN_NAV_ITEMS, type PrimaryNavIconKey, type PrimaryNavItem } from "./navItems";
 
 const icons = {
   watch: CandlestickChart,
@@ -26,9 +25,6 @@ const icons = {
   echelon: GitBranch,
   review: History,
   atlas: Layers,
-  us_options: Activity,
-  us_flow: Radar,
-  us_lab: Sliders,
 } satisfies Record<PrimaryNavIconKey, LucideIcon>;
 
 function activeSection(view: WorkstationView) {
@@ -37,7 +33,6 @@ function activeSection(view: WorkstationView) {
 }
 
 function RailFooter({ expanded }: { expanded: boolean }) {
-  const domestic = useTerminalStore((s) => s.marketMode === "CN_A");
   const inPlan = useTerminalStore((s) => s.activeView === "plan");
   const [library, setLibrary] = useState(false);
   const toggleNavRail = useTerminalStore((s) => s.toggleNavRail);
@@ -51,23 +46,19 @@ function RailFooter({ expanded }: { expanded: boolean }) {
 
   return (
     <div className="flex shrink-0 flex-col gap-1 border-t border-hairline p-2 text-ink2">
-      {domestic && (
-        <>
-          <IntentLink href="/plan" title="今日预案" aria-label="今日预案" aria-current={inPlan ? "page" : undefined} className={action + (inPlan ? " !text-optic" : "")}>
-            <BookOpenText size={18} />{expanded && "今日预案"}
-          </IntentLink>
-          <button type="button" aria-expanded={library} aria-label="个人投研库" title="个人投研库"
-            className={action} onClick={() => setLibrary(!library)}>
-            <Library size={18} />{expanded && "个人投研库"}
-          </button>
-          {library && libraryLinks.map(({ href, label }) => (
-            <IntentLink key={href} href={href} title={label} onClick={() => setLibrary(false)}
-              className="rounded py-1 text-center text-[11px] hover:bg-subtle hover:text-ink1">
-              {label}
-            </IntentLink>
-          ))}
-        </>
-      )}
+      <IntentLink href="/plan" title="今日预案" aria-label="今日预案" aria-current={inPlan ? "page" : undefined} className={action + (inPlan ? " !text-optic" : "")}>
+        <BookOpenText size={18} />{expanded && "今日预案"}
+      </IntentLink>
+      <button type="button" aria-expanded={library} aria-label="个人投研库" title="个人投研库"
+        className={action} onClick={() => setLibrary(!library)}>
+        <Library size={18} />{expanded && "个人投研库"}
+      </button>
+      {library && libraryLinks.map(({ href, label }) => (
+        <IntentLink key={href} href={href} title={label} onClick={() => setLibrary(false)}
+          className="rounded py-1 text-center text-[11px] hover:bg-subtle hover:text-ink1">
+          {label}
+        </IntentLink>
+      ))}
       <NavModeSwitch
         className={expanded
           ? action
@@ -111,11 +102,9 @@ function RailFooter({ expanded }: { expanded: boolean }) {
 }
 
 export function ClassicDesktopRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivElement> }) {
-  const domestic = useTerminalStore((s) => s.marketMode === "CN_A");
   const current = useTerminalStore((s) => activeSection(s.activeView));
   const expanded = useTerminalStore((s) => s.navRailExpanded);
-  const { canAccessUsMarket } = useUsMarketAccess();
-  const items = domestic || !canAccessUsMarket ? CN_NAV_ITEMS : US_NAV_ITEMS;
+  const items = CN_NAV_ITEMS;
 
   return (
     <aside
@@ -131,7 +120,7 @@ export function ClassicDesktopRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivE
           const Icon = icons[item.iconKey];
           return (
             <div key={item.id}>
-              {domestic && index > 0 && item.group !== items[index - 1].group && (
+              {index > 0 && item.group !== items[index - 1].group && (
                 <div className="mx-3 my-2 h-px bg-hairline" />
               )}
               <IntentLink
@@ -177,18 +166,8 @@ const cnMore = [
   { label: "强弱回放", href: "/replay", Icon: Waypoints },
   ...CN_NAV_ITEMS.filter((item) => !cnOrder.includes(item.id)).map(mobileLink),
 ];
-const usTabs = US_NAV_ITEMS.filter((item) => item.id !== "us_review").map(mobileLink);
-const usMore = US_NAV_ITEMS.filter((item) => item.id === "us_review").map(mobileLink);
 
 export function ClassicMobileBottomNav() {
-  const domestic = useTerminalStore((s) => s.marketMode === "CN_A");
-  const { canAccessUsMarket } = useUsMarketAccess();
   const active = useTerminalStore((s) => activeSection(s.activeView));
-  return (
-    <MobileNavBar
-      items={domestic || !canAccessUsMarket ? cnTabs : usTabs}
-      active={active}
-      more={domestic || !canAccessUsMarket ? cnMore : usMore}
-    />
-  );
+  return <MobileNavBar items={cnTabs} active={active} more={cnMore} />;
 }

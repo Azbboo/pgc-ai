@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { isReadOnlySession } from "@/lib/authSession";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -38,8 +39,10 @@ export function useWorkspaceAdvisor(view: "agent" | "intel", urlSymbol: string) 
     [pushToast]
   );
 
+  const authenticated = !isReadOnlySession(authUser);
+
   const advisor = useWarRoomAdvisor({
-    authenticated: !!authUser && authUser.user_id !== "user-demo-trader",
+    authenticated,
     accessToken,
     focusedSymbol,
     onRequireLogin: openGuestAuthGate,
@@ -54,7 +57,7 @@ export function useWorkspaceAdvisor(view: "agent" | "intel", urlSymbol: string) 
       <WarRoomAdvisorDrawer
         open={advisor.advisorOpen}
         onOpenChange={advisor.setAdvisorOpen}
-        authenticated={!!authUser && authUser.user_id !== "user-demo-trader"}
+        authenticated={authenticated}
         focusedSymbol={focusedSymbol}
         focusedName={focusedName || fallbackName}
         {...advisor.models}

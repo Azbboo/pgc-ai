@@ -28,13 +28,8 @@ export interface PaletteCommand {
 
 export function buildCnPaletteCommands(ctx: {
   opticTheme: OpticTheme;
-  setMarketMode: (m: "CN_A" | "US") => void;
+  navigate: (href: string) => void;
   setActiveView: (v: WorkstationView) => void;
-  setReviewLeftTab: (
-    t: "mainline" | "diffusion" | "holdings" | "flow" | "lhb" | "seats" | "noodle"
-  ) => void;
-  setReviewRightTab: (t: "plan" | "clip" | "auction" | "slots" | "ledger") => void;
-  toggleReviewRight: () => void;
   setChartLayoutMode: (m: "single" | "dual" | "quad") => void;
   setShowRiskSandbox: (on: boolean) => void;
   openDrillModal: (opts?: { symbol?: string | null; mode?: "random" | "target" }) => void;
@@ -45,11 +40,8 @@ export function buildCnPaletteCommands(ctx: {
 }): PaletteCommand[] {
   const {
     opticTheme,
-    setMarketMode,
+    navigate,
     setActiveView,
-    setReviewLeftTab,
-    setReviewRightTab,
-    toggleReviewRight,
     setChartLayoutMode,
     setShowRiskSandbox,
     openDrillModal,
@@ -146,26 +138,53 @@ export function buildCnPaletteCommands(ctx: {
       },
     },
     {
+      id: "go-review",
+      title: "盘后复盘 · 复盘简报总览",
+      subtitle: "情绪周期坐标、多日真主线拆解与空间龙高度战",
+      keywords: "fupan zhuxian jianbao 复盘 简报 总览 主线 最高标 情绪周期 6",
+      shortcut: "6",
+      icon: "review",
+      run: () => navigate("/review?tab=overview"),
+    },
+    {
+      id: "go-signals",
+      title: "复盘 · 信号复盘",
+      subtitle: "盘后核验各策略当日与历史信号兑现与收益分布",
+      keywords: "xinhao fupan celue 信号 复盘 策略 兑现 胜率",
+      icon: "screener",
+      run: () => navigate("/review?tab=signals"),
+    },
+    {
+      id: "go-lhb",
+      title: "复盘 · 当日龙虎榜",
+      subtitle: "四维辨别高可信真游资、疑似蹭席与混居量化",
+      keywords: "longhubang yanzen 龙虎榜 当日 席位 验真 套壳 量化",
+      icon: "lhb",
+      run: () => navigate("/review?tab=hotmoney&sub=lhb"),
+    },
+    {
       id: "go-holdings",
-      title: "复盘 · 游资持仓金额排名",
+      title: "复盘 · 游资持仓榜",
       subtitle: "按个股看游资持仓排名 ↔ 按游资看当前持仓股",
       keywords: "chicang youzi paiming 持仓 游资 排名 净持仓",
       icon: "lhb",
-      run: () => {
-        setActiveView("review");
-        setReviewLeftTab("holdings");
-      },
+      run: () => navigate("/review?tab=hotmoney&sub=holdings"),
     },
     {
-      id: "go-flow",
-      title: "复盘 · 一图看游资",
-      subtitle: "真席位 → 标的核心 → 所属主线三栏资金流向大图",
-      keywords: "yitu youzi 一图 看游资 资金流向 席位 图谱",
-      icon: "flow",
-      run: () => {
-        setActiveView("review");
-        setReviewLeftTab("flow");
-      },
+      id: "go-seats",
+      title: "复盘 · 席位胜率榜",
+      subtitle: "统计活跃游资营业部近阶段上榜胜率与溢价表现",
+      keywords: "xiwei shenglv youzi 席位 胜率 营业部 游资 榜单",
+      icon: "lhb",
+      run: () => navigate("/review?tab=hotmoney&sub=seats"),
+    },
+    {
+      id: "go-plan",
+      title: "复盘 · 明日博弈计划与 09:25 竞价锚",
+      subtitle: "编辑关注标的池、明日仓位上限与竞价预案",
+      keywords: "mingri jihua jingjia 明日 博弈 计划 竞价 预案",
+      icon: "plan",
+      run: () => navigate("/plan"),
     },
     {
       id: "go-replay",
@@ -175,52 +194,6 @@ export function buildCnPaletteCommands(ctx: {
       shortcut: "9",
       icon: "review",
       run: () => setActiveView("replay"),
-    },
-    {
-      id: "go-review",
-      title: "游资盘后复盘 · 主线与最高标",
-      subtitle: "情绪周期坐标、多日真主线拆解与空间龙高度战",
-      keywords: "fupan zhuxian 复盘 主线 最高标 情绪周期 6",
-      shortcut: "6",
-      icon: "review",
-      run: () => {
-        setActiveView("review");
-        setReviewLeftTab("mainline");
-      },
-    },
-    {
-      id: "go-lhb",
-      title: "复盘 · 龙虎榜席位验真",
-      subtitle: "四维辨别高可信真游资、疑似蹭席与混居量化",
-      keywords: "longhubang yanzen 龙虎榜 席位 验真 套壳 量化",
-      icon: "lhb",
-      run: () => {
-        setActiveView("review");
-        setReviewLeftTab("lhb");
-      },
-    },
-    {
-      id: "go-noodle",
-      title: "复盘 · 大面避雷雷达",
-      subtitle: "今日炸板回撤、跌停核按钮与高位排雷清单",
-      keywords: "damian bilei 大面 避雷 炸板 跌停 核按钮",
-      icon: "noodle",
-      run: () => {
-        setActiveView("review");
-        setReviewLeftTab("noodle");
-      },
-    },
-    {
-      id: "go-plan",
-      title: "复盘 · 明日博弈计划与 09:25 竞价锚",
-      subtitle: "编辑关注标的池、明日仓位上限与竞价预案",
-      keywords: "mingri jihua jingjia 明日 计划 竞价 推演 剪藏",
-      icon: "plan",
-      run: () => {
-        setActiveView("review");
-        setReviewRightTab("plan");
-        toggleReviewRight();
-      },
     },
     {
       id: "go-screener",
@@ -257,17 +230,6 @@ export function buildCnPaletteCommands(ctx: {
       shortcut: "8",
       icon: "theme",
       run: () => setActiveView("atlas"),
-    },
-    {
-      id: "switch-us",
-      title: "切换至美股期权工作台",
-      subtitle: "独立美股期权 T 型链、GEX 墙位、异动大单与盈亏沙盘",
-      keywords: "meigu us options qiquan 美股 期权 gex 0dte 切换",
-      icon: "watch",
-      run: () => {
-        setMarketMode("US");
-        setActiveView("us_options");
-      },
     },
     {
       id: "toggle-optic",

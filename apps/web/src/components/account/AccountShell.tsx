@@ -28,7 +28,6 @@ import { SettingsModal } from "@/components/modals/SettingsModal";
 import { ShortcutsHelpModal } from "@/components/modals/ShortcutsHelpModal";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
-import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { accountApi } from "@/lib/accountApi";
 import { api } from "@/lib/api";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -72,7 +71,6 @@ export function AccountShell() {
   const settingsModalOpen = useTerminalStore((s) => s.settingsModalOpen);
   const setSettingsModalOpen = useTerminalStore((s) => s.setSettingsModalOpen);
   const shortcutsHelpOpen = useTerminalStore((s) => s.shortcutsHelpOpen);
-  const marketMode = useTerminalStore((s) => s.marketMode);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const authUser = useAuthStore((s) => s.authUser);
@@ -132,7 +130,6 @@ export function AccountShell() {
   }, [accessToken, router, setAuth]);
 
   const uid = authUser?.user_id ?? "guest";
-  const { data: config } = usePublicConfig();
   const mustChangePwd = searchParams.get("required") === "password" || (authUser && Boolean(authUser.must_change_password));
 
   const membershipQuery = useQuery({
@@ -178,12 +175,10 @@ export function AccountShell() {
   const planCode = (membershipQuery.data?.plan_code || authUser.plan_code || "free").toLowerCase();
   const planName = membershipQuery.data?.plan_name || PLAN_LABELS[planCode] || "免费版";
   const unreadCount = announcementsQuery.data?.unread_count ?? 0;
-  const usAccess = authUser.role === "admin" || config?.us_market_enabled;
-  const backTerminalHref = marketMode === "US" && usAccess ? "/us/options" : "/";
 
   const header = (
     <header className="terminal-topbar sticky top-0 z-30 flex h-11 shrink-0 items-center gap-2 border-b border-hairline px-2 sm:px-4">
-      {!mustChangePwd && <Link href={backTerminalHref} className="desk-button" title="返回看盘终端">
+      {!mustChangePwd && <Link href="/" className="desk-button" title="返回看盘终端">
         <ArrowLeft size={16} />
         返回看盘
       </Link>}

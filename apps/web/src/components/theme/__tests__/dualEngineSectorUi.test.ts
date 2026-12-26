@@ -82,7 +82,7 @@ describe("ADR-007 Phase 2 Dual-Engine Sector UI Guardrails", () => {
       resolve(WEB_ROOT, "components/screener/StockScreenerWorkspace.tsx"),
       "utf-8"
     );
-    expect(screenerSrc).not.toContain("SectorDrilldownBar");
+    expect(screenerSrc).toContain("ScreenerSectorBar");
 
     const echelonSrc = readFileSync(
       resolve(WEB_ROOT, "components/echelon/EchelonWorkspace.tsx"),

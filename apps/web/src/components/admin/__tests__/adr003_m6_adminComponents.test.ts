@@ -75,10 +75,11 @@ describe("M6 admin components SSR & compliance", () => {
       ],
     });
     expect(ADMIN_NAV_ITEMS.filter((item) => isAdminNavActive("/admin/kol", item.href))).toEqual([ADMIN_NAV_ITEMS[6]]);
-    for (const route of ["kol", "data", "data/sync", "data/universe"]) {
+    for (const route of ["kol", "data", "data/sync"]) {
       const page = path.resolve(__dirname, "../../..", "app/admin", route, "page.tsx");
       expect(fs.existsSync(page), route).toBe(true);
     }
+    expect(fs.existsSync(path.resolve(__dirname, "../../..", "app/admin/data/universe/page.tsx"))).toBe(false);
     expect(isAdminNavActive("/admin", "/admin")).toBe(true);
     expect(isAdminNavActive("/admin/users", "/admin")).toBe(false);
     expect(isAdminNavActive("/admin/users", "/admin/users")).toBe(true);

@@ -132,15 +132,9 @@ export function Evidence({ check: c, current, busy, historical, track, review, l
             跟踪异常
           </button>
         )}
-        {c.market === "US" ? (
-          <Link className="desk-button" href="/admin/data/universe">
-            核对标的池
-          </Link>
-        ) : (
-          <Link className="desk-button" href="/admin/data/sync">
-            查看同步记录
-          </Link>
-        )}
+        <Link className="desk-button" href="/admin/data/sync">
+          查看同步记录
+        </Link>
       </div>
     </section>
   );

@@ -2,7 +2,6 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import AgentPage from "@/app/(terminal)/agent/page";
 import { viewToPath } from "@/lib/routes";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -56,10 +55,8 @@ describe("本机导航模式", () => {
   });
 
   it("时间轨保留页内工具，经典模式恢复市场切换与选股模式", () => {
-    const market = (enabled = true) => renderToStaticMarkup(
-      <UsMarketAccessContext.Provider value={enabled}>
-        <MarketSubnav><button>日期</button></MarketSubnav>
-      </UsMarketAccessContext.Provider>
+    const market = () => renderToStaticMarkup(
+      <MarketSubnav><button>日期</button></MarketSubnav>
     );
     const modes = (mode: "radar" | "auction" | "evolution") => renderToStaticMarkup(
       <ScreenerModeBar mode={mode} displayMode="split" historical={false} dayControl={<button>日期</button>}
@@ -74,8 +71,8 @@ describe("本机导航模式", () => {
     expect(modes("auction")).toBe("");
     expect(modes("evolution")).toBe("");
     state().setNavMode("classic");
-    expect(market(false)).not.toContain("跨市场");
-    expect(market()).toMatch(/切换市场研究视图.*主线雷达.*涨停梯队.*产业全景.*跨市场.*日期/);
+    expect(market()).not.toContain("跨市场");
+    expect(market()).toMatch(/切换市场研究视图.*主线雷达.*涨停梯队.*产业全景.*日期/);
     for (const mode of ["radar", "auction", "evolution"] as const) {
       expect(modes(mode)).toMatch(/竞价选股.*选股雷达.*策略进化.*日期.*待买预案/);
     }
@@ -116,22 +113,17 @@ describe("本机导航模式", () => {
     expect(shell()).toContain("交易日作战导航");
   });
 
-  it.each([
-    ["CN_A", "watch", 8, "看盘市场交易精选更多"],
-    ["US", "us_options", 5, "期权异动沙盘正股更多"],
-  ] as const)("经典 %s 侧栏只显示本市场的页面和移动入口", (marketMode, activeView, count, mobile) => {
-    client.setQueryData(["public-config"], { us_market_enabled: true });
-    useTerminalStore.setState({ navMode: "classic", marketMode, activeView });
+  it("经典 A 股侧栏只显示本市场的页面和移动入口", () => {
+    useTerminalStore.setState({ navMode: "classic", marketMode: "CN_A", activeView: "watch" });
     const rail = renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>);
-    expect(rail.includes('href="/plan"')).toBe(marketMode === "CN_A");
-    expect(rail.match(/<a /g)).toHaveLength(count);
+    expect(rail).toContain('href="/plan"');
+    expect(rail.match(/<a /g)).toHaveLength(8);
     expect(rail.match(/aria-current="page"/g)).toHaveLength(1);
     expect(rail).toContain("w-[64px]");
     expect(rail).toContain("切换为时间轨导航");
     state().toggleNavRail();
     expect(renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>)).toContain("w-[168px]");
-    expect(renderToStaticMarkup(<QueryClientProvider client={client}><MobileBottomNav /></QueryClientProvider>).replace(/<[^>]*>/g, "")).toBe(mobile);
-    if (marketMode === "US") expect(shell()).not.toMatch(/速记成交|竞价矩阵|交易日作战导航/);
+    expect(renderToStaticMarkup(<QueryClientProvider client={client}><MobileBottomNav /></QueryClientProvider>).replace(/<[^>]*>/g, "")).toBe("看盘市场交易精选更多");
   });
 
   it("仅经典投研页展示九个原有入口，切换后保留个人页面", () => {

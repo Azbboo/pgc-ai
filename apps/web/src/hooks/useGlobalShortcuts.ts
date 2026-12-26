@@ -2,7 +2,6 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { toggleTactical } from "@/components/workstation/useTacticalChart";
-import { US_NAV_ITEMS } from "@/components/layout/navItems";
 import { composing } from "@/lib/composition";
 import { useEffect } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -22,12 +21,10 @@ const CN_VIEW_KEYS: Record<string, WorkstationView> = {
   "9": "replay",
 };
 
-const US_VIEW_KEYS = Object.fromEntries(US_NAV_ITEMS.map(({ keyHint, id }) => [keyHint, id]));
-
 /**
  * Global Pro-Trader Keyboard Ergonomics (Raycast Command Flow · Zero Accidental Triggers):
  * - ⌘K / Ctrl+K / / : Open centered Command Palette (游资键盘精灵)
- * - 0~9             : Switch views (1~5 for US)
+ * - 0~9             : Switch views
  * - B, [, ]         : Record a fill, toggle the left or right watch pane
  * - F               : Toggle Focus Chart Mode (hide sidebars)
  * - ?               : Open Keyboard Shortcuts Cheat Sheet
@@ -180,41 +177,15 @@ export function useGlobalShortcuts() {
         return;
       }
 
-      if (e.key.toLowerCase() === "f") {
+      if (e.key.toLowerCase() === "f" && store.activeView === "watch") {
         e.preventDefault();
-        if (store.activeView === "watch" || store.activeView === "us_options") {
-          store.toggleFocusMode();
-        } else if (store.activeView === "review") {
-          store.toggleReviewRight();
-        }
+        store.toggleFocusMode();
         return;
       }
 
-      const viewMap = store.marketMode === "US" ? US_VIEW_KEYS : CN_VIEW_KEYS;
-      if (viewMap[e.key]) {
+      if (CN_VIEW_KEYS[e.key]) {
         e.preventDefault();
-        store.setActiveView(viewMap[e.key]);
-        return;
-      }
-
-      // Traverse only the current search and asset filter, in the order shown.
-      if (
-        (e.key === "ArrowDown" || e.key === "ArrowUp") &&
-        (store.activeView === "us_options" || store.activeView === "us_stocks")
-      ) {
-        const rows = Array.from(
-          document.querySelectorAll<HTMLButtonElement>(
-            'main [data-preview-list="核心标的"] button[data-us-preview]'
-          )
-        ).filter((row) => row.offsetWidth > 0 && !row.disabled);
-        if (!rows.length) return;
-        e.preventDefault();
-        const index = rows.findIndex((row) => row.dataset.usPreview === store.usSelectedSymbol);
-        const step = e.key === "ArrowDown" ? 1 : -1;
-        const row = rows[index < 0 ? 0 : (index + step + rows.length) % rows.length];
-        if (target?.closest("[data-us-preview]")) row.focus({ preventScroll: true });
-        row.click();
-        row.scrollIntoView({ block: "nearest" });
+        store.setActiveView(CN_VIEW_KEYS[e.key]);
         return;
       }
 

@@ -89,11 +89,7 @@ export function AlertInbox({ market }: { market: Market }) {
   function open(a: InboxItem) {
     const store = desk();
     store.closeNotificationDrawer();
-    if (market === "US") {
-      if (a.underlying_symbol) store.setUsSelectedSymbol(a.underlying_symbol);
-      store.setActiveView("us_options");
-      store.prefillUsRuleSymbol(a.symbol);
-    } else if (isSubthemeCode(a.sector)) {
+    if (isSubthemeCode(a.sector)) {
       router.push(subthemeHref(a.sector!, a.day));
     } else if (a.source === "research_job" && a.job_id) {
       const params = new URLSearchParams({ mode: "study", job: a.job_id });

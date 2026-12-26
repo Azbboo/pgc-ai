@@ -33,9 +33,17 @@ describe("工作台布局与窗口", () => {
       expect(restored).not.toHaveProperty(key);
     }
     expect(compareDisplays(captureDisplay(state), snapshot)).toEqual(["工作模式"]);
-    const us = captureDisplay({ ...state, marketMode: "US" });
-    expect(applyDisplay(state, us)).toEqual({});
-    expect(us).not.toHaveProperty("leftTab");
+    expect(
+      applyDisplay(state, {
+        density: "standard",
+        professional: false,
+        fontLevel: "normal",
+        usKlinePeriod: "day",
+        usCycleFilter: "ALL",
+        usRightTab: "copilot",
+        usShowGexOverlay: true,
+      })
+    ).toEqual({});
   });
   it("blocks other markets, invalid groups, dialogs and past sessions", () => {
     expect(validTicker("600519.SH", "CN_A")).toBe(true);
@@ -44,11 +52,7 @@ describe("工作台布局与窗口", () => {
     expect(validTicker("NVDA  270116C00200000", "US")).toBe(false);
     expect(readGroupValue("other")).toBe("off");
     expect(canFollow({ ...state, activeView: "watch", dayIdx: -2 })).toBe(false);
-    expect(canFollow({ ...state, marketMode: "US", activeView: "us_options", settingsModalOpen: true })).toBe(
-      false
-    );
-    expect(
-      canFollow({ ...state, marketMode: "US", activeView: "us_options", settingsModalOpen: false })
-    ).toBe(true);
+    expect(canFollow({ ...state, activeView: "watch", settingsModalOpen: true })).toBe(false);
+    expect(canFollow({ ...state, activeView: "watch", settingsModalOpen: false })).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAdvisorCardState } from "./advisorCardState";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import { isReadOnlySession } from "@/lib/authSession";
 import { fmtPrice } from "@/lib/formatters";
 import { readable, type AdvisorActionCard, type AdvisorThoughtState } from "./advisorTypes";
 import { applyAdvisorCard, editHabit } from "./advisorWrites";
@@ -56,7 +57,7 @@ function Confirmations({ state, turnId, here }: Required<Props>) {
   const memory = state.memoryPrompts?.[0];
 
   if (hidden) return <p className="text-xs text-ink1">隐私遮挡中，已暂停保存与落图。</p>;
-  if (!owner || owner === "user-demo-trader")
+  if (isReadOnlySession(owner))
     return (
       <button
         type="button"

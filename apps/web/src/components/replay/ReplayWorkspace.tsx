@@ -6,8 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import {
   ArrowLeft,
   CandlestickChart,
@@ -106,7 +105,6 @@ function ReplayDesk({
   entry: ReplayEntry;
   open: (url: string) => void;
 }) {
-  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const c = useReplay(data, entry);
   const { stocks, dates } = data;
   const theme = useTerminalStore((s) => s.opticTheme);
@@ -130,14 +128,6 @@ function ReplayDesk({
           <PgcBrandMark size={31} />
           PGC
         </Link>
-        {canAccessUsMarket && (
-          <div className="rp-exchange" role="group" aria-label="全局市场切换">
-            <Link href="/" aria-current="true" title="返回 A 股看盘">
-              A股
-            </Link>
-            <Link href="/us/options">美股</Link>
-          </div>
-        )}
         <nav aria-label="回放视图">
           {views.map(([key, title, Icon]) => (
             <button

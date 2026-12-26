@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ApiUpdates, ApiReceipt, ApiNotice } from "@pgc-ai/api-contract";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { isReadOnlySession } from "@/lib/authSession";
 import { request } from "@/lib/httpClient";
 import { publishMemberChange } from "@/lib/memberChanges";
 
@@ -27,7 +28,7 @@ function useUpdates(countOnly: boolean) {
   const visible = useTerminalStore(
     (s) => s.marketMode === "CN_A" && !s.privacyMode && !s.hideResearch && !s.hideSymbols
   );
-  const enabled = !!token && !!user && user !== "user-demo-trader" && visible;
+  const enabled = !isReadOnlySession(user, token) && visible;
   const key = ["user", user, "tracking-updates"];
   const query = useQuery({
     queryKey: [...key, countOnly ? "total" : "latest"],

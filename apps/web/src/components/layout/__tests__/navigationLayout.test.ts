@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { VIEW_LABELS, viewToPath } from "@/lib/routes";
-import { CN_NAV_ITEMS, US_NAV_ITEMS } from "../navItems";
+import { CN_NAV_ITEMS } from "../navItems";
 
 const memoryStorage = new Map<string, string>();
 if (typeof globalThis.localStorage === "undefined") {
@@ -37,7 +37,7 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     useAuthStore.getState().clearAuth();
   });
 
-  it("defines unique CN_NAV_ITEMS (7) and US_NAV_ITEMS (5) mapped to valid routes & VIEW_LABELS", () => {
+  it("defines unique CN_NAV_ITEMS (7) mapped to valid routes & VIEW_LABELS", () => {
     expect(CN_NAV_ITEMS.map((item) => item.id)).toEqual([
       "watch",
       "theme",
@@ -47,27 +47,18 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
       "trade",
       "review",
     ]);
-    expect(US_NAV_ITEMS.map(({ keyHint, id }) => [keyHint, viewToPath(id)])).toEqual([
-      ["1", "/us/options"],
-      ["2", "/us/flow"],
-      ["3", "/us/lab"],
-      ["4", "/us/stocks"],
-      ["5", "/us/review"],
-    ]);
 
-    for (const group of [CN_NAV_ITEMS, US_NAV_ITEMS]) {
-      const ids = new Set(group.map((x) => x.id));
-      const keys = new Set(group.map((x) => x.keyHint));
-      expect(ids.size).toBe(group.length);
-      expect(keys.size).toBe(group.length);
+    const ids = new Set(CN_NAV_ITEMS.map((x) => x.id));
+    const keys = new Set(CN_NAV_ITEMS.map((x) => x.keyHint));
+    expect(ids.size).toBe(CN_NAV_ITEMS.length);
+    expect(keys.size).toBe(CN_NAV_ITEMS.length);
 
-      for (const item of group) {
-        const routePath = viewToPath(item.id);
-        expect(routePath.startsWith("/")).toBe(true);
-        expect(Boolean(VIEW_LABELS[item.id])).toBe(true);
-        expect(item.label.length).toBeGreaterThan(0);
-        expect(item.shortLabel.length).toBeGreaterThan(0);
-      }
+    for (const item of CN_NAV_ITEMS) {
+      const routePath = viewToPath(item.id);
+      expect(routePath.startsWith("/")).toBe(true);
+      expect(Boolean(VIEW_LABELS[item.id])).toBe(true);
+      expect(item.label.length).toBeGreaterThan(0);
+      expect(item.shortLabel.length).toBeGreaterThan(0);
     }
   });
 

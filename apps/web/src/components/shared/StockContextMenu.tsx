@@ -1,7 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { stocks } from "@/components/us/research/links";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import {
   ArrowUpRight,
@@ -25,8 +23,6 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 type Action = [string, LucideIcon, () => unknown, string?];
 
 export function StockContextMenu() {
-  const router = useRouter();
-  const us = useTerminalStore((s) => s.marketMode === "US");
   const ctx = useTerminalStore((s) => s.stockContextMenu);
   const close = useTerminalStore((s) => s.closeStockContextMenu);
   const inWatch = useTerminalStore((s) => s.watchlistItems.some((w) => w.symbol === ctx?.symbol));
@@ -116,25 +112,6 @@ export function StockContextMenu() {
     ["加入四股同看", Grid2x2, () => store().loadIntoQuad(symbol, undefined, true)],
     ["用此股练盘", History, () => store().openDrillModal({ symbol, mode: "target" })],
   ];
-  const abroad: Action[] = [main[0]];
-  if (ctx.queue?.items.some((item) => item.symbol === symbol && item.usAccess === "core")) {
-    abroad.push(
-      ["正股行情", ArrowUpRight, () => router.push(stocks("chart", symbol))],
-      [
-        "查看期权链",
-        Columns2,
-        () => {
-          store().setUsSelectedSymbol(symbol);
-          store().setActiveView("us_options");
-        },
-      ],
-      ["财报研究", BookOpen, () => router.push(stocks("financials", symbol))]
-    );
-  }
-  abroad.push(
-    ["证券目录", BookOpen, () => router.push(stocks("directory", symbol))],
-    ["查产业关联", Grid2x2, () => router.push(stocks("world", symbol))]
-  );
   const personal: Action[] = [
     [inWatch ? "移出我的自选" : "加入我的自选", Star, () => change("watch"), inWatch ? "text-gold" : ""],
     [inPlan ? "移出今日预案" : "加入今日预案", Plus, () => change("plan"), "text-optic"],
@@ -156,7 +133,7 @@ export function StockContextMenu() {
         <strong className="truncate">{name}</strong>
         <span className="font-mono-num text-ink2">{symbol}</span>
       </div>
-      {[us ? abroad : main, us || hidden ? [] : personal].map(
+      {[main, hidden ? [] : personal].map(
         (items, i) =>
           items.length > 0 && (
             <div

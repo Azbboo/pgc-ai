@@ -7,7 +7,6 @@ import {
   quoteChange,
   sanitizeAshareBars,
 } from "../klineHelpers";
-import { normalizeUsBarsForChart } from "../usOptionsHelpers";
 import { useTerminalStore } from "../../stores/useTerminalStore";
 import type { UniversalKlineResponse } from "../../types/terminal";
 
@@ -187,29 +186,6 @@ describe("K-line real-time hardening & US timezone helpers", () => {
         expect(b.text).not.toContain(word);
       }
     }
-  });
-
-  it("aligns offset-aware and offset-free NY wall-clock intraday timestamps in normalizeUsBarsForChart", () => {
-    // 2026-12-07 09:35 EST is 14:35 UTC; 2026-07-06 09:35 EDT is 13:35 UTC
-    const winterBars = normalizeUsBarsForChart(
-      [
-        { timestamp: "2026-12-07 09:35:00", open: 140, high: 141, low: 139.5, close: 140.5, volume: 100 },
-        { timestamp: "2026-12-07T14:35:00Z", open: 140, high: 141.5, low: 139.5, close: 141, volume: 200 },
-      ],
-      "intraday"
-    );
-    expect(winterBars).toHaveLength(1);
-    expect(winterBars[0].close).toBe(141);
-
-    const summerBars = normalizeUsBarsForChart(
-      [
-        { timestamp: "2026-07-06 09:35:00", open: 120, high: 121, low: 119.5, close: 120.2, volume: 100 },
-        { timestamp: "2026-07-06T13:35:00Z", open: 120, high: 122, low: 119.5, close: 121.8, volume: 300 },
-      ],
-      "intraday"
-    );
-    expect(summerBars).toHaveLength(1);
-    expect(summerBars[0].close).toBe(121.8);
   });
 
   it("keeps A-share intraday selected and exits daily price picking", () => {

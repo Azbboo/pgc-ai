@@ -1,3 +1,4 @@
+import { isReadOnlySession } from "./authSession";
 import { todayPlanQuery } from "./todayPlan";
 import type { QueryClient } from "@tanstack/react-query";
 import { dayIsValid, readScreen, readTheme } from "@/components/theme/discoveryRoute";
@@ -61,7 +62,7 @@ export function prefetchRouteData(client: QueryClient, href: string) {
       if (privacyMode || hideSymbols || hideResearch) return;
       const { accessToken, authUser } = useAuthStore.getState();
       const owner = authUser?.user_id ?? null;
-      if (pathname === "/plan" && owner && owner !== "user-demo-trader" && accessToken) {
+      if (pathname === "/plan" && owner && !isReadOnlySession(owner, accessToken) && accessToken) {
         void client.prefetchQuery(todayPlanQuery(owner, accessToken, day));
       } else if (pathname === "/intel") {
         if (params.get("tab") === "kol") {

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Pin, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import { VIEW_LABELS, isUsView } from "@/lib/routes";
+import { VIEW_LABELS } from "@/lib/routes";
 import { useAuthStore } from "@/stores/useAuthStore";
 
 import {
@@ -34,24 +34,6 @@ function titleFor(snapshot: Workspace, search = "") {
       (snapshot.historicalDay ? " · " + snapshot.historicalDay.slice(5) : "")
     );
   if (snapshot.activeView === "research" && p.get("tab") === "tasks") return "研究核验";
-  if (snapshot.activeView === "us_stocks") {
-    const zone = p.get("zone");
-    if (zone === "world") return "全球观察";
-    if (zone === "directory") return "证券目录";
-    if (zone === "studies") return "计划核验";
-    if (zone === "financials") return snapshot.usSelectedSymbol + " · 财报研究";
-  }
-  if (isUsView(snapshot.activeView)) {
-    const title = VIEW_LABELS[snapshot.activeView];
-    return (
-      snapshot.usSelectedSymbol +
-      " · " +
-      title +
-      (snapshot.activeView === "us_options" && snapshot.usSelectedExpiration
-        ? " " + snapshot.usSelectedExpiration.slice(5)
-        : "")
-    );
-  }
   if (snapshot.activeView === "watch") {
     if (snapshot.watchPanel === "overview") return "今日总览";
     return (

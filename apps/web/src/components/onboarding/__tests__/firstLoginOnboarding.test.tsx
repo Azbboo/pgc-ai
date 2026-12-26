@@ -180,7 +180,7 @@ describe("首次登录两阶段引导", () => {
   });
 
   it("宽屏工作区移除固定宽度上限，按可用空间排布连板梯队", () => {
-    for (const name of ["echelon/EchelonWorkspace", "deduction/ReviewOverviewFlow", "us/PersonalUsLedger"]) {
+    for (const name of ["echelon/EchelonWorkspace", "deduction/ReviewOverviewFlow"]) {
       expect(source(name)).not.toMatch(/max-w-\[(?:1680|1660)px\]/);
     }
     expect(source("echelon/EchelonWorkspace")).toContain("repeat(auto-fill,minmax(255px,1fr))");

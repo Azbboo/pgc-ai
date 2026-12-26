@@ -6,6 +6,7 @@ import { Copy, History, RefreshCw } from "lucide-react";
 import type { ApiProfileChange } from "@pgc-ai/api-contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
+import { isReadOnlySession } from "@/lib/authSession";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { ApiError, request } from "@/lib/httpClient";
 import { applyDisplay, captureDisplay, compareDisplays, type SavedDisplay } from "@/stores/workspaceSnapshot";
@@ -20,7 +21,7 @@ export function LayoutSync() {
   const token = useAuthStore((s) => s.accessToken);
   const market = useTerminalStore((s) => s.marketMode);
   const hidden = useTerminalStore((s) => s.hideIdentity || s.hideResearch || s.hideSymbols);
-  if (!owner || !token || owner === "user-demo-trader" || hidden) return null;
+  if (isReadOnlySession(owner, token) || !owner || !token || hidden) return null;
   return <CloudList key={owner + market} owner={owner} token={token} market={market} />;
 }
 

@@ -3,8 +3,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { startView } from "@/components/workstation/dayBrief";
-import { isLocalDay, stockFromLink } from "@/lib/decisionSource";
-import { marketModeForView, pathToView, viewToPath, validTicker } from "@/lib/routes";
+import { stockFromLink } from "@/lib/decisionSource";
+import { marketModeForView, pathToView, viewToPath } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { WorkstationView } from "@/types/terminal";
 import { legacyBookmark } from "@/lib/legacyRoute";
@@ -13,17 +13,7 @@ const state = useTerminalStore.getState;
 
 /** Only explicit links carry an instrument. Returning to a sheet already restored its own selections. */
 function readLink(view: WorkstationView, params: URLSearchParams, initial: boolean) {
-  if (view === "us_options" || view === "us_lab") {
-    const us = params.get("us")?.trim().toUpperCase();
-    if (validTicker(us, "US")) {
-      state().setUsSelectedSymbol(us);
-      const expiry = params.get("expiry");
-      if (expiry && isLocalDay(expiry) && expiry !== state().usSelectedExpiration) {
-        state().setUsCycleFilter("ALL");
-        state().setUsSelectedExpiration(expiry);
-      }
-    }
-  } else if (view === "watch" || (initial && view !== "replay" && marketModeForView(view) === "CN_A")) {
+  if (view === "watch" || (initial && view !== "replay")) {
     const stock = stockFromLink(params);
     if (stock) {
       state().selectStock(stock, false);
@@ -110,36 +100,6 @@ export function useWorkspaceRoute() {
       }
     } else if (last.search !== search && active === view) readLink(view, params, false);
   }, [active, market, mode, pathname, pending, router, search, sheet, view]);
-
-  // Keep an explicit instrument link in sync after a local selection. Never replay
-  // an old query during back/forward navigation or when restoring a different sheet.
-  useLayoutEffect(() => {
-    if (active !== view || (view !== "us_options" && view !== "us_lab")) return;
-    return useTerminalStore.subscribe((next, prev) => {
-      if (
-        next.activeView !== view ||
-        next.sheetId !== prev.sheetId ||
-        next.pendingTabSearch !== null ||
-        next.hideSymbols ||
-        window.location.pathname !== pathname
-      )
-        return;
-      const changed = next.usSelectedSymbol !== prev.usSelectedSymbol;
-      if (!changed && (view !== "us_options" || next.usSelectedExpiration === prev.usSelectedExpiration))
-        return;
-      const url = new URL(window.location.href);
-      const params = url.searchParams;
-      if (params.get("us")?.toUpperCase() !== prev.usSelectedSymbol) return;
-      if (changed) {
-        params.set("us", next.usSelectedSymbol);
-        params.delete("expiry");
-      } else if (params.has("expiry") && params.get("expiry") === prev.usSelectedExpiration) {
-        if (next.usSelectedExpiration) params.set("expiry", next.usSelectedExpiration);
-        else params.delete("expiry");
-      } else return;
-      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-    });
-  }, [active, view, pathname]);
 
   return {
     pathname,

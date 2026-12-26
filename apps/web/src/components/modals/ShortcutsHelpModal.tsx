@@ -50,28 +50,10 @@ const SHORTCUT_GROUPS: Array<{
   },
 ];
 
-const US_SHORTCUT_GROUPS: Array<{
-  title: string;
-  items: Array<{ keys: string[]; desc: string }>;
-}> = [
-  {
-    title: "美股与期权",
-    items: [
-      { keys: ["⌘K", "Ctrl K", "/"], desc: "搜索标的或切换市场" },
-      { keys: ["1", "2", "3"], desc: "期权看盘 / 异动大单雷达 / 多腿盈亏沙盘" },
-      { keys: ["4", "5"], desc: "核心正股 / 美股复盘" },
-      { keys: ["D"], desc: "打开 / 收起全站实时互动弹幕" },
-      { keys: ["F"], desc: "进入 / 退出「专注看图模式」（或点击顶栏侧栏开关还原）" },
-      { keys: ["ESC"], desc: "关闭当前弹窗或退出专注模式" },
-    ],
-  },
-];
-
 export function ShortcutsHelpModal() {
   const open = useTerminalStore((s) => s.shortcutsHelpOpen);
   const setOpen = useTerminalStore((s) => s.setShortcutsHelpOpen);
-  const marketMode = useTerminalStore((s) => s.marketMode);
-  const groups = marketMode === "US" ? US_SHORTCUT_GROUPS : SHORTCUT_GROUPS;
+  const groups = SHORTCUT_GROUPS;
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

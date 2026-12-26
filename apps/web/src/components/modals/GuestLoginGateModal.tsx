@@ -11,16 +11,12 @@ export function GuestLoginGateModal() {
   const gate = useTerminalStore((s) => s.guestAuthGate);
   const closeGuestAuthGate = useTerminalStore((s) => s.closeGuestAuthGate);
   const activeView = useTerminalStore((s) => s.activeView);
-  const marketMode = useTerminalStore((s) => s.marketMode);
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
-  const usSelectedSymbol = useTerminalStore((s) => s.usSelectedSymbol);
-
-  const symbol = marketMode === "US" ? usSelectedSymbol : activeSymbol;
 
   const goAuth = (tab: "login" | "register") => {
     const reason = gate?.reason;
     closeGuestAuthGate();
-    router.push(buildLoginUrl({ tab, view: activeView, symbol, reason }));
+    router.push(buildLoginUrl({ tab, view: activeView, symbol: activeSymbol, reason }));
   };
 
   return (

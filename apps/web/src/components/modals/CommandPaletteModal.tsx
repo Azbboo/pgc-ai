@@ -3,12 +3,12 @@
 import { isLightTheme } from "@/lib/themeRegistry";
 import { composing } from "@/lib/composition";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Clock, Flame, LayoutGrid, Moon, Search, Star, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { useUsMarketAccess } from "@/hooks/usePublicConfig";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { MarketSearchHit } from "@/types/terminal";
@@ -16,7 +16,6 @@ import { buildCnPaletteCommands, type PaletteCommand } from "./commandPaletteCom
 import { stockIntent, stockRequest, stockIntents } from "@/lib/stockIntents";
 import { StockActionBar, stockKeys } from "./StockActionBar";
 import { CommandIcon } from "./CommandPaletteIcon";
-import { CommandPaletteUsView } from "./CommandPaletteUsView";
 
 type FlatRow =
   | { kind: "stock"; key: string; hit: MarketSearchHit }
@@ -24,19 +23,15 @@ type FlatRow =
   | { kind: "cmd"; key: string; cmd: PaletteCommand };
 
 export function CommandPaletteModal() {
+  const router = useRouter();
   const client = useQueryClient();
-  const marketMode = useTerminalStore((s) => s.marketMode);
   const open = useTerminalStore((s) => s.commandPaletteOpen);
   const setOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
   const research = useTerminalStore((s) => s.activeView === "research");
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const loadIntoQuad = useTerminalStore((s) => s.loadIntoQuad);
-  const setMarketMode = useTerminalStore((s) => s.setMarketMode);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
-  const setReviewLeftTab = useTerminalStore((s) => s.setReviewLeftTab);
-  const setReviewRightTab = useTerminalStore((s) => s.setReviewRightTab);
-  const toggleReviewRight = useTerminalStore((s) => s.toggleReviewRight);
   const setChartLayoutMode = useTerminalStore((s) => s.setChartLayoutMode);
   const toggleFocusMode = useTerminalStore((s) => s.toggleFocusMode);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
@@ -57,19 +52,14 @@ export function CommandPaletteModal() {
   const [loading, setLoading] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const { canAccessUsMarket } = useUsMarketAccess();
-  const isUs = canAccessUsMarket && marketMode === "US";
   const { intent, keyword } = stockRequest(query);
 
   const commands = useMemo(
     () =>
       buildCnPaletteCommands({
         opticTheme,
-        setMarketMode,
+        navigate: (href) => router.push(href),
         setActiveView,
-        setReviewLeftTab,
-        setReviewRightTab,
-        toggleReviewRight,
         setChartLayoutMode,
         setShowRiskSandbox,
         openDrillModal,
@@ -77,15 +67,11 @@ export function CommandPaletteModal() {
         toggleFocusMode,
         setShortcutsHelpOpen,
         pushToast,
-      }).filter((cmd) => canAccessUsMarket || cmd.id !== "switch-us"),
+      }),
     [
-      canAccessUsMarket,
+      router,
       opticTheme,
-      setMarketMode,
       setActiveView,
-      setReviewLeftTab,
-      setReviewRightTab,
-      toggleReviewRight,
       setChartLayoutMode,
       setShowRiskSandbox,
       openDrillModal,
@@ -112,7 +98,7 @@ export function CommandPaletteModal() {
   }, [open]);
 
   useEffect(() => {
-    if (!open || isUs) return;
+    if (!open) return;
     const q = keyword;
     setHits([]);
     setSearchFailed(false);
@@ -146,7 +132,7 @@ export function CommandPaletteModal() {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [open, isUs, keyword, client]);
+  }, [open, keyword, client]);
 
   const filteredCommands = useMemo(() => {
     if (intent) return [];
@@ -172,8 +158,8 @@ export function CommandPaletteModal() {
   }, [filteredCommands, hits, query, recentSymbols]);
 
   useEffect(() => {
-    if (!isUs) setActiveIdx(0);
-  }, [flatRows.length, query, isUs]);
+    setActiveIdx(0);
+  }, [flatRows.length, query]);
 
   const results = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -224,7 +210,7 @@ export function CommandPaletteModal() {
           returnTo="[data-open-search]"
           aria-describedby={undefined}
           onKeyDown={(e) => {
-            if (isUs || composing(e.nativeEvent) || e.target !== inputRef.current) return;
+            if (composing(e.nativeEvent) || e.target !== inputRef.current) return;
             if (e.altKey && selectedCode && /^Digit[1-6]$/.test(e.code)) {
               e.preventDefault();
               if (!loading) stockIntent(stockKeys[Number(e.code.slice(-1)) - 1], selectedCode);
@@ -241,7 +227,7 @@ export function CommandPaletteModal() {
           }}
           className="glass-surface pgc-pop-in fixed left-1/2 top-[11vh] z-50 flex max-h-[76vh] w-[min(640px,94vw)] -translate-x-1/2 flex-col overflow-hidden rounded-card border border-line-strong outline-none"
         >
-          <Dialog.Title className="sr-only">{isUs ? "美股与期权搜索" : "股票与功能搜索"}</Dialog.Title>
+          <Dialog.Title className="sr-only">股票与功能搜索</Dialog.Title>
 
           <div className="flex items-center gap-2.5 border-b border-hairline px-4 py-3 transition-colors focus-within:border-optic/60">
             <Search className="h-4 w-4 shrink-0 text-optic" />
@@ -250,11 +236,11 @@ export function CommandPaletteModal() {
               aria-label="搜索股票或功能"
               aria-expanded="true"
               aria-controls="palette-results"
-              aria-activedescendant={!isUs && flatRows[activeIdx] ? `match-${activeIdx}` : undefined}
+              aria-activedescendant={flatRows[activeIdx] ? `match-${activeIdx}` : undefined}
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isUs ? "美股代码、中文名称或功能" : "代码、简称、拼音或指令，如 研究 600519、市场情报"}
+              placeholder="代码、简称、拼音或指令，如 研究 600519、市场情报"
               className="w-full bg-transparent text-sm text-ink1 outline-none placeholder:text-ink2/65"
             />
             {query && (
@@ -275,23 +261,14 @@ export function CommandPaletteModal() {
             </Dialog.Close>
           </div>
 
-          {!isUs && selectedCode && !loading && <StockActionBar symbol={selectedCode} intent={intent} />}
-          {isUs ? (
-            <CommandPaletteUsView
-              open={open}
-              query={query}
-              activeIdx={activeIdx}
-              setActiveIdx={setActiveIdx}
-              onClose={() => setOpen(false)}
-            />
-          ) : (
-            <div
-              ref={results}
-              role="listbox"
-              id="palette-results"
-              aria-label="搜索结果"
-              className="desk-scroll min-h-0 flex-1 overflow-y-auto p-2"
-            >
+          {selectedCode && !loading && <StockActionBar symbol={selectedCode} intent={intent} />}
+          <div
+            ref={results}
+            role="listbox"
+            id="palette-results"
+            aria-label="搜索结果"
+            className="desk-scroll min-h-0 flex-1 overflow-y-auto p-2"
+          >
               {loading && query.trim() && hits.length === 0 && <div className="py-6 text-center text-xs text-ink2">正在查找股票…</div>}
 
               {!loading && flatRows.length === 0 && (
@@ -472,8 +449,7 @@ export function CommandPaletteModal() {
                   </div>
                 </div>
               )}
-            </div>
-          )}
+          </div>
 
           <div className="hidden items-center gap-4 border-t border-hairline bg-rail/70 px-4 py-3 text-xs text-ink2 sm:flex">
             <span>
@@ -482,7 +458,7 @@ export function CommandPaletteModal() {
             <span>
               <kbd className="pgc-kbd">↵</kbd> 打开
             </span>
-            <span className="ml-auto">{isUs ? "美股与期权" : "A 股全市场"}</span>
+            <span className="ml-auto">A 股全市场</span>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

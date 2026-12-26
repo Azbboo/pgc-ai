@@ -13,9 +13,6 @@ import type {
 import type { TerminalStore } from "../useTerminalStore";
 import { upsertRecent } from "./helpers";
 
-export type ReviewLeftTab = "mainline" | "diffusion" | "holdings" | "flow" | "lhb" | "seats" | "noodle";
-export type ReviewRightTab = "plan" | "clip" | "auction" | "slots" | "ledger";
-
 export interface QuickViewQueueContext {
   day?: string;
   title: string;
@@ -36,13 +33,9 @@ export interface NavigationSlice {
   questionSymbol: string | null;
   targetThemeQuery: string | null;
   pendingTabSearch: string | null;
-  reviewLeftTab: ReviewLeftTab;
-  reviewRightTab: ReviewRightTab;
 
   setActiveView: (v: WorkstationView) => void;
   syncViewFromRoute: (v: WorkstationView) => void;
-  setReviewLeftTab: (tab: ReviewLeftTab) => void;
-  setReviewRightTab: (tab: ReviewRightTab) => void;
   openQuickView: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   stepQuickView: (delta: 1 | -1) => void;
   closeQuickView: () => void;
@@ -73,8 +66,6 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
   questionSymbol: null,
   targetThemeQuery: null,
   pendingTabSearch: null,
-  reviewLeftTab: "mainline",
-  reviewRightTab: "plan",
 
   setActiveView: (v) =>
     set((st) => ({
@@ -91,9 +82,6 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     if (get().activeView !== v) get().setActiveView(v);
   },
 
-  setReviewLeftTab: (tab) => set({ reviewLeftTab: tab }),
-  setReviewRightTab: (tab) => set({ reviewRightTab: tab }),
-
   recordRecentStock: (symbol, name) =>
     set((st) => ({
       recentSymbols: upsertRecent(st.recentSymbols, symbol, name),
@@ -101,17 +89,15 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
 
   openQuickView: (symbol, queueCtx) => {
     const st = get();
-    const clean = previewSymbol(symbol, st.marketMode);
+    const clean = previewSymbol(symbol, "CN_A");
     if (!clean || st.hideSymbols) return;
-    const us = st.marketMode === "US";
-    if (us && (queueCtx?.day || st.hideResearch || !st.activeView.startsWith("us_"))) return;
     if (queueCtx?.day != null && !isLocalDay(queueCtx.day)) return;
     if (st.hideResearch) {
       if (queueCtx?.day) return;
       st.openFullWatch(clean);
       return;
     }
-    const list = previewList(clean, queueCtx, st.marketMode);
+    const list = previewList(clean, queueCtx, "CN_A");
     // Highlight the screener row during inspection. A preview must never move
     // the actual chart, change a trading form or rebind a research page.
     set({
@@ -120,9 +106,7 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
       previewOrigin: st.quickViewSymbol ? st.previewOrigin : st.activeSymbol,
       ...(st.activeView === "screener" ? { activeSymbol: clean } : {}),
       quickViewSymbol: clean,
-      recentSymbols: us
-        ? st.recentSymbols
-        : upsertRecent(st.recentSymbols, clean, list.quickViewQueue[list.quickViewIndex]?.name),
+      recentSymbols: upsertRecent(st.recentSymbols, clean, list.quickViewQueue[list.quickViewIndex]?.name),
       stockContextMenu: null,
       pickMode: null,
     });
@@ -142,10 +126,7 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
       ...(st.activeView === "screener" ? { activeSymbol: target.symbol } : {}),
       quickViewSymbol: target.symbol,
       quickViewIndex: nextIdx,
-      recentSymbols:
-        st.marketMode === "US"
-          ? st.recentSymbols
-          : upsertRecent(st.recentSymbols, target.symbol, target.name),
+      recentSymbols: upsertRecent(st.recentSymbols, target.symbol, target.name),
       pickMode: null,
     });
   },

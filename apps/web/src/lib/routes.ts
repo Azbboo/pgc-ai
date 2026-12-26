@@ -13,11 +13,6 @@ export const VIEW_TO_PATH: Record<WorkstationView, string> = {
   review: "/review",
   replay: "/replay",
   atlas: "/atlas",
-  us_options: "/us/options",
-  us_flow: "/us/flow",
-  us_lab: "/us/lab",
-  us_stocks: "/us/stocks",
-  us_review: "/us/review",
 };
 
 export const PATH_TO_VIEW: Record<string, WorkstationView> = {
@@ -33,12 +28,6 @@ export const PATH_TO_VIEW: Record<string, WorkstationView> = {
   "/review": "review",
   "/replay": "replay",
   "/atlas": "atlas",
-  "/us": "us_options",
-  "/us/options": "us_options",
-  "/us/flow": "us_flow",
-  "/us/lab": "us_lab",
-  "/us/stocks": "us_stocks",
-  "/us/review": "us_review",
 };
 
 export const VIEW_LABELS: Record<WorkstationView, string> = {
@@ -54,11 +43,6 @@ export const VIEW_LABELS: Record<WorkstationView, string> = {
   review: "盘后复盘",
   replay: "强弱回放",
   atlas: "产业全景",
-  us_options: "美股期权",
-  us_flow: "异动雷达",
-  us_lab: "策略沙盘",
-  us_stocks: "美股正股",
-  us_review: "美股复盘",
 };
 
 export function pathToView(pathname: string | null | undefined): WorkstationView {
@@ -71,17 +55,8 @@ export function viewToPath(view: WorkstationView): string {
   return VIEW_TO_PATH[view] ?? "/";
 }
 
-export function isUsView(view: WorkstationView): boolean {
-  return view.startsWith("us_");
-}
-
-export function isUsPath(pathname: string | null | undefined): boolean {
-  if (!pathname) return false;
-  return pathname === "/us" || pathname.startsWith("/us/");
-}
-
-export function marketModeForView(view: WorkstationView): MarketMode {
-  return isUsView(view) ? "US" : "CN_A";
+export function marketModeForView(_view: WorkstationView): MarketMode {
+  return "CN_A";
 }
 
 export function isAccountPath(pathname: string | null | undefined): boolean {
@@ -99,13 +74,9 @@ export function isAboutPath(pathname: string | null | undefined): boolean {
   return pathname === "/about" || pathname.startsWith("/about/");
 }
 
-export function validTicker(value: unknown, market: MarketMode): value is string {
+export function validTicker(value: unknown, market: MarketMode = "CN_A"): value is string {
   return (
     typeof value === "string" &&
     (market === "CN_A" ? /^\d{6}\.(?:SH|SZ|BJ)$/.test(value) : /^[A-Z]{1,6}(?:[.\-][A-Z])?$/.test(value))
   );
-}
-
-export function instrumentKey(view?: WorkstationView) {
-  return view && isUsView(view) && view !== "us_review" ? "us" : "symbol";
 }

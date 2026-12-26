@@ -53,7 +53,7 @@ describe("全局输入焦点", () => {
 });
 
 const modules = [
-  "trade/TradeDesk", "us/research/StockResearch", "screener/Study", "echelon/AnomalyAlert",
+  "trade/TradeDesk", "screener/Study", "echelon/AnomalyAlert",
   "trade/DailyReview", "workstation/TacticalLayer", "replay/journal/journal", "shared/PrecisionSelect",
   "workstation/RiskSandbox", "trade/ClosePreparation", "research/tasks/Tasks", "research/library/Library",
   "workstation/CopilotConversation", "replay/replay.css",
@@ -75,7 +75,6 @@ describe("局部输入焦点", () => {
   });
 
   it.each([
-    ["us/research/StockResearch", ".field", ".field :is(input, textarea)"],
     ["screener/Study", ".number", ".number input"],
     ["trade/DailyReview", ".date", ".date input"],
     ["shared/PrecisionSelect", ".search", ".menu .search input"],
@@ -93,14 +92,5 @@ describe("局部输入焦点", () => {
     });
     expect(rules.get(outer + ":focus-within")?.["box-shadow"]).toMatch(/\dpx/);
     expect(rules.get(inner + ":focus-visible")).toMatchObject({ outline: "none", "box-shadow": "none" });
-  });
-
-  it("个人成交搜索框只在标签上保留边框，内层不复用独立控件样式", () => {
-    const ledger = component("us/PersonalUsLedger.tsx");
-    const label = ledger.match(/<label\b[^>]*>(?:(?!<\/label>)[\s\S])*?aria-label="筛选个人成交"[\s\S]*?<\/label>/)?.[0];
-    expect(label?.split(">")[0]).toMatch(/\bborder\b.*focus-within:border-optic.*focus-within:ring-2/);
-    const input = label?.match(/<input\b[\s\S]*?\/>/)?.[0];
-    expect(input).toMatch(/className="[^"]*\bbg-transparent\b[^"]*"/);
-    expect(input).not.toMatch(/\b(control|border|rounded)\b/);
   });
 });

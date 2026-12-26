@@ -71,7 +71,6 @@ export interface LayoutSlice extends AppearanceActions {
   compareSymbol: string;
   leftPaneCollapsed: boolean;
   rightPaneCollapsed: boolean;
-  reviewRightCollapsed: boolean;
   leftPaneWidth: number;
   rightPaneWidth: number;
   reviewRightWidth: number;
@@ -120,7 +119,6 @@ export interface LayoutSlice extends AppearanceActions {
   setCompareSymbol: (symbol: string) => void;
   toggleLeftPane: () => void;
   toggleRightPane: () => void;
-  toggleReviewRight: () => void;
   setLeftPaneWidth: (w: number) => void;
   setRightPaneWidth: (w: number) => void;
   setReviewRightWidth: (w: number) => void;
@@ -192,7 +190,6 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   compareSymbol: "300502.SZ",
   leftPaneCollapsed: false,
   rightPaneCollapsed: false,
-  reviewRightCollapsed: false,
   leftPaneWidth: 300,
   rightPaneWidth: 348,
   reviewRightWidth: 480,
@@ -312,7 +309,6 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
 
   toggleLeftPane: () => set((st) => ({ leftPaneCollapsed: !st.leftPaneCollapsed, focusMode: false })),
   toggleRightPane: () => set((st) => ({ rightPaneCollapsed: !st.rightPaneCollapsed, focusMode: false })),
-  toggleReviewRight: () => set((st) => ({ reviewRightCollapsed: !st.reviewRightCollapsed })),
   setLeftPaneWidth: (w) => set({ leftPaneWidth: Math.round(Math.max(220, Math.min(390, w))) }),
   setRightPaneWidth: (w) => set({ rightPaneWidth: Math.round(Math.max(296, Math.min(490, w))) }),
   setReviewRightWidth: (w) => set({ reviewRightWidth: Math.round(Math.max(360, Math.min(640, w))) }),

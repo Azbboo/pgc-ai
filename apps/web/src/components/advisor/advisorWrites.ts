@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { isReadOnlySession } from "@/lib/authSession";
 import { api } from "@/lib/api";
 import { requestOwner, requireRequestOwner } from "@/lib/httpClient";
 import { publishMemberChange } from "@/lib/memberChanges";
@@ -15,9 +16,9 @@ export function activeMember() {
   const owner = requestOwner();
   const token = useAuthStore.getState().accessToken;
   if (
+    isReadOnlySession(owner.user, token) ||
     !token ||
     !owner.user ||
-    owner.user === "user-demo-trader" ||
     state.privacyMode ||
     state.hideResearch ||
     state.hideSymbols ||

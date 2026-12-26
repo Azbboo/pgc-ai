@@ -65,14 +65,10 @@ describe("Batch A public beta UX, state sync, and semantic color invariants", ()
     expect(topBar).toContain("openNotificationDrawer");
     expect(topBar).toContain("回溯");
 
-    const usBench = readSrc("components/us/UsOptionsWorkbench.tsx");
-    expect(usBench).toContain("toggleLeftPane");
-    expect(usBench).toContain("toggleRightPane");
-
     const commands = readSrc("components/modals/commandPaletteCommands.ts");
     expect(commands).toContain('id: "go-agent"');
     expect(commands).toContain('id: "go-atlas"');
-    expect(commands).toContain('id: "switch-us"');
+    expect(commands).not.toContain('id: "switch-us"');
   });
 
   it("keeps all new Batch A files < 500 lines and free of prohibited jargon or native dialogs", () => {

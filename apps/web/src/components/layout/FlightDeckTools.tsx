@@ -3,7 +3,6 @@
 import { IntentLink } from "./IntentLink";
 import { ArrowUpRight, BriefcaseBusiness, ChevronDown, CopyPlus, Keyboard, RotateCcw, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isUsView } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { TOOLBOX_GROUPS, toolHref } from "./flightDeckModel";
 import { ResearchShortcuts } from "./WorkspacePreferences";
@@ -15,7 +14,6 @@ export function FlightDeckTools({ current, newWindow, duplicate, restore }: Work
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const domestic = !isUsView(current.activeView);
   const hidden = useTerminalStore((s) => s.hideSymbols);
 
   useEffect(() => {
@@ -67,7 +65,7 @@ export function FlightDeckTools({ current, newWindow, duplicate, restore }: Work
           className={`glass-surface pgc-pop-in absolute right-0 top-[calc(100%+5px)] z-50 max-h-[calc(100dvh-124px)] w-[302px] overflow-y-auto rounded-lg border border-line-strong p-1.5 shadow-2xl ${css.toolbox}`}
           onClick={close}
         >
-          {domestic && TOOLBOX_GROUPS.map((group) => (
+          {TOOLBOX_GROUPS.map((group) => (
             <section key={group.title}>
               <h3>{group.title}</h3>
               {group.items.map(({ href, label }) => (

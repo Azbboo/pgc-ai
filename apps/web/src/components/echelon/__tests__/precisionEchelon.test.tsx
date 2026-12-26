@@ -4,7 +4,6 @@ import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { api } from "@/lib/api";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { EchelonResponse, RollingDayPulse, UniversalKlineResponse } from "@/types/terminal";
@@ -70,13 +69,13 @@ describe("涨停梯队工作区", () => {
   it("经典模式保留市场导航、四个视角和同一行的交易日历", () => {
     useTerminalStore.setState({ navMode: "classic" });
     const workspace = <QueryClientProvider client={new QueryClient()}><EchelonWorkspace /></QueryClientProvider>;
-    expect(renderToStaticMarkup(workspace)).not.toContain("跨市场");
-    const html = renderToStaticMarkup(<UsMarketAccessContext.Provider value>{workspace}</UsMarketAccessContext.Provider>);
+    const html = renderToStaticMarkup(workspace);
+    expect(html).not.toContain("跨市场");
     expect(html.match(/<nav /g)).toHaveLength(1);
     const nav = html.match(/<nav .*?<\/nav>/)?.[0] ?? "";
     expect(nav).toContain("h-9");
     expect(nav).toContain('aria-current="page"');
-    for (const label of ["主线雷达", "涨停梯队", "产业全景", "跨市场", "晋级漏斗", "连板明细", "五日晋级", "异动推演", "打开交易日历"]) {
+    for (const label of ["主线雷达", "涨停梯队", "产业全景", "晋级漏斗", "连板明细", "五日晋级", "异动推演", "打开交易日历"]) {
       expect(nav).toContain(label);
     }
     expect(nav.match(/role="tab"/g)).toHaveLength(4);

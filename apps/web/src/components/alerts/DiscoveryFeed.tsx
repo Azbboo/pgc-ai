@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import { isSubthemeCode, marketLabel, subthemeHref } from "@/lib/crossMarketApi";
 import { OvernightUsTrendsStrip, overnightTrends } from "./OvernightUsTrendsStrip";
 import type { ApiDiscoveryChoice, ApiUSSectorTrend } from "@pgc-ai/api-contract";
+import { isReadOnlySession } from "@/lib/authSession";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { ApiError, request } from "@/lib/httpClient";
 import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
@@ -54,11 +54,10 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
   const privacy = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
-  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const [tab, setTab] = useState<Tab>(morning ? "overnight" : "items");
   const cache = useQueryClient();
   const key = ["member-inbox", owner, "CN_A", "discoveries"];
-  const enabled = !!token && !!owner && owner !== "user-demo-trader" && !privacy;
+  const enabled = !isReadOnlySession(owner, token) && !privacy;
   const query = useQuery({
     queryKey: key,
     enabled,
@@ -116,15 +115,6 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
           <RefreshCw size={13} />
         </button>
       </div>
-      {canAccessUsMarket && tab === "overnight" && (
-        <Link
-          className="desk-button text-optic"
-          href="/us/stocks?zone=world"
-          onClick={() => useTerminalStore.getState().closeNotificationDrawer()}
-        >
-          核对海外披露与产业关联 <ArrowUpRight size={12} />
-        </Link>
-      )}
       {tab === "overnight" && period.start && period.end && (
         <p className="font-mono-num tabular-nums text-[11px]">
           北京时间 {localTime(period.start)} 至 {localTime(period.end)} · 仅收录可核实发布时间的公开来源
@@ -184,7 +174,6 @@ function DiscoveryEntry({
   busy: boolean;
   save: (payload: ApiDiscoveryChoice) => void;
 }) {
-  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState("");
@@ -267,15 +256,6 @@ function DiscoveryEntry({
             )}
             <time className="font-mono-num tabular-nums">{item.published ? localTime(item.published) : item.day}</time>
             {(item.repeats ?? 0) > 1 && <span>已合并 {item.repeats} 条</span>}
-            {canAccessUsMarket && item.kind === "overnight" && item.symbols[0] && (
-              <Link
-                href={"/us/stocks?zone=world&cn=" + encodeURIComponent(item.symbols[0])}
-                onClick={() => store().closeNotificationDrawer()}
-                className="desk-button !text-optic"
-              >
-                反查产业链
-              </Link>
-            )}
             {href && (
               <Link
                 href={href}

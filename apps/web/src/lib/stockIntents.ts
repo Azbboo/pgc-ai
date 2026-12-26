@@ -1,3 +1,4 @@
+import { isReadOnlySession } from "./authSession";
 import { closedPreview } from "@/stores/stockPreview";
 import { routeWatch } from "@/stores/watchScenes";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -56,7 +57,7 @@ export function stockIntent(intent: StockIntent, symbol: string) {
     });
     return;
   }
-  if (!owner || owner === "user-demo-trader") return s.openGuestAuthGate("登录个人账户后可以保存计划和提醒");
+  if (isReadOnlySession(owner) || !owner) return s.openGuestAuthGate("登录个人账户后可以保存计划和提醒");
   if (intent === "plan") useTerminalStore.setState({ planDraft: { owner, symbol }, ...closedPreview });
   else s.openFullWatch(symbol, { rightTab: "rules", layoutMode: "single" });
 }

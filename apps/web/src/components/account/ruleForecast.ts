@@ -1,5 +1,4 @@
 import type { ApiRuleAllowance, ApiRunningRule } from "@pgc-ai/api-contract";
-import { labelThreshold, ruleNames } from "@/components/us/ruleInput";
 
 const domestic: Record<string, string> = {
   PRICE_ABOVE: "股价达到",
@@ -8,15 +7,30 @@ const domestic: Record<string, string> = {
   PCT_SURGE: "涨幅达到",
   VOL_SPIKE: "量比达到",
 };
+
+const extendedRuleNames: Record<string, string> = {
+  STOCK_PRICE_ABOVE: "正股价达到上限",
+  STOCK_PRICE_BELOW: "正股价达到下限",
+  OPTION_PRICE_ABOVE: "权利金达到上限",
+  OPTION_PRICE_BELOW: "权利金达到下限",
+  OPTION_IV_ABOVE: "隐含波动率升至",
+  OPTION_IV_BELOW: "隐含波动率降至",
+  GEX_WALL_TOUCH: "触及关键墙位",
+  ZERO_GAMMA_CROSS: "穿越零伽马位",
+};
+
+export function labelExtendedThreshold(kind: string, value: number) {
+  const iv = kind.includes("_IV_");
+  return iv ? Number((value * 100).toFixed(2)) + "%" : Number(value.toFixed(4)) + " 美元";
+}
+
 export function condition(row: ApiRunningRule) {
   const kind = row.kind;
   if (kind in domestic) {
     const unit = kind === "PCT_SURGE" ? "%" : kind === "VOL_SPIKE" ? " 倍" : " 元";
     return domestic[kind] + " " + row.threshold.toFixed(2) + unit;
   }
-  return (
-    (ruleNames[kind as keyof typeof ruleNames] || "提醒阈值") + " " + labelThreshold(kind, row.threshold)
-  );
+  return (extendedRuleNames[kind] || "提醒阈值") + " " + labelExtendedThreshold(kind, row.threshold);
 }
 
 export function moveRule(rows: ApiRunningRule[], index: number, at: number) {

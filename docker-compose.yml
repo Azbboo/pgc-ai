@@ -99,6 +99,7 @@ services:
         condition: service_healthy
 
   quant-worker-us:
+    profiles: ["us"]
     build:
       context: .
       dockerfile: services/quant-worker/Dockerfile

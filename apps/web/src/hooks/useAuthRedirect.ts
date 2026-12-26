@@ -9,20 +9,17 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 export function useAuthRedirect() {
   const router = useRouter();
   const activeView = useTerminalStore((s) => s.activeView);
-  const marketMode = useTerminalStore((s) => s.marketMode);
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
-  const usSelectedSymbol = useTerminalStore((s) => s.usSelectedSymbol);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   return useCallback(
     (reason?: string, tab: "login" | "register" = "login") => {
-      const symbol = marketMode === "US" ? usSelectedSymbol : activeSymbol;
       if (reason) {
         pushToast({ title: "请先登录交易账户", description: reason, tone: "warn" });
       }
-      router.push(buildLoginUrl({ tab, view: activeView, symbol, reason }));
+      router.push(buildLoginUrl({ tab, view: activeView, symbol: activeSymbol, reason }));
     },
-    [router, activeView, marketMode, activeSymbol, usSelectedSymbol, pushToast]
+    [router, activeView, activeSymbol, pushToast]
   );
 }
 

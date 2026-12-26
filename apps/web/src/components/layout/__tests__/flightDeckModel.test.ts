@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { pathToView, VIEW_TO_PATH, isUsView } from "@/lib/routes";
+import { pathToView, VIEW_TO_PATH } from "@/lib/routes";
 import { marketDate } from "@/lib/marketDate";
 import {
-  CN_FLIGHT_ACTS, US_FLIGHT_ACTS, TOOLBOX_GROUPS, cnFlightPhase, historicalStamp, resolveCnAct, toolHref,
+  CN_FLIGHT_ACTS, TOOLBOX_GROUPS, cnFlightPhase, historicalStamp, resolveCnAct, toolHref,
 } from "../flightDeckModel";
 
 const at = (time: string) => cnFlightPhase(new Date("2026-11-23T" + time + ":00+08:00"));
@@ -59,7 +59,7 @@ describe("时间轨路由", () => {
       ["auction", "08:45", "/screener?mode=auction"], ["watch", "09:30", "/"],
       ["research", "策略", "/screener"], ["review", "15:00", "/review"],
     ]);
-    const views = Object.entries(VIEW_TO_PATH).filter(([, path]) => !isUsView(pathToView(path)));
+    const views = Object.entries(VIEW_TO_PATH);
     expect(Object.fromEntries(views.map(([, path]) => [path, resolveCnAct(pathToView(path)).act]))).toEqual({
       "/": "watch", "/theme": "watch", "/echelon": "watch", "/atlas": "watch", "/replay": "watch",
       "/trade": "review", "/review": "review", "/research": "research", "/agent": "research", "/intel": "research",
@@ -97,14 +97,6 @@ describe("时间轨路由", () => {
     }
     expect(toolHref("/replay", "600410.SH")).toBe("/replay?focus=600410.SH");
     expect(toolHref("/replay", null)).toBe("/replay");
-  });
-  it("美股五幕顺序稳定，保留市场首页别名", () => {
-    expect(US_FLIGHT_ACTS.map(({ href, label }) => [href, label])).toEqual([
-      ["/us/options", "期权链"], ["/us/flow", "异动雷达"], ["/us/lab", "策略沙盘"],
-      ["/us/stocks", "核心正股"], ["/us/review", "美股复盘"],
-    ]);
-    for (const { href, id } of US_FLIGHT_ACTS) expect(pathToView(href)).toBe(id);
-    expect(pathToView("/us")).toBe("us_options");
   });
   it("链接、日历与总览均进入回溯态，缺失或无效的日期不会当作今日", () => {
     const input = { days: [{ iso: "2026-11-20" }, { iso: "2026-11-23" }], calendar: 0, overview: null, search: "" };

@@ -2,23 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
-import { Children, useContext, type ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import { ChevronDown, Globe2, Layers3, Network, Radar } from "lucide-react";
+import { ChevronDown, Layers3, Network, Radar } from "lucide-react";
 
 const PAGES = [
   { href: "/theme", label: "主线雷达", Icon: Radar },
   { href: "/echelon", label: "涨停梯队", Icon: Layers3 },
   { href: "/atlas", label: "产业全景", Icon: Network },
-  { href: "/us/stocks?zone=world", label: "跨市场", Icon: Globe2 },
 ];
 
 /** These pages stay directly addressable, including the legacy URLs. */
 export function MarketSubnav({ children }: { children?: ReactNode }) {
   const pathname = usePathname();
-  const canAccessUsMarket = useContext(UsMarketAccessContext);
-  const pages = PAGES.filter((page) => canAccessUsMarket || !page.href.startsWith("/us/"));
+  const pages = PAGES;
   const navMode = useTerminalStore((s) => s.navMode);
   if (navMode === "flight") {
     if (!Children.toArray(children).some((child) => child !== "")) return null;

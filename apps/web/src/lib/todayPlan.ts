@@ -4,6 +4,7 @@ import type {
 } from "@pgc-ai/api-contract";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { isReadOnlySession } from "./authSession";
 import { request } from "./httpClient";
 import { publishMemberChange } from "./memberChanges";
 
@@ -39,7 +40,7 @@ export function deskRequest(change: DeskChange) {
 export async function changeTodayPlan(client: QueryClient, owner: string, change: DeskChange) {
   const auth = useAuthStore.getState();
   const state = useTerminalStore.getState();
-  if (!auth.accessToken || !owner || owner !== auth.authUser?.user_id || owner === "user-demo-trader" ||
+  if (isReadOnlySession(owner, auth.accessToken) || owner !== auth.authUser?.user_id ||
     state.privacyMode || state.hideSymbols || state.hideResearch || state.marketMode !== "CN_A") {
     throw Error("请核对当前账户和隐私设置");
   }

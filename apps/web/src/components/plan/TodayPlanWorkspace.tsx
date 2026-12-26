@@ -7,6 +7,7 @@ import { ListChecks, LockKeyhole } from "lucide-react";
 import { useSmallWorkspace } from "@/hooks/useNarrowScreen";
 import { onAuctionRevision } from "@/lib/auctionUpdates";
 import { cnSession } from "@/lib/domesticSession";
+import { isReadOnlySession } from "@/lib/authSession";
 import { ApiError } from "@/lib/httpClient";
 import { changeTodayPlan, todayPlanQuery } from "@/lib/todayPlan";
 import { mainlandSymbol } from "@/stores/stockPreview";
@@ -27,7 +28,7 @@ export function TodayPlanWorkspace() {
   const params = useSearchParams();
   const day = params.get("day") || null;
   if (hidden) return <p className={css.empty}>个人预案已隐藏</p>;
-  if (!token || !owner || owner === "user-demo-trader") {
+  if (isReadOnlySession(owner, token) || !token || !owner) {
     return <section className={"pgc-workspace-frame panel-card " + css.guest}>
       <LockKeyhole size={22}/><h1>今日预案</h1>
       <button className={css.primary} onClick={() => gate("登录后可管理今日预案")}>登录个人账户</button>

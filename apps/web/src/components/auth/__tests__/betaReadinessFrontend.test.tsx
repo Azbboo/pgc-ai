@@ -2,12 +2,10 @@ import React, { type FormEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useUsMarketAccess } from "@/hooks/usePublicConfig";
 import { checkSocketPasswordRequirement, request } from "@/lib/httpClient";
 import { openBarrageSymbol } from "@/lib/barrageNavigation";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { FeedFreshnessIndicator } from "@/components/layout/FeedFreshnessIndicator";
-import { TerminalShell } from "@/components/layout/TerminalShell";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
 import { adminRequest } from "@/lib/adminApi";
 import { consumeSsePost } from "@/lib/tradingAgentApi";
@@ -48,38 +46,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("美股工作台可见性", () => {
-  it.each([
-    ["trader", false, false],
-    ["trader", true, true],
-    ["admin", false, true],
-  ] as const)("%s 开放设置 %s", (role, enabled, expected) => {
-    auth().setAuth({ ...user, role }, "current");
-    client.setQueryData(["public-config"], { us_market_enabled: enabled });
-    function Access() {
-      const access = useUsMarketAccess();
-      expect(access).toEqual({ usMarketEnabled: enabled, canAccessUsMarket: expected, isLoading: false });
-      return <TopWorkstationBar date={{ day: null, index: 0, endReview: vi.fn() }} />;
-    }
-    expect(render(<Access />).includes("全局市场切换")).toBe(expected);
-    route.pathname = "/us/options";
-    useTerminalStore.setState({ marketMode: "US", activeView: "us_options" });
-    const html = render(<TerminalShell>期权报价</TerminalShell>);
-    expect(html.includes("美股与期权工作台灰度准备中")).toBe(!expected);
-    expect(html.includes("返回 A 股看盘台")).toBe(!expected);
+describe("纯 A 股工作台与美股入口下线", () => {
+  it("顶栏不展示美股全局市场切换胶囊", () => {
+    auth().setAuth({ ...user, role: "admin" }, "current");
+    const html = render(<TopWorkstationBar date={{ day: null, index: 0, endReview: vi.fn() }} />);
+    expect(html).not.toContain("全局市场切换");
+    expect(html).not.toContain("/us/options");
   });
 
-  it("加载配置时不闪现灰度卡片或交易页面", () => {
-    route.pathname = "/us/flow";
-    const html = render(<TerminalShell>期权报价</TerminalShell>);
-    expect(html).not.toMatch(/灰度准备中|期权报价/);
-  });
-
-  it("未开放时美股弹幕只提示，不切换市场或打开快览", () => {
+  it("美股弹幕只提示，不切换市场或打开快览", () => {
     openBarrageSymbol({ symbol: "AMD", name: "超威", market: "US" },
-      { routeView: "watch", marketMode: "CN_A", canAccessUsMarket: false });
+      { routeView: "watch", marketMode: "CN_A" });
     expect(desk()).toMatchObject({ marketMode: "CN_A", activeView: "watch", quickViewSymbol: null });
-    expect(desk().toasts.at(-1)?.title).toBe("美股工作台灰度准备中");
+    expect(desk().toasts.at(-1)?.title).toContain("A 股");
   });
 });
 

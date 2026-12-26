@@ -2,7 +2,6 @@
 
 import { closedPreview } from "@/stores/stockPreview";
 import { isDarkTheme, isLightTheme, parseOpticTheme } from "@/lib/themeRegistry";
-import { chainLayout } from "@/lib/usChainLayout";
 import { create } from "zustand";
 import { useBarrageStore } from "./useBarrageStore";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
@@ -12,44 +11,16 @@ import {
   createNavigationSlice,
   type NavigationSlice,
   type QuickViewQueueContext,
-  type ReviewLeftTab,
-  type ReviewRightTab,
 } from "./slices/navigationSlice";
-import {
-  createUsOptionsSlice,
-  type UsCycleFilter,
-  type UsKlinePeriod,
-  type UsLabDraftState,
-  type UsOptionsSlice,
-  type UsRightTab,
-} from "./slices/usOptionsSlice";
 import { createWorkstationSlice, type WorkstationSlice } from "./slices/workstationSlice";
 import { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore } from "./useAuthStore";
-import {
-  useRealtimeTickStore,
-  type TickFlashInfo,
-  type UsDelayMeta,
-  type UsRuleAlertItem,
-  type UsSessionStatus,
-} from "./useRealtimeTickStore";
+import { useRealtimeTickStore, type TickFlashInfo } from "./useRealtimeTickStore";
 
 export type { NavMode } from "./slices/layoutSlice";
-export type {
-  QuickViewQueueContext,
-  ReviewLeftTab,
-  ReviewRightTab,
-  TickFlashInfo,
-  UsCycleFilter,
-  UsDelayMeta,
-  UsKlinePeriod,
-  UsLabDraftState,
-  UsRightTab,
-  UsRuleAlertItem,
-  UsSessionStatus,
-};
+export type { QuickViewQueueContext, TickFlashInfo };
 export { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore, useRealtimeTickStore };
 
-export type TerminalStore = NavigationSlice & LayoutSlice & WorkstationSlice & UsOptionsSlice;
+export type TerminalStore = NavigationSlice & LayoutSlice & WorkstationSlice;
 
 const noopStorage: StateStorage = {
   getItem: () => null,
@@ -81,7 +52,6 @@ export const useTerminalStore = create<TerminalStore>()(
       ...createNavigationSlice(...args),
       ...createLayoutSlice(...args),
       ...createWorkstationSlice(...args),
-      ...createUsOptionsSlice(...args),
     }),
     {
       name: "pgc-ai-workstation-v4",
@@ -128,8 +98,6 @@ export const useTerminalStore = create<TerminalStore>()(
         compareSymbol: s.compareSymbol,
         recentSymbols: s.recentSymbols,
         activeSymbol: s.activeSymbol,
-        ...chainLayout(s),
-        usSelectedSymbol: s.usSelectedSymbol,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return;
@@ -138,13 +106,13 @@ export const useTerminalStore = create<TerminalStore>()(
         const current = parseOpticTheme(state.opticTheme);
         const dark = isDarkTheme(current) ? current : parseOpticTheme(state.lastDarkTheme);
         const light = isLightTheme(current) ? current : parseOpticTheme(state.lastLightTheme);
+        state.marketMode = "CN_A";
         state.opticTheme = current ?? "midnight";
         state.lastDarkTheme = isDarkTheme(dark) ? dark : "midnight";
         state.lastLightTheme = isLightTheme(light) ? light : "daylight";
         state.visualStyle = "precision";
         state.followSystem = state.followSystem === true;
         if (state.navMode !== "classic") state.navMode = "flight";
-        Object.assign(state, chainLayout(state));
         if (state.klinePeriod === "intraday") {
           state.setKlinePeriod("day");
         }
@@ -209,7 +177,6 @@ function resetPersonalState(owner?: string) {
     recentSymbols: [],
     quadSymbols: defaults.quadSymbols,
     compareSymbol: defaults.compareSymbol,
-    usSelectedSymbol: defaults.usSelectedSymbol,
     sandboxCapitalWan: defaults.sandboxCapitalWan,
     sandboxRiskPct: defaults.sandboxRiskPct,
     ...closedPreview,
@@ -219,18 +186,13 @@ function resetPersonalState(owner?: string) {
     watchPanel: "chart",
   });
   useTerminalStore.getState().resetUserPortfolio();
-  useTerminalStore.getState().resetUsUserPortfolio();
   useRealtimeTickStore.setState({
     sentinelPushes: [],
     liveFlashes: [],
     liveTicks: {},
     tickFlash: {},
-    usTicks: {},
-    usTickFlash: {},
-    usFlowEvents: [],
   });
   useRealtimeTickStore.getState().clearRuleAlerts();
-  useRealtimeTickStore.getState().clearUsRuleAlerts();
 }
 
 registerSessionHandlers(performLocalLogout);

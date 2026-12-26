@@ -66,7 +66,6 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     pages: [
       { href: "/admin/data", label: "质量检查" },
       { href: "/admin/data/sync", label: "行情同步" },
-      { href: "/admin/data/universe", label: "美股标的池" },
     ],
   },
   { href: "/admin/strategy", label: "策略管理", subtitle: "验证、审批与版本", icon: ChartNoAxesCombined },

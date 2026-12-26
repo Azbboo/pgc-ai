@@ -4,7 +4,6 @@ import type { library } from "@/components/research/library/client";
 import type { lab } from "@/components/screener/studyModel";
 import type { Journal } from "@/components/trade/journal";
 import type { Capital, Summary } from "@/components/trade/capital";
-import type { Repricing } from "@/components/us/personalExecution";
 import type { InboxItem, Policy } from "@/components/alerts/memberAlerts";
 import type { Check } from "@/components/admin/quality/model";
 import {
@@ -148,8 +147,6 @@ describe("workspace response contracts", () => {
     expectTypeOf<Pick<Journal, Totals>>().toEqualTypeOf<Pick<Trades, Totals>>();
     expectTypeOf<Capital>().toMatchTypeOf<paths["/api/v1/user/capital"]["get"]["response"]>();
     expectTypeOf<Summary>().toMatchTypeOf<paths["/api/v1/user/capital/summary"]["get"]["response"]>();
-    type Leg = paths["/api/v1/user/us-trades"]["get"]["response"]["groups"][number]["legs"][number];
-    expectTypeOf<Repricing>().toEqualTypeOf<Leg["exits"][number]["pnl"]>();
     type Inbox = paths["/api/v1/monitor/inbox"]["get"]["response"];
     expectTypeOf<InboxItem>().toMatchTypeOf<NonNullable<Inbox["items"]>[number]>();
     expectTypeOf<Policy>().toMatchTypeOf<Inbox["policy"]>();

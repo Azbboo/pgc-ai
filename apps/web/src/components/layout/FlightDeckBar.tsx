@@ -5,16 +5,14 @@ import { Check, ChevronRight, ChevronsUp, ReceiptText, Undo2 } from "lucide-reac
 import { Fragment } from "react";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
 import type { useMarketDate } from "@/hooks/useMarketDate";
-import { extractEtClockHHMM } from "@/lib/klineHelpers";
-import { isUsView } from "@/lib/routes";
-import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { watchScene, type WatchScene } from "@/stores/watchScenes";
 import { CompactWatchTools } from "./CompactWatchTools";
 import { FlightDeckTools } from "./FlightDeckTools";
 import { LayoutPresets } from "./LayoutPresets";
 import type { WorkspaceControls } from "./WorkspaceTabs";
 import {
-  CN_FLIGHT_ACTS, US_FLIGHT_ACTS, cnFlightPhase, historicalStamp, resolveCnAct, type CnLocation,
+  CN_FLIGHT_ACTS, cnFlightPhase, historicalStamp, resolveCnAct, type CnLocation,
 } from "./flightDeckModel";
 import css from "./FlightDeckBar.module.css";
 
@@ -24,27 +22,6 @@ type DeckProps = {
   onOpenQuickFill: () => void;
 };
 type Snapshot = WorkspaceControls["current"];
-
-function UsNavigation({ view }: { view: Snapshot["activeView"] }) {
-  const session = useRealtimeTickStore((s) => s.usSession);
-  const time = session && extractEtClockHHMM(session.et_time_str);
-  return (
-    <>
-      <nav aria-label="交易日作战导航" className={css.track}>
-        {US_FLIGHT_ACTS.map(({ href, id, label, keyHint }) => (
-          <IntentLink key={id} href={href} aria-keyshortcuts={keyHint} aria-current={id === view ? "page" : undefined}>
-            {label}
-          </IntentLink>
-        ))}
-      </nav>
-      <span className="desk-separator" />
-      <span className="flex items-center gap-1.5">
-        美东 {time && <time className="font-mono-num tabular-nums">{time}</time>}
-        {session?.session_label_cn || "时段同步中"}
-      </span>
-    </>
-  );
-}
 
 const beijingClock = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", hourCycle: "h23", hour: "2-digit", minute: "2-digit",
@@ -155,15 +132,14 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
 export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
   const { current, search } = controls;
   const view = current.activeView;
-  const domestic = !isUsView(view);
   const { act, specialistLabel } = resolveCnAct(view, search);
   const destination = view === "screener" && act === "research"
     ? new URLSearchParams(search).get("mode") === "evolution" ? "evolution" : "radar"
     : view;
   const hidden = useTerminalStore((s) => s.hideSymbols || s.hideResearch || s.privacyMode);
-  const canFill = domestic && act === "watch" && !hidden;
+  const canFill = act === "watch" && !hidden;
   const focus = useTerminalStore((s) => s.toggleFocusMode);
-  const historical = domestic && !!date.day;
+  const historical = !!date.day;
 
   return (
     <>
@@ -172,30 +148,26 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
         className={`pgc-flight-deck pgc-workbar hidden md:flex ${css.deck}`}
         data-historical={historical}
       >
-        {domestic ? <CnNavigation act={act} date={date} /> : <UsNavigation view={view} />}
-        {domestic && (
-          <>
-            <span className="desk-separator" />
-            {specialistLabel && (
-              <span className={css.specialist}>
-                <span>{act === "watch" ? "盘面切片" : "个人投研库"} · </span>{specialistLabel}
-              </span>
-            )}
-            {act === "watch" ? <WatchScenes current={current} /> : (
-              <div role="group" aria-label="本幕视图" className={css.scenes} data-act={act}>
-                {destinations[act].map(([id, label, href]) => (
-                  <IntentLink
-                    key={id}
-                    href={href}
-                    aria-current={id === destination && !specialistLabel ? "page" : undefined}
-                    className={act === "auction" && id === "screener" ? "font-mono-num tabular-nums" : ""}
-                  >
-                    {label}
-                  </IntentLink>
-                ))}
-              </div>
-            )}
-          </>
+        <CnNavigation act={act} date={date} />
+        <span className="desk-separator" />
+        {specialistLabel && (
+          <span className={css.specialist}>
+            <span>{act === "watch" ? "盘面切片" : "个人投研库"} · </span>{specialistLabel}
+          </span>
+        )}
+        {act === "watch" ? <WatchScenes current={current} /> : (
+          <div role="group" aria-label="本幕视图" className={css.scenes} data-act={act}>
+            {destinations[act].map(([id, label, href]) => (
+              <IntentLink
+                key={id}
+                href={href}
+                aria-current={id === destination && !specialistLabel ? "page" : undefined}
+                className={act === "auction" && id === "screener" ? "font-mono-num tabular-nums" : ""}
+              >
+                {label}
+              </IntentLink>
+            ))}
+          </div>
         )}
         <div className="flex-1" />
         {canFill && (

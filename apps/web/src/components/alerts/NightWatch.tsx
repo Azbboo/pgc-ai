@@ -4,9 +4,8 @@ import type { OmitApiFields } from "@/lib/contractFields";
 import type { ApiNightWatch } from "@pgc-ai/api-contract";
 import { useQuery } from "@tanstack/react-query";
 import { Moon, RefreshCw } from "lucide-react";
-import Link from "next/link";
-import { labelThreshold } from "../us/ruleInput";
-import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
+import { labelExtendedThreshold } from "@/components/account/ruleForecast";
+import { useAuthStore } from "@/stores/useTerminalStore";
 import { request } from "@/lib/httpClient";
 import type { CheckInterval } from "./checkWindows";
 import { CheckBands } from "./CheckBands";
@@ -21,7 +20,6 @@ type Props = { policy: Policy; start: (scope: string) => void; busy: boolean; ca
 export function NightWatch({ policy, start, busy, cancel }: Props) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
-  const close = useTerminalStore((s) => s.closeNotificationDrawer);
   const preparing = !policy.away_from;
   const active = policy.away_from && !policy.away_until;
   const query = useQuery({
@@ -72,17 +70,12 @@ export function NightWatch({ policy, start, busy, cancel }: Props) {
             到期、七日内或未覆盖持仓 · {d.holdings.length} 腿
           </summary>
           {d.holdings.map((r, i) => (
-            <Link
-              key={i}
-              href={"/us/review?account=actual&symbol=" + encodeURIComponent(r.symbol) + "&book=" + r.book_id}
-              onClick={close}
-              className="my-2 block break-words text-ink1 hover:text-optic"
-            >
+            <div key={i} className="my-2 block break-words text-ink1">
               <span className="font-mono-num break-all">{r.occ || r.symbol}</span> ·{" "}
               {r.side === "long" ? "多头" : "空头"}
               {r.pending ? " · 待结算" : r.expiry ? " · " + r.expiry + " 到期" : ""}
-              {r.outside && " · 未覆盖"} ↗
-            </Link>
+              {r.outside && " · 未覆盖"}
+            </div>
           ))}
         </details>
       )}
@@ -139,7 +132,7 @@ export function NightReview({ d, preparing = false }: { d: NightCoverage; prepar
               <li className="break-words" key={r.rule_id}>
                 <b className="font-mono-num break-all">{r.symbol}</b> · {r.rule_label}
                 {r.rule_type && (
-                  <span className="font-mono-num text-ink1"> {labelThreshold(r.rule_type, r.threshold)}</span>
+                  <span className="font-mono-num text-ink1"> {labelExtendedThreshold(r.rule_type, r.threshold)}</span>
                 )}
                 {r.confirmed_plan && <span className="block text-optic">关联已确认计划</span>}
                 {r.issue && <p className="text-gold">{r.issue}</p>}

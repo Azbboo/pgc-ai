@@ -20,11 +20,6 @@ export const pages: Record<string, string> = {
   "/echelon": "梯队",
   "/atlas": "行业图谱",
   "/replay": "回放",
-  "/us/stocks": "美股看盘",
-  "/us/options": "期权链",
-  "/us/flow": "期权异动",
-  "/us/lab": "沙盘",
-  "/us/review": "美股复盘",
   "/admin/data": "行情同步",
 };
 
@@ -40,9 +35,7 @@ export function visible(checks: Check[], scope: Scope, cases: Case[]) {
 }
 
 export function sampleHref(c: Check, symbol?: string | null) {
-  if (!symbol) return;
-  if (c.market === "US")
-    return "/us/" + (c.key === "us_quotes" ? "stocks" : "options") + "?symbol=" + encodeURIComponent(symbol);
+  if (!symbol || c.market === "US") return;
   return "/?symbol=" + encodeURIComponent(symbol);
 }
 

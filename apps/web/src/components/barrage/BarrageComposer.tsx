@@ -1,14 +1,12 @@
 "use client";
 
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
-import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Send, X } from "lucide-react";
 import type { ApiBarrageMention, ApiBarragePostRequest } from "@pgc-ai/api-contract";
 import { api } from "@/lib/api";
 import { barrageApi } from "@/lib/barrageApi";
 import { composing } from "@/lib/composition";
 import { ApiError } from "@/lib/httpClient";
-import { usApi } from "@/lib/usApi";
 import { useBarrageStore } from "@/stores/useBarrageStore";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { askToLogin, localTime, userStances } from "./BarrageParts";
@@ -17,18 +15,8 @@ import styles from "./Barrage.module.css";
 type PostStance = NonNullable<ApiBarragePostRequest["stance"]>;
 
 function useSuggestions(query: string | undefined) {
-  const canAccessUsMarket = useContext(UsMarketAccessContext);
-  const universe = useTerminalStore((s) => s.usUniverse);
   const [domestic, setDomestic] = useState<{ query: string; hits: ApiBarrageMention[] }>();
   const open = query !== undefined;
-  useEffect(() => {
-    if (!canAccessUsMarket || !open || universe.length) return;
-    let active = true;
-    usApi.universe().then((rows) => {
-      if (active) useTerminalStore.getState().setUsUniverse(rows);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [universe.length, open, canAccessUsMarket]);
   useEffect(() => {
     if (query === undefined) return;
     let active = true;
@@ -43,11 +31,8 @@ function useSuggestions(query: string | undefined) {
     };
   }, [query]);
   if (!open) return [];
-  const us = !canAccessUsMarket ? [] : universe.filter((row) => row.enabled !== false &&
-    (row.symbol + " " + row.name_cn).toLowerCase().includes(query.toLowerCase()))
-    .map(({ symbol, name_cn }) => ({ symbol, name: name_cn, market: "US" as const }));
   const cn = domestic?.query === query ? domestic.hits : [];
-  return [...us.slice(0, 3), ...cn, ...us.slice(3)].slice(0, 6);
+  return cn.slice(0, 6);
 }
 
 export function BarrageComposer() {
@@ -89,11 +74,10 @@ export function MessageInput() {
   const [cursor, setCursor] = useState(0);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const market = useTerminalStore((s) => s.marketMode);
-  const symbol = useTerminalStore((s) => s.marketMode === "US" ? s.usSelectedSymbol : s.activeSymbol);
-  const name = useTerminalStore((s) => market === "US"
-    ? s.usUniverse.find((row) => row.symbol === symbol)?.name_cn
-    : s.recentSymbols.find((row) => row.symbol === symbol)?.name || s.watchlistItems.find((row) => row.symbol === symbol)?.name);
+  const market = "CN_A" as const;
+  const symbol = useTerminalStore((s) => s.activeSymbol);
+  const name = useTerminalStore((s) =>
+    s.recentSymbols.find((row) => row.symbol === symbol)?.name || s.watchlistItems.find((row) => row.symbol === symbol)?.name);
   const query = text.match(/\$([^\s$]*)$/)?.[1];
   const choices = useSuggestions(query);
   const search = query !== undefined;

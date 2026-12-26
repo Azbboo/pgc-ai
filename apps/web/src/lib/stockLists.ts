@@ -3,6 +3,7 @@ import { ApiError } from "./httpClient";
 import { create } from "zustand";
 import { mainlandSymbol } from "@/stores/stockPreview";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { isReadOnlySession } from "./authSession";
 import { api } from "./api";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { changeTodayPlan, todayPlanQuery } from "./todayPlan";
@@ -19,7 +20,7 @@ export function useTodayPlanSymbols(active = true) {
   const slots = useTerminalStore((s) => s.slots);
   const pool = useTerminalStore((s) => s.researchPool);
   const query = useQuery({
-    ...todayPlanQuery(owner, token), enabled: active && !!token && !!owner && owner !== "user-demo-trader" && enabled,
+    ...todayPlanQuery(owner, token), enabled: active && !isReadOnlySession(owner, token) && enabled,
   });
   return useMemo(() => {
     if (!enabled) return new Set<string>();
@@ -42,7 +43,7 @@ export async function updateStockList(kind: StockList, raw: string, name?: strin
   if (!symbol || s.marketMode !== "CN_A" || s.hideSymbols || s.hideResearch || s.privacyMode) return;
   const { accessToken: token, authUser } = useAuthStore.getState();
   const owner = authUser?.user_id;
-  if (!token || !owner || owner === "user-demo-trader") {
+  if (isReadOnlySession(owner, token) || !token || !owner) {
     s.openGuestAuthGate("登录后可以保存自选和今日预案");
     return;
   }

@@ -6,7 +6,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiBarrageFeedResponse, ApiBarrageMessageItem } from "@pgc-ai/api-contract";
 import { BarrageSettings, OpsBarrageCard } from "@/components/admin/OpsBarrageCard";
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { barrageApi } from "@/lib/barrageApi";
 import { openBarrageSymbol } from "@/lib/barrageNavigation";
@@ -94,7 +93,7 @@ function steps(component: () => Element, ...actions: Array<(tree: Element) => vo
     actions.shift()?.(tree);
     return tree;
   }
-  return render(<UsMarketAccessContext.Provider value={true}><Probe /></UsMarketAccessContext.Provider>);
+  return render(<Probe />);
 }
 
 describe("偏好与账户隔离", () => {
@@ -223,16 +222,14 @@ describe("飘屏层与导航", () => {
     useBarrageStore.setState({ mode: "overlay", enabled: false });
     expect(render(<BarrageStage />)).toBe("");
   });
-  it("选股页保持原路由，美股跨市场进入期权，其他美股页打开快览", () => {
+  it("选股页保持原路由并打开 A 股快览，美股提及只提示不切市场", () => {
     useTerminalStore.setState({ activeView: "screener" });
     const us = { market: "US", symbol: "AMD", name: "超威" } as const;
-    openBarrageSymbol(stock, { canAccessUsMarket: false, routeView: "screener", marketMode: "CN_A" });
+    openBarrageSymbol(stock, { routeView: "screener", marketMode: "CN_A" });
     expect(desk()).toMatchObject({ activeView: "screener", quickViewSymbol: stock.symbol });
-    openBarrageSymbol(us, { canAccessUsMarket: true, routeView: "screener", marketMode: "CN_A" });
-    expect(desk()).toMatchObject({ activeView: "us_options", marketMode: "US", usSelectedSymbol: "AMD" });
-    useTerminalStore.setState({ activeView: "us_flow" });
-    openBarrageSymbol(us, { canAccessUsMarket: true, routeView: "us_flow", marketMode: "US" });
-    expect(desk().quickViewSymbol).toBe("AMD");
+    openBarrageSymbol(us, { routeView: "screener", marketMode: "CN_A" });
+    expect(desk()).toMatchObject({ activeView: "screener", marketMode: "CN_A" });
+    expect(desk().toasts.at(-1)?.title).toContain("A 股");
   });
   it("游客点共鸣打开登录，登录后更新本人选择", async () => {
     const react = vi.spyOn(barrageApi, "react").mockResolvedValue({ message_id: "m1", liked_by_me: true, like_count: 4 });
@@ -330,14 +327,11 @@ describe("交易大厅", () => {
     expect(state().floatingQueue).toEqual([]);
     expect(state().floatedIds).toEqual([item.message_id]);
   });
-  it("美元符号联想、上下键确认挂载美股并保留前文", () => {
-    useTerminalStore.setState({ usUniverse: [{ symbol: "AAPL", name_cn: "苹果" }, { symbol: "AMD", name_cn: "超威" }] });
+  it("美元符号触发选股联想弹层并保留前文", () => {
     const html = steps(MessageInput,
-      (tree) => control(tree, "弹幕内容").onChange?.({ target: { value: "观察$A" } }),
-      ...["ArrowDown", "Enter"].map((key) => (tree: Element) =>
-        control(tree, "弹幕内容").onKeyDown?.({ nativeEvent: {}, key, preventDefault: vi.fn() })));
-    expect(html).toContain("取消附带超威");
-    expect(html).toContain('value="观察"');
+      (tree) => control(tree, "弹幕内容").onChange?.({ target: { value: "观察$600" } }));
+    expect(html).toContain('id="barrage-suggestions"');
+    expect(html).toContain('value="观察$600"');
   });
   it("游客、永久和限时禁言、暂停均没有输入框", () => {
     const html = () => render(<BarrageComposer />);

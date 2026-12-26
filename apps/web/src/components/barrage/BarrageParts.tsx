@@ -1,7 +1,6 @@
 "use client";
 
-import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { Flame, MessageCircle, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import type { ApiBarrageMention, ApiBarrageMessageItem } from "@pgc-ai/api-contract";
 import { barrageApi } from "@/lib/barrageApi";
@@ -91,9 +90,9 @@ export function localTime(timestamp: string, date = false) {
   }) : "--";
 }
 
-export function openStock(stock: ApiBarrageMention, canAccessUsMarket: boolean) {
+export function openStock(stock: ApiBarrageMention) {
   const { activeView: routeView, marketMode } = useTerminalStore.getState();
-  openBarrageSymbol(stock, { routeView, marketMode, canAccessUsMarket });
+  openBarrageSymbol(stock, { routeView, marketMode });
 }
 
 export function askToLogin() {
@@ -108,9 +107,8 @@ export function Change({ value }: { value?: number | null }) {
 }
 
 export function StockChip({ stock }: { stock: ApiBarrageMention }) {
-  const canAccessUsMarket = useContext(UsMarketAccessContext);
   return (
-    <button type="button" onClick={() => openStock(stock, canAccessUsMarket)} title={stock.symbol}
+    <button type="button" onClick={() => openStock(stock)} title={stock.symbol}
       className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-optic/10 px-2 py-1 text-[11px] font-medium leading-4 text-optic hover:bg-optic/15">
       <span className="max-w-[6em] truncate">{stock.name || stock.symbol}</span>
       <Change value={stock.pct_chg} />

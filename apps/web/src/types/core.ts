@@ -13,12 +13,7 @@ export type WorkstationView =
   | "echelon"
   | "review"
   | "replay"
-  | "atlas"
-  | "us_options"
-  | "us_flow"
-  | "us_lab"
-  | "us_stocks"
-  | "us_review";
+  | "atlas";
 export type KlinePeriod = "intraday" | "day" | "week" | "month";
 export type KlineRange = "6m" | "1y" | "3y" | "all";
 export type KlineAdjustMode = "qfq" | "none";

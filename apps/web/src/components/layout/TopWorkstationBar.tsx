@@ -3,7 +3,6 @@
 import { BarrageTopButton } from "@/components/barrage/BarrageTopButton";
 
 import Link from "next/link";
-import { useUsMarketAccess } from "@/hooks/usePublicConfig";
 import { FeedFreshnessIndicator } from "./FeedFreshnessIndicator";
 import { useEffect, useRef, useState } from "react";
 import type { useMarketDate } from "@/hooks/useMarketDate";
@@ -44,13 +43,10 @@ import {
 import { useAlertSummary } from "@/components/alerts/memberAlerts";
 import { useTrackingCount } from "@/hooks/useTrackingAlerts";
 import { AnnouncementBanner } from "./AnnouncementBanner";
-import { TopBarUsIndexStrip, TopBarUsSessionPill } from "./TopBarUsStrip";
 
 export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketDate> }) {
   const { day: discoveryDay, index: dayIdx, endReview } = date;
   const isHistoricalDate = Boolean(discoveryDay);
-  const marketMode = useTerminalStore((s) => s.marketMode);
-  const setMarketMode = useTerminalStore((s) => s.setMarketMode);
   const startOnboarding = useTerminalStore((s) => s.startOnboarding);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
   const rollingDays = useTerminalStore((s) => s.rollingDays);
@@ -60,9 +56,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const hideSymbols = useTerminalStore((s) => s.hideSymbols);
   const hideResearch = useTerminalStore((s) => s.hideResearch);
   const togglePrivacy = useTerminalStore((s) => s.togglePrivacyMode);
-  const { canAccessUsMarket } = useUsMarketAccess();
   const ruleAlerts = useRealtimeTickStore((s) => s.ruleAlerts);
-  const usRuleAlerts = useRealtimeTickStore((s) => s.usRuleAlerts);
   const setCommandPaletteOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -83,14 +77,9 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const [menuOpen, setMenuOpen] = useState(false);
   const menuBoxRef = useRef<HTMLDivElement | null>(null);
 
-  const isUs = canAccessUsMarket && marketMode === "US";
   const updates = useTrackingCount();
-  const personal = useAlertSummary(isUs ? "US" : "CN_A");
-  const alertCount = privacy
-    ? 0
-    : isUs
-      ? (personal.data?.unread ?? usRuleAlerts.length)
-      : (personal.data?.unread ?? ruleAlerts.length) + updates;
+  const personal = useAlertSummary("CN_A");
+  const alertCount = privacy ? 0 : (personal.data?.unread ?? ruleAlerts.length) + updates;
   const totalUnreadCount = alertCount + followUnread + unreadAnnouncements;
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -102,12 +91,6 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
     return () => window.removeEventListener("mousedown", onDown);
   }, []);
 
-  const handleSwitchMarket = (target: "CN_A" | "US") => {
-    if (target === marketMode) return;
-    setMarketMode(target);
-    setActiveView(target === "US" ? "us_options" : "watch");
-  };
-
   return (
     <>
       <header
@@ -115,37 +98,15 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
         className="terminal-topbar sticky top-0 z-40 flex h-[44px] w-full shrink-0 items-center gap-2 px-2 sm:gap-4 sm:px-4 xl:gap-5"
       >
         <Link
-          href={isUs ? "/us/options" : "/"}
+          href="/"
           aria-label="返回看盘首页"
           className="pgc-wordmark flex shrink-0 items-center gap-[7px]"
         >
           <PgcBrandMark size={27} />
           <span className="hidden sm:inline">PGC</span>
         </Link>
-        {canAccessUsMarket && (
-          <div
-            role="group"
-            aria-label="全局市场切换"
-            data-market={marketMode}
-            className="pgc-exchange relative isolate flex shrink-0 rounded-lg p-[3px] text-xs text-ink2"
-          >
-            {(["CN_A", "US"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => handleSwitchMarket(mode)}
-                aria-pressed={marketMode === mode}
-                className="h-[22px] w-10 rounded-md font-medium transition-colors hover:text-ink1 aria-pressed:font-semibold aria-pressed:text-optic sm:w-[45px]"
-              >
-                {mode === "US" ? "美股" : "A股"}
-              </button>
-            ))}
-          </div>
-        )}
-        {isUs ? <TopBarUsIndexStrip /> : <MarketIndexStrip days={rollingDays} index={dayIdx} />}
-        <div
-          className={`flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2 ${isUs ? "" : "lg:min-w-min"}`}
-        >
+        <MarketIndexStrip days={rollingDays} index={dayIdx} />
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2 lg:min-w-min">
           <button
             type="button"
             onClick={() => (hideSymbols ? setSettingsModalOpen(true) : setCommandPaletteOpen(true))}
@@ -156,7 +117,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
           >
             <Search strokeWidth={1.75} size={15} className="shrink-0 group-hover:text-optic" />
             <span className="pgc-search-name hidden min-w-0 flex-1 truncate text-left sm:block">
-              {hideSymbols ? "已隐藏股票与合约" : isUs ? "搜索美股、期权或功能" : "搜索股票、拼音或功能"}
+              {hideSymbols ? "已隐藏股票与合约" : "搜索股票、拼音或功能"}
             </span>
             <span className="pgc-search-shortcut hidden shrink-0 lg:inline">
               <kbd className="pgc-kbd">⌘ K</kbd>
@@ -165,9 +126,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
               搜索
             </span>
           </button>
-          {isUs ? (
-            <TopBarUsSessionPill />
-          ) : discoveryDay ? (
+          {discoveryDay ? (
             <button
               type="button"
               onClick={endReview}

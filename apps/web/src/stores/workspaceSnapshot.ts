@@ -1,34 +1,22 @@
-import { chainLayout } from "@/lib/usChainLayout";
 import type { ApiProfileChange } from "@pgc-ai/api-contract";
 import { layoutPreferences, type QuoteColumns } from "./layoutPreferences";
 import type { TerminalStore } from "./useTerminalStore";
 
 export type SavedDisplay = ApiProfileChange["layout"];
+type DomesticDisplay = Exclude<SavedDisplay, { usKlinePeriod: unknown }>;
 
-export function captureDisplay(s: TerminalStore): SavedDisplay {
-  const { density, professional, fontLevel, usKlinePeriod, usCycleFilter, usRightTab, usShowGexOverlay } = s;
-  if (s.marketMode === "US")
-    return {
-      ...chainLayout(s),
-      density,
-      professional,
-      fontLevel,
-      usKlinePeriod,
-      usCycleFilter,
-      usRightTab,
-      usShowGexOverlay,
-    };
+export function captureDisplay(s: TerminalStore): DomesticDisplay {
+  const { fontLevel, professional } = s;
   return { ...layoutPreferences(s), deskStart: s.deskStart, fontLevel, professional };
 }
 
 export function applyDisplay(s: TerminalStore, display: SavedDisplay): Partial<TerminalStore> {
-  if ((s.marketMode === "US") !== "usKlinePeriod" in display) return {};
-  const next = { ...captureDisplay(s) };
+  if ("usKlinePeriod" in display) return {};
+  const next: DomesticDisplay = { ...captureDisplay(s) };
   // Only copy known layout keys. Even a stale response cannot replace live state or store actions.
   for (const key of Object.keys(next)) {
     if (Object.hasOwn(display, key)) Reflect.set(next, key, Reflect.get(display, key));
   }
-  if ("usKlinePeriod" in next) return { ...next, ...chainLayout(next) };
   const quadSymbols =
     next.chartLayoutMode === "quad" && !s.quadSymbols.includes(s.activeSymbol)
       ? [s.activeSymbol, ...s.quadSymbols.slice(1)]
@@ -44,17 +32,9 @@ export function applyDisplay(s: TerminalStore, display: SavedDisplay): Partial<T
 }
 
 const labels: Record<string, string> = {
-  usChainMetrics: "合约列与顺序",
-  usChainView: "期权视图",
-  usChainRange: "行权价范围",
-  usChainSide: "期权方向",
   density: "密度",
   professional: "工作模式",
   fontLevel: "字号",
-  usKlinePeriod: "主图周期",
-  usCycleFilter: "到期筛选",
-  usRightTab: "右栏",
-  usShowGexOverlay: "墙位叠加",
   deskStart: "默认首页",
   leftPaneCollapsed: "左栏折叠",
   rightPaneCollapsed: "右栏折叠",

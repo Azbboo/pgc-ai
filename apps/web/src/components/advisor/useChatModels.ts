@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isReadOnlySession } from "@/lib/authSession";
 import { getChatModels, modelChangeKey, type ChatModelOption } from "@/lib/chatModelsApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -13,7 +14,7 @@ export function useChatModels() {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const generation = useAuthStore((s) => s.generation);
   const token = useAuthStore((s) => s.accessToken);
-  const enabled = !!owner && owner !== "user-demo-trader";
+  const enabled = !isReadOnlySession(owner);
   const preferred = useTerminalStore((s) =>
     owner && s.preferredChatModelOwner === owner ? s.preferredChatModel : "auto"
   );

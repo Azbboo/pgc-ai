@@ -16,7 +16,7 @@ const keys = Object.keys(fields) as Key[];
 
 export function privacyCover(view: WorkstationView, symbols: boolean, research: boolean): Key | null {
   if (symbols) return "hideSymbols";
-  if (research && ["screener", "plan", "trade", "review", "agent", "intel", "research", "us_review", "us_lab"].includes(view))
+  if (research && ["screener", "plan", "trade", "review", "agent", "intel", "research"].includes(view))
     return "hideResearch";
   return null;
 }
@@ -98,7 +98,6 @@ export function PrivacyControls() {
 }
 
 export function PrivacyCover({ field, standalone = false }: { field: Key; standalone?: boolean }) {
-  const route = useTerminalStore((s) => (s.marketMode === "US" ? "/us/options" : "/"));
   return (
     <section
       className={
@@ -113,7 +112,7 @@ export function PrivacyCover({ field, standalone = false }: { field: Key; standa
           显示{fields[field]}
         </button>
         {standalone ? (
-          <Link className="desk-button" href={route}>
+          <Link className="desk-button" href="/">
             返回看盘
           </Link>
         ) : (

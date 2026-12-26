@@ -5,13 +5,13 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SlidersHorizontal, X } from "lucide-react";
 import { publishMemberChange } from "@/hooks/useMemberChanges";
+import { memberUserId } from "@/lib/authSession";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { lab, fail, type Ranking } from "./studyModel";
 
 export function useRanking(available: boolean, manualSort: boolean, reset: () => void) {
-  const member = useAuthStore((s) => s.authUser?.user_id);
-  const owner = member && member !== "user-demo-trader" ? member : "";
+  const owner = memberUserId(useAuthStore((s) => s.authUser?.user_id));
   const book = useTerminalStore((s) => s.researchPool);
   const watch = useTerminalStore((s) => s.watchlistItems);
   const privateMode = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
