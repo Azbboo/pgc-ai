@@ -63,6 +63,7 @@ export interface WorkstationSlice {
   showMA: boolean;
   showChip: boolean;
   showBoll: boolean;
+  showTd9: boolean;
   pickMode: "trig" | "stop" | null;
   customTrigPrice: number;
   customStopPrice: number;
@@ -102,6 +103,7 @@ export interface WorkstationSlice {
   toggleMA: () => void;
   toggleChip: () => void;
   toggleBoll: () => void;
+  toggleTd9: () => void;
   setPickMode: (m: "trig" | "stop" | null) => void;
   setCustomPrices: (p: {
     trig?: number;
@@ -162,6 +164,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   showMA: true,
   showChip: false,
   showBoll: false,
+  showTd9: false,
   pickMode: null,
   customTrigPrice: 0,
   customStopPrice: 0,
@@ -260,6 +263,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   toggleMA: () => set((st) => ({ showMA: !st.showMA })),
   toggleChip: () => set((st) => ({ showChip: !st.showChip })),
   toggleBoll: () => set((st) => ({ showBoll: !st.showBoll })),
+  toggleTd9: () => set((st) => ({ showTd9: !st.showTd9 })),
   chartPlan: null,
   chartAlertVersion: null,
   setChartPlan: (chartPlan) => set({ chartPlan, chartAlertVersion: null }),

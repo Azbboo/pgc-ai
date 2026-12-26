@@ -83,6 +83,7 @@ export const useTerminalStore = create<TerminalStore>()(
         showMA: s.showMA,
         showChip: s.showChip,
         showBoll: s.showBoll,
+        showTd9: s.showTd9,
         showKlineMarkers: s.showKlineMarkers,
         tacticalAutoHud: s.tacticalAutoHud,
         sandboxCapitalWan: s.sandboxCapitalWan,

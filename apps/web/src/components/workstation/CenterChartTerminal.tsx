@@ -46,6 +46,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const showMA = useTerminalStore((s) => s.showMA);
   const showChip = useTerminalStore((s) => s.showChip);
   const showBoll = useTerminalStore((s) => s.showBoll);
+  const showTd9 = useTerminalStore((s) => s.showTd9);
   const showKlineMarkers = useTerminalStore((s) => s.showKlineMarkers);
   const showRiskSandbox = useTerminalStore((s) => s.showRiskSandbox);
   const setShowRiskSandbox = useTerminalStore((s) => s.setShowRiskSandbox);
@@ -62,11 +63,13 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const aligned = useTerminalStore((s) => s.customPricesSymbol === s.activeSymbol);
   const [legendInset, setLegendInset] = useState(0);
   const [days, setDays] = useState<string[] | null>(null);
+  const [measureMode, setMeasureMode] = useState(false);
   const [previewPrice, setPreviewPrice] = useState<PricePick | null>(null);
   useEffect(() => {
     setPreviewPrice(null);
     setPickMode(null);
-  }, [activeSymbol, klinePeriod, owner, hidden, chartLayoutMode, klineAdjustMode, setPickMode]);
+    setMeasureMode(false);
+  }, [activeSymbol, klinePeriod, klineRange, owner, hidden, chartLayoutMode, klineAdjustMode, setPickMode]);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const minute = chartLayoutMode === "single" && klinePeriod === "intraday";
@@ -265,6 +268,9 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   showMA={showMA}
                   showBoll={showBoll}
                   showChip={showChip}
+                  showTd9={showTd9}
+                  measureMode={measureMode}
+                  onMeasureModeChange={setMeasureMode}
                   subIndicator={subIndicator}
                   trigPrice={showPrices || (showDrawn && drawn.trig) ? customTrigPrice : 0}
                   stopPrice={showPrices || (showDrawn && drawn.stop) ? customStopPrice : 0}
@@ -387,11 +393,22 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       {!minute && (
         <ChartTools
           selecting={!!selected}
+          measuring={measureMode}
           tacticalActive={!!layer}
+          toggleMeasure={
+            single && !!kdata?.bars.length
+              ? () => {
+                  setPickMode(null);
+                  setDays(null);
+                  setMeasureMode((v) => !v);
+                }
+              : undefined
+          }
           toggleSelection={
             canStudy
               ? () => {
                   setPickMode(null);
+                  setMeasureMode(false);
                   setDays(days ? null : []);
                 }
               : undefined

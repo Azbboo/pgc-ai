@@ -5,6 +5,7 @@ import { useChanOverlayStore } from "@/stores/chanOverlayStore";
 import chan from "./ChanOverlay.module.css";
 import { Indicators, ToolPopover } from "./ChartToolPopover";
 import {
+  ArrowLeftRight,
   Calculator,
   Check,
   Wrench,
@@ -165,6 +166,8 @@ export function ChartTools({
   toggleRuler,
   selecting,
   toggleSelection,
+  measuring,
+  toggleMeasure,
   tacticalActive,
 }: {
   tacticalActive: boolean;
@@ -172,6 +175,8 @@ export function ChartTools({
   toggleRuler: () => void;
   selecting?: boolean;
   toggleSelection?: () => void;
+  measuring?: boolean;
+  toggleMeasure?: () => void;
 }) {
   const single = useTerminalStore((s) => s.chartLayoutMode === "single");
   const daily = useTerminalStore((s) => s.klinePeriod === "day");
@@ -203,6 +208,10 @@ export function ChartTools({
   const pick = useTerminalStore((s) => s.pickMode);
   const setPick = useTerminalStore((s) => s.setPickMode);
   const extras = [
+    {
+      label: "测距", icon: ArrowLeftRight, pressed: measuring, run: toggleMeasure,
+      visible: !!toggleMeasure,
+    },
     {
       label: "选区研究", icon: ScanLine, pressed: selecting, run: toggleSelection,
       visible: daily && !hidden && !!toggleSelection,

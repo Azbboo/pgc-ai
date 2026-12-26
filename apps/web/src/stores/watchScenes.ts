@@ -38,6 +38,7 @@ const watchKeys = [
   "subIndicator",
   "showBoll",
   "showChip",
+  "showTd9",
   "showChan",
   "showMA",
   "showKlineMarkers",

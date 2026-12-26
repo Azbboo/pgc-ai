@@ -83,9 +83,11 @@ export function Indicators({ adjusted }: { adjusted?: boolean }) {
   const ma = useTerminalStore((s) => s.showMA);
   const boll = useTerminalStore((s) => s.showBoll);
   const chip = useTerminalStore((s) => s.showChip);
+  const td9 = useTerminalStore((s) => s.showTd9);
   const toggleMA = useTerminalStore((s) => s.toggleMA);
   const toggleBoll = useTerminalStore((s) => s.toggleBoll);
   const toggleChip = useTerminalStore((s) => s.toggleChip);
+  const toggleTd9 = useTerminalStore((s) => s.toggleTd9);
   const single = useTerminalStore((s) => s.chartLayoutMode === "single");
   const adjust = useTerminalStore((s) => s.klineAdjustMode);
   const setAdjust = useTerminalStore((s) => s.setKlineAdjustMode);
@@ -93,13 +95,14 @@ export function Indicators({ adjusted }: { adjusted?: boolean }) {
     ["均线", ma, toggleMA],
     ["布林带", boll, toggleBoll],
     ["筹码分布", chip, toggleChip],
+    ["神奇九转 (TD9)", td9, toggleTd9],
     ["前复权", adjust === "qfq", () => setAdjust(adjust === "qfq" ? "none" : "qfq")],
   ] as const;
   return (
     <ToolPopover icon={ChartNoAxesCombined} label="指标" note={adjust === "qfq" ? (adjusted === false ? "未复权" : "前复权") : undefined}>
       {() => (<>
         {options.map(([label, checked, toggle]) =>
-          !single && label === "筹码分布" ? null : (
+          !single && (label === "筹码分布" || label === "神奇九转 (TD9)") ? null : (
             <button
               key={label}
               type="button"
