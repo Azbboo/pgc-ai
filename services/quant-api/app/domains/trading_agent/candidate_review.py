@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from app.domains.market.pulse_fields import observed
@@ -41,6 +42,7 @@ def _evaluate_candidate_quant(
     market_gate: dict[str, Any],
     trade_date: str,
     market_ctx: dict[str, Any] | None = None,
+    cutoff_cn: datetime | None = None,
 ) -> dict[str, Any] | None:
     """Stage 3: Deterministic quant verification & Layer-1 hard-risk check for one symbol."""
     sym = normalize_symbol(symbol)
@@ -51,7 +53,7 @@ def _evaluate_candidate_quant(
     dir_row = db.fetchone_dict(
         f"""SELECT q.symbol, q.name FROM screener_daily_snapshot q
            WHERE q.symbol=? AND q.trade_date=? AND {CANDIDATE_SQL}""",
-        [sym.upper(), trade_date, directory_cutoff(trade_date)],
+        [sym.upper(), trade_date, directory_cutoff(trade_date, cutoff_cn)],
     )
     if not dir_row:
         return None

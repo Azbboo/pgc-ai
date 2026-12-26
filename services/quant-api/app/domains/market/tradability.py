@@ -26,4 +26,8 @@ CANDIDATE_SQL = TRADABLE_SQL + """
 
 def directory_cutoff(day, at=None):
     end = datetime.combine(date.fromisoformat(str(day)), time.max, sessions.CN)
-    return min(at or sessions.now_cn(), end).astimezone(UTC).replace(tzinfo=None)
+    now = sessions.now_cn()
+    at = at or now
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=sessions.CN)
+    return min(now, at, end).astimezone(UTC).replace(tzinfo=None)

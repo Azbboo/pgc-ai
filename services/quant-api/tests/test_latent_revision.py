@@ -170,11 +170,12 @@ def test_p06_future_directory_cannot_veto_dated_quotes(db, monkeypatch, name, st
             db, SYM, {}, style_mode="short_mainline", market_gate={}, trade_date=DAY
         )
         rows = build_market_candidates(db, DAY, [], cutoff_cn=AT)
-        return probe.called, len([r for r in rows if r.get("latent_wave")])
+        selected = {r["symbol"] for r in rows if r.get("latent_wave")}
+        return probe.called, SYM in selected, len(selected)
 
-    assert eligible() == (True, 5)
+    assert eligible() == (True, True, 5)
     db.execute("UPDATE stock_directory SET updated_at='2026-12-17 09:00'")
-    assert eligible() == (False, 4)
+    assert eligible() == (False, False, 5)  # Filtering before truncation admits the next eligible stock.
 
 
 def test_p07_publication_cutoff_never_rolls_forward(db, monkeypatch):

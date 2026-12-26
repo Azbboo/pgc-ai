@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 
 from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
 from app.engines.strategy_arena.board_scale import board_scale_for_symbol
@@ -68,6 +68,8 @@ def add_subtheme_candidates(
         return
     # Prior volumes exclude the day being compared.
     symbols = list(set().union(*(set(pools.get(k, ())) for k in active)) & quotes.keys())
+    at = observation_time(cutoff_cn)
+    closed = str(day) < str(at.date()) or (str(day) == str(at.date()) and at.time() >= time(15))
     inflow = {
         r["symbol"]
         for r in rows(
@@ -80,7 +82,7 @@ def add_subtheme_candidates(
        WHERE trade_date=? AND samples=5 AND avg_vol>0 AND vol>=1.15*avg_vol AND ({CLEAN_MAIN_NET_SQL})>0""",
             [day, symbols, day],
         )
-    }
+    } if closed else set()
     for code in sorted(active):
         members = set(pools.get(code, ()))
         strong = [s for s in members & quotes.keys() if quotes[s]["pct_chg"] >= 1.2 or s in inflow]

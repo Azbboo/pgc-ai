@@ -86,7 +86,7 @@ def _notify(db, rt, at, code, rapid, hits, gain, *, latent_name=None):
             except Exception:
                 logger.warning("Member alert unavailable")
         try:
-            delivered += int(bool(publish_ignition_signal(tx, rt, day, code, phase, text, after_commit=events)))
+            delivered += int(bool(publish_ignition_signal(tx, rt, day, code, phase, text, at=at, after_commit=events)))
         except Exception:
             # The inbox and its daily reservation are independent of the optional public announcement.
             logger.warning("Ignition barrage failed day=%s sector=%s phase=%s", day, code, phase)

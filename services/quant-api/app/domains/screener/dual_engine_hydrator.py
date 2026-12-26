@@ -19,7 +19,7 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
-from app.domains.cross_market.flow_guard import flow_amounts, sanitize_flow_batch
+from app.domains.cross_market.flow_guard import flow_amounts, flow_turnovers, sanitize_flow_batch
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.screener import flow_repair
 from app.domains.screener.day_batches import fetch_days
@@ -329,11 +329,12 @@ def hydrate_stock_capital_flow(
             continue
 
         merged: dict[str, dict[str, Any]] = {}
+        amounts = flow_turnovers(db, td_iso)
         for r in l2_rows:
             sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
             if not sym:
                 continue
-            main_yi, elg_net, lg_net = flow_amounts(r)
+            main_yi, elg_net, lg_net = flow_amounts(r, amounts.get(sym))
             merged.setdefault(sym, {"flags": set()}).update(
                 {
                     "main_net_yi": main_yi,
@@ -370,7 +371,7 @@ def hydrate_stock_capital_flow(
         flow_repair.retain_failed_flows(
             db, td_iso, merged, {"l2": ok_l2, "kp": ok_kp, "nb": ok_nb, "margin": ok_mg}
         )
-        sanitize_flow_batch(db, td_iso, merged)
+        sanitize_flow_batch(db, td_iso, merged, amounts=amounts)
         d_obj = date.fromisoformat(td_iso)
         batch = [
             (

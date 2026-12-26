@@ -218,7 +218,7 @@ def build_market_candidates(
             add(sym, f"主线首动·{name}", resonance_sector=next(iter(themes[sym])))
 
     pools = constituents(db, trade_date)
-    pulses = pulse_rows(db, trade_date, cutoff_cn, live_only=live_only)
+    pulses = pulse_rows(db, trade_date, at, live_only=live_only)
     for _, _, sym, name, pos in _quasi_zt(unsealed.values(), themes, pools, pulses, trade_date, at):
         add(sym, f"强攻未封观察·{name}", resonance_sector=name, quasi_zt_watch=True, close_pos=pos)
 
@@ -285,7 +285,7 @@ def build_market_candidates(
         for symbol in cat.get("candidate_symbols") or []:
             add(symbol)
     add_subtheme_candidates(
-        db, trade_date, catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=cutoff_cn,
+        db, trade_date, catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=at,
         unsealed=unsealed, live_only=live_only,
     )
     allowed = _rows(

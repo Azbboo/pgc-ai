@@ -23,6 +23,7 @@ from app.domains.copilot.llm_gateway import (
     pop_last_llm_usage,
     reset_last_llm_usage,
 )
+from app.domains.cross_market.clocks import observation_time
 from app.domains.market import sessions
 from app.domains.market.emotion_cycle import EMOTION_CAP_MAP, EMOTION_LABEL_MAP
 from app.domains.market.emotion_service import get_latest_market_emotion
@@ -137,6 +138,7 @@ async def run_hybrid_funnel(
     cutoff = (context or {}).get("cutoff_cn")
     if isinstance(cutoff, str):
         cutoff = datetime.fromisoformat(cutoff)
+    cutoff = observation_time(cutoff)
     slot = (context or {}).get("slot_kind")
     # In premarket runs the evidence day precedes the session that determines the live roster.
     live_only = live_only or trade_date == sessions.now_cn().date().isoformat()
@@ -159,6 +161,7 @@ async def run_hybrid_funnel(
             market_gate=market_gate,
             trade_date=evidence_day,
             market_ctx=ctx,
+            cutoff_cn=cutoff,
         )
         if evaluated is not None:
             picks.append(evaluated)

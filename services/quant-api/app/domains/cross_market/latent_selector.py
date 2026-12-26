@@ -4,6 +4,7 @@ from collections import defaultdict
 from statistics import fmean
 
 from app.domains.market.pulse_fields import observed
+from app.domains.market.tradability import CANDIDATE_SQL, directory_cutoff
 from app.domains.sector.membership import strip_sector_prefix
 
 from .flow_guard import CLEAN_MAIN_NET_SQL
@@ -142,7 +143,7 @@ def _dna(prior, scale):
     return max(5, min(98, score))
 
 
-def _bars(db, day, symbols):
+def _bars(db, day, symbols, cutoff_cn=None):
     history = defaultdict(list)
     for r in rows(
         db,
@@ -153,12 +154,12 @@ def _bars(db, day, symbols):
         SELECT * FROM stock_fundamental_risk WHERE as_of_date<=?
         QUALIFY row_number() OVER (PARTITION BY symbol ORDER BY as_of_date DESC)=1
     ), eligible AS (
-        SELECT symbol,{CLEAN_MAIN_NET_SQL} AS net FROM screener_daily_snapshot
+        SELECT symbol,{CLEAN_MAIN_NET_SQL} AS net FROM screener_daily_snapshot q
         JOIN daily_valuation USING(trade_date,symbol) JOIN stock_capital_flow_daily USING(trade_date,symbol)
         LEFT JOIN risk USING(symbol)
         WHERE trade_date=? AND symbol IN (SELECT unnest(?::VARCHAR[]))
           AND isfinite(circ_mv_yi) AND circ_mv_yi>=20 AND amount_yi>=1 AND isfinite(amount_yi)
-          AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%' AND trim(name)<>''
+          AND {CANDIDATE_SQL} AND trim(q.name)<>''
           AND NOT coalesce(is_suspended OR is_st_official OR major_risk_flag,false)
     )
     SELECT s.symbol,s.name,s.pct_chg,s.vol,s.amount_yi,s.open,s.low,s.close,s.high,s.prev_close,
@@ -172,7 +173,7 @@ def _bars(db, day, symbols):
       AND isfinite(s.open) AND isfinite(s.low) AND isfinite(s.close) AND s.open>0
       AND s.high>=greatest(s.close,s.open) AND s.low<=least(s.close,s.open)
       AND s.low>0 AND s.prev_close>0 ORDER BY age""",
-        [day, day, day, symbols],
+        [day, day, day, symbols, directory_cutoff(day, cutoff_cn)],
     ):
         history[r["symbol"]].append(r)
     return history
@@ -198,12 +199,11 @@ def _pick(bars, wave):
     if any(b["factor"] != 1 for b in window) and not all(b["official"] for b in window):
         if any(b["official"] or b["factor"] == 1 for b in window):
             return None
-    # The ex-rights reference price must bridge a factor change within one quoted cent.
+    # Equal factors can hide a missing split. Check every adjacent close to one cent.
     for newer, older in zip(window, window[1:], strict=False):
-        if newer["factor"] != older["factor"]:
-            expected = older["close"] * older["factor"] / newer["factor"]
-            if round(abs(newer["prev_close"] - expected), 10) > 0.01:
-                return None
+        expected = older["close"] * older["factor"] / newer["factor"]
+        if not observed(expected, positive=True) or round(abs(newer["prev_close"] - expected), 10) > 0.01:
+            return None
     closes = [b["close"] * b["factor"] for b in window]
     if not all(observed(c, positive=True) for c in closes):
         return None
@@ -246,13 +246,13 @@ def _pick(bars, wave):
     )
 
 
-def select_latent(db, day, curated, pools):
+def select_latent(db, day, curated, pools, cutoff_cn=None):
     directions = _directions(db, day, curated)
     for d in directions:
         if d["source"] == "SUBTHEME_18":
             d["members"] = sorted(pools.get(d["code"], []))
     symbols = sorted({s for d in directions for s in d["members"]})
-    bars = _bars(db, day, symbols) if symbols else {}
+    bars = _bars(db, day, symbols, cutoff_cn) if symbols else {}
     ranked = []
     for i, d in enumerate(directions):
         for s in d["members"]:

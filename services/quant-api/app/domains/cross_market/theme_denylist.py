@@ -73,16 +73,19 @@ _REGIONS = frozenset((
     "北京 天津 上海 重庆 河北 河南 云南 辽宁 黑龙江 湖南 安徽 山东 新疆 江苏 浙江 江西 湖北 广西 甘肃 山西 "
     "内蒙古 陕西 吉林 福建 贵州 广东 青海 西藏 四川 宁夏 海南 台湾 香港 澳门"
 ).split())
-_SUFFIX = re.compile(r"(?:(?:维吾尔|壮族|回族)?自治区|特别行政区|省|市|板块|概念)+$")
+_WRAPPER = re.compile(r"(?:板块|概念|指数|行业|主题)+$")
+_REGION_SUFFIX = re.compile(r"(?:(?:维吾尔|壮族|回族)?自治区|特别行政区|省|市)$")
+_DENIED_ROOTS = frozenset(_WRAPPER.sub("", n) for n in PSEUDO_THEME_EXACT)
 _NOISE = tuple(t for t in NOISE_THEME_TOKENS if t not in _REGIONS)
 
 
 def allowed_concept(name, count):
     name = (name or "").strip()
-    if _SUFFIX.sub("", name) in _REGIONS:
+    root = _WRAPPER.sub("", name).strip()
+    if not root or root in _DENIED_ROOTS or _REGION_SUFFIX.sub("", root) in _REGIONS:
         return False
-    return bool(name and 10 <= (count or 0) <= 350 and name not in PSEUDO_THEME_EXACT
-                and not PSEUDO_THEME_REGEX.search(name)
+    return bool(name and 10 <= (count or 0) <= 350
+                and not PSEUDO_THEME_REGEX.search(name) and not PSEUDO_THEME_REGEX.search(root)
                 and not any(token in name for token in _NOISE))
 
 

@@ -44,7 +44,7 @@ def classify(p, previous_flow=None, *, rs5_pre=None):
     if avg is None or rs20 is None:
         return "NEUTRAL", 0, ["行情样本不足，等待确认"]
     rank, flow = p["rank_delta_3d"] or 0, p["mf_net_yi"] or 0
-    news, hits = p["catalyst_cnt_72h"], p["strategy_cluster_cnt"]
+    news, hits = p["catalyst_cnt_72h"] or 0, p["strategy_cluster_cnt"] or 0
     red = p["red_ratio_pct"] or 0
     strong = avg >= 1.5 or ((p["rs_1d_pct"] or 0) >= 1.2 and red >= 58)
     quiet = (
@@ -81,7 +81,7 @@ def classify(p, previous_flow=None, *, rs5_pre=None):
         if wave2_reignite:
             return "FERMENTING", score, ["近二十日累计偏强，短线回调降温后二次放量共振", *reasons]
         return "CROWDED", score, ["近二十日超额达到十六个百分点，注意拥挤", *reasons]
-    if strong and red >= 70 and (p["rs_5d_pct"] or 0) >= 6 and p["zt_cnt"] >= 2:
+    if strong and red >= 70 and (p["rs_5d_pct"] or 0) >= 6 and (p["zt_cnt"] or 0) >= 2:
         return "FERMENTING", score, ["五日超额领先，涨停扩散", *reasons]
     if (strong and reasons) or quiet:
         return "EARLY_IGNITION", score, ["盘面明显转强" if strong else "低位蓄势", *reasons]
@@ -104,7 +104,7 @@ def _compound(values):
     return (prod(1 + x / 100 for x in values) - 1) * 100
 
 
-def _history(db, day, pool):
+def _history(db, day, pool, *, closed=True):
     bench = rows(
         db,
         """SELECT trade_date,median(pct_chg) AS pct FROM screener_daily_snapshot
@@ -122,13 +122,13 @@ def _history(db, day, pool):
         f"""SELECT s.trade_date,s.symbol,s.name,s.pct_chg,s.amount_yi,s.vol,
             {CLEAN_MAIN_NET_SQL} AS flow,l.symbol IS NOT NULL AS sealed
         FROM screener_daily_snapshot s
-        LEFT JOIN stock_capital_flow_daily f USING(trade_date,symbol)
+        LEFT JOIN (SELECT * FROM stock_capital_flow_daily WHERE trade_date < ? OR ?) f USING(trade_date,symbol)
         LEFT JOIN (SELECT symbol,trade_date,limit_type,is_break FROM limit_pool_history) l ON l.symbol=s.symbol AND l.trade_date=s.trade_date
            AND l.limit_type='u' AND l.is_break=FALSE
         WHERE s.trade_date BETWEEN ? AND ? AND s.symbol IN (SELECT unnest(?::VARCHAR[]))
           AND isfinite(s.pct_chg) AND isfinite(s.amount_yi) AND s.amount_yi>0 AND s.close>0
           AND upper(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'""",
-        [dates[-1], day, sorted(pool)],
+        [day, closed, dates[-1], day, sorted(pool)],
     ):
         by_day[str(r["trade_date"])][r["symbol"]] = r
     return dates, by_day, [r["pct"] for r in bench]
@@ -155,29 +155,12 @@ def _classify_pulse(p, previous_flow, rs5_pre):
     p["signal_reasons_json"] = json.dumps(reasons, ensure_ascii=False)
 
 
-def _prior_inputs(db, day, changed):
-    # Only quiet accumulation and second waves need inputs not stored in the snapshot.
-    codes = {p["subtheme_code"] for p in changed if (p["mf_net_yi"] or 0) > 0 or (p["rs_20d_pct"] or 0) >= 16}
-    if not codes:
-        return {}
-    members = constituents(db, day)
-    pools = {code: members.get(code, []) for code in codes}
-    dates, history, bench = _history(db, day, set().union(*pools.values()))
-    prior = {}
-    for code, pool in pools.items():
-        groups, avg = _series(dates[:6], history, pool)
-        flow = _sum(groups[1], "flow") if len(groups) > 1 else None
-        prior[code] = flow, _prior_rs5(avg, bench)
-    return prior
-
-
 def recheck_pulse_hits(db, day, data, *, minute):
     """Revalidate only the strategy evidence of a live read, leaving the publication intact."""
     linked = [p for p in data if p["strategy_cluster_cnt"]]
     if not linked:
         return
     hits = strategy_hits(db, day, minute, live_only=True)
-    changed = []
     for p in linked:
         original = set(json.loads(p["strategy_cluster_symbols_json"] or "[]"))
         remaining = original.intersection(hits)
@@ -185,11 +168,6 @@ def recheck_pulse_hits(db, day, data, *, minute):
             continue
         p["strategy_cluster_cnt"] = len(remaining)
         p["strategy_cluster_symbols_json"] = json.dumps(sorted(remaining))
-        changed.append(p)
-
-    prior = _prior_inputs(db, day, changed)
-    for p in changed:
-        _classify_pulse(p, *prior.get(p["subtheme_code"], (None, None)))
 
 
 def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
@@ -204,7 +182,7 @@ def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
     if live and (now - at).total_seconds() > 300:
         return []
     members = constituents(db, day)
-    dates, history, bench = _history(db, day, set().union(*members.values()))
+    dates, history, bench = _history(db, day, set().union(*members.values()), closed=not live)
     if not dates:
         return []
     news = catalyst_counts(db, day, at)
@@ -283,7 +261,7 @@ def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
     return output
 
 
-def _member_history(db, day, data):
+def _member_history(db, day, data, *, closed=True):
     top = {}
     for p in data:
         try:
@@ -294,20 +272,34 @@ def _member_history(db, day, data):
             m for m in group if isinstance(m, dict) and isinstance(m.get("symbol"), str)
         ] if isinstance(group, list) else []
     pools = {k: [r["symbol"] for r in group] for k, group in top.items()}
-    dates, history, bench = _history(db, day, set().union(*pools.values()))
+    dates, history, bench = _history(db, day, set().union(*pools.values()), closed=closed)
     return top, pools, dates, history, bench
 
 
-def reconcile_flows(db, day, data):
+def reconcile_flows(db, day, data, *, closed):
     """Validate a publication in memory using its own dated membership, never today's directory."""
-    _, pools, dates, history, bench = _member_history(db, day, data)
+    _, pools, dates, history, bench = _member_history(db, day, data, closed=closed)
     for p in data:
         groups, avg = _series(dates[:6], history, pools[p["subtheme_code"]])
         flows = [_sum(group, "flow") for group in groups[:5]]
+        # Until the close only the timestamped publication can attest to today's value.
+        if not closed:
+            published = observed(p["mf_net_yi"])
+            turnover = observed(p["amount_yi"])
+            size = p["member_count"]
+            if published is not None and (
+                (turnover is not None and abs(published) > turnover)
+                or (size is not None and abs(published) > 500 * size)
+            ):
+                published = None
+            flows[:1] = [published]
         one = flows[0] if flows else None
         five = round(sum(flows), 5) if len(flows) == 5 and None not in flows else None
-        if (one, five) != (p["mf_net_yi"], p["mf_net_5d_yi"]):
-            p.update(mf_net_yi=one, mf_net_5d_yi=five)
+        changed = (one, five) != (p["mf_net_yi"], p["mf_net_5d_yi"])
+        p.update(mf_net_yi=one, mf_net_5d_yi=five)
+        # Legacy stage-only rows lack the market inputs. For complete rows always
+        # rebuild yesterday's evidence, even when the five-day total is unavailable.
+        if changed or (p["avg_pct"] is not None and p["rs_20d_pct"] is not None):
             _classify_pulse(p, flows[1] if len(flows) > 1 else None, _prior_rs5(avg, bench))
 
 
@@ -325,7 +317,7 @@ def latent_directions(db, day, data, cutoff_cn=None):
         groups, avg = _series(dates[:6], history, pools[code])
         flow = _sum(groups[0], "flow") if groups else None
         curated.append(dict(p, rs_5d_pre=_prior_rs5(avg, bench), mf_net_yi=flow))
-    selected = select_latent(db, day, curated, pools)
+    selected = select_latent(db, day, curated, pools, cutoff_cn=at)
     picks = {(d["code"], r["symbol"]): r for d in selected if d["source"] == "SUBTHEME_18"
              for r in d["picks"]}
     for p in data:

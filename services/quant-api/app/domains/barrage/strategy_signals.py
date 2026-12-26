@@ -4,6 +4,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
@@ -287,7 +288,7 @@ def publish_admin_test_strategy_signal(
 
 def publish_ignition_signal(
     db: DuckDBClient, rt: RedisRuntime, day: str, code: str, phase: str, text: str,
-    *, after_commit: list | None = None,
+    *, at: datetime | None = None, after_commit: list | None = None,
 ) -> bool:
     """System sector announcements have no stock mention and no member identity."""
     if not barrage_enabled(db) or not barrage_strategy_signals_enabled(db):
@@ -295,7 +296,8 @@ def publish_ignition_signal(
     text = clean_text(text)[:60]
     if not text or _INVALID_NAME.search(text):
         return False
-    mid, now, author = _signal_id(day, code, phase), utc_now(), "板块异动"
+    now = at.astimezone(UTC).replace(tzinfo=None) if at else utc_now()
+    mid, author = _signal_id(day, code, phase), "板块异动"
     if not db.execute_returning_one(_INSERT, [
         mid, "CN_A", STRATEGY_SIGNAL_USER_ID, author, False, text, "SIGNAL", "", "", "", "[]", now,
     ]):

@@ -34,9 +34,9 @@ def pulse_rows(db, day, cutoff_cn=None, *, live_only=False):
     )
     if not data:
         return []
-    reconcile_flows(db, day, data)
     if live_only or str(day) == cn_time().date().isoformat():
         recheck_pulse_hits(db, day, data, minute=_minute(day, at))
+    reconcile_flows(db, day, data, closed=at.time() >= time(15))
     return data
 
 

@@ -18,30 +18,36 @@ def sanitize_main_net_yi(value, amount_yi):
     return None
 
 
-def flow_amounts(row):
-    """Convert explicit yuan amounts once, preserving observed zeros and missing values."""
+def flow_amounts(row, amount_yi=500.0):
+    """Validate unrounded yuan observations against the dated turnover before netting."""
+    def checked(raw):
+        return sanitize_main_net_yi(raw / 1e8, amount_yi) if raw is not None else None
 
-    def amount(size):
+    def pair(size):
         buy, sell = (observed(row.get(f"{side}_{size}_amount")) for side in ("buy", "sell"))
-        return buy - sell if buy is not None and sell is not None and min(buy, sell) >= 0 else None
+        if buy is None or sell is None or min(buy, sell) < 0 or checked(max(buy, sell)) is None:
+            return None, None, None
+        return buy, sell, checked(buy - sell)
 
-    def yi(value):
-        return round(value / 1e8, 4) if observed(value) is not None else None
+    eb, es, extra = pair("elg")
+    lb, ls, large = pair("lg")
+    raw = observed(row.get("main_net_amount"))
+    if raw is None and extra is not None and large is not None:
+        # These are disjoint size buckets. Neither side can exceed total turnover.
+        if max(eb + lb, es + ls) / 1e8 <= float(amount_yi):
+            raw = (eb - es) + (lb - ls)
+    return tuple(round(v, 4) if v is not None else None for v in (checked(raw), extra, large))
 
-    extra, large = amount("elg"), amount("lg")
-    main = observed(row.get("main_net_amount"))
-    if main is None and extra is not None and large is not None:
-        main = extra + large
-    return yi(main), yi(extra), yi(large)
+
+def flow_turnovers(db, day):
+    return dict(db.fetchall_tuples(
+        "SELECT symbol,amount_yi FROM screener_daily_snapshot WHERE trade_date=?", [day],
+    ))
 
 
-def sanitize_flow_batch(db, day, merged):
-    amounts = dict(
-        db.fetchall_tuples(
-            "SELECT symbol,amount_yi FROM screener_daily_snapshot WHERE trade_date=?",
-            [day],
-        )
-    )
+def sanitize_flow_batch(db, day, merged, *, amounts=None):
+    if amounts is None:
+        amounts = flow_turnovers(db, day)
     for sym, row in merged.items():
         for field in ("main_net_yi", "super_large_net_yi", "large_net_yi"):
             if field in row:
