@@ -507,8 +507,8 @@ export interface components {
       auto_sync_eligible: boolean;
       composite_score: number;
       conviction_summary: string;
-      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | null;
-      early_setup_type?: "EARLY_LURK" | null;
+      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | "\u4e8c\u6ce2\u91cd\u542f" | null;
+      early_setup_type?: "EARLY_LURK" | "WAVE2_REIGNITE" | null;
       grade: string;
       industry: string;
       name: string;
@@ -1300,6 +1300,7 @@ export interface components {
       value: number;
     };
     CrossMarketResponse: {
+      latent_directions?: components["schemas"]["LatentDirection"][];
       strategy_clusters: components["schemas"]["StrategyClusterItem"][];
       subthemes: components["schemas"]["SubthemePulse"][];
       trade_date: string | null;
@@ -2054,6 +2055,19 @@ export interface components {
       title?: string;
       trade_date?: string | null;
     };
+    LatentDirection: {
+      avg_pct: number;
+      code: string;
+      dir_score: number;
+      mf_net_yi: number | null;
+      name: string;
+      picks: components["schemas"]["SubthemeMember"][];
+      red_ratio_pct: number;
+      rs_1d_pct: number;
+      source: "SUBTHEME_18" | "DYNAMIC_CONCEPT";
+      wave: "WAVE1" | "WAVE2";
+      wave_label: "\u4e00\u6d6a\u521d\u52a8" | "\u4e8c\u6ce2\u91cd\u542f";
+    };
     LayoutVersion: {
       action: string;
       device: string;
@@ -2630,8 +2644,8 @@ export interface components {
       [key: string]: unknown;
       boards?: number | null;
       candidate_sources: string[];
-      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | null;
-      early_setup_type?: "EARLY_LURK" | null;
+      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | "\u4e8c\u6ce2\u91cd\u542f" | null;
+      early_setup_type?: "EARLY_LURK" | "WAVE2_REIGNITE" | null;
       four_elements?: components["schemas"]["PickElements"] | null;
       had_recent_zt_5d?: boolean | null;
       had_surge_5d?: boolean | null;
@@ -3474,8 +3488,8 @@ export interface components {
       auto_sync_eligible: boolean;
       composite_score: number;
       conviction_summary: string;
-      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | null;
-      early_setup_type?: "EARLY_LURK" | null;
+      early_setup_label?: "\u521d\u52a8\u6f5c\u4f0f" | "\u4e8c\u6ce2\u91cd\u542f" | null;
+      early_setup_type?: "EARLY_LURK" | "WAVE2_REIGNITE" | null;
       grade: string;
       industry: string;
       name: string;
@@ -4349,6 +4363,10 @@ export interface components {
     };
     SubthemeMember: {
       amount_yi: number;
+      latent_reason?: string | null;
+      latent_score?: number | null;
+      latent_selected?: boolean;
+      latent_wave?: "WAVE1" | "WAVE2" | null;
       name: string;
       pct_chg: number;
       symbol: string;
@@ -7505,6 +7523,7 @@ export type ApiKolAuthorCreateRequest = components["schemas"]["KolAuthorCreateRe
 export type ApiKolAuthorUpdateRequest = components["schemas"]["KolAuthorUpdateRequest"];
 export type ApiKolBatchBadgesRequest = components["schemas"]["KolBatchBadgesRequest"];
 export type ApiKolPublicClipRequest = components["schemas"]["KolPublicClipRequest"];
+export type ApiLatentDirection = components["schemas"]["LatentDirection"];
 export type ApiLayoutVersion = components["schemas"]["LayoutVersion"];
 export type ApiLeaderChange = components["schemas"]["LeaderChange"];
 export type ApiLlmConfigUpdateRequest = components["schemas"]["LlmConfigUpdateRequest"];

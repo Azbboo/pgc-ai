@@ -11,7 +11,9 @@ from worker.ignition_monitor import scan_ignition, scan_slot
 
 ensure_quant_api_importable()
 
+from app.connectors.meoz_adapter import MeoZAdapter  # noqa: E402
 from app.connectors.us_market.sector_etf_fetcher import securities, sync_sector_history  # noqa: E402
+from app.domains.cross_market.kpl_sync import sync_subtheme_kpl_members  # noqa: E402
 from app.domains.cross_market.store import ensure_tables  # noqa: E402
 from app.domains.cross_market.subtheme_pulse import refresh_pulses  # noqa: E402
 from app.domains.cross_market.us_trends import last_us_day  # noqa: E402
@@ -54,6 +56,7 @@ class CrossMarketSync:
         self.thread = threading.Thread(target=self._run, name="cross-market", daemon=True)
         self.network = threading.Thread(target=self._download, name="us-sector-history", daemon=True)
         self.last_scan = None
+        self.library_day = None
         self.download_day = None
         self.retry_after = None
 
@@ -83,7 +86,23 @@ class CrossMarketSync:
             if self.stop.is_set():
                 break
             if day == days[-1][0] or not count:
-                refresh_pulses(self.db, day, cutoff_cn=at)
+                closed = day == at.date() and at.hour >= 15 and sessions.session_day(day)
+                if closed and self.library_day != day:
+                    try:
+                        adapter = MeoZAdapter(self.settings)
+                        try:
+                            if sync_subtheme_kpl_members(self.db, adapter, day, stop=self.stop):
+                                self.library_day = day
+                        finally:
+                            adapter.close()
+                    except Exception:
+                        logger.warning("Curated membership unavailable, using dated fallback")
+                selected = []
+                refresh_pulses(self.db, day, cutoff_cn=at, latent_out=selected)
+                if closed:
+                    get_redis_runtime(self.settings).set_json(
+                        f"pgc:cross_market:latent_pool:{day}", selected, ttl_seconds=100800, shared=True
+                    )
 
     def refresh_once(self):
         try:

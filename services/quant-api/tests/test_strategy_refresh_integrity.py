@@ -135,6 +135,9 @@ def test_etf_gap_recomputes_only_first_derived_successor(db, explicit):
 @pytest.mark.parametrize("source", ["l2", "kp"])
 def test_capital_partial_failure_preserves_outflow_and_source_then_recovers(db, source):
     adapter = Mock()
+    db.execute("""INSERT INTO screener_daily_snapshot
+        (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,amount_yi)
+        VALUES (?,?,'样本',10,10,10,10,10,0,8)""", [DAY, SYM])
     primary = adapter.fetch_level2_money_flow
     fallback = adapter.fetch_fundflow_kp
     primary.return_value = fallback.return_value = []

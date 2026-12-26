@@ -3,6 +3,7 @@
 from collections import defaultdict
 from typing import Any
 
+from app.domains.cross_market.flow_guard import sanitize_flow_batch
 from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
@@ -60,7 +61,11 @@ def retain_failed_flows(db, day: str, merged: dict[str, Row], statuses: dict[str
     failed = {name for name, ok in statuses.items() if not ok}
     if not failed:
         return
-    for row in db.fetchall_dicts("SELECT * FROM stock_capital_flow_daily WHERE trade_date=?", [day]):
+    retained = {r["symbol"]: r for r in db.fetchall_dicts(
+        "SELECT * FROM stock_capital_flow_daily WHERE trade_date=?", [day]
+    ) if r["symbol"] in merged}
+    sanitize_flow_batch(db, day, retained)
+    for row in retained.values():
         slot = merged.get(row["symbol"])
         if not slot:
             continue

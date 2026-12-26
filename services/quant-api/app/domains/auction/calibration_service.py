@@ -318,7 +318,7 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
         if not auc_rows:
             continue
         kpl_rows = db.fetchall_dicts(
-            "SELECT theme_code, theme_name, symbol FROM theme_kpl_members WHERE trade_date = ?", [td]
+            "SELECT theme_code, theme_name, symbol FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date = ?", [td]
         )
         sec_res = compute_sector_strength_v3(auc_rows, kpl_rows, is_live_today=False)
         val_rows = db.fetchall_dicts(

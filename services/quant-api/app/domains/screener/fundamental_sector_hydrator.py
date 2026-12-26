@@ -338,7 +338,7 @@ def hydrate_sector_member_map(
                     _put("SUPER", sup[0], sup[1], sup[0], full_s, "jx_concept")
 
     kpl_rows = db.fetchall_dicts(
-        "SELECT UPPER(symbol) AS symbol, theme_code, theme_name FROM theme_kpl_members WHERE trade_date = ?",
+        "SELECT UPPER(symbol) AS symbol, theme_code, theme_name FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date = ?",
         [trade_date],
     )
     for kr in kpl_rows:

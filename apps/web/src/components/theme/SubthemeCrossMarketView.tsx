@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { List, RefreshCw, Search } from "lucide-react";
@@ -11,8 +12,8 @@ import { MarketChange } from "@/components/shared/MarketChange";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { MarketSubnav } from "./MarketSubnav";
 import { DiscoveryDay } from "./DiscoveryDay";
-import { setFilters } from "./discoveryRoute";
-import { StageBadge, SubthemeDetailPane } from "./SubthemeDetailPane";
+import { setFilters, stripSectorPrefix } from "./discoveryRoute";
+import { LatentPlanButton, StageBadge, SubthemeDetailPane } from "./SubthemeDetailPane";
 
 const stages = [
   ["", "全部"], ["EARLY_IGNITION", "初动"], ["FERMENTING", "发酵"], ["CROWDED", "拥挤"], ["NEUTRAL", "观察"],
@@ -95,6 +96,31 @@ export function SubthemeCrossMarketView({ day, selectedSubtheme, mobileDetail }:
           </button>
         </div>
       </MarketSubnav>
+      {!!data?.latent_directions?.length && (
+        <section aria-label="盘后潜伏" className="desk-scroll flex shrink-0 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-hairline bg-panel px-3 py-1.5 font-mono-num tabular-nums">
+          <h2 className="font-semibold">{day ? "当日" : "今日"}盘后潜伏 <span className="text-ink2">≤2方向 / ≤5股</span></h2>
+          {data.latent_directions.map((d) => (
+            <div key={d.code} className="flex items-center gap-2 border-l border-hairline pl-3">
+              <span className="rounded-subtle border border-gold/45 bg-gold/15 px-1 text-ink1">
+                {d.wave === "WAVE2" ? "二波重启" : "一浪初动"}
+              </span>
+              {d.source === "SUBTHEME_18" ? (
+                <button className="font-semibold hover:underline" onClick={() => select(d.code)}>{marketLabel(d.name)}</button>
+              ) : (
+                <Link className="font-semibold hover:underline" href={"/theme?" + new URLSearchParams({
+                  sector: stripSectorPrefix(d.code), level: "CONCEPT", day: data.trade_date ?? day,
+                })}>{marketLabel(d.name)}</Link>
+              )}
+              <MarketChange value={d.avg_pct} digits={2} />
+              {d.picks.map((m) => (
+                <span key={m.symbol} className="inline-flex items-center gap-1" title={marketLabel(m.latent_reason)}>
+                  {marketLabel(m.name)} {!day && <LatentPlanButton symbol={m.symbol} name={m.name} />}
+                </span>
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
       {query.isError && (
         <div role="alert" className="flex flex-wrap items-center justify-center gap-2 bg-panel p-3">
           {query.error instanceof ApiError && query.error.status === 401 ? "请重新登录后查看细分赛道" :

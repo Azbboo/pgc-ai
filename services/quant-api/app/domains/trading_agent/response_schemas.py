@@ -50,8 +50,8 @@ class PickSetup(BaseModel, extra="allow"):
     setup_type: Literal["TREND_BREAKOUT", "PULLBACK_DIP", "BOARD_RELAY"]
     setup_label: Literal["趋势首动", "分歧低吸", "前排接力"]
     setup_reason: str
-    early_setup_type: Literal["EARLY_LURK"] | None = None
-    early_setup_label: Literal["初动潜伏"] | None = None
+    early_setup_type: Literal["EARLY_LURK", "WAVE2_REIGNITE"] | None = None
+    early_setup_label: Literal["初动潜伏", "二波重启"] | None = None
 
 
 class PickElements(BaseModel):

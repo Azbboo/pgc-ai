@@ -1,3 +1,4 @@
+import { marketLabel } from "@/lib/crossMarketApi";
 import { safeNum } from "@/lib/formatters";
 import type { AgentPickItem } from "@/types/tradingAgent";
 
@@ -22,6 +23,11 @@ export const setups = [
     badgeClass: "border-purpleWarn/45 bg-purpleWarn/15 text-ink1",
     reason: "细分方向初动，观察回踩五日线承接与十日线支撑",
   },
+  {
+    key: "WAVE2_REIGNITE", label: "二波重启",
+    badgeClass: "border-gold/45 bg-gold/15 text-ink1",
+    reason: "回调降温后再度转强，观察承接能否持续",
+  },
 ] as const;
 
 export type SetupFilter = "ALL" | (typeof setups)[number]["key"];
@@ -32,10 +38,14 @@ function legacySetup(pick: AgentPickItem) {
   const limit = /^(43|83|87|92)/.test(pick.symbol) ? 29.5 : /^(300|301|688)/.test(pick.symbol) ? 19.5 : 9.7;
   const pct = safeNum(facts.pct_chg, NaN);
   if (safeNum(facts.boards) >= 1 || (pct >= limit && !/ST/i.test(pick.name))) return setups[2];
+  if (safeNum(facts.turnover_yi) >= 1) {
+    if (facts.latent_wave === "WAVE2") return setups[4];
+    if (facts.latent_wave === "WAVE1") return setups[3];
+  }
   const ma = safeNum(facts.ma10);
   const support = Math.max(safeNum(facts.ma5), ma);
   if (facts.early_ignition_subtheme && facts.ret_5d != null && safeNum(facts.ret_5d, Infinity) <= 15 &&
-      safeNum(facts.turnover_yi) >= 1.5 && support > 0 && safeNum(facts.price) >= support &&
+      safeNum(facts.turnover_yi) >= 1.0 && support > 0 && safeNum(facts.price) >= support &&
       (facts.strategy_cluster || facts.us_confirmation || facts.positive_catalyst)) return setups[3];
   if (facts.had_recent_zt_5d === true || facts.pullback_candidate === true ||
       (safeNum(facts.ret_5d) >= 6 && pct >= -4.5 && pct <= 3.5 && ma > 0 && safeNum(facts.price) >= ma * 0.98)) {
@@ -46,13 +56,14 @@ function legacySetup(pick: AgentPickItem) {
 
 // Phase 1 keeps a three-way fallback in setup_type alongside the persisted early decision.
 function earlyDecision(pick: AgentPickItem) {
+  if (pick.early_setup_type === "WAVE2_REIGNITE" || pick.quant_facts?.early_setup_type === "WAVE2_REIGNITE"
+      || pick.early_setup_label === "二波重启" || pick.quant_facts?.early_setup_label === "二波重启") return setups[4];
   return pick.early_setup_type === "EARLY_LURK" || pick.quant_facts?.early_setup_type === "EARLY_LURK"
-    || pick.early_setup_label === "初动潜伏" || pick.quant_facts?.early_setup_label === "初动潜伏";
+    || pick.early_setup_label === "初动潜伏" || pick.quant_facts?.early_setup_label === "初动潜伏" ? setups[3] : undefined;
 }
 
 function setupFor(pick: AgentPickItem) {
-  if (earlyDecision(pick)) return setups[3];
-  return setups.find((s) => s.key === pick.setup_type)
+  return earlyDecision(pick) ?? setups.find((s) => s.key === pick.setup_type)
     ?? setups.find((s) => s.key === pick.quant_facts?.setup_type)
     ?? setups.find((s) => s.label === pick.setup_label)
     ?? legacySetup(pick);
@@ -60,9 +71,12 @@ function setupFor(pick: AgentPickItem) {
 
 export function pickSetup(pick: AgentPickItem) {
   const setup = setupFor(pick);
-  if (earlyDecision(pick) && pick.setup_type !== "EARLY_LURK") return setup;
+  if (earlyDecision(pick) && pick.setup_type !== setup.key) {
+    const reason = marketLabel(pick.quant_facts?.latent_reason);
+    return reason ? { ...setup, reason } : setup;
+  }
   const reason = [pick.setup_reason, pick.quant_facts?.setup_reason].find(
-    (value): value is string => typeof value === "string" && /[\u4e00-\u9fff]/.test(value)
+    (value): value is string => typeof value === "string" && !!marketLabel(value) && /[\u4e00-\u9fff]/.test(value)
       && !/SUB:|\b(?:API|CORS|Proxy|JSON|SWR|Cache|[A-Z]+_[A-Z_]+)\b/i.test(value)
   );
   return { ...setup, reason: reason?.trim() || setup.reason };

@@ -187,7 +187,7 @@ def hydrate_theme_kpl_members(db: DuckDBClient, adapter: MeoZAdapter, latest_td:
     day = date.fromisoformat(latest_td)
     if day > sessions.now_cn().date() or not sessions.session_day(day):
         return 0
-    existing = db.fetch_scalar("SELECT COUNT(*) FROM theme_kpl_members WHERE trade_date = ?", [day])
+    existing = db.fetch_scalar("SELECT COUNT(*) FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date = ?", [day])
     if existing:
         return int(existing)
     names = {

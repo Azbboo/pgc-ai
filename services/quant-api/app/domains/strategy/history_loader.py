@@ -227,7 +227,7 @@ def _load_market_history_bundle_unlocked(
             SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
                    theme_code, theme_name
             FROM theme_kpl_members
-            WHERE trade_date BETWEEN ? AND ?
+            WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date BETWEEN ? AND ?
             """,
             [signal_td, dates[-1]],
         )
@@ -237,7 +237,7 @@ def _load_market_history_bundle_unlocked(
             SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
                    theme_code, theme_name
             FROM theme_kpl_members
-            WHERE trade_date BETWEEN COALESCE((SELECT MAX(trade_date) FROM theme_kpl_members WHERE trade_date <= ?), ?)
+            WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date BETWEEN COALESCE((SELECT MAX(trade_date) FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date <= ?), ?)
                                  AND ?
             """,
             [min_td, min_td, dates[-1]],

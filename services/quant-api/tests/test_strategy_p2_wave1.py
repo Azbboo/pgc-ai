@@ -83,8 +83,8 @@ def test_session_matches_or_unlabelled_and_theme_guards(db, monkeypatch, caplog)
     ad.fetch_theme_lib_detail_kp(trade_date=td, theme_code="801002")
     ad.close()
     assert calls == [
-        ("theme_lib_detail_kp", {"tradedate": "20261222", "theme_id": "801001"}),
-        ("theme_lib_detail_kp", {"tradedate": "20261222", "theme_id": "801002"}),
+        ("theme_lib_detail_kp", {"theme_id": "801001"}),
+        ("theme_lib_detail_kp", {"theme_id": "801002"}),
     ]
 
 

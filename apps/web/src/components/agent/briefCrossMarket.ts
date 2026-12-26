@@ -24,6 +24,12 @@ export function readBriefMarkets(structured: unknown) {
     if (!name || (one == null && five == null)) return [];
     return [{ side, name, one, five, code: subtheme(row.subtheme_code), date: date(row.us_trade_date) }];
   }));
+  const latent = rows(early.latent_directions).flatMap((row) => {
+    const name = marketLabel(row.name);
+    if (!name || (row.wave_label !== "一浪初动" && row.wave_label !== "二波重启")) return [];
+    const stocks = rows(row.picks).map((p) => marketLabel(p.name)).filter(Boolean);
+    return [{ name, stage: row.wave_label, stocks, code: code(row.code) }];
+  });
   const themes = rows(early.subthemes).flatMap((row) => {
     const name = marketLabel(row.subtheme_name);
     const stage = row.stage === "EARLY_IGNITION" || row.stage === "FERMENTING"
@@ -37,7 +43,7 @@ export function readBriefMarkets(structured: unknown) {
     if (!name || !stocks) return [];
     return [{ name, stocks, strategies: count(row.strategy_count), code: code(row.cluster_code) }];
   });
-  return { overseas, themes, clusters, day: date(early.trade_date), domestic: !!(themes.length || clusters.length) };
+  return { overseas, latent, themes, clusters, day: date(early.trade_date), domestic: !!(latent.length || themes.length || clusters.length) };
 }
 
 export type BriefMarkets = ReturnType<typeof readBriefMarkets>;

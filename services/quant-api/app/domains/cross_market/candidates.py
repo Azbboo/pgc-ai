@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
 from app.engines.strategy_arena.board_scale import board_scale_for_symbol
 from app.utils.math_safe import safe_float
 
@@ -12,6 +13,7 @@ from .members import constituents
 from .service import arena_clusters, pulse_rows
 from .store import rows
 from .subtheme_catalog import BY_CODE
+from .subtheme_pulse import latent_directions
 
 
 def visible_pulses(day, pulses, cutoff_cn=None):
@@ -52,6 +54,14 @@ def add_subtheme_candidates(
     )
     # An unsealed surge must first win a watch slot. Never nominate it as a trend leader.
     quotes = {q["sym"]: q for q in eligible if q["amount_yi"] >= 1.5 and not is_quasi_zt_move(q)}
+    # The independent selector already excludes sealed stocks. A broken board can still qualify.
+    for direction in latent_directions(db, day, pulses, cutoff_cn):
+        for pick in direction["picks"]:
+            sym = pick["symbol"]
+            if pick["amount_yi"] >= 1.0 and sym not in unsealed:
+                add(sym, direction["wave_label"] + "·" + direction["name"],
+                    early_ignition_subtheme=direction["code"], resonance_sector=direction["name"],
+                    latent_wave=direction["wave"], latent_reason=pick["latent_reason"])
     if not active:
         return
     # Prior volumes exclude the day being compared.
@@ -60,12 +70,12 @@ def add_subtheme_candidates(
         r["symbol"]
         for r in rows(
             db,
-            """WITH history AS (
-       SELECT symbol,trade_date,vol,avg(vol) OVER w AS avg_vol,count(vol) OVER w AS samples
+            f"""WITH history AS (
+       SELECT symbol,trade_date,amount_yi,vol,avg(vol) OVER w AS avg_vol,count(vol) OVER w AS samples
        FROM screener_daily_snapshot WHERE trade_date<=? AND symbol IN (SELECT unnest(?::VARCHAR[]))
        WINDOW w AS (PARTITION BY symbol ORDER BY trade_date ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING))
        SELECT symbol FROM history JOIN stock_capital_flow_daily USING(symbol,trade_date)
-       WHERE trade_date=? AND samples=5 AND avg_vol>0 AND vol>=1.15*avg_vol AND main_net_yi>0""",
+       WHERE trade_date=? AND samples=5 AND avg_vol>0 AND vol>=1.15*avg_vol AND ({CLEAN_MAIN_NET_SQL})>0""",
             [day, symbols, day],
         )
     }
@@ -97,7 +107,7 @@ def add_subtheme_candidates(
                 add(sym, "消息催化·" + name)
             if p.get("stage") == "EARLY_IGNITION":
                 add(sym, "细分初动·" + name)
-                ctx["early_ignition_subtheme"] = code
+                ctx.setdefault("early_ignition_subtheme", code)
             elif p.get("stage") == "FERMENTING":
                 add(sym, "主线发酵·" + name)
             if sym in grouped.get(code, set()):

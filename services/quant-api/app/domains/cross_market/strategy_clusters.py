@@ -69,7 +69,7 @@ def _standard(db, day, hits):
         """SELECT symbol,level AS kind,sector_code AS code,sector_name AS label
         FROM sector_member_map WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
         AND symbol IN (SELECT unnest(?::VARCHAR[]))
-        UNION SELECT symbol,'CONCEPT',theme_code,theme_name FROM theme_kpl_members WHERE trade_date=?
+        UNION SELECT symbol,'CONCEPT',theme_code,theme_name FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date=?
         AND symbol IN (SELECT unnest(?::VARCHAR[]))""",
         [day, list(hits), day, list(hits)],
     ):
@@ -101,7 +101,7 @@ def _actionable(db, day, stocks, cutoff_utc, *, live_only=False):
 def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=None, live_only=False, cutoff_cn=None):
     live_only = live_only or str(day) == cn_time().date().isoformat()
     hits = strategy_hits(db, day, minute, live_only=live_only) if hits is None else hits
-    if len(hits) < 3:
+    if len(hits) < 2:
         return []
     facts = {r["subtheme_code"]: r for r in pulses}
     result = []
@@ -128,7 +128,13 @@ def strategy_clusters(db, day, *, minute=None, pulses=(), members=None, hits=Non
 
     for code, pool in (members or constituents(db, day)).items():
         symbols = hits.keys() & set(pool)
-        if len(symbols) >= 3:
+        pulse = facts.get(code, {})
+        if len(symbols) >= 3 or (
+            len(symbols) >= 2
+            and any(set(hits[s]["strategies"]) - {"consumer_dividend_rotation"} for s in symbols)
+            and (pulse.get("red_ratio_pct") or 0) >= 58
+            and (pulse.get("rs_1d_pct") or 0) >= 0.5
+        ):
             add("SUBTHEME", code, BY_CODE[code].name, symbols)
     # Compare with the previous published session, never a later measurement of today.
     prior = rows(db, "SELECT max(trade_date) AS prev FROM strategy_daily_picks WHERE trade_date<?", [day])

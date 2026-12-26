@@ -58,6 +58,6 @@ export function clusterScreenerHref(clusterCode: string, day?: string) {
 export function marketLabel(value: unknown, fallback = "") {
   if (typeof value !== "string") return fallback;
   const text = value.replace(/SUB:[A-Z0-9_-]*/gi, "").trim();
-  return text && !/\b(?:EARLY_LURK|EARLY_IGNITION|FERMENTING|CROWDED|NEUTRAL|API|JSON|WebSocket|DuckDB|Redis|Massive|Polygon|Eastmoney|Yahoo|OPRA|NaN|undefined|Infinity)\b|\[object Object\]/i.test(text)
+  return text && !/WAVE[12]|KPLLIB:|EARLY_LURK|\b(?:EARLY_LURK|EARLY_IGNITION|FERMENTING|CROWDED|NEUTRAL|API|JSON|WebSocket|DuckDB|Redis|Massive|Polygon|Eastmoney|Yahoo|OPRA|NaN|undefined|Infinity)\b|\[object Object\]/i.test(text)
     ? text : fallback;
 }

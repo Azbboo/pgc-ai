@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { clusterScreenerHref, crossMarketQuery, subthemeHref } from "@/lib/crossMarketApi";
+import { clusterScreenerHref, crossMarketQuery, isSubthemeCode, subthemeHref } from "@/lib/crossMarketApi";
 import { MarketChange } from "@/components/shared/MarketChange";
 import type { BriefMarkets } from "./briefCrossMarket";
 
@@ -29,6 +29,13 @@ function Domestic({ summary, day }: { summary: BriefMarkets; day: string }) {
         {summary.day && <time className="text-[11px] font-normal text-ink2">交易日 {summary.day}</time>}
       </h3>
       <div className="flex flex-wrap gap-1.5">
+        {summary.latent.map((row, i) => (
+          <Row key={"latent" + i} href={!row.code ? undefined : isSubthemeCode(row.code) ? subthemeHref(row.code, day)
+            : "/theme?" + new URLSearchParams({ sector: row.code, level: "CONCEPT", day })}>
+            <span className="rounded-subtle border border-gold/45 bg-gold/15 px-1 text-[11px] text-ink1">{row.stage}</span>
+            {row.name} <span className="text-ink2">{row.stocks.join("、")}</span>
+          </Row>
+        ))}
         {summary.themes.map((row, i) => {
           const code = row.code || unique((dated?.subthemes ?? []).filter((p) => p.subtheme_name === row.name).map((p) => p.subtheme_code));
           return (

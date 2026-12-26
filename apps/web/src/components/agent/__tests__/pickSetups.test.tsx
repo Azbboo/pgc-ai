@@ -223,7 +223,7 @@ describe("明日备选与研究总览", () => {
     const infer = (extra: Record<string, unknown>) => pickSetup({ ...pick, setup_type: undefined, quant_facts: { ...facts, ...extra } }).key;
     expect(infer({})).toBe("EARLY_LURK");
     expect(infer({ boards: 1 })).toBe("BOARD_RELAY");
-    for (const extra of [{ ret_5d: null }, { ret_5d: 15.01 }, { turnover_yi: 1.49 }, { ma10: 11 }, { price: 9.99 },
+    for (const extra of [{ ret_5d: null }, { ret_5d: 15.01 }, { turnover_yi: 0.99 }, { ma10: 11 }, { price: 9.99 },
       { ma10: 0, ma5: 0 }, { strategy_cluster: false }, { early_ignition_subtheme: "" }]) expect(infer(extra)).toBe("PULLBACK_DIP");
     for (const key of ["us_confirmation", "positive_catalyst"]) expect(infer({ strategy_cluster: false, [key]: true })).toBe("EARLY_LURK");
   });

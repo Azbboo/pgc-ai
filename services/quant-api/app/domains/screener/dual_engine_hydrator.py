@@ -19,6 +19,7 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
+from app.domains.cross_market.flow_guard import flow_amounts, sanitize_flow_batch
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.screener import flow_repair
 from app.domains.screener.day_batches import fetch_days
@@ -332,10 +333,7 @@ def hydrate_stock_capital_flow(
             sym = normalize_symbol(str(r.get("symbol") or r.get("ts_code") or ""))
             if not sym:
                 continue
-            elg_net = _to_yi(r.get("net_elg_amount") or (safe_float(r.get("buy_elg_amount")) - safe_float(r.get("sell_elg_amount"))))
-            lg_net = _to_yi(r.get("net_lg_amount") or (safe_float(r.get("buy_lg_amount")) - safe_float(r.get("sell_lg_amount"))))
-            main_raw = r.get("main_net_amount") or r.get("net_mf_amount") or r.get("main_net")
-            main_yi = _to_yi(main_raw) if main_raw is not None else round(elg_net + lg_net, 4)
+            main_yi, elg_net, lg_net = flow_amounts(r)
             merged.setdefault(sym, {"flags": set()}).update(
                 {
                     "main_net_yi": main_yi,
@@ -372,15 +370,16 @@ def hydrate_stock_capital_flow(
         flow_repair.retain_failed_flows(
             db, td_iso, merged, {"l2": ok_l2, "kp": ok_kp, "nb": ok_nb, "margin": ok_mg}
         )
+        sanitize_flow_batch(db, td_iso, merged)
         d_obj = date.fromisoformat(td_iso)
         batch = [
             (
                 d_obj,
                 sym,
-                safe_float(v.get("main_net_yi"), 0.0),
-                safe_float(v.get("super_large_net_yi"), 0.0),
-                safe_float(v.get("large_net_yi"), 0.0),
-                safe_float(v.get("main_net_pct"), 0.0),
+                v.get("main_net_yi"),
+                v.get("super_large_net_yi"),
+                v.get("large_net_yi"),
+                v.get("main_net_pct"),
                 safe_float(v.get("northbound_hold_yi"), 0.0),
                 safe_float(v.get("northbound_net_yi"), 0.0),
                 safe_float(v.get("margin_balance_yi"), 0.0),

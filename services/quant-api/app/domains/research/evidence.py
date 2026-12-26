@@ -9,6 +9,7 @@ from math import prod
 from fastapi import HTTPException
 
 from app.domains.account.research_events import boundary, local_day, public_events
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
 from app.domains.market.pulse_fields import observed
 from app.domains.market.sessions import recent_sessions, session_day
 from app.domains.monitor.preferences import Row, stamp
@@ -175,9 +176,9 @@ def _valuations(db: DuckDBClient, symbols: list[str], day: str) -> dict[str, Row
 def _flows(db: DuckDBClient, symbols: list[str], day: str) -> dict[str, float | None]:
     args = ",".join("?" for _ in symbols)
     rows = db.fetchall_dicts(
-        f"""SELECT symbol, main_net_yi AS flow,
+        f"""SELECT symbol, {CLEAN_MAIN_NET_SQL} AS flow,
                    regexp_matches(source_flags,'(^|,)(l2|kp)(,|$)') AS has_flow
-              FROM stock_capital_flow_daily WHERE trade_date=? AND symbol IN ({args})""",
+              FROM stock_capital_flow_daily f LEFT JOIN screener_daily_snapshot s USING(trade_date,symbol) WHERE trade_date=? AND symbol IN ({args})""",
         [day, *symbols],
     )
     return {

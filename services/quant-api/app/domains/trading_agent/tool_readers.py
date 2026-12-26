@@ -71,7 +71,7 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
                     """
                     SELECT theme_code, theme_name
                     FROM theme_kpl_members
-                    WHERE UPPER(symbol) = ? AND trade_date = ?
+                    WHERE theme_code NOT LIKE 'KPLLIB:%' AND UPPER(symbol) = ? AND trade_date = ?
                     ORDER BY trade_date DESC
                     LIMIT 20
                     """,

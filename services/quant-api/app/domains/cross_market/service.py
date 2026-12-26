@@ -8,7 +8,7 @@ from datetime import UTC, date, time
 from .clocks import cn_time, observation_time
 from .store import rows
 from .strategy_clusters import strategy_clusters
-from .subtheme_pulse import STAGES, active_subtheme, compute_pulses, recheck_pulse_hits
+from .subtheme_pulse import STAGES, active_subtheme, compute_pulses, latent_directions, recheck_pulse_hits
 from .us_trends import HISTORY_START, us_trends
 
 
@@ -53,11 +53,12 @@ def cross_market(db, trade_date: date | None = None, as_of: date | None = None, 
         )
         day = latest[0]["day"] if latest else None
     if not day or day < HISTORY_START or day > end:
-        return dict(trade_date=None, us_trends=[], subthemes=[], strategy_clusters=[])
+        return dict(trade_date=None, us_trends=[], subthemes=[], strategy_clusters=[], latent_directions=[])
     live_only = not trade_date and not as_of
     data = pulse_rows(db, day, now, live_only=live_only) or compute_pulses(
         db, day, cutoff_cn=now, live_only=live_only,
     )
+    selected = latent_directions(db, day, data, now)
     pulses = []
     for p in data:
         item = {k: v for k, v in p.items() if not k.endswith("_json") and k != "updated_at"}
@@ -71,6 +72,7 @@ def cross_market(db, trade_date: date | None = None, as_of: date | None = None, 
         trade_date=day,
         us_trends=us_trends(db, day, now),
         subthemes=pulses,
+        latent_directions=[{k: v for k, v in d.items() if k != "members"} for d in selected],
         strategy_clusters=arena_clusters(db, day, cutoff_cn=now, pulses=data, live_only=live_only),
     )
 
@@ -94,6 +96,10 @@ def brief_context(db, day, observation, cutoff_cn, *, live_only=False):
         ),
         early_ignition=dict(
             trade_date=observation,
+            latent_directions=[
+                {k: d[k] for k in ("code", "name", "wave_label", "picks")}
+                for d in latent_directions(db, observation, pulses, cutoff_cn)
+            ],
             subthemes=[
                 dict(
                     subtheme_name=p["subtheme_name"],

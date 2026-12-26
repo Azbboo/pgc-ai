@@ -10,6 +10,8 @@ import { OvernightUsTrendsStrip, overnightTrends } from "./OvernightUsTrendsStri
 import type { ApiDiscoveryChoice, ApiUSSectorTrend } from "@pgc-ai/api-contract";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { ApiError, request } from "@/lib/httpClient";
+import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
+import { MarketChange } from "@/components/shared/MarketChange";
 import { stripSectorPrefix } from "@/components/theme/discoveryRoute";
 import { localTime } from "./memberAlerts";
 import css from "@/components/trade/TradeDesk.module.css";
@@ -24,6 +26,8 @@ type Finding = {
   source: string;
   day: string;
   sector?: string;
+  wave?: "WAVE1" | "WAVE2";
+  latent_picks?: { symbol: string; name: string; pct_chg: number; reason: string }[];
   symbols: string[];
   matched: string[];
   published?: string;
@@ -194,7 +198,10 @@ function DiscoveryEntry({
       ...(choice === "follow" ? { comment: comment.trim() } : {}),
     });
   const subtheme = isSubthemeCode(item.sector);
-  const label = subtheme && (item.title.includes("二波") ? "二波" : item.title.includes("初动") ? "初动"
+  const queryClient = useQueryClient();
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const planned = useTodayPlanSymbols(open && !hidden && !!item.latent_picks?.length);
+  const label = item.wave === "WAVE1" ? "一浪初动" : item.wave === "WAVE2" ? "二波重启" : subtheme && (item.title.includes("二波") ? "二波" : item.title.includes("初动") ? "初动"
     : item.title.includes("策略集群") ? "集群" : "");
   const limit = subtheme ? Math.max(item.matched.length, 3) : item.kind === "sector" ? item.matched.length : 3;
   const href = subtheme ? subthemeHref(item.sector!, item.day) : item.sector
@@ -216,14 +223,30 @@ function DiscoveryEntry({
                 ? "相关"
                 : "探索")}
         </span>
-        <strong className="min-w-0 flex-1 break-words font-medium text-ink1">{subtheme ? marketLabel(item.title, "细分赛道") : item.title}</strong>
+        <strong className="min-w-0 flex-1 break-words font-medium text-ink1">{subtheme || item.wave ? marketLabel(item.title, "细分赛道") : item.title}</strong>
         <time className="font-mono-num tabular-nums text-[11px]">{item.day.slice(5)}</time>
         <ChevronDown size={13} className={open ? "rotate-180" : ""} />
       </button>
       {open && (
         <div className="mt-2 space-y-2 font-mono-num tabular-nums">
-          <p className="break-words text-ink1">{subtheme ? marketLabel(item.basis) : item.basis}</p>
-          <p>{subtheme ? marketLabel(item.caution) : item.caution}</p>
+          <p className="break-words text-ink1">{subtheme || item.wave ? marketLabel(item.basis) : item.basis}</p>
+          <p>{subtheme || item.wave ? marketLabel(item.caution) : item.caution}</p>
+          {item.latent_picks?.map(({ symbol, name, pct_chg, reason }) => (
+            <div key={symbol} className="rounded-subtle border border-hairline bg-panel px-2 py-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button className="text-ink1 hover:underline" onClick={() => {
+                  store().closeNotificationDrawer();
+                  store().openFullWatch(symbol, { layoutMode: "single" });
+                }}>{marketLabel(name)} {symbol.slice(0, 6)}</button>
+                <MarketChange value={pct_chg} digits={2} />
+                {!item.choice && !hidden && <button className="desk-button ml-auto !px-1" disabled={planned.has(symbol)}
+                  onClick={() => void updateStockList("plan", symbol, marketLabel(name), queryClient, false, "盘后潜伏")}>
+                  {planned.has(symbol) ? "已在预案" : "+预案"}
+                </button>}
+              </div>
+              <p>{marketLabel(reason)}</p>
+            </div>
+          ))}
           {!!item.matched.length && (
             <p>
               与你的自选或计划相关 · <span className="font-mono-num tabular-nums">{item.matched.join("、")}</span>

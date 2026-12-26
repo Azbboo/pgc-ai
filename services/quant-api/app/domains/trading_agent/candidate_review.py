@@ -10,7 +10,7 @@ from app.domains.market.tradability import TRADABLE_SQL
 from app.domains.trading_agent.personas_loader import with_stock_limits
 from app.domains.trading_agent.pick_ranking import (
     DIP,
-    EARLY_LURK,
+    LATENT,
     RELAY,
     TREND,
     breakout_ceiling,
@@ -187,10 +187,10 @@ def _evaluate_candidate_quant(
         bull_points.append({"label": "盘面验证", "detail": "、".join(sources), "evidence_ids": []})
     if 1.3 <= vol_mult <= 4.0:
         quant_score += 6
-    if track == EARLY_LURK:
+    if track in LATENT:
         confirmed_setup = True
         quant_score += 10 + 4*bool(ctx.get("strategy_cluster")) + 3*positive + 3*bool(ctx.get("us_confirmation"))
-        bull_points.insert(0,dict(label="初动潜伏",detail=f"近五日涨幅{ret_5d:+.1f}%，站稳五日线和十日线，留意板块承接。",evidence_ids=ev_ids))
+        bull_points.insert(0,dict(label=setup["setup_label"],detail=ctx.get("latent_reason") or f"近五日涨幅{ret_5d:+.1f}%，站稳五日线和十日线，留意板块承接。",evidence_ids=ev_ids))
     if style_mode == "short_mainline" and track == DIP and ma5 >= ma10:
         quant_score += 10
         bull_points.append({
@@ -340,7 +340,7 @@ def _evaluate_candidate_quant(
         composite = min(composite, 45.0)
 
     # Deterministic price anchors (zero-div safe, strictly anchored to real K-line)
-    if track == EARLY_LURK:
+    if track in LATENT:
         anchor_low,anchor_high = round(max(price*0.98,min(price,ma5)),2),round(price*1.005,2)
         stop,target = max(price*0.95, ma10*0.98),price*1.10
     elif track == DIP:
@@ -413,6 +413,7 @@ def _evaluate_candidate_quant(
             **({"quasi_zt_watch": True, "close_pos": ctx.get("close_pos")} if quasi else {}),
             "candidate_sources": sources,
             "subtheme_codes":ctx.get("subtheme_codes",[]),
+            "latent_wave":ctx.get("latent_wave"), "latent_reason":ctx.get("latent_reason"),
             "early_ignition_subtheme":ctx.get("early_ignition_subtheme"),
             "strategy_cluster":bool(ctx.get("strategy_cluster")),
             "cluster_rank":ctx.get("cluster_rank"),

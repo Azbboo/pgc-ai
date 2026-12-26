@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL, sanitize_main_net_yi
 from app.domains.market.sessions import now_cn
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.unified_selection.models import Layer2ObjectiveBreakdown, Layer3OverlaySummary
@@ -62,7 +63,7 @@ def compute_layer2_objective(
                     seen_t.add(pair)
                     t_pairs.append(pair)
             kpl_rows = db.fetchall_dicts(
-                "SELECT theme_code, theme_name FROM theme_kpl_members WHERE trade_date = ? AND UPPER(symbol) = ?",
+                "SELECT theme_code, theme_name FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date = ? AND UPPER(symbol) = ?",
                 [trade_date, sym],
             )
             for r in kpl_rows:
@@ -186,9 +187,9 @@ def compute_layer2_objective(
     if cf is None and trade_date:
         try:
             cf = db.fetchone_dict(
-                """
-                SELECT main_net_yi, northbound_net_yi, margin_net_buy_yi
-                FROM stock_capital_flow_daily
+                f"""
+                SELECT {CLEAN_MAIN_NET_SQL} AS main_net_yi, amount_yi, northbound_net_yi, margin_net_buy_yi
+                FROM stock_capital_flow_daily f LEFT JOIN screener_daily_snapshot s USING(trade_date,symbol)
                 WHERE trade_date = ? AND UPPER(symbol) = ?
                 """,
                 [trade_date, sym],
@@ -196,7 +197,7 @@ def compute_layer2_objective(
         except Exception:
             cf = None
     if cf:
-        mn = safe_float(cf.get("main_net_yi"), 0.0)
+        mn = sanitize_main_net_yi(cf.get("main_net_yi"), cf.get("amount_yi")) or 0.0
         nb = safe_float(cf.get("northbound_net_yi"), 0.0)
         mg = safe_float(cf.get("margin_net_buy_yi"), 0.0)
         if mn >= 0.5:

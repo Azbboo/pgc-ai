@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from statistics import fmean
 
 from worker.config import ensure_quant_api_importable
+from worker.ignition_latent import previous_pool, scan_latent_confirm
 
 ensure_quant_api_importable()
 
@@ -23,38 +24,48 @@ from app.engines.sector_anomaly_engine import classify_sector_anomaly  # noqa: E
 logger = logging.getLogger(__name__)
 
 
-def _notify(db, rt, at, code, rapid, hits, gain):
+def _notify(db, rt, at, code, rapid, hits, gain, *, latent_name=None):
     day = str(at.date())
     prefix = f"pgc:ignition:{day}:{code}"
     # A lease is an atomic NX reservation. Never degrade to a process-local broadcast.
     if not rt.is_redis_enabled:
         return 0
     prior = rt.get_json(prefix + ":evidence")
-    if prior is None:
+    if latent_name:
+        phase, label = "latent_confirm", "潜伏早盘确认"
+    elif prior is None:
         phase, label = "first", "初动异动"
     elif (
         rapid
-        and hits >= 3
+        and hits >= 2
         and isinstance(prior, dict)
         and (not prior.get("rapid") or hits > prior.get("hits", 0) or gain >= prior.get("gain", gain) + 1)
     ):
         phase, label = "upgrade", "共振升级"
     else:
         return 0
-    if not rt.acquire_lease(prefix + ":" + phase, ttl_seconds=100800):
+    # A morning confirmation uses the same first-notification slot as a new direction.
+    reservation = "upgrade" if phase == "upgrade" else "first"
+    if not rt.acquire_lease(prefix + ":" + reservation, ttl_seconds=100800):
         return 0
-    if phase == "first":
+    allowed, _, _ = rt.consume_quota(
+        f"pgc:ignition:{day}:daily_count", limit=3, window_seconds=100800, shared=True
+    )
+    if not allowed:
+        return 0
+    if reservation == "first":
         rt.set_json(
             prefix + ":evidence", dict(rapid=rapid, hits=hits, gain=gain), ttl_seconds=100800, shared=True
         )
-    name = BY_CODE[code].name
+    name = latent_name or BY_CODE[code].name
     text = f"{name} · {label}，板块均涨{gain:+.2f}%"
     if rapid:
         text += "，五分钟加速"
-    if hits >= 3:
+    if hits >= 2:
         text += f"，策略集中选出{hits}只"
     payload = dict(
         source="ignition",
+        phase=phase,
         priority=3,
         subject=code + ":" + phase,
         rule_type="breadth",
@@ -126,6 +137,8 @@ def scan_ignition(db, rt, at):
         return 0
     verified = set(meta.get("verified_symbols") or [])
     pools = constituents(db, day)
+    latent = previous_pool(db, rt, at)
+    watching = {d["code"] for d in latent}
     slot = scan_slot(at)
     slot_key = slot.strftime("%H:%M")
     prev_slot_key = (slot - timedelta(minutes=5)).strftime("%H:%M")
@@ -133,21 +146,35 @@ def scan_ignition(db, rt, at):
     session_start = "09:30" if minute <= "11:30" else "13:00"
     lower = max(session_start, (quote_time - timedelta(minutes=7)).strftime("%H:%M"))
     upper = (quote_time - timedelta(minutes=4)).strftime("%H:%M")
-    eligible = verified & set().union(*pools.values())
+    eligible = verified & set().union(*pools.values(), *(d["members"] for d in latent))
     if not eligible:
         return 0
     quotes = db.fetchall_dicts(
         """WITH earlier AS (
-            SELECT symbol,arg_max(price,minute_label) AS price FROM intraday_vwap_bars
+            SELECT symbol,coalesce(max(price) FILTER (minute_label=?),arg_max(price,minute_label)) AS price
+            FROM intraday_vwap_bars
             WHERE trade_date=? AND minute_label BETWEEN ? AND ?
               AND import_batch<>'' AND isfinite(price) AND price>0 GROUP BY symbol
         )
-        SELECT s.symbol,s.pct_chg,s.close,b.price AS earlier,l.symbol IS NOT NULL AS sealed
+        , current_vwap AS (
+            SELECT symbol,arg_max(vwap_price,minute_label) AS vwap FROM intraday_vwap_bars
+            WHERE trade_date=? AND minute_label BETWEEN ? AND ? AND import_batch<>''
+            AND isfinite(vwap_price) AND vwap_price>0 GROUP BY symbol
+        )
+        SELECT s.symbol,s.pct_chg,s.close,s.open,s.prev_close,s.vol,v.vwap,b.price AS earlier,
+               l.symbol IS NOT NULL AS sealed
         FROM screener_daily_snapshot s LEFT JOIN earlier b ON s.symbol=b.symbol
+        LEFT JOIN current_vwap v ON s.symbol=v.symbol
         LEFT JOIN limit_pool_history l ON l.trade_date=s.trade_date AND l.symbol=s.symbol
           AND l.limit_type='u' AND NOT l.is_break AND l.first_time<=?
-        WHERE s.trade_date=? AND s.symbol IN (SELECT unnest(?::VARCHAR[]))""",
-        [day, lower, upper, minute, day, sorted(eligible)],
+        WHERE s.trade_date=? AND s.symbol IN (SELECT unnest(?::VARCHAR[]))
+          AND s.close>0 AND isfinite(s.close) AND isfinite(s.pct_chg) AND s.vol>0 AND isfinite(s.vol)
+          AND s.amount_yi>0 AND isfinite(s.amount_yi) AND upper(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
+          AND NOT EXISTS (SELECT 1 FROM stock_fundamental_risk f WHERE f.symbol=s.symbol
+                          AND f.as_of_date=s.trade_date AND (f.is_st_official OR f.is_suspended))""",
+        [(quote_time - timedelta(minutes=5)).strftime("%H:%M"), day, lower, upper,
+         day, max(session_start, (quote_time-timedelta(minutes=2)).strftime("%H:%M")),
+         quote_time.strftime("%H:%M"), minute, day, sorted(eligible)],
     )
     bars = {q["symbol"]: q for q in quotes}
     old = _reference_quotes(rt.get_json(f"pgc:ignition:quotes:{day}:{prev_slot_key}"), ts)
@@ -158,12 +185,16 @@ def scan_ignition(db, rt, at):
         shared=True,
     )
     fresh_since = max("09:25", (at - timedelta(minutes=10)).strftime("%H:%M"))
-    hits = strategy_hits(db, day, minute, fresh_since=fresh_since)
+    hits = strategy_hits(db, day, minute, fresh_since=fresh_since, live_only=True)
     adv = db.fetch_scalar(
         "SELECT count(*) FROM screener_daily_snapshot WHERE trade_date=? AND pct_chg>0", [day]
     )
     sent = 0
+    for code, name, avg in scan_latent_confirm(db, at, meta, latent, bars, old):
+        sent += _notify(db, rt, at, code, False, 0, avg, latent_name=name)
     for code, members in pools.items():
+        if code in watching:
+            continue
         group = bars.keys() & set(members)
         if len(group) < 3 or len(group) < len(members) * 0.7:
             continue
@@ -184,7 +215,8 @@ def scan_ignition(db, rt, at):
         if classification.kind in ("LAGGARD", "BLEED") or gain <= 0:
             continue
         rapid = classification.kind == "IGNITE" or (speed is not None and speed >= 1.8 and gain >= 1.5)
-        count = sum(s in hits and (hits[s]["pct_chg"] or 0) > 0 and bars[s]["pct_chg"] > 0 for s in group)
-        if rapid or count >= 3:
+        linked = [hits[s] for s in group & hits.keys() if (hits[s]["pct_chg"] or 0) > 0 and bars[s]["pct_chg"] > 0]
+        count = len(linked) if any(set(r["strategies"]) - {"consumer_dividend_rotation"} for r in linked) else 0
+        if rapid or count >= 2:
             sent += _notify(db, rt, at, code, rapid, count, gain)
     return sent

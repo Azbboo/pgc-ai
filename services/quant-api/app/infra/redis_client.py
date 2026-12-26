@@ -275,6 +275,7 @@ class RedisRuntime(RedisFlightMixin, RedisCacheMixin, RedisSecurityOpsMixin, Wor
         limit: int,
         window_seconds: int = 3600,
         units: int = 1,
+        shared: bool = False,
     ) -> tuple[bool, int, int]:
         """Atomically check & consume `units` from `bucket_key`. Returns (allowed, remaining, reset_seconds)."""
         cost = max(0, int(units))
@@ -299,6 +300,8 @@ class RedisRuntime(RedisFlightMixin, RedisCacheMixin, RedisSecurityOpsMixin, Wor
             except Exception:
                 pass
 
+        if shared:
+            return False, 0, window_seconds
         now = time.time()
         with self._mem_lock:
             exp_ts, cnt = self._mem_quotas.get(bucket_key, (0.0, 0))

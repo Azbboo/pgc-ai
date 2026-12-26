@@ -245,10 +245,10 @@ def load_theme_members_for_date(
     1. `theme_kpl_members` on `td` (or latest date `<= td`).
     2. Dated membership cache with name evidence available on or before the target date.
     """
-    kpl_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_kpl_members WHERE trade_date <= ?", [td])
+    kpl_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date <= ?", [td])
     if kpl_td:
         rows = db.fetchall_dicts(
-            "SELECT theme_code, theme_name, UPPER(symbol) AS symbol FROM theme_kpl_members WHERE trade_date = ?",
+            "SELECT theme_code, theme_name, UPPER(symbol) AS symbol FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date = ?",
             [str(kpl_td)[:10]],
         )
         if rows:

@@ -77,7 +77,7 @@ def _load_v3_market_and_theme_ctx(
                         f"""
                         SELECT UPPER(symbol) AS sym, theme_code, theme_name
                         FROM theme_kpl_members
-                        WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
+                        WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date = ? AND UPPER(symbol) IN ({ph})
                         """,
                         [str(km_td), *clean_syms],
                     )

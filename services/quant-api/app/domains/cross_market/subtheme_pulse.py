@@ -8,11 +8,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from math import prod
 from statistics import fmean, median
 
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
 from app.domains.intel.public_versions import VISIBLE_PUBLIC_SQL
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 
-from .clocks import cn_time
+from .clocks import cn_time, observation_time
+from .latent_selector import select_latent
 from .members import constituents
 from .store import rows, upsert
 from .strategy_clusters import strategy_hits
@@ -117,11 +119,11 @@ def _history(db, day, pool):
     by_day = defaultdict(dict)
     for r in rows(
         db,
-        """SELECT s.trade_date,s.symbol,s.name,s.pct_chg,s.amount_yi,s.vol,
-            f.main_net_yi AS flow,l.symbol IS NOT NULL AS sealed
+        f"""SELECT s.trade_date,s.symbol,s.name,s.pct_chg,s.amount_yi,s.vol,
+            {CLEAN_MAIN_NET_SQL} AS flow,l.symbol IS NOT NULL AS sealed
         FROM screener_daily_snapshot s
         LEFT JOIN stock_capital_flow_daily f USING(trade_date,symbol)
-        LEFT JOIN limit_pool_history l ON l.symbol=s.symbol AND l.trade_date=s.trade_date
+        LEFT JOIN (SELECT symbol,trade_date,limit_type,is_break FROM limit_pool_history) l ON l.symbol=s.symbol AND l.trade_date=s.trade_date
            AND l.limit_type='u' AND l.is_break=FALSE
         WHERE s.trade_date BETWEEN ? AND ? AND s.symbol IN (SELECT unnest(?::VARCHAR[]))
           AND isfinite(s.pct_chg) AND isfinite(s.amount_yi) AND s.amount_yi>0 AND s.close>0
@@ -280,7 +282,48 @@ def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
     return output
 
 
-def refresh_pulses(db, day, *, cutoff_cn=None):
+def latent_directions(db, day, data, cutoff_cn=None):
+    if not day:
+        return []
+    at = observation_time(cutoff_cn)
+    day = str(day)
+    if day > str(at.date()) or (day == str(at.date()) and at.time() < time(15)):
+        return []
+    top = {}
+    for p in data:
+        try:
+            group = json.loads(p.get("top_members_json") or "[]")
+        except (TypeError, ValueError):
+            group = []
+        top[p["subtheme_code"]] = [
+            m for m in group if isinstance(m, dict) and isinstance(m.get("symbol"), str)
+        ] if isinstance(group, list) else []
+    pools = {k: [r["symbol"] for r in group] for k, group in top.items()}
+    dates, history, bench = _history(db, day, set().union(*pools.values()))
+    curated = []
+    for p in data:
+        code = p["subtheme_code"]
+        groups, avg = _series(dates[:6], history, pools[code])
+        # Published aggregates may predate the flow guard. Reuse the cleaned inputs for selection.
+        flow = _sum(groups[0], "flow") if groups else None
+        curated.append(dict(p, rs_5d_pre=_prior_rs5(avg, bench), mf_net_yi=flow))
+    selected = select_latent(db, day, curated, pools)
+    picks = {(d["code"], r["symbol"]): r for d in selected if d["source"] == "SUBTHEME_18"
+             for r in d["picks"]}
+    for p in data:
+        code = p["subtheme_code"]
+        for r in top[code]:
+            for key in ("latent_selected", "latent_score", "latent_wave", "latent_reason"):
+                r.pop(key, None)
+            r.update(picks.get((code, r["symbol"]), {}))
+        p["top_members_json"] = json.dumps(top[code], ensure_ascii=False)
+    return selected
+
+
+def refresh_pulses(db, day, *, cutoff_cn=None, latent_out=None):
     data = compute_pulses(db, day, cutoff_cn=cutoff_cn)
+    selected = latent_directions(db, day, data, cutoff_cn)
+    if latent_out is not None:
+        latent_out.extend(selected)
     upsert(db, "subtheme_daily_pulse", data)
     return data

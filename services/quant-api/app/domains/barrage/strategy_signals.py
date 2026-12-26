@@ -180,8 +180,8 @@ def _publish(rt: RedisRuntime, item: BarrageMessageItem) -> None:
 
 def _signal_id(trade_date: str, symbol: str, kind: str) -> str:
     digest = sha256(f"{trade_date}|{symbol}|{kind}".encode()).hexdigest()[:24]
-    if kind in ("first", "upgrade"):
-        prefix = "i" if kind == "first" else "r"
+    if kind in ("first", "upgrade", "latent_confirm"):
+        prefix = "r" if kind == "upgrade" else "i"
         return f"sig_{prefix}_{digest[:22]}"
     return f"sig_{kind.lower()}_{digest}"
 

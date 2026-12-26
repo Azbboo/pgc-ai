@@ -11,7 +11,7 @@ from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.archive_reads import query_intel_raw_feed
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
-from app.domains.trading_agent.pick_ranking import EARLY_LURK, best_picks, setup_fields
+from app.domains.trading_agent.pick_ranking import LATENT, best_picks, setup_fields
 from app.domains.trading_agent.profile_service import get_trading_profile
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -53,14 +53,15 @@ def _format_pick(r: dict[str, Any]) -> dict[str, Any]:
     decoded = _decode(r.get("quant_facts_json"), {})
     facts = decoded if isinstance(decoded, dict) else {}
     setup = setup_fields({**facts, **r})
-    if setup["setup_type"] == EARLY_LURK:
-        # Keep the Phase 1 wire enum stable. The stored decision uses all four lanes.
+    if setup["setup_type"] in LATENT:
+        # Keep the Phase 1 wire enum stable. The stored decision retains the latent wave.
         legacy = {**facts, "symbol": r["symbol"], "name": r.get("name")}
-        for key in ("setup_type", "early_ignition_subtheme", "quant_facts", "quant_facts_json"):
+        for key in ("setup_type", "latent_wave", "early_ignition_subtheme", "quant_facts", "quant_facts_json"):
             legacy.pop(key, None)
         setup = {
             **setup_fields(legacy),
-            "early_setup_type": EARLY_LURK,
+            "early_setup_type": setup["setup_type"],
+            "setup_reason": setup["setup_reason"],
             "early_setup_label": setup["setup_label"],
         }
     sources = facts.get("candidate_sources") or facts.get("market_sources") or []

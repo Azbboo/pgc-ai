@@ -3261,7 +3261,10 @@
           "early_setup_label": {
             "anyOf": [
               {
-                "const": "初动潜伏",
+                "enum": [
+                  "初动潜伏",
+                  "二波重启"
+                ],
                 "type": "string"
               },
               {
@@ -3273,7 +3276,10 @@
           "early_setup_type": {
             "anyOf": [
               {
-                "const": "EARLY_LURK",
+                "enum": [
+                  "EARLY_LURK",
+                  "WAVE2_REIGNITE"
+                ],
                 "type": "string"
               },
               {
@@ -8433,6 +8439,13 @@
       },
       "CrossMarketResponse": {
         "properties": {
+          "latent_directions": {
+            "items": {
+              "$ref": "#/components/schemas/LatentDirection"
+            },
+            "title": "Latent Directions",
+            "type": "array"
+          },
           "strategy_clusters": {
             "items": {
               "$ref": "#/components/schemas/StrategyClusterItem"
@@ -13281,6 +13294,91 @@
         "title": "KolPublicClipRequest",
         "type": "object"
       },
+      "LatentDirection": {
+        "properties": {
+          "avg_pct": {
+            "title": "Avg Pct",
+            "type": "number"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "dir_score": {
+            "title": "Dir Score",
+            "type": "number"
+          },
+          "mf_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mf Net Yi"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/SubthemeMember"
+            },
+            "title": "Picks",
+            "type": "array"
+          },
+          "red_ratio_pct": {
+            "title": "Red Ratio Pct",
+            "type": "number"
+          },
+          "rs_1d_pct": {
+            "title": "Rs 1D Pct",
+            "type": "number"
+          },
+          "source": {
+            "enum": [
+              "SUBTHEME_18",
+              "DYNAMIC_CONCEPT"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "wave": {
+            "enum": [
+              "WAVE1",
+              "WAVE2"
+            ],
+            "title": "Wave",
+            "type": "string"
+          },
+          "wave_label": {
+            "enum": [
+              "一浪初动",
+              "二波重启"
+            ],
+            "title": "Wave Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "code",
+          "name",
+          "wave",
+          "wave_label",
+          "dir_score",
+          "avg_pct",
+          "rs_1d_pct",
+          "red_ratio_pct",
+          "mf_net_yi",
+          "picks"
+        ],
+        "title": "LatentDirection",
+        "type": "object"
+      },
       "LayoutVersion": {
         "properties": {
           "action": {
@@ -17003,7 +17101,10 @@
           "early_setup_label": {
             "anyOf": [
               {
-                "const": "初动潜伏",
+                "enum": [
+                  "初动潜伏",
+                  "二波重启"
+                ],
                 "type": "string"
               },
               {
@@ -17015,7 +17116,10 @@
           "early_setup_type": {
             "anyOf": [
               {
-                "const": "EARLY_LURK",
+                "enum": [
+                  "EARLY_LURK",
+                  "WAVE2_REIGNITE"
+                ],
                 "type": "string"
               },
               {
@@ -22658,7 +22762,10 @@
           "early_setup_label": {
             "anyOf": [
               {
-                "const": "初动潜伏",
+                "enum": [
+                  "初动潜伏",
+                  "二波重启"
+                ],
                 "type": "string"
               },
               {
@@ -22670,7 +22777,10 @@
           "early_setup_type": {
             "anyOf": [
               {
-                "const": "EARLY_LURK",
+                "enum": [
+                  "EARLY_LURK",
+                  "WAVE2_REIGNITE"
+                ],
                 "type": "string"
               },
               {
@@ -28366,6 +28476,48 @@
           "amount_yi": {
             "title": "Amount Yi",
             "type": "number"
+          },
+          "latent_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latent Reason"
+          },
+          "latent_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latent Score"
+          },
+          "latent_selected": {
+            "default": false,
+            "title": "Latent Selected",
+            "type": "boolean"
+          },
+          "latent_wave": {
+            "anyOf": [
+              {
+                "enum": [
+                  "WAVE1",
+                  "WAVE2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latent Wave"
           },
           "name": {
             "title": "Name",

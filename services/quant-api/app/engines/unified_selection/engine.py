@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from app.config import Settings
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.domains.market.sessions import prior_session
 from app.domains.review.seat_analytics_service import get_cached_trader_winrate_map
@@ -245,7 +246,7 @@ def evaluate_unified_batch(
                 sym_themes_map.setdefault(s_key, []).append(pair)
 
         kpl_rows = db.fetchall_dicts(
-            "SELECT UPPER(symbol) AS symbol, theme_code, theme_name FROM theme_kpl_members WHERE trade_date = ?",
+            "SELECT UPPER(symbol) AS symbol, theme_code, theme_name FROM theme_kpl_members WHERE theme_code NOT LIKE 'KPLLIB:%' AND trade_date = ?",
             [td],
         )
         if kpl_rows:
@@ -313,9 +314,9 @@ def evaluate_unified_batch(
 
         for cf in _safe_fetchall(
             db,
-            """
-            SELECT UPPER(symbol) AS symbol, main_net_yi, northbound_net_yi, margin_net_buy_yi
-            FROM stock_capital_flow_daily
+            f"""
+            SELECT UPPER(symbol) AS symbol, {CLEAN_MAIN_NET_SQL} AS main_net_yi, amount_yi, northbound_net_yi, margin_net_buy_yi
+            FROM stock_capital_flow_daily f LEFT JOIN screener_daily_snapshot s USING(trade_date,symbol)
             WHERE trade_date = ?
             """,
             [td],

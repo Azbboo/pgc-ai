@@ -148,6 +148,9 @@ def _market_sections(data):
 
     early = data.get("early_ignition") or {}
     domestic = []
+    for row in early.get("latent_directions") or []:
+        names = "、".join(display_text(p["name"]) for p in row["picks"])
+        domestic.append(f"- {row['wave_label']} · {display_text(row['name'])}" + (f"，关注{names}" if names else ""))
     for row in early.get("subthemes") or []:
         if not row.get("subtheme_name") or not row.get("stage_label"):
             continue

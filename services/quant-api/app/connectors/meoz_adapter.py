@@ -466,6 +466,8 @@ class MeoZAdapter:
                     return [r for r in data["records"] if isinstance(r, dict)]
                 if isinstance(data.get("list"), list):
                     return [r for r in data["list"] if isinstance(r, dict)]
+                if "data" in body and data and not data.keys() & {"fields", "items", "records", "list"}:
+                    return [data]
         return []
 
     def fetch_limit_pool(
@@ -654,15 +656,13 @@ class MeoZAdapter:
 
     def fetch_theme_lib_detail_kp(
         self,
+        theme_id: str | None = None,
         *,
         trade_date: str | None = None,
-        theme_id: str | None = None,
         theme_code: str | None = None,
         task_id: str = "sync-theme-lib-detail-kp",
     ) -> list[dict[str, Any]]:
         params: dict[str, Any] = {}
-        if trade_date:
-            params["tradedate"] = _compact_td(trade_date)
         resolved_id = str(theme_id or theme_code or "").strip()
         if resolved_id:
             params["theme_id"] = resolved_id

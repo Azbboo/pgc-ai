@@ -8,6 +8,7 @@ from typing import Any
 
 from duckdb import CatalogException
 
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
 from app.domains.market.chan_service import compact_chan, get_chan_overlay
 from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.capital_camps import CAMPS
@@ -149,7 +150,7 @@ def capital_evidence(db, sym: str, day: str, camps: Row | None = None) -> Row:
     missing = False
     try:
         flow = db.fetchall_dicts(
-            """SELECT CAST(trade_date AS VARCHAR) AS day,main_net_yi FROM stock_capital_flow_daily
+            f"""SELECT CAST(trade_date AS VARCHAR) AS day,{CLEAN_MAIN_NET_SQL} AS main_net_yi FROM stock_capital_flow_daily f LEFT JOIN screener_daily_snapshot s USING(trade_date,symbol)
                WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 5""",
             [sym, day],
         )

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
+import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -94,6 +96,17 @@ function UsComparison({ trend, p }: { trend?: ApiUSSectorTrend; p: Pulse }) {
   );
 }
 
+export function LatentPlanButton({ symbol, name }: { symbol: string; name: string }) {
+  const client = useQueryClient();
+  const planned = useTodayPlanSymbols().has(symbol);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  if (hidden) return null;
+  return <button className="desk-button !px-1" disabled={planned}
+    onClick={() => void updateStockList("plan", symbol, marketLabel(name), client, false, "盘后潜伏")}>
+    {planned ? "已在预案" : "+预案"}
+  </button>;
+}
+
 function Members({ p, day }: { p: Pulse; day: string }) {
   const router = useRouter();
   const { handleAddWatchlist, handleAddBattlePlan } = useSectorActions();
@@ -101,7 +114,8 @@ function Members({ p, day }: { p: Pulse; day: string }) {
   const onContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const hits = new Set(p.strategy_cluster_symbols.map((s) => s.toUpperCase()));
-  const queue = { title: marketLabel(p.subtheme_name), items: p.top_members.map(({ name, symbol }) => ({ name, symbol })) };
+  const members = [...p.top_members].sort((a, b) => Number(!!b.latent_selected) - Number(!!a.latent_selected));
+  const queue = { title: marketLabel(p.subtheme_name), items: members.map(({ name, symbol }) => ({ name, symbol })) };
   const onQuickViewStock = (symbol: string) => day ? router.push(replayStock(symbol, day)) : quickView(symbol, true, queue);
   return (
     <section aria-label="核心成分股">
@@ -115,9 +129,9 @@ function Members({ p, day }: { p: Pulse; day: string }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
-              {p.top_members.map(({ symbol, name, pct_chg, amount_yi }) => (
+              {members.map(({ symbol, name, pct_chg, amount_yi, latent_selected, latent_wave, latent_reason }) => (
                 <tr key={symbol} className="cursor-pointer hover:bg-subtle [&>td]:px-1 [&>td]:py-1.5"
-                  data-preview-symbol={symbol} data-stock-name={name} data-preview-day={day || undefined}
+                  data-preview-symbol={symbol} data-stock-name={marketLabel(name)} data-preview-day={day || undefined}
                   onClick={() => onQuickViewStock(symbol)}
                   onContextMenu={(e) => {
                     if (day || hidden) return;
@@ -125,9 +139,17 @@ function Members({ p, day }: { p: Pulse; day: string }) {
                     onContextMenu({ symbol, name, x: e.clientX, y: e.clientY });
                   }}>
                   <td className="text-left">
-                    <button type="button" aria-label={(day ? "回放" : "看图") + name} className="text-left hover:underline">
-                      <b className="block sm:inline">{name}</b> <span className="text-ink2">{symbol.slice(0, 6)}</span>
+                    <button type="button" aria-label={(day ? "回放" : "看图") + marketLabel(name)} className="text-left hover:underline">
+                      <b className="block sm:inline">{marketLabel(name)}</b> <span className="text-ink2">{symbol.slice(0, 6)}</span>
                     </button>
+                    {latent_selected && (
+                      <div className="mt-1 max-w-60 whitespace-normal text-ink2" title={marketLabel(latent_reason)}>
+                        <span className="mr-1 rounded-subtle border border-gold/45 bg-gold/15 px-1 text-ink1">
+                          {latent_wave === "WAVE2" ? "二波重启" : "一浪潜伏"}
+                        </span>
+                        {marketLabel(latent_reason)}
+                      </div>
+                    )}
                     {hits.has(symbol.toUpperCase()) && (
                       <span className="mt-0.5 block w-fit rounded-subtle border border-gold/45 bg-gold/15 px-1 text-[10px] text-ink1 sm:ml-2 sm:inline">策略命中</span>
                     )}
@@ -140,7 +162,8 @@ function Members({ p, day }: { p: Pulse; day: string }) {
                     ) : (
                       <div className="inline-flex gap-1">
                         <button className="desk-button !px-1" onClick={() => void handleAddWatchlist(symbol, name)}>+自选</button>
-                        <button className="desk-button !px-1" onClick={() => void handleAddBattlePlan(symbol, name)}>+计划</button>
+                        {latent_selected ? <LatentPlanButton symbol={symbol} name={name} /> :
+                          <button className="desk-button !px-1" onClick={() => void handleAddBattlePlan(symbol, name)}>+计划</button>}
                       </div>
                     )}
                   </td>

@@ -53,6 +53,24 @@ class SubthemeMember(Observation):
     name: str
     pct_chg: float
     amount_yi: float
+    latent_selected: bool = False
+    latent_wave: Literal["WAVE1", "WAVE2"] | None = None
+    latent_score: float | None = None
+    latent_reason: str | None = None
+
+
+class LatentDirection(Observation):
+    source: Literal["SUBTHEME_18", "DYNAMIC_CONCEPT"]
+    code: str
+    name: str
+    wave: Literal["WAVE1", "WAVE2"]
+    wave_label: Literal["一浪初动", "二波重启"]
+    dir_score: float
+    avg_pct: float
+    rs_1d_pct: float
+    red_ratio_pct: float
+    mf_net_yi: float | None
+    picks: list[SubthemeMember]
 
 
 class SubthemePulse(Observation):
@@ -94,3 +112,4 @@ class CrossMarketResponse(Observation):
     us_trends: list[USSectorTrend]
     subthemes: list[SubthemePulse]
     strategy_clusters: list[StrategyClusterItem]
+    latent_directions: list[LatentDirection] = Field(default_factory=list)

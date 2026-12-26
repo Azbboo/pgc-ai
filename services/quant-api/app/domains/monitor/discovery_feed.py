@@ -13,7 +13,7 @@ from app.domains.audit.logger import write_audit_log
 from app.domains.cross_market.clocks import cn_time
 from app.domains.cross_market.service import arena_clusters, pulse_rows
 from app.domains.cross_market.subtheme_catalog import BY_CODE
-from app.domains.cross_market.subtheme_pulse import STAGES, active_subtheme, is_second_wave
+from app.domains.cross_market.subtheme_pulse import STAGES, active_subtheme, is_second_wave, latent_directions
 from app.domains.market.pulse_fields import observed
 from app.domains.monitor.discovery_review import evaluation_day, observe
 from app.domains.monitor.market_shifts import (
@@ -71,16 +71,19 @@ def ignition_discoveries(db: DuckDBClient, now: datetime, days: list) -> list[Ro
     groups = {
         c["cluster_code"]: c
         for c in arena_clusters(db, day, cutoff_cn=now, pulses=pulses, live_only=live_only)
-        if c["cluster_kind"] == "SUBTHEME" and c["stock_count"] >= 3
+        if c["cluster_kind"] == "SUBTHEME"
     }
     by_code = {p["subtheme_code"]: p for p in pulses}
     # Keep a single receipt per direction, even when both the tape and strategies confirm it.
-    codes = [p["subtheme_code"] for p in pulses if active_subtheme(p)]
+    latent = {d["code"]: d for d in latent_directions(db, day, pulses, now)}
+    codes = [] if latent else [p["subtheme_code"] for p in pulses if active_subtheme(p)]
     result = []
-    for code in dict.fromkeys([*codes, *groups]):
-        if code not in BY_CODE:
+    for code in dict.fromkeys([*latent, *groups, *codes]):
+        direction = latent.get(code)
+        if not direction and code not in BY_CODE:
             continue
         pulse, group = by_code.get(code, {}), groups.get(code, {})
+        pulse = pulse or direction or {}
         stage = pulse.get("stage")
         label = STAGES[stage] if stage in ("EARLY_IGNITION", "FERMENTING") else "策略集群共振"
         evidence = []
@@ -89,17 +92,26 @@ def ignition_discoveries(db: DuckDBClient, now: datetime, days: list) -> list[Ro
         if (red := observed(pulse.get("red_ratio_pct"))) is not None:
             evidence.append(f"红盘占比 {red:.1f}%")
         count = group.get("stock_count", pulse.get("strategy_cluster_cnt") or 0)
-        if count >= 3:
+        if group:
             evidence.append(f"策略集中选出 {count} 只")
         if not evidence:
             continue
         caution = "留意成交能否持续，核对板块内个股是否同步走强。"
         if stage == "CROWDED":
             caution = "近二十日涨幅偏大，谨防高位拥挤。"
-        elif pulse and is_second_wave(pulse):
+        elif stage and is_second_wave(pulse):
             label = "主线发酵 · 二波共振"
             caution = "近二十日累计偏强，回调后再度走强，留意高位分歧。"
         members = [*group.get("symbols", []), *_pulse_members(pulse)]
+        extra = {}
+        if direction:
+            name, label = direction["name"], direction["wave_label"]
+            picks = [dict(symbol=r["symbol"], name=r["name"], pct_chg=r["pct_chg"],
+                          wave_label=label, reason=r["latent_reason"]) for r in direction["picks"]]
+            extra = dict(wave=direction["wave"], latent_picks=picks)
+            members = [*(r["symbol"] for r in picks), *members, *direction["members"]]
+        else:
+            name = BY_CODE[code].name
         result.append(
             dict(
                 id=fingerprint("subtheme_ignition", day.isoformat(), code),
@@ -107,7 +119,8 @@ def ignition_discoveries(db: DuckDBClient, now: datetime, days: list) -> list[Ro
                 day=day.isoformat(),
                 sector=code,
                 direction=1,
-                title=f"{BY_CODE[code].name} · {label}",
+                title=f"{name} · {label}",
+                **extra,
                 basis=f"{day}，" + "，".join(evidence) + "。",
                 caution=caution,
                 source="细分板块与策略选股",

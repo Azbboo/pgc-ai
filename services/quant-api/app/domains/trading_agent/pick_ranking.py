@@ -29,7 +29,9 @@ TREND = "TREND_BREAKOUT"
 DIP = "PULLBACK_DIP"
 RELAY = "BOARD_RELAY"
 EARLY_LURK = "EARLY_LURK"
-SETUP_LABELS = {EARLY_LURK: "初动潜伏", TREND: "趋势首动", DIP: "分歧低吸", RELAY: "前排接力"}
+WAVE2_REIGNITE = "WAVE2_REIGNITE"
+LATENT = {EARLY_LURK, WAVE2_REIGNITE}
+SETUP_LABELS = {WAVE2_REIGNITE: "二波重启", EARLY_LURK: "初动潜伏", TREND: "趋势首动", DIP: "分歧低吸", RELAY: "前排接力"}
 _FAVORABLE = {"启动", "发酵", "修复", "主升", "顺风", "试错", "startup", "start", "ferment", "repair"}
 _DEFENSIVE = {"退潮", "冰点", "ebb", "freezing", "ice"}
 Row = dict[str, Any]
@@ -66,6 +68,8 @@ def infer_setup_type(row: Row) -> str:
     data = _setup_data(row)
     if is_quasi_watch(data):
         return RELAY
+    if data.get("latent_wave") in ("WAVE1", "WAVE2") and safe_float(data.get("turnover_yi")) >= 1.0:
+        return WAVE2_REIGNITE if data["latent_wave"] == "WAVE2" else EARLY_LURK
     setup = data.get("setup_type")
     if isinstance(setup, str) and setup in SETUP_LABELS:
         return setup
@@ -85,7 +89,7 @@ def infer_setup_type(row: Row) -> str:
         and data.get("ret_5d") is not None
         and (
             safe_float(data["ret_5d"]) <= 15
-            and safe_float(data.get("turnover_yi")) >= 1.5
+            and safe_float(data.get("turnover_yi")) >= 1.0
             and safe_float(data.get("price"))
             >= max(safe_float(data.get("ma5")), safe_float(data.get("ma10")))
             > 0
@@ -111,12 +115,15 @@ def infer_setup_type(row: Row) -> str:
 def setup_fields(row: Row) -> dict[str, str]:
     setup = infer_setup_type(row)
     reasons = {
+        WAVE2_REIGNITE: "回调降温后再度转强，观察承接能否持续",
         EARLY_LURK: "细分方向初动，观察回踩五日线承接与十日线支撑",
         TREND: "观察趋势延续与回踩时的量价承接",
         DIP: "观察强势股分歧后能否守住短期均线",
         RELAY: "前排接力只观察分歧转强，避免追高",
     }
     watch = setup == RELAY and is_quasi_watch(_setup_data(row))
+    if setup in LATENT and (reason := _setup_data(row).get("latent_reason")):
+        reasons[setup] = reason
     if watch:
         reasons[RELAY] = "主线强攻未封板，禁止追高，仅观察次日竞价承接或回踩五日线分歧低吸"
     if setup == DIP and row.get("had_recent_zt_5d"):
@@ -126,7 +133,7 @@ def setup_fields(row: Row) -> dict[str, str]:
     return {
         "setup_type": setup,
         "setup_label": SETUP_LABELS[setup],
-        "setup_reason": reasons[setup] if watch else str(row.get("setup_reason") or reasons[setup]),
+        "setup_reason": reasons[setup] if watch or setup in LATENT else str(row.get("setup_reason") or reasons[setup]),
     }
 
 
@@ -142,7 +149,8 @@ def select_balanced_picks(
     ranked = [r for r in best_picks(rows) if r.get("grade") != "AVOID"]
     groups: dict[str, list[Row]] = {TREND: [], DIP: [], RELAY: [], EARLY_LURK: []}
     for row in ranked:
-        groups[infer_setup_type(row)].append(row)
+        setup = infer_setup_type(row)
+        groups[EARLY_LURK if setup in LATENT else setup].append(row)
 
     # Reserve one trend observation for the leading independently corroborated
     # cluster. It still needs an A/S grade and cannot consume the early quota.
@@ -180,9 +188,15 @@ def select_balanced_picks(
         return str(row.get("trade_date"))[:10], row["symbol"]
 
     chosen = {identity(r) for r in selected}
+    # Legacy runs without wave evidence retain their original backfill behaviour.
+    has_waves = any(
+        _setup_data(r).get("latent_wave") or infer_setup_type(r) == WAVE2_REIGNITE
+        for r in groups[EARLY_LURK]
+    )
+    reserved = LATENT | {RELAY} if has_waves else {RELAY}
     for row in ranked:
         if len(selected) >= max_picks:
             break
-        if identity(row) not in chosen and infer_setup_type(row) != RELAY:
+        if identity(row) not in chosen and infer_setup_type(row) not in reserved:
             selected.append(row)
     return best_picks(selected[:max_picks])

@@ -18,6 +18,28 @@ _JX_ALIASES = {
 }
 
 
+_LIBRARY_IDS = {
+    "CYBERSEC": (("406", "397"), ("880901",)),
+    "XINCHUANG": (("254", "39"), ("880762", "880711", "880916")),
+    "AI_COMPUTE": (("65", "194", "212", "398"), ("880656", "880670", "880685", "880669")),
+    "SEMI_EQUIP": (("83", "9", "74", "195", "129"), ("880672", "880716")),
+    "AI_EDGE": (("301", "260", "196", "118"), ("880541", "880566")),
+    "ROBOTICS": (("84", "395", "200", "314"), ("880675", "880912")),
+    "AERO_SPACE": (("226", "96", "224", "228"), ("880546", "880528", "880616")),
+    "INNO_PHARMA": (("338", "186", "149"), ("880652", "880681", "880729")),
+    "NUCLEAR_PWR": (("164", "49", "179", "367"), ("880537", "880666", "880520", "880964")),
+    "SOLAR_STORAGE": (("169", "142", "22", "158"), ("880742", "880684", "880655", "880638")),
+    "METALS_GOLD": (("75", "207", "144", "175"), ("880521", "880505")),
+    "AUTO_DRIVE": (("99", "52", "55", "247"), ("880552", "880659", "880580")),
+    "QUANTUM": (("219",), ("880943",)),
+    "BCI_MEDTECH": (("91", "204"), ("880733", "880747")),
+    "CN_TECH_EXPORT": (("241",), ("880941",)),
+    "OIL_SHIPPING": (("339", "128"), ("880728", "880750", "880553")),
+    "FINTECH_PAY": (("262", "143", "335"), ("880609", "880967", "880592")),
+    "CONSUMER_IP": (("266", "98", "332", "331"), ("880617", "880707", "880692")),
+}
+
+
 @dataclass(frozen=True)
 class Subtheme:
     code: str
@@ -27,6 +49,8 @@ class Subtheme:
     anchors: tuple[str, ...]
     concepts: tuple[str, ...]
     keywords: tuple[str, ...]
+    kpl_theme_ids: tuple[str, ...]
+    concept_symbols: tuple[str, ...]
 
     @property
     def concept_names(self) -> tuple[str, ...]:
@@ -50,6 +74,7 @@ def _theme(code, name, secid, leaders, anchors, concepts, keywords) -> Subtheme:
         tuple(anchors.split()),
         tuple(concepts.split()),
         tuple(keywords.split("|")),
+        *_LIBRARY_IDS[code],
     )
 
 

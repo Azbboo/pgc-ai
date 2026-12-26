@@ -43,6 +43,12 @@ class Runtime:
     def publish_event(self, event, **kw):
         self.sent.append(event)
 
+    def consume_quota(self, bucket_key, *, limit, window_seconds, shared):
+        assert shared and limit == 3 and window_seconds == 100800
+        used = self.cache.get(bucket_key, 0)
+        self.cache[bucket_key] = min(used + 1, limit)
+        return used < limit, max(0, limit - used - 1), window_seconds
+
     def acquire_lease(self, key, ttl_seconds):
         assert ttl_seconds >= 86400
         if key not in self.keys:
@@ -159,6 +165,8 @@ def test_sync_missing_publication_and_stop(db, tmp_path, monkeypatch):
     assert get.call_args.kwargs["symbols"] == {"CIBR"}
     stop.set()
     assert not sync.sync_missing(db, cfg, AT, stop)
+    monkeypatch.setattr(sync, "sync_subtheme_kpl_members", Mock(return_value=0))
+    monkeypatch.setattr(sync, "get_redis_runtime", lambda cfg: Runtime())
     scheduler = sync.CrossMarketSync(db, cfg)
     scheduler._refresh(AT.replace(hour=17))
     path = tmp_path / "reader.duckdb"

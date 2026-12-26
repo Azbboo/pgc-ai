@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
 from app.domains.market.pulse_fields import observed
 from app.domains.market.sessions import recent_sessions
 from app.domains.review.panoramic.lhb_loader import Row, eligible
@@ -162,8 +163,8 @@ def build_focus_watchlist(
         exclude(candidates[sym], "严重异动预警", reason)
     if cores:
         inflow = db.fetchall_dicts(
-            """SELECT symbol, main_net_yi FROM stock_capital_flow_daily WHERE trade_date = ?
-               AND symbol IN (SELECT unnest(?::VARCHAR[])) AND main_net_yi > 0 AND isfinite(main_net_yi)
+            f"""SELECT symbol, main_net_yi FROM stock_capital_flow_daily f LEFT JOIN screener_daily_snapshot s USING(trade_date,symbol) WHERE trade_date = ?
+               AND symbol IN (SELECT unnest(?::VARCHAR[])) AND main_net_yi > 0 AND ({CLEAN_MAIN_NET_SQL}) IS NOT NULL
                ORDER BY main_net_yi DESC, symbol""", [target_td, [r["symbol"] for r in cores]],
         )
         for row in inflow:

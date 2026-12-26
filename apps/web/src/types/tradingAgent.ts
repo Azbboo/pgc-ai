@@ -73,7 +73,7 @@ export interface AgentPickBullPoint {
 
 export interface AgentPickItem extends Pick<ApiAgentPick, "early_setup_type" | "early_setup_label"> {
   synced?: boolean;
-  setup_type?: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY" | "EARLY_LURK" | string;
+  setup_type?: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY" | "EARLY_LURK" | "WAVE2_REIGNITE" | string;
   setup_label?: string;
   setup_reason?: string;
   pick_id: string;
