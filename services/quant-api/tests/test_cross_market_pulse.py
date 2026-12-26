@@ -50,7 +50,7 @@ def db():
             for s in SYMS
         ],
     )
-    db.execute("UPDATE stock_directory SET name='ST样本',updated_at='2026-12-10' WHERE symbol=?", [SYMS[3]])
+    db.execute("UPDATE screener_daily_snapshot SET name='ST样本' WHERE symbol=?", [SYMS[3]])
     db.execute(
         "INSERT INTO stock_fundamental_risk(as_of_date,symbol,is_suspended) VALUES (?,?,TRUE)", [DAY, SYMS[4]]
     )
@@ -443,7 +443,8 @@ def test_cluster_only_discovery_fallback_and_no_lookahead(db):
     db.execute("DROP TABLE strategy_daily_picks")
     assert not ignition_discoveries(db, at, [D])
     db.execute("DELETE FROM stock_directory")
-    evidence = {"kind": "overnight", "sector": CYBER, "symbols": [SYMS[0], SYMS[1]]}
+    assert constituents(db, DAY)[CYBER] == SYMS[:3]
+    evidence = {"kind": "overnight", "sector": "SUB:ROBOTICS", "symbols": [SYMS[0], SYMS[1]]}
     assert "2/2 只可核对" in observe(db, evidence, D)["text"]
     db.execute("UPDATE screener_daily_snapshot SET vol=0 WHERE symbol=?", [SYMS[1]])
     assert "样本不足" in observe(db, evidence, D)["text"]

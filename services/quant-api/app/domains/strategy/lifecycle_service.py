@@ -134,7 +134,7 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
         "history_days": len(dates),
         "overall_brief": overall_brief,
         "pending_count": pending_cnt,
-        "proposals": proposals,
+        "proposals": activation.without_post_close(proposals),
         "shadow_versions": shadow_versions,
         "version_tree": versions,
     }
@@ -325,7 +325,7 @@ def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | 
     if action == "shadow":
         shadow_tag = f"{new_tag}-影"
         shadow_vid = f"{sid}@shadow-{uuid.uuid4().hex[:6]}"
-        init_summary = _parse_json(row.get("proposed_metrics_json"), {})
+        init_summary = activation.without_post_close(_parse_json(row.get("proposed_metrics_json"), {}))
         if isinstance(init_summary, dict):
             init_summary = {
                 **init_summary,

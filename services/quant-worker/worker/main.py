@@ -1,11 +1,11 @@
-"""PGC-AI Standalone Background Worker Entrypoint.
-
-Usage:
-    python -m worker.main --once     # Execute one deterministic ingestion/audit pass and exit
-    python -m worker.main            # Run continuous background schedulers until SIGINT/SIGTERM
-"""
+"""Run background schedulers with python -m worker.main, or pass --once for one cycle."""
 
 from __future__ import annotations
+
+import time
+
+if __name__ == "__main__":
+    _CLI_LAUNCH = time.time()  # Even importing schedulers can cross the trading boundary.
 
 import argparse
 import asyncio
@@ -13,7 +13,6 @@ import gc
 import logging
 import signal
 import threading
-import time
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -302,9 +301,11 @@ def run_daemon(
     db: DuckDBClient,
     api_settings: Settings,
     worker_settings: WorkerSettings,
+    *,
+    launched_at: datetime | None = None,
 ) -> None:
     """Run background schedulers in a single standalone worker process until signaled."""
-    launched_at = datetime.now(_CN_TZ)
+    launched_at = launched_at or datetime.now(_CN_TZ)
     stop_event = threading.Event()
     watchdog = OpsWatchdog(run_market_ingest_once)
     cross_market = CrossMarketSync(db, api_settings)
@@ -465,11 +466,10 @@ def run_daemon(
 
 
 def main() -> int:
+    started_at = datetime.fromtimestamp(_CLI_LAUNCH, _CN_TZ) if __name__ == "__main__" else datetime.now(_CN_TZ)
     parser = argparse.ArgumentParser(description="PGC-AI standalone background worker.")
     parser.add_argument(
-        "--once",
-        action="store_true",
-        help="Run a single coordinated ingestion/verification cycle and exit.",
+        "--once", action="store_true", help="Run a single coordinated ingestion/verification cycle and exit."
     )
     parser.add_argument(
         "--research-once", action="store_true", help="Run only one authorized research task and exit."
@@ -490,7 +490,7 @@ def main() -> int:
         logger.info("Worker one-shot summary: %s", res)
         return 0
 
-    run_daemon(db, api_settings, worker_settings)
+    run_daemon(db, api_settings, worker_settings, launched_at=started_at)
     return 0
 
 

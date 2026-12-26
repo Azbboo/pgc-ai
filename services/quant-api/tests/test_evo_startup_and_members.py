@@ -198,12 +198,15 @@ def test_hydrated_close_read_via_postgres_router(market, clock, monkeypatch):
     engine = MagicMock()
     connection = engine.connect.return_value.__enter__.return_value
     connection.execute.return_value.fetchall.return_value = [SimpleNamespace(_mapping=r) for r in rows]
-    db = DualLayerStorageClient(Mock(), PostgresOLTPStore("", engine=engine))
+    db = DualLayerStorageClient(market, PostgresOLTPStore("", engine=engine))
+    generation = db.snapshot_version
     assert not drive(db, clock, monkeypatch, local("17:00"))
     connection.execute.assert_called_once()
     assert "FROM strategy_versions" in str(connection.execute.call_args.args[0])
     engine.begin.assert_not_called()
-    assert not db.olap.mock_calls
+    assert db.snapshot_version == generation
+    market.execute("UPDATE market_feed_receipts SET receipt_id='revision'")
+    assert drive(db, clock, monkeypatch, local("17:00")) == [local("17:00")]
 
 
 @pytest.mark.parametrize("interrupt", ["promotion", "write_error"])
@@ -243,12 +246,18 @@ def test_promotion_or_interrupted_marker_commit_never_certifies_partial_batch(
 
 
 @pytest.mark.parametrize(
-    "case", ["before_close", "verify_only", "failed_track", "intraday_feed", "refresh_failed"]
+    "case", ["before_close", "stale_at_close", "verify_only", "failed_track", "intraday_feed", "refresh_failed"]
 )
 def test_unfinished_or_intraday_data_cannot_certify_close(market, clock, monkeypatch, case):
     if case == "before_close":
         clock.at = local("10:30")
         evolve(market)
+    elif case == "stale_at_close":
+        clock.at = local("15:14:59", "2026-12-28")
+        evolve(market)
+        assert not market.fetch_scalar(
+            "SELECT count(*) FROM strategy_versions WHERE summary_json LIKE '%post_close_verification%'"
+        )
     elif case == "verify_only":
         assert verify.sync_and_verify_strategy_arena(market, run_evolution=False)["ok"]
     elif case == "failed_track":
@@ -315,11 +324,11 @@ def test_rank_by_activity_preserves_anchors_breaks_ties_and_ignores_future(db):
     assert not any(constituents(db, "2026-12-24").values())
 
 
-def test_broad_concept_has_one_shared_cap_and_excludes_untradable_leader(db):
+def test_large_concept_union_has_one_shared_cap_and_excludes_untradable_leader(db):
     symbols = [f"60{i:04}.SH" for i in range(1320) if f"60{i:04}" not in BY_CODE[ROBOTS].anchors]
     directory(db, symbols)
     quotes(db, [(s, i + 1, 1) for i, s in enumerate(symbols)])
-    concepts(db, [(s, "机器人概念") for s in symbols] + [(s, "传感器") for s in symbols[::2]])
+    concepts(db, [(s, "减速器") for s in symbols] + [(s, "电机电控") for s in symbols[::2]])
     db.execute(
         "INSERT INTO stock_fundamental_risk(as_of_date,symbol,is_suspended) VALUES (?,?,TRUE)",
         [DAY, symbols[-1]],
@@ -353,16 +362,16 @@ def test_18_original_scoring_concepts_and_exact_membership_aliases(db):
     }
     labels = {
         "CYBERSEC": "VPN 网络安全",
-        "XINCHUANG": "国产软件 操作系统 自主可控",
-        "AI_COMPUTE": "光通信 算力 光模块",
+        "XINCHUANG": "操作系统",
+        "AI_COMPUTE": "光通信 光模块",
         "AI_EDGE": "端侧AI",
-        "ROBOTICS": "物理AI 机器人概念 减速器 传感器 电机电控",
-        "SOLAR_STORAGE": "光伏 储能",
+        "ROBOTICS": "减速器 电机电控",
+        "SOLAR_STORAGE": "储能",
         "METALS_GOLD": "黄金",
         "NUCLEAR_PWR": "核电",
-        "OIL_SHIPPING": "石油石化 航运",
+        "OIL_SHIPPING": "航运",
         "FINTECH_PAY": "跨境支付",
-        "CONSUMER_IP": "文化传媒 文创产品",
+        "CONSUMER_IP": "文创产品",
     }
     expected = {k: [] for k in BY_CODE}
     pairs = [("609999.SH", "人工智能")]

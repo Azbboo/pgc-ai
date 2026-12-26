@@ -1,4 +1,4 @@
-"""Use the directory as an eligibility check, never to reconstruct past industry classifications."""
+"""Resolve eligibility, industry membership and activity from the requested session only."""
 
 from collections import defaultdict
 
@@ -11,12 +11,11 @@ from .subtheme_catalog import CATALOG
 def constituents(db, day):
     eligible = rows(
         db,
-        f"""SELECT q.symbol,d.code,q.amount_yi,q.pct_chg FROM screener_daily_snapshot q
-        JOIN stock_directory d USING(symbol)
+        f"""SELECT q.symbol,split_part(q.symbol,'.',1) AS code,q.amount_yi,q.pct_chg
+        FROM screener_daily_snapshot q
         WHERE q.trade_date=? AND {TRADABLE_SQL}
           AND q.amount_yi>0 AND isfinite(q.amount_yi) AND isfinite(q.pct_chg)
-          AND (d.updated_at>=q.trade_date+INTERVAL '16 hours' OR
-               (coalesce(d.list_status,'L')='L' AND upper(d.name) NOT LIKE '%ST%' AND d.name NOT LIKE '%退%'))
+          AND trim(q.name) NOT IN ('',q.symbol,split_part(q.symbol,'.',1))
         ORDER BY q.symbol""",
         [day],
     )

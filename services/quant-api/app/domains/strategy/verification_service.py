@@ -322,7 +322,7 @@ def _run_track_verification(
 def sync_and_verify_strategy_arena(
     db: DuckDBClient,
     *,
-    days: int = 45,
+    days: int = evolution_startup.REQUIRED_DAYS,
     run_evolution: bool = True,
     force_rescan: bool = False,
     hydrate_remote: bool = False,
@@ -335,6 +335,7 @@ def sync_and_verify_strategy_arena(
             "reason": "read_only_olap",
             "sync_info": {"synced": False, "reason": "read_only_olap"},
         }
+    requested = sessions.now_cn()
     cfg = settings or get_settings()
     with _evo_lock:
         ensure_default_strategy_versions(db)
@@ -343,7 +344,7 @@ def sync_and_verify_strategy_arena(
             sync_info = ensure_screener_window(db, days=days, force=False, settings=cfg)
             clear_bundle_cache()
 
-        started = sessions.now_cn()
+        batch = evolution_startup.begin_batch(db, requested, days, run_evolution, sync_info)
         active_and_shadow = at_close(list_strategy_versions(db), None)
         # Group scoring peers together without changing legacy verification horizons.
         trend_versions = [v for v in active_and_shadow if risk_track(v["strategy_id"]) != "short_term"]
@@ -399,12 +400,9 @@ def sync_and_verify_strategy_arena(
             proposals_created += out["created"]
             proposals_dismissed += out["dismissed"]
 
-        if run_evolution:
-            try:
-                evolution_startup.record_completion(db, active_and_shadow, track_dates, started, sync_info)
-            except Exception:
-                # A failed marker transaction must not replay a successful manual command.
-                logger.warning("Could not record post-close verification; startup may repeat it")
+        if len(track_dates) != 1:
+            return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
+        evolution_startup.record_completion(db, active_and_shadow, latest_td, batch)
         return {
             "ok": True,
             "latest_trade_date": latest_td,
@@ -455,10 +453,10 @@ class StrategyEvolutionScheduler:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
-    def _verify(self) -> None:
+    def _verify(self) -> dict[str, Any]:
         try:
             result = sync_and_verify_strategy_arena(
-                self.db, days=45, run_evolution=True, force_rescan=False,
+                self.db, days=evolution_startup.REQUIRED_DAYS, run_evolution=True, force_rescan=False,
                 hydrate_remote=self.settings.has_meoz_api_key(), settings=self.settings,
             )
             if result.get("ok") and int(result.get("proposals_generated") or 0) > 0:
@@ -468,6 +466,7 @@ class StrategyEvolutionScheduler:
                     asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
                 except Exception:
                     logger.warning("Proposal review failed after successful strategy verification")
+            return result
         finally:
             clear_bundle_cache()
             release_os_memory()
@@ -484,11 +483,12 @@ class StrategyEvolutionScheduler:
                 due = now >= window and evolution_startup.trading_day(now)
                 if startup or (due and self._last_run_date != today_iso):
                     scheduled = not startup or (due and launched < window)
-                    if scheduled or not evolution_startup.skip_startup(self.db, now, launched_at=launched):
-                        self._verify()
-                    # A restart after 15:25 handles the overdue tick exactly once.
-                    # Earlier starts must leave the upcoming daily run intact.
-                    if due:
+                    covered = not scheduled and evolution_startup.skip_startup(self.db, now, launched_at=launched)
+                    if not covered:
+                        result = self._verify()
+                        covered = result.get("ok") is True and result.get("latest_trade_date") == today_iso
+                    # Empty or stale data must leave the daily window open for the next tick.
+                    if due and covered:
                         self._last_run_date = today_iso
             except Exception:
                 logger.warning("Strategy evolution scheduler tick failed")

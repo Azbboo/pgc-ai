@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from app.domains.audit.logger import write_audit_log
 from app.domains.membership.entitlement import get_user_quota_lock
+from app.domains.strategy.activation import without_post_close
 from app.domains.trading_agent import proposal_policy, proposal_targets
 from app.engines.strategy_arena import LIVE_STRATEGY_IDS
 from app.storage.duckdb_client import DuckDBClient
@@ -36,6 +37,11 @@ def _utc(value: datetime | None) -> str | None:
     return value.replace(tzinfo=UTC).isoformat() if value else None
 
 
+def _payload(row: dict[str, Any]) -> dict[str, Any]:
+    payload = _decode_json(row.get("payload_json"), {})
+    return without_post_close(payload) if row["proposal_type"] == "STRATEGY_EVOLUTION" else payload
+
+
 def _format_proposal_row(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "proposal_id": str(row["proposal_id"]),
@@ -49,7 +55,7 @@ def _format_proposal_row(row: dict[str, Any]) -> dict[str, Any]:
         "proposal_type": str(row["proposal_type"]),
         "title": str(row.get("title") or ""),
         "rationale": str(row.get("rationale") or ""),
-        "payload": _decode_json(row.get("payload_json"), {}),
+        "payload": _payload(row),
         "risk_check": _decode_json(row.get("risk_check_json"), {}),
         "status": str(row.get("status") or "PENDING"),
         "target_ref_id": str(row.get("target_ref_id") or ""),
@@ -149,7 +155,7 @@ def _resolve_locked(
         raise HTTPException(422, "只有修改后确认可以调整数值")
     if row["market"] != "CN_A" or row["asset_class"] != "EQUITY":
         raise HTTPException(409, "请在对应市场核对该建议")
-    payload = _decode_json(row.get("payload_json"), {})
+    payload = _payload(row)
     risk = _decode_json(row.get("risk_check_json"), {})
     if dec == "UNDO":
         if row["status"] not in ("ACCEPTED", "MODIFIED_ACCEPTED") or ptype == "STRATEGY_EVOLUTION":
@@ -234,7 +240,7 @@ def _resolve_locked(
         diff_items = payload.get("diff_items") if isinstance(payload.get("diff_items"), list) else []
         base_metrics = payload.get("baseline_metrics")
         if not isinstance(base_metrics, dict):
-            base_metrics = _decode_json((active_ver or {}).get("summary_json"), {})
+            base_metrics = without_post_close(_decode_json((active_ver or {}).get("summary_json"), {}))
         prop_metrics = payload.get("proposed_metrics") or payload.get("expected_gain") or {}
         if not isinstance(prop_metrics, dict):
             prop_metrics = {}

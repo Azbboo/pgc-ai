@@ -10,6 +10,7 @@ from app.domains.copilot.metering import (
     record_background_llm_usage,
     should_degrade_llm_for_budget,
 )
+from app.domains.strategy.activation import without_post_close
 from app.engines.strategy_arena import RETIRED_STRATEGY_IDS
 from app.services.agent_service import SYSTEM_TRADER_PROMPT, _call_openai_compat_llm, _resolve_llm_effective
 from app.storage.duckdb_client import DuckDBClient
@@ -69,7 +70,7 @@ async def polish_top_pending_proposal_with_llm(
         prompt = (
             "请你作为A股量化与游资实战风控审查官，直接基于以下真实样本内寻优与样本外盲测双验证参数变动及归因数据，"
             "用纯中文短线交易术语（严禁夹杂英文缩写或技术词）完成《策略进化归因与过拟合审查》（4 句话以内，必须包含：参数改善物理机制、样本外稳健性或退潮期潜在失效场景、建议先入影子观察池跟测 5 日的理由）：\n"
-            f"{json.dumps(structured_facts, ensure_ascii=False)}"
+            f"{json.dumps(without_post_close(structured_facts), ensure_ascii=False)}"
         )
         reset_last_llm_usage()
         usage = {}

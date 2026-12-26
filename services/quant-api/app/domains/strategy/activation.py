@@ -14,6 +14,15 @@ Row = dict[str, Any]
 POST_CLOSE = "post_close_verification"
 
 
+def without_post_close(value: Any) -> Any:
+    """Keep internal evidence out of public metrics and derived versions, including legacy proposals."""
+    if isinstance(value, dict):
+        return {k: without_post_close(v) for k, v in value.items() if k != POST_CLOSE}
+    if isinstance(value, list):
+        return [without_post_close(item) for item in value]
+    return value
+
+
 def summary_object(raw: Any) -> Row:
     # PostgreSQL returns a decoded object, DuckDB a JSON string.
     if isinstance(raw, str) and not raw.strip():
@@ -36,7 +45,7 @@ def _window(start: Any, end: Any = None) -> dict[str, str | None]:
 
 
 def initial_summary(metrics: Row, now: datetime, end: datetime | None = None) -> str:
-    return json.dumps({**metrics, "activation_windows": [_window(now, end)]}, ensure_ascii=False)
+    return json.dumps({**without_post_close(metrics), "activation_windows": [_window(now, end)]}, ensure_ascii=False)
 
 
 def archive_active(db: DuckDBClient, now: datetime, *, strategy_id: str = "", version_id: str = "") -> Row | None:
@@ -66,7 +75,7 @@ def locked_version(tx: DuckDBClient, version_id: str) -> Row | None:
 
 
 def activated_summary(target: Row, current: Row, now: datetime, *, siblings: list[Row]) -> str:
-    summary = summary_object(target["summary_json"])
+    summary = without_post_close(summary_object(target["summary_json"]))
     windows = summary.get("activation_windows") or []
     if target["status"] == "ARCHIVED" and not windows:
         # A rollback may skip several releases. The first known successor
@@ -96,9 +105,9 @@ def store_metrics(db: DuckDBClient, version_id: str, metrics: Row) -> None:
         if not row:
             return
         summary = summary_object(row["summary_json"])
-        # A standalone rescan can replace metrics, but cannot certify a batch.
-        keys = ("activation_windows", "retired_at", "retired_from", POST_CLOSE)
-        updated = {k: v for k, v in metrics.items() if k not in keys}
+        # Replacement metrics invalidate the old batch until the entire run succeeds.
+        keys = ("activation_windows", "retired_at", "retired_from")
+        updated = {k: v for k, v in without_post_close(metrics).items() if k not in keys}
         updated.update({k: summary[k] for k in keys if k in summary})
         tx.execute("UPDATE strategy_versions SET summary_json=? WHERE version_id=?",
                    [json.dumps(updated, ensure_ascii=False), version_id])

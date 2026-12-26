@@ -222,9 +222,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
     )
     out = []
     for r in rows:
-        summary = _parse_json(r.get("summary_json"), {})
-        if isinstance(summary, dict):
-            summary = {k: v for k, v in summary.items() if k != activation.POST_CLOSE}
+        summary = activation.without_post_close(_parse_json(r.get("summary_json"), {}))
         out.append(
             {
                 "version_id": str(r["version_id"]),
