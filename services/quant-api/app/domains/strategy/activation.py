@@ -11,6 +11,7 @@ from app.infra.oltp_store import PostgresOLTPStore
 from app.storage.duckdb_client import DuckDBClient
 
 Row = dict[str, Any]
+POST_CLOSE = "post_close_verification"
 
 
 def summary_object(raw: Any) -> Row:
@@ -95,7 +96,8 @@ def store_metrics(db: DuckDBClient, version_id: str, metrics: Row) -> None:
         if not row:
             return
         summary = summary_object(row["summary_json"])
-        keys = ("activation_windows", "retired_at", "retired_from")
+        # A standalone rescan can replace metrics, but cannot certify a batch.
+        keys = ("activation_windows", "retired_at", "retired_from", POST_CLOSE)
         updated = {k: v for k, v in metrics.items() if k not in keys}
         updated.update({k: summary[k] for k in keys if k in summary})
         tx.execute("UPDATE strategy_versions SET summary_json=? WHERE version_id=?",

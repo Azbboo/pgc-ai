@@ -5,6 +5,20 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+# Exact membership labels only. Scoring and news matching also consume the
+# original concepts, where a broad alias such as 算力 would change signals.
+_JX_ALIASES = {
+    "SUB:CYBERSEC": ("VPN",),
+    "SUB:XINCHUANG": ("国产软件", "操作系统", "自主可控"),
+    "SUB:AI_COMPUTE": ("光通信", "算力"),
+    "SUB:AI_EDGE": ("端侧AI",),
+    "SUB:ROBOTICS": ("机器人概念", "物理AI", "传感器", "电机电控"),
+    "SUB:SOLAR_STORAGE": ("光伏",),
+    "SUB:METALS_GOLD": ("黄金",),
+    "SUB:OIL_SHIPPING": ("石油石化",),
+    "SUB:CONSUMER_IP": ("文化传媒", "文创产品"),
+}
+
 
 @dataclass(frozen=True)
 class Subtheme:
@@ -15,6 +29,10 @@ class Subtheme:
     anchors: tuple[str, ...]
     concepts: tuple[str, ...]
     keywords: tuple[str, ...]
+
+    @property
+    def concept_names(self) -> tuple[str, ...]:
+        return self.concepts + _JX_ALIASES.get(self.code, ())
 
     @property
     def etf(self) -> str:

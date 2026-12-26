@@ -304,6 +304,7 @@ def run_daemon(
     worker_settings: WorkerSettings,
 ) -> None:
     """Run background schedulers in a single standalone worker process until signaled."""
+    launched_at = datetime.now(_CN_TZ)
     stop_event = threading.Event()
     watchdog = OpsWatchdog(run_market_ingest_once)
     cross_market = CrossMarketSync(db, api_settings)
@@ -354,7 +355,7 @@ def run_daemon(
                 intel_sched.start()
             if worker_settings.enable_strategy_scheduler:
                 strategy_sched = build_strategy_scheduler(db, api_settings)
-                strategy_sched.start()
+                strategy_sched.start(launched_at=launched_at)
         else:
             logger.warning("MEOZ_API_KEY unset; running in passive standby mode.")
         if worker_settings.enable_agent_scheduler:

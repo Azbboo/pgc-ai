@@ -222,6 +222,9 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
     )
     out = []
     for r in rows:
+        summary = _parse_json(r.get("summary_json"), {})
+        if isinstance(summary, dict):
+            summary = {k: v for k, v in summary.items() if k != activation.POST_CLOSE}
         out.append(
             {
                 "version_id": str(r["version_id"]),
@@ -232,7 +235,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
                 "parent_version_id": str(r.get("parent_version_id") or ""),
                 "status": str(r["status"]),
                 "params": version_params(r),
-                "summary": _parse_json(r.get("summary_json"), {}),
+                "summary": summary,
                 "change_note": str(r.get("change_note") or ""),
                 "created_at": str(r.get("created_at") or ""),
                 "promoted_at": str(r.get("promoted_at") or ""),

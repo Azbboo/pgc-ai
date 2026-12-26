@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import threading
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.domains.market import sessions
+from app.domains.strategy import evolution_startup
 from app.domains.strategy.activation import at_close, store_metrics
 from app.domains.strategy.bundle_loader import load_recent_trade_dates
 from app.domains.strategy.compact_rows import release_os_memory
@@ -341,6 +343,7 @@ def sync_and_verify_strategy_arena(
             sync_info = ensure_screener_window(db, days=days, force=False, settings=cfg)
             clear_bundle_cache()
 
+        started = sessions.now_cn()
         active_and_shadow = at_close(list_strategy_versions(db), None)
         # Group scoring peers together without changing legacy verification horizons.
         trend_versions = [v for v in active_and_shadow if risk_track(v["strategy_id"]) != "short_term"]
@@ -366,6 +369,7 @@ def sync_and_verify_strategy_arena(
             tracks_plan.append(("SHORT_TERM", [], True))
 
         latest_td = start_date = ""
+        track_dates = set()
         history_days = audited_plan_cnt = proposals_created = proposals_dismissed = 0
 
         for track, track_versions, do_audit in tracks_plan:
@@ -388,12 +392,19 @@ def sync_and_verify_strategy_arena(
             if out["empty"]:
                 return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
             latest_td = out["latest_td"]
+            track_dates.add(latest_td)
             history_days = out["history_days"]
             start_date = out["start_date"]
             audited_plan_cnt += out["audited"]
             proposals_created += out["created"]
             proposals_dismissed += out["dismissed"]
 
+        if run_evolution:
+            try:
+                evolution_startup.record_completion(db, active_and_shadow, track_dates, started, sync_info)
+            except Exception:
+                # A failed marker transaction must not replay a successful manual command.
+                logger.warning("Could not record post-close verification; startup may repeat it")
         return {
             "ok": True,
             "latest_trade_date": latest_td,
@@ -427,12 +438,13 @@ class StrategyEvolutionScheduler:
         self._thread: threading.Thread | None = None
         self._last_run_date: str = ""
 
-    def start(self) -> None:
+    def start(self, *, launched_at: datetime | None = None) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop_event.clear()
         self._thread = threading.Thread(
             target=self._run_loop,
+            args=(launched_at,),
             daemon=True,
             name="pgc-strategy-evolution",
         )
@@ -443,55 +455,42 @@ class StrategyEvolutionScheduler:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
-    def _run_loop(self) -> None:
-        # Step 1: Non-blocking startup hydration to 45d + initial verification
+    def _verify(self) -> None:
         try:
-            self._stop_event.wait(3.0)
-            if self._stop_event.is_set():
-                return
-            res_init = sync_and_verify_strategy_arena(
-                self.db,
-                days=45,
-                run_evolution=True,
-                force_rescan=False,
-                hydrate_remote=self.settings.has_meoz_api_key(),
-                settings=self.settings,
+            result = sync_and_verify_strategy_arena(
+                self.db, days=45, run_evolution=True, force_rescan=False,
+                hydrate_remote=self.settings.has_meoz_api_key(), settings=self.settings,
             )
-            if res_init.get("ok") and int(res_init.get("proposals_generated") or 0) > 0:
+            if result.get("ok") and int(result.get("proposals_generated") or 0) > 0:
                 from app.domains.strategy.service import polish_top_pending_proposal_with_llm
 
-                asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
-        except Exception as exc:
-            logger.debug("Strategy startup hydration skipped: %s", exc)
+                try:
+                    asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
+                except Exception:
+                    logger.warning("Proposal review failed after successful strategy verification")
         finally:
             clear_bundle_cache()
             release_os_memory()
 
-        # Step 2: Check every 60s for daily 15:25 CST (UTC+8) post-market run
+    def _run_loop(self, launched_at: datetime | None = None) -> None:
+        launched = launched_at or sessions.now_cn()
+        self._stop_event.wait(3.0)
+        startup = True
         while not self._stop_event.is_set():
             try:
-                cst_now = datetime.now(UTC) + timedelta(hours=8)
-                today_iso = cst_now.strftime("%Y-%m-%d")
-                is_weekday = cst_now.weekday() < 5
-                after_1525 = (cst_now.hour > 15) or (cst_now.hour == 15 and cst_now.minute >= 25)
-                if is_weekday and after_1525 and self._last_run_date != today_iso:
-                    try:
-                        res_daily = sync_and_verify_strategy_arena(
-                            self.db,
-                            days=45,
-                            run_evolution=True,
-                            force_rescan=False,
-                            hydrate_remote=self.settings.has_meoz_api_key(),
-                            settings=self.settings,
-                        )
-                        if res_daily.get("ok") and int(res_daily.get("proposals_generated") or 0) > 0:
-                            from app.domains.strategy.service import polish_top_pending_proposal_with_llm
-
-                            asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
+                now = sessions.now_cn()
+                today_iso = now.date().isoformat()
+                window = now.replace(hour=15, minute=25, second=0, microsecond=0)
+                due = now >= window and evolution_startup.trading_day(now)
+                if startup or (due and self._last_run_date != today_iso):
+                    scheduled = not startup or (due and launched < window)
+                    if scheduled or not evolution_startup.skip_startup(self.db, now, launched_at=launched):
+                        self._verify()
+                    # A restart after 15:25 handles the overdue tick exactly once.
+                    # Earlier starts must leave the upcoming daily run intact.
+                    if due:
                         self._last_run_date = today_iso
-                    finally:
-                        clear_bundle_cache()
-                        release_os_memory()
-            except Exception as exc:
-                logger.debug("Strategy daily scheduler tick error: %s", exc)
+            except Exception:
+                logger.warning("Strategy evolution scheduler tick failed")
+            startup = False
             self._stop_event.wait(60.0)
