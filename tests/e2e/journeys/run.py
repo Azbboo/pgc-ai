@@ -32,10 +32,6 @@ import research
 import signals
 import timeline
 import trades
-import us
-import us_options
-import us_personal
-import us_research
 import workbench
 from desk import Desk
 from isolated import api_server, isolate, origin, unused_port, workstation
@@ -82,13 +78,6 @@ CASES = {
     "6-interrupted": citations.interrupted,
     "6-worker": handoff.background,
     "6-worker-touch": handoff.background,
-    "7": us.sandbox,
-    "7-draft-touch": us_options.draft,
-    "7-earnings-touch": us_research.earnings,
-    "7-personal-touch": us_personal.personal,
-    "7-retry": us_options.retry_submission,
-    "7-price-touch": us_options.assumptions,
-    "7-stress-touch": us_options.scenarios,
     "8": membership.invite,  # Changes registration mode. Must stay last.
 }
 

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { ArrowRight, ChartCandlestick, Layers3, NotebookPen, ScanSearch } from "lucide-react";
-import { CaliperWidget, LadderWidget, LedgerWidget, UsOptionsGexChartWidget, VerdictWidget } from "./AboutBentoWidgets";
-import { RevealBlock, SpotlightCard } from "./AboutMotionPrimitives";
+import { CaliperWidget, LadderWidget, LedgerWidget, VerdictWidget } from "./AboutBentoWidgets";
+import { SpotlightCard } from "./AboutMotionPrimitives";
 
 const workflow = [
   ["08:45", "早盘竞价", "先看隔夜消息和主线梯队。09:25 竞价定格，逐只核对高开幅度、量比和封单。"],
@@ -66,21 +66,6 @@ export function AboutSections({ authenticated }: { authenticated: boolean }) {
           ))}
         </div>
       </section>
-      <section id="us-options" className="scroll-mt-12 border-b border-hairline py-10 sm:py-14">
-        <RevealBlock className="grid items-center gap-8 lg:grid-cols-2 lg:gap-16">
-          <div>
-            <h2 className="mb-4 text-2xl font-bold tracking-tight">美股期权高阶工作台</h2>
-            <p className="text-sm leading-7 text-ink2">
-              在 T 型期权链里切换 <abbr title="当日到期合约">0DTE</abbr>、周合约和月合约。
-              对照 <abbr title="隐含波动率及其历史区间排名">IV/IVR</abbr>，再用多腿策略沙盘比较不同到期价格下的盈亏。
-            </p>
-            <p className="mt-4 border-l-2 border-gold pl-3 text-[13px] leading-6">
-              点选柱形查看 <abbr title="做市商伽马敞口">GEX</abbr>。零轴上下分别表示正、负敞口，柱越长，敞口越集中。
-            </p>
-          </div>
-          <UsOptionsGexChartWidget />
-        </RevealBlock>
-      </section>
       <footer className="py-10">
         <div className="flex flex-wrap items-center justify-between gap-5">
           <h2 className="text-xl font-bold">从今天的第一张看盘计划开始</h2>
@@ -94,7 +79,7 @@ export function AboutSections({ authenticated }: { authenticated: boolean }) {
           </div>
         </div>
         <p className="mt-6 border-t border-hairline pt-5 text-xs leading-6 text-ink2">
-          风险提示　页面中的示例、历史回测和参谋研判仅用于展示分析方法，不构成任何投资建议。过往表现不代表未来收益，请独立评估证券与期权交易风险。
+          风险提示　页面中的示例、历史回测和参谋研判仅用于展示分析方法，不构成任何投资建议。过往表现不代表未来收益，请独立评估证券交易风险。
         </p>
       </footer>
     </>

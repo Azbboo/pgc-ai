@@ -153,10 +153,6 @@ def test_t3_13_gex_structure_api_and_chart_overlay(e2e_api_client: Any) -> None:
     assert "total_net_gex" in structure
     assert "call_wall" in structure and "put_wall" in structure and "max_pain" in structure
 
-    if is_live_browser_enabled():
-        res = run_browser_scenario("us_options_desk")
-        assert res["failed"] == 0
-
 
 @pytest.mark.tier3
 @pytest.mark.feature("F-U2-02")
@@ -268,10 +264,6 @@ def test_t3_15_flow_detector_api_filtering_and_radar_ui(e2e_api_client: Any) -> 
     if isinstance(imp_items, dict):
         imp_items = imp_items.get("items", imp_items.get("events", []))
     assert imp_items == []
-
-    if is_live_browser_enabled():
-        res = run_browser_scenario("us_flow_radar")
-        assert res["failed"] == 0
 
 
 @pytest.mark.tier3
@@ -497,7 +489,3 @@ def test_t3_20_lab_multileg_spread_record_and_close_review(e2e_api_client: Any) 
     after_close = e2e_api_client.get("/api/v1/us/positions", headers=trader["headers"]).json()
     assert all(p["status"] == "CLOSED" for p in after_close["positions"])
     assert all("垂直价差按计划止盈平仓" in (p.get("review_note") or "") for p in after_close["positions"])
-
-    if is_live_browser_enabled():
-        res = run_browser_scenario("us_lab_and_ledger")
-        assert res["failed"] == 0

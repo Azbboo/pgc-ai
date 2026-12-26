@@ -54,10 +54,8 @@ def device(d: Desk):
 
 def delivery(d: Desk):
     # Chromium reports the initial registration URL on a client even after
-    # in-app market switches. Route by window ID and a disposable ticket.
+    # in-app route switches. Route by window ID and a disposable ticket.
     page = d.page
-    d.btn("美股").click()
-    page.wait_for_url("**/us/options*")
     worker = d.context.service_workers[0]
     worker.evaluate("""() => {
         Object.defineProperty(WindowClient.prototype, "visibilityState", {get:()=>"hidden", configurable:true});
@@ -66,7 +64,7 @@ def delivery(d: Desk):
         });
     }""")
     page.evaluate("""() => navigator.serviceWorker.controller.postMessage({
-        kind:"inbox-notice", market:"US", ticket:crypto.randomUUID(), tag:"not-public"
+        kind:"inbox-notice", market:"CN_A", ticket:crypto.randomUUID(), tag:"not-public"
     })""")
     title, options = worker.evaluate("""async() => Promise.race([
         self.testNotice,
@@ -75,5 +73,5 @@ def delivery(d: Desk):
     assert title == "盯盘提醒" and options["body"] == "工作台里有一项待核对的个人提醒。"
     assert not options.get("tag") and options["silent"]
     assert set(options["data"]) == {"client", "market", "ticket"}
-    assert options["data"]["market"] == "US"
+    assert options["data"]["market"] == "CN_A"
     assert worker.evaluate("async id => !!(await self.clients.get(id))", options["data"]["client"])

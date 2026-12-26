@@ -2,107 +2,14 @@
 
 import type { OmitApiFields } from "@/lib/contractFields";
 import type { ApiNightWatch } from "@pgc-ai/api-contract";
-import { useQuery } from "@tanstack/react-query";
-import { Moon, RefreshCw } from "lucide-react";
 import { labelExtendedThreshold } from "@/components/account/ruleForecast";
-import { useAuthStore } from "@/stores/useTerminalStore";
-import { request } from "@/lib/httpClient";
 import type { CheckInterval } from "./checkWindows";
 import { CheckBands } from "./CheckBands";
-import { localTime, type Policy } from "./memberAlerts";
-import css from "@/components/trade/TradeDesk.module.css";
+import { localTime } from "./memberAlerts";
 
 type Night = OmitApiFields<ApiNightWatch, "intervals"> & { intervals: CheckInterval[] };
 export type NightCoverage = Pick<Night, "rules" | "expected" | "limited" | "intervals"> &
   Partial<Pick<Night, "changed" | "current_count">>;
-type Props = { policy: Policy; start: (scope: string) => void; busy: boolean; cancel: () => void };
-
-export function NightWatch({ policy, start, busy, cancel }: Props) {
-  const owner = useAuthStore((s) => s.authUser?.user_id);
-  const token = useAuthStore((s) => s.accessToken);
-  const preparing = !policy.away_from;
-  const active = policy.away_from && !policy.away_until;
-  const query = useQuery({
-    queryKey: ["us-night", owner, policy.revision],
-    retry: false,
-    refetchInterval: active ? 60_000 : false,
-    enabled: !!owner && !!token,
-    queryFn: ({ signal }) => request<Night>("/monitor/us-night", { token, signal }),
-  });
-  const d = query.data;
-  if (query.isError)
-    return (
-      <button className="desk-button text-gold" onClick={() => void query.refetch()}>
-        检查未完成，重新核对
-      </button>
-    );
-  if (!d)
-    return (
-      <p role="status" className="text-ink2">
-        正在核对规则与到期日…
-      </p>
-    );
-  if (policy.away_until) return <NightReview d={d} />;
-  return (
-    <section className="space-y-2 rounded-xl bg-rail p-3">
-      <div className="flex items-center gap-2 font-medium text-ink1">
-        <Moon size={14} className="text-optic" />
-        {preparing ? "睡前检查" : "离席覆盖"} · {d.session}
-        <button
-          onClick={() => void query.refetch()}
-          aria-label="更新检查"
-          disabled={query.isFetching}
-          className="desk-button ml-auto"
-        >
-          <RefreshCw size={13} />
-        </button>
-      </div>
-      <p className="font-mono-num text-ink2">
-        {d.trading ? "本场" : "下一场"}美东 {d.open?.slice(0, 16).replace("T", " ")} –{" "}
-        {d.close?.slice(11, 16)}
-        {d.dst ? " · 夏令时" : " · 冬令时"}
-        <br />
-        北京 {localTime(d.open).slice(0, -3)} – {localTime(d.close).slice(0, -3)}
-      </p>
-      {d.holdings.length > 0 && (
-        <details open>
-          <summary className="cursor-pointer text-gold">
-            到期、七日内或未覆盖持仓 · {d.holdings.length} 腿
-          </summary>
-          {d.holdings.map((r, i) => (
-            <div key={i} className="my-2 block break-words text-ink1">
-              <span className="font-mono-num break-all">{r.occ || r.symbol}</span> ·{" "}
-              {r.side === "long" ? "多头" : "空头"}
-              {r.pending ? " · 待结算" : r.expiry ? " · " + r.expiry + " 到期" : ""}
-              {r.outside && " · 未覆盖"}
-            </div>
-          ))}
-        </details>
-      )}
-      <NightReview d={d} preparing={preparing} />
-      <p className="text-ink2">
-        {preparing
-          ? "常规交易时段内按已启用规则记录。期权按当前覆盖的前三个到期日检查。离席期间静音，返回后查看摘要。"
-          : "每 15 分钟一个交易区间，至少一次有效检查才计入。未覆盖时无法判断是否触发。"}
-        {preparing && (policy.settings.delayed_watch ? "已授权延迟观察，仅收进摘要。" : "延迟观察未开启。")}
-      </p>
-      {preparing && (
-        <div className="flex gap-2">
-          <button className={css.secondary} disabled={busy} onClick={cancel}>
-            取消
-          </button>
-          <button
-            className={css.primary}
-            disabled={busy || query.isFetching || !d.scope}
-            onClick={() => start(d.scope)}
-          >
-            {d.rules.length ? "确认离席盯盘" : "仅开启离席静音"}
-          </button>
-        </div>
-      )}
-    </section>
-  );
-}
 
 export function NightReview({ d, preparing = false }: { d: NightCoverage; preparing?: boolean }) {
   const count = d.rules.filter((r) => r.seen > 0).length;

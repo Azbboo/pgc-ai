@@ -106,7 +106,7 @@ export function QuotaUsageTab({
             />
           </div>
           <span className="text-[11px] text-ink2">
-            盯盘名额按市场分别计算。
+            盯盘规则按上方顺序依次占用名额。
           </span>
         </div>
 

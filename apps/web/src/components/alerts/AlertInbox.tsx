@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AwayCoverage } from "./AwayCoverage";
-import { NightWatch } from "./NightWatch";
 import { DiscoveryFeed } from "./DiscoveryFeed";
 import {
   ArrowUpRight,
@@ -139,9 +138,7 @@ export function AlertInbox({ market }: { market: Market }) {
               ? "结束回顾"
               : check
                 ? "收起检查"
-                : market === "US"
-                  ? "睡前检查"
-                  : "离席盯盘"}
+                : "离席盯盘"}
         </button>
         <button
           disabled={busy}
@@ -258,14 +255,6 @@ export function AlertInbox({ market }: { market: Market }) {
                   busy={busy || inbox.isFetching || inbox.isError}
                   cancel={() => setPreparing(false)}
                   start={() => save({ action: "away", scope: main.coverage?.scope })}
-                />
-              )}
-              {market === "US" && (preparing || policy.away_from) && (
-                <NightWatch
-                  policy={policy}
-                  busy={busy}
-                  cancel={() => setPreparing(false)}
-                  start={(scope) => save({ action: "away", scope, acknowledge: true })}
                 />
               )}
             </section>

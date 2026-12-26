@@ -10,23 +10,21 @@ import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { fmtDateStr } from "./membershipTime";
 import { condition, moveRule, rulePreview } from "./ruleForecast";
 
-type Market = ApiRuleRetention["market"];
+const MARKET: ApiRuleRetention["market"] = "CN_A";
 const path = "/monitor/retention";
 const button =
   "grid size-8 shrink-0 place-items-center rounded-subtle text-ink2 hover:bg-optic/15 hover:text-optic disabled:opacity-25";
-const labels: Record<Market, string> = { CN_A: "A 股", US: "美股" };
 
 function Controls({ owner, token }: { owner: string; token: string }) {
   const cache = useQueryClient();
-  const [market, setMarket] = useState<Market>("CN_A");
   const [period, setPeriod] = useState(0);
   const [draft, setDraft] = useState<{ version: string; rows: ApiRunningRule[] }>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const key = ["rule-retention", owner, market];
+  const key = ["rule-retention", owner, MARKET];
   const query = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => request<ApiRuleRetention>(path + "?market=" + market, { token, signal }),
+    queryFn: ({ signal }) => request<ApiRuleRetention>(path + "?market=" + MARKET, { token, signal }),
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
@@ -53,14 +51,13 @@ function Controls({ owner, token }: { owner: string; token: string }) {
       const result = await request<ApiRuleRetention>(path, {
         token,
         method: "PUT",
-        body: JSON.stringify({ market, version: draft.version, order: rows.map((r) => r.rule_id) }),
+        body: JSON.stringify({ market: MARKET, version: draft.version, order: rows.map((r) => r.rule_id) }),
       });
       if (useAuthStore.getState().authUser?.user_id !== owner) return;
       cache.setQueryData(key, result);
       setDraft(undefined);
       setNotice("已保存，当前和后续名额均按此顺序安排。");
-      for (const family of ["member-inbox", "us-rules", "us-night"])
-        void cache.invalidateQueries({ queryKey: [family, owner] });
+      void cache.invalidateQueries({ queryKey: ["member-inbox", owner] });
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "保存失败，请刷新后重试");
       void query.refetch();
@@ -74,23 +71,6 @@ function Controls({ owner, token }: { owner: string; token: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-ink1">盯盘顺序</h3>
         <div className="flex items-center gap-1">
-          {(["CN_A", "US"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={m === market}
-              className="h-8 rounded-subtle px-3 aria-pressed:bg-optic/15 aria-pressed:text-optic disabled:opacity-50"
-              disabled={changed || busy}
-              onClick={() => {
-                setMarket(m);
-                setDraft(undefined);
-                setPeriod(0);
-                setNotice("");
-              }}
-            >
-              {labels[m]}
-            </button>
-          ))}
           <button
             aria-label="刷新盯盘顺序"
             type="button"
@@ -141,7 +121,7 @@ function Controls({ owner, token }: { owner: string; token: string }) {
           {!!rows.length ? (
             <>
               <p className="leading-5">
-                按列表从上到下运行，超出名额的规则会暂停，名额恢复后自动接续。两个市场分别排序。
+                按列表从上到下运行，超出名额的规则会暂停，名额恢复后自动接续。
               </p>
               <ol className="max-h-[23rem] space-y-1 overflow-auto overscroll-contain">
                 {rows.map((row, i) => {
@@ -193,7 +173,7 @@ function Controls({ owner, token }: { owner: string; token: string }) {
               </ol>
             </>
           ) : (
-            <p>当前没有可运行的{labels[market]}规则。可从看盘页添加价格提醒。</p>
+            <p>当前没有可运行的 A 股盯盘规则。可从看盘页添加价格提醒。</p>
           )}
           {!!inactive.length && (
             <details>

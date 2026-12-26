@@ -48,7 +48,7 @@ self.addEventListener("message", event => {
 
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const { client, market, ticket } = event.notification.data || {};
+  const { client, ticket } = event.notification.data || {};
   event.waitUntil((async () => {
     const tab = typeof client === "string" ? await self.clients.get(client) : null;
     if (appWindow(tab)) {
@@ -56,7 +56,8 @@ self.addEventListener("notificationclick", event => {
       tab.postMessage({ kind: "open-inbox", ticket });
     } else {
       // Never dispatch an earlier member's notification into a different open session.
-      await self.clients.openWindow(market === "US" ? "/us/options" : "/");
+      // Retired US frontend routes always fall back to the A-share root desk.
+      await self.clients.openWindow("/");
     }
   })());
 });

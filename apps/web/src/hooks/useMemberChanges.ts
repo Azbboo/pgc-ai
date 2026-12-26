@@ -27,11 +27,8 @@ export async function refreshMemberViews(client: QueryClient, owner: string, are
     return;
   }
   if (area === "book" || area === "alerts") {
-    void client.invalidateQueries({ queryKey: ["member-inbox", owner] });
-    if (area === "alerts") {
-      await client.invalidateQueries({ queryKey: ["us-night", owner] });
-      return;
-    }
+    await client.invalidateQueries({ queryKey: ["member-inbox", owner] });
+    if (area === "alerts") return;
   }
   if (area === "book") {
     await client.invalidateQueries({ queryKey: ["user", "session-bundle", owner] });
@@ -54,9 +51,6 @@ export async function refreshMemberViews(client: QueryClient, owner: string, are
             "member-inbox",
             "capital",
             "capital-balance",
-            "us-trades",
-            "us-rules",
-            "us-night",
           ];
   await Promise.all(keys.map((key) => client.invalidateQueries({ queryKey: [key, owner] })));
 }

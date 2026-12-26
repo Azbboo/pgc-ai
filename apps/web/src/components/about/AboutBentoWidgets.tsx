@@ -1,8 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { scaleLinear } from "d3";
-import { Check, Crosshair } from "lucide-react";
+import { Check } from "lucide-react";
 
 export function CaliperWidget() {
   return (
@@ -69,57 +67,5 @@ export function LedgerWidget() {
         </div>
       ))}
     </div>
-  );
-}
-
-const walls = [
-  { strike: 580, value: -32, label: "负敞口" },
-  { strike: 585, value: -78, label: "负敞口集中" },
-  { strike: 590, value: -47, label: "负敞口" },
-  { strike: 595, value: -10, label: "接近零轴" },
-  { strike: 600, value: 22, label: "转为正敞口" },
-  { strike: 605, value: 68, label: "正敞口" },
-  { strike: 610, value: 96, label: "正敞口集中" },
-  { strike: 615, value: 44, label: "正敞口" },
-];
-const height = scaleLinear().domain([0, 100]).range([0, 64]).clamp(true);
-
-export function UsOptionsGexChartWidget() {
-  const [selected, setSelected] = useState(walls[6]);
-  return (
-    <figure className="overflow-hidden rounded-md border border-hairline bg-panel">
-      <figcaption className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-xs">
-        <b className="flex items-center gap-2"><Crosshair size={15} />做市商敞口墙位</b>
-        <span className="text-ink2">示例 · 单位 百万美元</span>
-      </figcaption>
-      <div className="pgc-optic-grid relative grid grid-cols-8 px-2 py-2">
-        <div className="absolute inset-x-0 top-[72px] h-px bg-ink2/40" aria-hidden />
-        {walls.map((wall) => (
-          <button
-            key={wall.strike}
-            type="button"
-            onMouseEnter={() => setSelected(wall)}
-            onFocus={() => setSelected(wall)}
-            onClick={() => setSelected(wall)}
-            aria-label={`行权价 ${wall.strike}，净敞口 ${wall.value} 百万美元`}
-            aria-pressed={selected === wall}
-            className="font-mono-num group flex flex-col items-center text-[11px] tabular-nums text-ink2 aria-pressed:bg-subtle aria-pressed:font-bold aria-pressed:text-ink1"
-          >
-            <span className="relative h-32 w-1/2 max-w-7" aria-hidden>
-              <span
-                className={`absolute inset-x-0 opacity-60 group-aria-pressed:opacity-100 ${wall.value > 0 ? "bottom-1/2 bg-up" : "top-1/2 bg-down"}`}
-                style={{ height: height(Math.abs(wall.value)) }}
-              />
-            </span>
-            {wall.strike}
-          </button>
-        ))}
-      </div>
-      <div className="font-mono-num flex justify-between gap-2 border-t border-hairline px-3 py-3 text-xs tabular-nums" aria-live="polite">
-        <span>行权价 {selected.strike}</span>
-        <b>GEX {selected.value > 0 ? "+" : ""}{selected.value}</b>
-        <span className="text-ink2">{selected.label}</span>
-      </div>
-    </figure>
   );
 }

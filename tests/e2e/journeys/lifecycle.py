@@ -96,13 +96,8 @@ def cycles(d: Desk):
         for control in ["双图对比", "四宫格", "单图", "周K", "分时", "日K"]:
             d.btn(control).click()
             page.wait_for_timeout(110)
-        for path in ["/theme", "/research", "/screener?mode=radar", "/agent", "/review", "/trade", "/review"]:
+        for path in ["/theme", "/research", "/screener?mode=radar", "/agent", "/review", "/trade", "/review", "/"]:
             jump(path)
-        d.btn("美股").click()
-        page.wait_for_url("**/us/options*")
-        for path in ["/us/stocks", "/us/lab", "/us/flow", "/us/review"]:
-            jump(path)
-        d.btn("A股").click()
         after = check()
         if baseline is None:
             baseline = after

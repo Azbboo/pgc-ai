@@ -119,11 +119,7 @@ export function useInbox(market: Market, view: View) {
     },
     retry: false,
     onSuccess: () => publishMemberChange(user, "alerts"),
-    onSettled: () =>
-      Promise.all([
-        cache.invalidateQueries({ queryKey: key }),
-        market === "US" && cache.invalidateQueries({ queryKey: ["us-night", user] }),
-      ]),
+    onSettled: () => cache.invalidateQueries({ queryKey: key }),
   });
   const items = Array.from(
     new Map((inbox.data?.pages.flatMap((p) => p.items ?? []) ?? []).map((r) => [r.id, r])).values()

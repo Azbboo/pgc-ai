@@ -18,19 +18,13 @@ from helpers.server_harness import is_live_browser_enabled, run_browser_scenario
 @pytest.mark.feature("F-U3-03")
 @pytest.mark.feature("F-U3-04")
 @pytest.mark.feature("F-U3-05")
-def test_t4_02_multi_route_us_workbench_and_zero_leak_switching() -> None:
-    """T4-02: Headless Chrome traverses /us/options -> /us/flow -> /us/lab -> / with zero console/WS/ResizeObserver leaks."""
+def test_t4_02_retired_us_routes_404_and_zero_leak_switching() -> None:
+    """T4-02: Retired frontend /us/* routes return 404 and A-share desk has zero WS/console leaks."""
     if not is_live_browser_enabled():
         pytest.skip("Requires PGC_E2E_LIVE=1 and reachable PGC_E2E_WEB_URL (run tests/e2e/run_e2e.sh --live).")
 
-    desk_res = run_browser_scenario("us_options_desk")
-    assert desk_res["failed"] == 0, desk_res
-
-    flow_res = run_browser_scenario("us_flow_radar")
-    assert flow_res["failed"] == 0, flow_res
-
-    lab_res = run_browser_scenario("us_lab_and_ledger")
-    assert lab_res["failed"] == 0, lab_res
+    res = run_browser_scenario("retired_us_routes_404")
+    assert res["failed"] == 0, res
 
 
 @pytest.mark.tier4

@@ -16,7 +16,7 @@ import { EmotionMoodPlayground, type MoodStageKey } from "./EmotionMoodPlaygroun
 
 const navigation = [
   ["showcase", "实景剧场"], ["mood-sandbox", "情绪闸门"], ["workflow", "交易闭环"],
-  ["matrix", "核心系统"], ["us-options", "美股期权"],
+  ["matrix", "核心系统"],
 ];
 
 function TelemetryStrip() {
@@ -27,7 +27,7 @@ function TelemetryStrip() {
       "双轨策略赛马与多日防守", "用样本外盲测核验策略表现"],
     [<AnimatedMetricValue key="alerts" target={60} suffix=" 秒" />,
       "盘中量比归一与双价盯盘", "入场到价、防守触线自动提醒"],
-    ["A股 + 美股", "双市场独立隔离", "A 股主战场与美股期权 GEX 分开看"],
+    ["四幕闭环", "竞价到盘后全链路", "早盘预案、盘中战术带与收盘归因对照"],
   ] as const;
 
   return (
