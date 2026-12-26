@@ -6,7 +6,6 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { BookOpen, Scale, ShieldCheck, Sliders, Trophy, X } from "lucide-react";
-import { AgentLesson } from "@/components/research/library/Lesson";
 import { fmtPct } from "@/lib/formatters";
 import type { AgentEpisodicMemory, AgentLedgerScorecard } from "@/types/tradingAgent";
 import {
@@ -250,7 +249,6 @@ export function WarRoomDrawerModal({
                           <div className="flex items-center justify-between gap-2">
                             <time className="font-mono-num text-ink2">{m.trade_date}</time>
                             {m.scope === "USER" && authenticated && <AdvisorHabitEditor removeId={m.memory_id} />}
-                            {m.is_active && authenticated && <AgentLesson item={m} />}
                           </div>
                         </div>
                       );

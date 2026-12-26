@@ -73,9 +73,9 @@ describe("我的交易", () => {
       mistake: "timing",
       created_at: "2026-12-01T17:00",
     };
-    expect(tradeReplayHref(mistake)).toBe("/replay?focus=600410.SH&day=2026-11-30");
+    expect(tradeReplayHref(mistake)).toBe("/?symbol=600410.SH");
     expect(tradeReplayHref({ symbol: "920001.BJ", at: "2026-12-03T11:30" })).toBe(
-      "/replay?focus=920001.BJ&day=2026-12-03"
+      "/?symbol=920001.BJ"
     );
   });
   it("requires the selected plan version after linking from the chart", () => {

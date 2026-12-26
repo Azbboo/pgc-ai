@@ -104,14 +104,9 @@ export function SignalInspector({ data, row, historical, onSelectStock, onAddToP
         </div>
         {origin && (
           <div className={css.links}>
-            <Link href={"/research?" + new URLSearchParams({ symbol: row.symbol, day: origin, cutoff: "1" })}>
-              核对信号日 <ArrowUpRight size={12} />
+            <Link href={"/?symbol=" + encodeURIComponent(row.symbol)}>
+              实盘看图 <ArrowUpRight size={12} />
             </Link>
-            {origin !== day && (
-              <Link href={"/replay?" + new URLSearchParams({ focus: row.symbol, day, cutoff: "1" })}>
-                回放至核验日 <ArrowUpRight size={12} />
-              </Link>
-            )}
           </div>
         )}
       </footer>

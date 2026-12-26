@@ -136,8 +136,8 @@ export function ReviewOverviewFlow({
         ) : !mainlines.length ? (
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-ink2">
             当日没有可核对的主线记录
-            <Link href={"/replay?day=" + tradeDate} className="desk-button bg-subtle">
-              回看当日个股强弱 <ArrowRight size={14} />
+            <Link href={"/theme?day=" + tradeDate} className="desk-button bg-subtle">
+              查看当日市场全景 <ArrowRight size={14} />
             </Link>
           </div>
         ) : (
@@ -206,7 +206,7 @@ export function ReviewOverviewFlow({
       <aside className="panel-card min-w-0 overflow-hidden lg:col-span-4">
         <header className={head}>
           <h3 className={heading}><Flame className="text-gold" size={15} />连板高度风向标</h3>
-          <Link href="/echelon" className={jump}>完整梯队 →</Link>
+          <Link href="/theme?panel=echelon" className={jump}>完整梯队 →</Link>
         </header>
         <div className="divide-y divide-hairline px-3">
           {!dragons.length && <p className="py-4 text-ink2">当日暂无连板记录</p>}

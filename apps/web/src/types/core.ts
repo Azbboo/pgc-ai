@@ -3,17 +3,11 @@ export type MarketMode = "CN_A" | "US";
 export type ColorScheme = "red-up" | "green-up";
 export type WorkstationView =
   | "watch"
-  | "plan"
-  | "trade"
-  | "research"
-  | "agent"
-  | "intel"
-  | "screener"
   | "theme"
-  | "echelon"
+  | "screener"
+  | "agent"
   | "review"
-  | "replay"
-  | "atlas";
+  | "trade";
 export type KlinePeriod = "intraday" | "day" | "week" | "month";
 export type KlineRange = "6m" | "1y" | "3y" | "all";
 export type KlineAdjustMode = "qfq" | "none";

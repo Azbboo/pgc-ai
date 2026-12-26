@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUpRight, X } from "lucide-react";
+import { History, X } from "lucide-react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { ResearchShortcuts } from "./WorkspacePreferences";
 import { LayoutPresets } from "./LayoutPresets";
@@ -23,14 +23,14 @@ export function CompactWatchTools() {
               <X size={17} />
             </Dialog.Close>
           </header>
-          <Dialog.Description className="sr-only">研究当前股票，或调整看盘布局。</Dialog.Description>
+          <Dialog.Description className="sr-only">开启盲测练盘，或调整看盘布局。</Dialog.Description>
           <div className="grid grid-cols-2 gap-2">
             <Dialog.Close
               className="desk-button"
-              onClick={() => useTerminalStore.getState().setActiveView("research")}
+              onClick={() => useTerminalStore.getState().openDrillModal({ mode: "random" })}
             >
-              个股研究
-              <ArrowUpRight size={15} />
+              <History size={15} />
+              K 线盲测练盘
             </Dialog.Close>
             <LayoutPresets onApply={() => setOpen(false)} />
             <ResearchShortcuts onSelect={() => setOpen(false)} />

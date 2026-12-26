@@ -100,8 +100,8 @@ function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale }: {
       <p className="truncate" title={reason}>{reason || "暂未记录入选依据"}</p>
       <footer>
         <button onClick={() => preview(item)}><ChartNoAxesCombined size={14} />看走势</button>
-        <Link prefetch={false} href={"/research?" + new URLSearchParams({ symbol: item.symbol, day: item.trade_date, cutoff: "1" })}>
-          核对信号日
+        <Link prefetch={false} href={"/?symbol=" + encodeURIComponent(item.symbol)}>
+          实盘看图
         </Link>
         <button disabled={added} onClick={() => onAddToPlan(item.symbol, item.name)}>
           {added ? "已加计划" : "+ 明日观察"}

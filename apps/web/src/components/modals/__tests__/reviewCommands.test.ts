@@ -40,7 +40,11 @@ describe("⌘K review command palette routes and dead-state cleanup", () => {
       ["go-lhb", "/review?tab=hotmoney&sub=lhb"],
       ["go-holdings", "/review?tab=hotmoney&sub=holdings"],
       ["go-seats", "/review?tab=hotmoney&sub=seats"],
-      ["go-plan", "/plan"],
+      ["go-plan", "/trade?tab=plan"],
+      ["go-echelon", "/theme?panel=echelon"],
+      ["go-atlas", "/theme?panel=atlas"],
+      ["go-intel", "/agent?tab=feed"],
+      ["go-kol", "/agent?tab=kol"],
     ];
 
     for (const [id, url] of expected) {

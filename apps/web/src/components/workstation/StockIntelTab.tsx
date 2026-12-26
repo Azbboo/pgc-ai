@@ -331,7 +331,7 @@ export function StockIntelTab({
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <p className="text-xs leading-relaxed text-ink2">{anom.forecast_note}</p>
             <Link
-              href="/echelon?tab=safety"
+              href="/theme?panel=echelon&tab=safety"
               onClick={() => {
                 setEchelonMode("SAFETY");
                 setSafetySpaceFocusSymbol(dossier.symbol);

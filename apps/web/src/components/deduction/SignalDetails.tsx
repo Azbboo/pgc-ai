@@ -3,7 +3,7 @@
 import { ArrowRight } from "lucide-react";
 import type { ApiSignalReview, ApiSignalResult } from "@pgc-ai/api-contract";
 import { fmtPct } from "@/lib/formatters";
-import { checkTime } from "@/components/research/notebookModel";
+import { checkTime } from "@/lib/noteHelpers";
 import { changeTone, goals, groups, ratios, resultLabel, spread, type Group } from "./signalModel";
 import { OutcomeBands } from "./OutcomeBands";
 import css from "./SignalReview.module.css";

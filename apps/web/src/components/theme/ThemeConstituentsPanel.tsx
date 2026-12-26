@@ -6,15 +6,14 @@ import type { ApiSelectionRef } from "@pgc-ai/api-contract";
 import { discoveryFilters } from "@/lib/decisionSource";
 import { usePeers } from "./usePeers";
 import { PeerHistory } from "./PeerHistory";
-import { readTheme, researchHref, replayStock, withFilters } from "./discoveryRoute";
-import { replayHref } from "@/components/replay/model";
+import { readTheme } from "./discoveryRoute";
 import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
+import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
 
 import { useMemo, useState } from "react";
 import { ExternalLink, Plus, Star } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { SectorConstituentItem as Stock, SectorLevelKey } from "@/lib/sectorResonanceApi";
-import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
 import { ConstituentSortHeaders, MEASURES, valueCell } from "./ConstituentMetrics";
 import { roleLabel, sortStocks, type StockSortKey } from "./themeDiscovery";
 
@@ -94,13 +93,8 @@ export function ThemeConstituentsPanel({
       filters,
     };
   }
-  function study(s: Stock) {
-    const reason = [sectorName, roleLabel(s.role_tag), s.note].filter(Boolean).join(" · ");
-    return withFilters(researchHref("theme", s.symbol, tradeDate, reason, sectorCode, level, params), {
-      ...filters,
-      peers: selection(s.symbol).compared?.join(","),
-      cutoff: historical ? 1 : null,
-    });
+  function openDrill(symbol: string) {
+    useTerminalStore.getState().openDrillModal({ symbol, mode: "target" });
   }
   const matching = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -200,19 +194,13 @@ export function ThemeConstituentsPanel({
           </button>
         )}
         {compared.length > 1 && (
-          <Link
-            className="desk-button replay-entry"
-            href={
-              replayHref(
-                compared.map((s) => s.symbol),
-                tradeDate,
-                compared[0].symbol,
-                1
-              ) + (historical ? "&cutoff=1" : "")
-            }
+          <button
+            type="button"
+            className="desk-button"
+            onClick={() => openDrill(compared[0].symbol)}
           >
-            回放所选
-          </Link>
+            K 线练盘
+          </button>
         )}
         {incomplete && (
           <span role="status" className="text-gold">
@@ -302,11 +290,11 @@ export function ThemeConstituentsPanel({
                 </tr>
               ))}
               <tr>
-                <th className="px-2 py-1 text-left font-normal text-ink2">核对依据</th>
+                <th className="px-2 py-1 text-left font-normal text-ink2">快速查看</th>
                 {compared.map((s) => (
                   <td key={s.symbol} className="px-1.5 pt-1 font-sans">
-                    <Link className="desk-button !text-optic" aria-label={"研究" + s.name} href={study(s)}>
-                      {historical ? "当日研究" : "研究"}
+                    <Link className="desk-button !text-optic" aria-label={"看盘" + s.name} href={"/?symbol=" + encodeURIComponent(s.symbol)}>
+                      看盘
                       <ExternalLink size={11} />
                     </Link>
                   </td>
@@ -407,17 +395,25 @@ export function ThemeConstituentsPanel({
                     <div className="inline-flex gap-1">
                       {historical ? (
                         <>
-                          <Link className="desk-button text-optic" href={replayStock(s.symbol, tradeDate)}>
-                            当日回放
-                          </Link>
-                          <Link className="desk-button text-optic" href={study(s)}>
-                            当日研究
-                          </Link>
+                          <button
+                            type="button"
+                            className="desk-button text-optic"
+                            onClick={() => onQuickViewStock(s.symbol, queue)}
+                          >
+                            历史快览
+                          </button>
+                          <button
+                            type="button"
+                            className="desk-button text-optic"
+                            onClick={() => openDrill(s.symbol)}
+                          >
+                            练盘
+                          </button>
                         </>
                       ) : (
                         <>
-                          <Link className="desk-button text-optic" title={"研究" + s.name} href={study(s)}>
-                            研究
+                          <Link className="desk-button text-optic" title={"看盘" + s.name} href={"/?symbol=" + encodeURIComponent(s.symbol)}>
+                            看盘
                           </Link>
                           <ThemeTacticalLaunch symbol={s.symbol} price={s.price} />
                           <button

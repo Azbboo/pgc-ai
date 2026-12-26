@@ -7,12 +7,11 @@ import { useSheetField } from "@/hooks/useSheetField";
 
 import { useCandidatePage } from "./useCandidatePage";
 
-import { useStudy } from "@/hooks/useStudy";
 import { lazy, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { DiscoveryDay, InvalidDay } from "@/components/theme/DiscoveryDay";
-import { dayIsValid, readScreen, replayStock, setFilters, withFilters } from "@/components/theme/discoveryRoute";
+import { dayIsValid, readScreen, setFilters, withFilters } from "@/components/theme/discoveryRoute";
 import { ScreenerSectorBar } from "./ScreenerSectorBar";
 import { useIntradayTimeline } from "./useIntradayTimeline";
 import { IntradayTimelineView } from "./IntradayTimelineView";
@@ -56,8 +55,6 @@ export function StockScreenerWorkspace() {
 }
 
 function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
-  const router = useRouter();
-  const study = useStudy();
   const accessToken = useAuthStore((s) => s.accessToken);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const selectStock = useTerminalStore((s) => s.selectStock);
@@ -154,7 +151,8 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
   const inPoolSet = new Set(historical ? [] : researchPool.map((p) => p.symbol));
   const signalActions = {
     inPoolSet, analyzing, onAddBattlePlan: handleAddToBattlePlan,
-    onSelectStock: (symbol: string) => historical ? router.push(replayStock(symbol, day)) : selectStock(symbol, true),
+    onSelectStock: (symbol: string) =>
+      selectStock(symbol, true, historical ? { day, title: "策略选股", items: [] } : undefined),
   };
   const faded = !historical && (displayMode === "table" || displayMode === "split") ? arena?.intraday_faded_items : null;
 
@@ -319,18 +317,6 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
                   activeSummary={activeStrategySummary}
                   ranking={ranking.control}
                   selectedCount={visibleSelections.length}
-                  onStudy={() =>
-                    study({
-                      symbols: visibleSelections,
-                      focus: visibleSelections[0],
-                      source: "策略选股 · " + arena.trade_date,
-                      period: "日线",
-                      toDay: arena.live_status?.is_live ? undefined : arena.trade_date,
-                      question: "逐只比较涨跌、资金和行业强弱，找出与候选逻辑相悖的证据。",
-                      excerpt: arena.selected_strategy.tagline,
-                      intent: "deep",
-                    })
-                  }
                   analyzing={analyzing}
                   navCollapsed={navCollapsed}
                   onExpandNav={() => setNavCollapsed(false)}
@@ -430,7 +416,9 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
                           evaluations={candidates.evaluations}
                           onToggleSort={toggleSortCol}
                           onToggleSelect={toggleSelect}
-                          onSelectStock={historical ? (symbol) => router.push(replayStock(symbol, day)) : selectStock}
+                          onSelectStock={(symbol, openPreview, queue) =>
+                            selectStock(symbol, openPreview, historical ? { ...(queue ?? arenaQueue), day } : queue)
+                          }
                           onOpenContextMenu={openStockContextMenu}
                           onOpenDualCompare={openDualCompare}
                           onOpenDrill={(symbol) => openDrillModal({ symbol, mode: "target" })}

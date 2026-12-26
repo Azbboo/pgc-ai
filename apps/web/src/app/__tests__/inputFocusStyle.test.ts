@@ -54,9 +54,9 @@ describe("全局输入焦点", () => {
 
 const modules = [
   "trade/TradeDesk", "screener/Study", "echelon/AnomalyAlert",
-  "trade/DailyReview", "workstation/TacticalLayer", "replay/journal/journal", "shared/PrecisionSelect",
-  "workstation/RiskSandbox", "trade/ClosePreparation", "research/tasks/Tasks", "research/library/Library",
-  "workstation/CopilotConversation", "replay/replay.css",
+  "trade/DailyReview", "workstation/TacticalLayer", "shared/PrecisionSelect",
+  "workstation/RiskSandbox", "trade/ClosePreparation",
+  "workstation/CopilotConversation",
 ];
 
 describe("局部输入焦点", () => {
@@ -81,9 +81,7 @@ describe("局部输入焦点", () => {
     ["workstation/RiskSandbox", ".prices>div", ".card input"],
     ["workstation/RiskSandbox", ".money label", ".card input"],
     ["trade/ClosePreparation", ".rail label", ".rail input"],
-    ["research/tasks/Tasks", ".prompt", ".prompt textarea.question"],
     ["workstation/CopilotConversation", ".question", ".question textarea"],
-    ["replay/replay.css", ".rp-find", ".rp-find input"],
   ])("%s 只在外层提示焦点", (name, outer, inner) => {
     const css = parse(component(name.endsWith(".css") ? name : name + ".module.css"));
     const rules = new Map<string, Record<string, string>>();

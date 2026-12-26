@@ -18,7 +18,7 @@ const watchMobile = watchMedia(BARRAGE_MOBILE_QUERY);
 const watchReduced = watchMedia(reducedQuery);
 
 export function BarrageStage() {
-  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch || s.activeView === "replay");
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const visible = useBarrageStore((s) => s.mode === "overlay" && s.enabled && s.floatingQueue.length > 0);
   return hidden || !visible ? null : <Lanes />;
 }

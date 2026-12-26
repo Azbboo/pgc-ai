@@ -254,8 +254,8 @@ export function AtlasWorkspace() {
                 [{pk.grade}] {pk.name}
               </button>
             ))}
-            <Link href="/intel" className="text-[11px] font-semibold text-gold hover:underline">
-              去市场情报 ➔
+            <Link href="/agent?tab=feed" className="text-[11px] font-semibold text-gold hover:underline">
+              去 AI 情报室 ➔
             </Link>
           </div>
         </div>

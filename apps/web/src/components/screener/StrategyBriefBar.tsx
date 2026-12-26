@@ -29,7 +29,6 @@ interface StrategyBriefBarProps {
   onOpenPlaybook: () => void;
   onGoEvolution: () => void;
   onBatchAdd: () => void;
-  onStudy: () => void;
 }
 
 export function StrategyBriefBar({
@@ -44,7 +43,6 @@ export function StrategyBriefBar({
   onOpenMobileNav,
   onOpenPlaybook,
   onGoEvolution,
-  onStudy,
   onBatchAdd,
 }: StrategyBriefBarProps) {
   const [lab, setLab] = useState<boolean | null>(null);
@@ -134,9 +132,6 @@ export function StrategyBriefBar({
       </div>
       {selectedCount > 0 && (
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button className="desk-button !text-optic" disabled={selectedCount > 12} onClick={onStudy}>
-            {selectedCount > 12 ? "最多研究 12 只" : "研究所选 " + selectedCount + " 只"}
-          </button>
           <button
             type="button"
             disabled={analyzing}

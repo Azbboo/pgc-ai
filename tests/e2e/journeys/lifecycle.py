@@ -125,7 +125,7 @@ def cycles(d: Desk):
         for control in ["双图对比", "四宫格", "单图", "周K", "分时", "日K"]:
             d.btn(control).click()
             page.wait_for_timeout(110)
-        for path in ["/theme", "/research", "/screener?mode=radar", "/agent", "/review", "/trade", "/review", "/"]:
+        for path in ["/theme", "/screener?mode=radar", "/agent?tab=picks", "/review", "/trade?tab=positions", "/review", "/"]:
             jump(path)
         after = check()
         if baseline is None:

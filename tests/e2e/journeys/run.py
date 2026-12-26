@@ -13,14 +13,11 @@ from pathlib import Path
 import absences
 import bookmarks
 import calendar_cases
-import citations
 import connections
 import device
 import diary
-import entries
 import gesture
 import growth
-import handoff
 import lab
 import leaders
 import lifecycle
@@ -28,7 +25,6 @@ import market
 import membership
 import minutes
 import reconcile
-import research
 import signals
 import timeline
 import trades
@@ -56,13 +52,8 @@ CASES = {
     "2-calendar": calendar_cases.calendar,
     "2-focus": timeline.priorities,
     "2-signals": signals.signals,
-    "3": research.archive,
     "3-lab": lab.versions,
-    "3-cycles": research.cycles,
-    "3-events": research.event_window,
-    "3-events-touch": research.event_window,
     "4": trades.triggered,
-    "4-entries": entries.shared_plan,
     "4-away": absences.return_summary,
     "5": trades.manual,
     "5-diary": diary.diary,
@@ -71,13 +62,6 @@ CASES = {
     "5-statement": reconcile.statement,
     "5-growth": growth.attribution,
     "5-trail": trades.holding_trail,
-    "6": research.follow,
-    "6-touch": research.touch_queue,
-    "6-handoff": handoff.handoff,
-    "6-citations": citations.citations,
-    "6-interrupted": citations.interrupted,
-    "6-worker": handoff.background,
-    "6-worker-touch": handoff.background,
     "8": membership.invite,  # Changes registration mode. Must stay last.
 }
 

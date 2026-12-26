@@ -27,7 +27,7 @@ export function FollowsNotificationTab({ data }: { data: FollowData }) {
   function inspect(target: Target) {
     const desk = useTerminalStore.getState();
     desk.closeNotificationDrawer();
-    if (target.target_type === "KOL") router.push("/intel?tab=kol");
+    if (target.target_type === "KOL") router.push("/agent?tab=kol");
     else if (target.target_type === "SEAT") desk.openSeatDossier(target.target_name || target.target_key);
     else desk.openQuickView(normalizeFollowTargetKey("STOCK", target.target_key));
   }

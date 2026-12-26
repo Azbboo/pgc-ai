@@ -187,7 +187,7 @@ describe("首次登录两阶段引导", () => {
     expect(mobileNav.surface).toBe("mobile");
     expect(mobileNav.frame).toEqual({ left: 0, top: 784, right: 390, bottom: 844 });
     const mobileStep1 = resolveTourStep(0, mobileNav.surface);
-    expect(mobileStep1.title).toContain("底部四幕导航");
+    expect(mobileStep1.title).toContain("底部主导航");
     expect(mobileStep1.copy).toContain("更多");
     expect(mobileStep1.copy).not.toContain("右上工具箱");
 

@@ -1,12 +1,6 @@
-import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
-import { Suspense } from "react";
-import { ReplayWorkspace } from "@/components/replay/ReplayWorkspace";
-import "@/components/replay/replay.css";
+import { redirect } from "next/navigation";
+import { buildLegacyRedirectUrl, type PageQuery } from "@/lib/legacyRoute";
 
-export default function ReplayPage() {
-  return (
-    <Suspense fallback={<WorkspaceRouteSkeleton variant="split" label="正在载入强弱回放" />}>
-      <ReplayWorkspace />
-    </Suspense>
-  );
+export default async function ReplayRedirectPage({ searchParams }: { searchParams: Promise<PageQuery> }) {
+  redirect(buildLegacyRedirectUrl("replay", await searchParams));
 }

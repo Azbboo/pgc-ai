@@ -115,9 +115,9 @@ describe("战术推演只由显式操作启动", () => {
     expect(html(true)).not.toContain("落入战术带");
     expect(html(true)).toContain("正在读取 样本 量价、均线与主线结构…");
     useTerminalStore.setState({ agentMessages: [{ ...msg, role: "assistant", engineMode: "大模型研判" }] });
-    expect(html()).toMatch(/research\?symbol=600410.SH.*存入研究档案/);
+    expect(html()).toContain("复制");
     useTerminalStore.setState({ hideResearch: true });
-    expect(html()).not.toMatch(/落入战术带|存入研究档案|<dt>入场/);
+    expect(html()).not.toMatch(/落入战术带|<dt>入场/);
     useTerminalStore.setState({ hideResearch: false });
     useTerminalStore.setState({ agentMessages: [{ ...msg, role: "user" }] });
     expect(html()).not.toContain("落入战术带");

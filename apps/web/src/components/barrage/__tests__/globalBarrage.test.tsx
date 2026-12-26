@@ -205,16 +205,13 @@ describe("飘屏层与导航", () => {
     steps(() => StockChip({ stock }), (tree) => tree.props.onClick?.());
     expect(desk().activeSymbol).toBe(stock.symbol);
   });
-  it("隐私遮挡、回放、关闭、仅抽屉和全站暂停均不展示", () => {
+  it("隐私遮挡、关闭、仅抽屉和全站暂停均不展示", () => {
     state().pushIncoming(item);
     for (const key of ["privacyMode", "hideResearch", "hideSymbols"]) {
       useTerminalStore.setState({ [key]: true });
       expect(render(<BarrageStage />)).toBe("");
       useTerminalStore.setState({ [key]: false });
     }
-    useTerminalStore.setState({ activeView: "replay" });
-    expect(render(<BarrageStage />)).toBe("");
-    useTerminalStore.setState({ activeView: "watch" });
     for (const mode of ["off", "drawer"] as const) {
       useBarrageStore.setState({ mode });
       expect(render(<BarrageStage />)).toBe("");

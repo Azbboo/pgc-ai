@@ -20,7 +20,7 @@ import { observeDeskClock } from "./deskClock";
 import { visibleRows, type Filter, type Order, type Save } from "./model";
 import css from "./Plan.module.css";
 
-export function TodayPlanWorkspace() {
+export function TodayPlanWorkspace({ embedded = false }: { embedded?: boolean } = {}) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
   const hidden = useTerminalStore((s) => s.hideSymbols || s.hideResearch || s.privacyMode);
@@ -29,17 +29,17 @@ export function TodayPlanWorkspace() {
   const day = params.get("day") || null;
   if (hidden) return <p className={css.empty}>个人预案已隐藏</p>;
   if (isReadOnlySession(owner, token) || !token || !owner) {
-    return <section className={"pgc-workspace-frame panel-card " + css.guest}>
+    return <section className={(embedded ? "" : "pgc-workspace-frame ") + "panel-card " + css.guest}>
       <LockKeyhole size={22}/><h1>今日预案</h1>
       <button className={css.primary} onClick={() => gate("登录后可管理今日预案")}>登录个人账户</button>
     </section>;
   }
-  return <Desk key={owner + "/" + day} owner={owner} token={token} day={day}
+  return <Desk key={owner + "/" + day} owner={owner} token={token} day={day} embedded={embedded}
     requested={mainlandSymbol(params.get("symbol") ?? "")}/>;
 }
 
-function Desk({ owner, token, day, requested }: {
-  owner: string; token: string; day: string | null; requested: string;
+function Desk({ owner, token, day, requested, embedded }: {
+  owner: string; token: string; day: string | null; requested: string; embedded: boolean;
 }) {
   const client = useQueryClient();
   const small = useSmallWorkspace();
@@ -85,7 +85,7 @@ function Desk({ owner, token, day, requested }: {
   const select = (symbol: string) => {
     choose(symbol);
     show(true);
-    if (window.location.pathname === "/plan" && symbol !== requested) {
+    if ((window.location.pathname === "/trade" || window.location.pathname === "/plan") && symbol !== requested) {
       const url = new URL(window.location.href);
       localSelection.current = symbol;
       url.searchParams.set("symbol", symbol);
@@ -109,7 +109,7 @@ function Desk({ owner, token, day, requested }: {
           choose("");
           show(false);
           const url = new URL(window.location.href);
-          if (url.pathname === "/plan" && url.searchParams.get("symbol") === change.symbol) {
+          if ((url.pathname === "/trade" || url.pathname === "/plan") && url.searchParams.get("symbol") === change.symbol) {
             url.searchParams.delete("symbol");
             window.history.replaceState(null, "", url.pathname + url.search + url.hash);
           }
@@ -133,7 +133,7 @@ function Desk({ owner, token, day, requested }: {
     ? <button onClick={refresh}>未能读取今日预案，点击重试</button> : "正在核对今日预案…"}</div>;
   const showDetail = !small || (detail && current);
   return (
-    <div className={"pgc-workspace-frame panel-card " + css.desk}>
+    <div className={(embedded ? "h-full " : "pgc-workspace-frame panel-card ") + css.desk}>
       {(!small || !showDetail) && <TodayPlanToolbar data={data} save={save} busy={busy}
         refresh={refresh} refreshing={isFetching}/>}
       <div className={css.body}>

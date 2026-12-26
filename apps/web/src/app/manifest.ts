@@ -19,7 +19,7 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       { name: "实盘看盘", url: "/" },
-      { name: "核对计划", url: "/plan" },
+      { name: "核对计划", url: "/trade?tab=plan" },
     ],
   };
 }

@@ -1,28 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { buildLoginUrl, sanitizeNextUrl } from "../authRedirect";
-import { marketModeForView, pathToView, viewToPath } from "../routes";
+import { marketModeForView, pathToView, VIEW_TO_PATH, viewToPath } from "../routes";
 
 describe("App Router workstation route mapping", () => {
-  it("maps every WorkstationView bidirectionally to its App Router path", () => {
-    expect(viewToPath("research")).toBe("/research");
-    expect(viewToPath("trade")).toBe("/trade");
+  it("maps the 6 core WorkstationViews bidirectionally to their App Router paths", () => {
+    expect(Object.keys(VIEW_TO_PATH)).toEqual(["watch", "theme", "screener", "agent", "review", "trade"]);
     expect(viewToPath("watch")).toBe("/");
-    expect(viewToPath("screener")).toBe("/screener");
     expect(viewToPath("theme")).toBe("/theme");
-    expect(viewToPath("echelon")).toBe("/echelon");
+    expect(viewToPath("screener")).toBe("/screener");
+    expect(viewToPath("agent")).toBe("/agent");
     expect(viewToPath("review")).toBe("/review");
-    expect(viewToPath("atlas")).toBe("/atlas");
+    expect(viewToPath("trade")).toBe("/trade");
 
     expect(pathToView("/")).toBe("watch");
+    expect(pathToView("/theme")).toBe("theme");
+    expect(pathToView("/theme/")).toBe("theme");
     expect(pathToView("/screener")).toBe("screener");
     expect(pathToView("/screener/")).toBe("screener");
-    expect(pathToView("/theme")).toBe("theme");
-    expect(pathToView("/echelon")).toBe("echelon");
-    expect(pathToView("/research")).toBe("research");
-    expect(pathToView("/trade")).toBe("trade");
+    expect(pathToView("/agent")).toBe("agent");
     expect(pathToView("/review")).toBe("review");
-    expect(pathToView("/atlas")).toBe("atlas");
-    expect(pathToView("/atlas/")).toBe("atlas");
+    expect(pathToView("/trade")).toBe("trade");
     expect(pathToView("/us")).toBe("watch");
     expect(pathToView("/us/options")).toBe("watch");
     expect(pathToView("/unknown")).toBe("watch");

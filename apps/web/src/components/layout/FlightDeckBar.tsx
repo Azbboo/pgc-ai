@@ -12,7 +12,13 @@ import { FlightDeckTools } from "./FlightDeckTools";
 import { LayoutPresets } from "./LayoutPresets";
 import type { WorkspaceControls } from "./WorkspaceTabs";
 import {
-  CN_FLIGHT_ACTS, cnFlightPhase, historicalStamp, resolveCnAct, type CnLocation,
+  CN_ACT_DESTINATIONS,
+  CN_FLIGHT_ACTS,
+  cnFlightPhase,
+  historicalStamp,
+  resolveCnAct,
+  resolveCnDestination,
+  type CnLocation,
 } from "./flightDeckModel";
 import css from "./FlightDeckBar.module.css";
 
@@ -73,28 +79,10 @@ function CnNavigation({ act, date }: Pick<CnLocation, "act"> & Pick<DeckProps, "
   );
 }
 
-const destinations = {
-  auction: [
-    ["screener", "09:25 竞价矩阵", "/screener?mode=auction"],
-    ["plan", "今日预案", "/plan"],
-    ["briefs", "每日简报", "/agent?tab=briefs"],
-  ],
-  research: [
-    ["radar", "选股雷达", "/screener?mode=radar"],
-    ["agent", "AI 精选", "/agent"],
-    ["intel", "市场情报", "/intel"],
-    ["evolution", "策略进化", "/screener?mode=evolution"],
-  ],
-  review: [
-    ["review", "大盘龙虎复盘", "/review"],
-    ["trade", "我的交易账本", "/trade"],
-  ],
-} as const;
-
 function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean }) {
   const scene = current.activeView === "watch" ? watchScene(current) : null;
   const dual = scene === "compare" && current.chartLayoutMode === "dual";
-  const fallback = useAuthStore((s) => s.authUser ? "watchlist" : "strong");
+  const fallback = useAuthStore((s) => (s.authUser ? "watchlist" : "strong"));
   function choose(next: WatchScene) {
     const store = useTerminalStore.getState();
     if (current.activeView !== "watch") store.setActiveView("watch");
@@ -111,20 +99,26 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
   }
   return (
     <div className={css.scenes} role="group" aria-label="看盘视图">
-      {button("overview", "今日总览", "总览")}
       {button("single", "实盘看盘", "看盘")}
-      {mobile ? button("auction", "竞价", "竞价") : (
-        <>
-          <IntentLink href="/theme" aria-current={current.activeView === "theme" ? "page" : undefined} aria-label="市场主线">
-            <span className={css.full}>市场主线</span><span className={css.short}>主线</span>
-          </IntentLink>
-          <IntentLink href="/echelon" aria-current={current.activeView === "echelon" ? "page" : undefined} aria-label="连板梯队">
-            <span className={css.full}>连板梯队</span><span className={css.short}>连板</span>
-          </IntentLink>
-        </>
+      {button("overview", "今日总览", "总览")}
+      {mobile ? (
+        button("auction", "竞价", "竞价")
+      ) : (
+        <IntentLink
+          href="/theme"
+          aria-current={current.activeView === "theme" ? "page" : undefined}
+          aria-label="市场全景"
+        >
+          <span className={css.full}>市场全景</span>
+          <span className={css.short}>全景</span>
+        </IntentLink>
       )}
-      {button("compare", dual ? "四股同看" : "多股对比", "对比",
-        scene === "compare" ? (dual ? "改为四股同看" : "改为双股对比") : "恢复上次多股对比")}
+      {button(
+        "compare",
+        dual ? "四股同看" : "多股对比",
+        "对比",
+        scene === "compare" ? (dual ? "改为四股同看" : "改为双股对比") : "恢复上次多股对比"
+      )}
     </div>
   );
 }
@@ -132,12 +126,10 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
 export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
   const { current, search } = controls;
   const view = current.activeView;
-  const { act, specialistLabel } = resolveCnAct(view, search);
-  const destination = view === "screener" && act === "research"
-    ? new URLSearchParams(search).get("mode") === "evolution" ? "evolution" : "radar"
-    : view;
+  const { act } = resolveCnAct(view, search);
+  const destination = resolveCnDestination(view, act, search);
   const hidden = useTerminalStore((s) => s.hideSymbols || s.hideResearch || s.privacyMode);
-  const canFill = act === "watch" && !hidden;
+  const canFill = !hidden;
   const focus = useTerminalStore((s) => s.toggleFocusMode);
   const historical = !!date.day;
 
@@ -151,19 +143,16 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
       >
         <CnNavigation act={act} date={date} />
         <span className="desk-separator" />
-        {specialistLabel && (
-          <span className={css.specialist}>
-            <span>{act === "watch" ? "盘面切片" : "个人投研库"} · </span>{specialistLabel}
-          </span>
-        )}
-        {act === "watch" ? <WatchScenes current={current} /> : (
+        {act === "watch" ? (
+          <WatchScenes current={current} />
+        ) : (
           <div role="group" aria-label="本幕视图" className={css.scenes} data-act={act}>
-            {destinations[act].map(([id, label, href]) => (
+            {CN_ACT_DESTINATIONS[act].map(([id, label, href]) => (
               <IntentLink
                 key={id}
                 href={href}
-                aria-current={id === destination && !specialistLabel ? "page" : undefined}
-                className={act === "auction" && id === "screener" ? "font-mono-num tabular-nums" : ""}
+                aria-current={id === destination ? "page" : undefined}
+                className={act === "auction" && id === "auction" ? "font-mono-num tabular-nums" : ""}
               >
                 {label}
               </IntentLink>
@@ -171,7 +160,7 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
           </div>
         )}
         <div className="flex-1" />
-        {canFill && (
+        {act === "watch" && canFill && (
           <button
             className={`${css.quick} border border-optic/40 bg-optic/10 text-optic hover:bg-optic hover:text-[var(--control-ink)]`}
             data-tour="quick-fill"
@@ -191,7 +180,7 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
           </div>
         )}
         <span className="desk-separator" />
-        <FlightDeckTools key={view} {...controls} />
+        <FlightDeckTools key={view} {...controls} onOpenQuickFill={canFill ? onOpenQuickFill : undefined} />
       </div>
       {view === "watch" && (
         <div
@@ -200,7 +189,15 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
         >
           <WatchScenes current={current} mobile />
           {canFill && (
-            <button data-tour="quick-fill" data-tour-surface="mobile" onClick={onOpenQuickFill} aria-label="速记成交" className="text-optic">速记</button>
+            <button
+              data-tour="quick-fill"
+              data-tour-surface="mobile"
+              onClick={onOpenQuickFill}
+              aria-label="速记成交"
+              className="text-optic"
+            >
+              速记
+            </button>
           )}
           <CompactWatchTools />
         </div>

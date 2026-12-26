@@ -2,14 +2,13 @@
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { hierarchy, treemap } from "d3";
-import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { option, setFilters } from "./discoveryRoute";
-import { replayHref } from "@/components/replay/model";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   SectorConstituentItem,
   SectorHistoryPayload,
@@ -256,10 +255,13 @@ function Leaders({ stocks, historical, selected, loading, failed, inspect, openS
       <header>
         <h2>活跃成分股</h2>
         <strong>{selected.sector_name}</strong>
-        {pool.length > 1 && (
-          <Link href={replayHref(pool, selected.trade_date, pool[0], 1) + (historical ? "&cutoff=1" : "")}>
-            回放前 {pool.length} 只<ArrowUpRight size={13} />
-          </Link>
+        {pool.length > 0 && (
+          <button
+            type="button"
+            onClick={() => useTerminalStore.getState().openDrillModal({ symbol: pool[0], mode: "target" })}
+          >
+            K 线练盘<ArrowUpRight size={13} />
+          </button>
         )}
         <button onClick={inspect}>
           查看全部

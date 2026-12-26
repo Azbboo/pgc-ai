@@ -247,8 +247,8 @@ export function CycleView({ children, ...props }: Props & { children: ReactNode 
           </button>
         </div>
         {journal.account === "actual" && (
-          <Link className={css.link} href={"/research?symbol=" + rows[0].symbol + "&decisions=1"}>
-            决策记录
+          <Link className={css.link} href={"/?symbol=" + encodeURIComponent(rows[0].symbol)}>
+            实盘看图
             <ArrowUpRight size={14} />
           </Link>
         )}

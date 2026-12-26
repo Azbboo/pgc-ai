@@ -64,7 +64,7 @@ it("最新动态保留选手入口，关联个股另行查看，支持单条关�
   expect(html).toMatch(/最新动态.*\(1\).*管理关注.*\(3\).*新增实盘点评/);
   button("样本选手").onClick();
   expect(close).toHaveBeenCalledOnce();
-  expect(push).toHaveBeenCalledWith("/intel?tab=kol");
+  expect(push).toHaveBeenCalledWith("/agent?tab=kol");
   button("样本股票").onClick();
   expect(preview).toHaveBeenCalledWith("600410.SH");
   button("全部标为已读").onClick();

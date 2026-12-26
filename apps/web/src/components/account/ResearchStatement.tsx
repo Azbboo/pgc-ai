@@ -148,7 +148,7 @@ function Statement({ owner, token }: { owner: string; token: string }) {
                         <Link
                           prefetch={false}
                           className="inline-flex items-center gap-1 font-semibold text-optic hover:underline"
-                          href={"/agent?mode=study&job=" + encodeURIComponent(entry.task)}
+                          href="/agent"
                         >
                           {entry.title}
                           <ArrowUpRight size={12} />

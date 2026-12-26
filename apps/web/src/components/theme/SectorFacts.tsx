@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight, Check, CircleDashed, Minus, Zap } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
-import { replayHref } from "@/components/replay/model";
 import { gateStatus, type Assessment, type Gate } from "./decisionFacts";
 import { tone } from "./themeDiscovery";
 
@@ -87,7 +86,6 @@ export function SectorFacts({ data }: { data: Assessment }) {
 function CoreChanges({ data, trend = false }: { data: Assessment; trend?: boolean }) {
   const leaders = trend ? (data.trend_leaders ?? []) : data.core_leaders;
   const changes = trend ? (data.trend_changes ?? []) : data.changes;
-  const tickers = leaders.map((s) => s.symbol);
   return (
     <section className="space-y-2">
       <h3 className="flex flex-wrap items-center gap-2 font-semibold">
@@ -110,9 +108,9 @@ function CoreChanges({ data, trend = false }: { data: Assessment; trend?: boolea
           return (
             <Link
               key={s.symbol}
-              href={replayHref(tickers, data.trade_date, s.symbol, 1) + "&cutoff=1"}
+              href={"/?symbol=" + encodeURIComponent(s.symbol)}
               className="inline-flex h-8 items-center gap-2 rounded-subtle bg-subtle px-2 hover:text-optic"
-              title={"回放所选日期 · " + (trend ? "五日涨跌幅" : "当日涨跌幅")}
+              title={"实盘看盘 · " + (trend ? "五日涨跌幅" : "当日涨跌幅")}
             >
               {s.name}
               <span className={"font-mono-num " + tone(pct)}>{fmtPct(pct)}</span>

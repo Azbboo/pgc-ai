@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, read) => read());
   useTerminalStore.setState({
-    ...useTerminalStore.getInitialState(), activeView: "echelon", dayIdx: 0, places: new ReadingPosition(),
+    ...useTerminalStore.getInitialState(), activeView: "theme", dayIdx: 0, places: new ReadingPosition(),
     rollingDays: [{ iso: day } as RollingDayPulse], openQuickView: preview, echelonMode: "SAFETY",
   });
   client = new QueryClient();

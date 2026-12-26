@@ -1,6 +1,5 @@
 import { isReadOnlySession } from "./authSession";
 import { closedPreview } from "@/stores/stockPreview";
-import { routeWatch } from "@/stores/watchScenes";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 export const stockIntents = {
@@ -46,16 +45,7 @@ export function stockIntent(intent: StockIntent, symbol: string) {
     return;
   }
   if (intent === "research") {
-    useTerminalStore.setState({
-      ...routeWatch(s, "research"),
-      activeView: "research",
-      activeSymbol: symbol,
-      watchPanel: "chart",
-      ...closedPreview,
-      previousView: s.activeView === "research" ? s.previousView : s.activeView,
-      pendingTabSearch: "?symbol=" + encodeURIComponent(symbol),
-    });
-    return;
+    return s.openFullWatch(symbol, { rightTab: "intel", layoutMode: "single" });
   }
   if (isReadOnlySession(owner) || !owner) return s.openGuestAuthGate("登录个人账户后可以保存计划和提醒");
   if (intent === "plan") useTerminalStore.setState({ planDraft: { owner, symbol }, ...closedPreview });

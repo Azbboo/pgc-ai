@@ -14,7 +14,6 @@ import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
 import { MobileBottomNav } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
-import { SelectionBubble } from "@/components/research/SelectionBubble";
 import { useMemberChanges } from "@/hooks/useMemberChanges";
 import { useWindowGroup } from "@/hooks/useWindowGroup";
 import { privacyCover, PrivacyCover } from "./PrivacyControls";
@@ -88,7 +87,6 @@ const StockContextMenu = dynamic(
 
 function loadingVariant(view: keyof typeof VIEW_LABELS) {
   if (view === "watch") return "watch";
-  if (view === "echelon") return "ladder";
   if (view === "trade" || view === "review") return "ledger";
   return "split";
 }
@@ -148,9 +146,8 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
   const hideSymbols = useTerminalStore((s) => s.hideSymbols);
   const hideResearch = useTerminalStore((s) => s.hideResearch);
   const covered = privacyCover(routeView, hideSymbols, hideResearch);
-  const replay = routeView === "replay";
-  const historical = replay || Boolean(date.day);
-  const allowFill = !hideSymbols && !hideResearch && !privacyMode && !replay;
+  const historical = Boolean(date.day);
+  const allowFill = !hideSymbols && !hideResearch && !privacyMode;
   useEffect(() => {
     if (quickFillOpen && (!allowFill || !ready)) setQuickFillOpen(false);
   }, [quickFillOpen, allowFill, ready, setQuickFillOpen]);
@@ -259,14 +256,14 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
     !(bundleQuery.error instanceof ApiError && bundleQuery.error.status === 401);
 
   const isWatch = pathname === "/";
-  const locked = isWatch || replay || routeView === "trade" || routeView === "plan";
-  const bootError = !replay && rollingQuery.isError ? "大盘行情暂时无法更新" : null;
+  const locked = isWatch || routeView === "trade";
+  const bootError = rollingQuery.isError ? "大盘行情暂时无法更新" : null;
 
   return (
     <div
       className={`pgc-terminal flex flex-col text-ink1 ${locked ? "h-dvh overflow-hidden" : "min-h-dvh lg:h-dvh lg:overflow-hidden"}`}
     >
-      {!replay && (ready ? <TopWorkstationBar date={date} /> : <div className="h-11 shrink-0 bg-rail" />)}
+      {ready ? <TopWorkstationBar date={date} /> : <div className="h-11 shrink-0 bg-rail" />}
 
       {bootError && (
         <div
@@ -308,12 +305,12 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
             )}
           </WorkspaceTabs>
           <div data-barrage-host="" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            {ready && allowBarrage && !replay && <BarrageStage />}
+            {ready && allowBarrage && <BarrageStage />}
             <main
               key={sheetId}
               aria-label={VIEW_LABELS[routeView]}
               data-workspace={routeView}
-              className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
+              className={`pgc-view-enter min-h-0 min-w-0 flex-1 pb-14 md:pb-0 ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
             >
               {!ready ? (
                 <WorkspaceRouteSkeleton
@@ -327,17 +324,10 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
               )}
             </main>
           </div>
-          {!replay && <MobileBottomNav />}
+          <MobileBottomNav />
         </div>
       </div>
 
-      {ready &&
-        !hideSymbols &&
-        !hideResearch &&
-        !covered &&
-        ["watch", "agent", "intel", "research"].includes(routeView) && (
-          <SelectionBubble key={pathname + "." + sheetId} />
-        )}
       {allowFill && ready && quickFillOpen && (
         <QuickFillDrawer open={quickFillOpen} onOpenChange={setQuickFillOpen} reviewDay={date.day ?? undefined} />
       )}

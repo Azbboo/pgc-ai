@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, Bell, ReceiptText } from "lucide-react";
 import { useState } from "react";
+import { QuickStockNotes } from "@/components/shared/QuickStockNotes";
 import { cnSession } from "@/lib/domesticSession";
 import { stockIntent } from "@/lib/stockIntents";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -14,11 +14,12 @@ import { TodayPlanLevelEditor } from "./TodayPlanLevelEditor";
 import { asPlan, code, initialLevels, number, pct, seal, tone, type Item, type Levels, type Save } from "./model";
 import css from "./Plan.module.css";
 
-const tabs = ["K 线与战术带", "09:25 竞价轨迹", "龙虎与情报", "研究与档案"];
+const tabs = ["K 线与战术带", "09:25 竞价轨迹", "龙虎与情报", "便签与档案"];
 
 function Archive({ row }: { row: Item }) {
   return (
     <section className={css.archive}>
+      <QuickStockNotes symbol={row.symbol} name={row.name} />
       <h3>加入来源</h3>
       <div>{row.sources.map((source) => <span className={css.source} key={source}>{source}</span>)}
         <time>{row.added_at ? planTime(row.added_at) : "加入时间未记录"}</time></div>
@@ -29,7 +30,6 @@ function Archive({ row }: { row: Item }) {
         <p>{s.conditions.join(" · ")}</p><p>应对　{s.response}</p>
       </article>)}
       {row.book && <p>失效条件　{row.book.terms.invalidation}</p>}
-      <Link href={"/research?symbol=" + encodeURIComponent(row.symbol)}>打开个股研究 ↗</Link>
     </section>
   );
 }

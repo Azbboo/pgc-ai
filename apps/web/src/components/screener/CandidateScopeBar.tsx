@@ -1,12 +1,10 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import Link from "next/link";
-import { replayHref } from "@/components/replay/model";
-
 import * as Dialog from "@radix-ui/react-dialog";
 import { CircleHelp, ListFilter, History, X } from "lucide-react";
 import { MarketCycleReading } from "@/components/shared/MarketCycleReading";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { StrategyArenaPayload, StrategyArenaSelectionId } from "@/types/terminal";
 import type { CandidateEvaluation, CandidateScope, CandidateSet } from "./candidateSelection";
 
@@ -44,7 +42,6 @@ type ScopeBarProps = {
 export function CandidateScopeBar({
   arena,
   selection,
-  historical,
   displayed,
   scope,
   onChange,
@@ -136,21 +133,15 @@ export function CandidateScopeBar({
           </Dialog.Portal>
         </Dialog.Root>
       </div>
-      {displayed.length > 1 && (
-        <Link
-          className="desk-button replay-entry ml-auto max-md:order-1"
-          href={
-            replayHref(
-              displayed.slice(0, 9).map((item) => item.symbol),
-              arena.trade_date,
-              displayed[0].symbol,
-              1
-            ) + (historical ? "&cutoff=1" : "")
-          }
+      {displayed.length > 0 && (
+        <button
+          type="button"
+          className="desk-button ml-auto max-md:order-1"
+          onClick={() => useTerminalStore.getState().openDrillModal({ symbol: displayed[0].symbol, mode: "target" })}
         >
           <History size={14} className="max-[365px]:hidden" />
-          回放{displayed.length > 9 ? "前 9 只" : "候选"}
-        </Link>
+          K 线练盘
+        </button>
       )}
     </section>
   );

@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Clock, MessageSquare, ShieldCheck } from "lucide-react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { Award, Clock, Flame, MessageSquare, ShieldCheck } from "lucide-react";
+import { keepPreviousData, useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopilotSpark } from "@/components/workstation/CopilotStart";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { FetchingBar } from "@/components/shared/FetchingBar";
@@ -17,13 +17,23 @@ import { useWorkspaceAdvisor } from "./useWorkspaceAdvisor";
 import { WarRoomDrawerModal, type WarRoomDrawerTab } from "./WarRoomDrawerModal";
 import { WarRoomOverviewTab } from "./WarRoomOverviewTab";
 import { AgentBriefsWorkspace } from "./AgentBriefsWorkspace";
+import { AgentIntelPanels } from "./AgentIntelPanels";
 import { AgentMoreMenu } from "./AgentMoreMenu";
 import { shortCode } from "./warRoomFormat";
 
-type PickTab = "picks" | "briefs";
+export type AgentTab = "picks" | "briefs" | "feed" | "kol";
+
+export function resolveAgentTab(params: Pick<URLSearchParams, "get">): AgentTab {
+  const tab = (params.get("tab") ?? "").toLowerCase();
+  if (tab === "briefs" || tab === "feed" || tab === "kol" || tab === "picks") return tab;
+  const mode = (params.get("mode") ?? "").toLowerCase();
+  if (mode === "brief" || mode === "briefs") return "briefs";
+  if (mode === "feed" || mode === "kol") return mode;
+  return "picks";
+}
 
 export function AgentWarRoomWorkspace() {
-  const owner = useAuthStore((s) => s.accessToken ? s.authUser?.user_id : null);
+  const owner = useAuthStore((s) => (s.accessToken ? s.authUser?.user_id : null));
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   return <ResearchRoom key={String(hidden) + "/" + (owner || "guest")} hidden={hidden} />;
 }
@@ -37,12 +47,11 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
   const authUser = useAuthStore((s) => s.authUser);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
-  const router = useRouter();
-  const activeTab = searchParams.get("tab") === "briefs" || ["brief", "briefs"].includes(urlMode.toLowerCase())
-    ? "briefs" : "picks";
-  const setActiveTab = (tab: PickTab) => setFilters({ mode: null, tab: tab === "briefs" ? tab : null });
+  const client = useQueryClient();
+  const activeTab = resolveAgentTab(searchParams);
+  const setActiveTab = (tab: AgentTab) => setFilters({ mode: null, tab: tab === "picks" ? null : tab });
 
-  const owner = !hidden && accessToken ? authUser?.user_id ?? null : null;
+  const owner = !hidden && accessToken ? (authUser?.user_id ?? null) : null;
   const {
     data: bundle,
     isFetching: loading,
@@ -52,12 +61,30 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
     ...briefingQuery(owner, accessToken),
     placeholderData: keepPreviousData,
   });
+  const fetchingIntel = useIsFetching({ queryKey: ["intel"] });
   const {
-    advisor, actions, renderAdvisor, focusedSymbol, focusedName, syncFocusSymbol, chatPicks, chatCatalysts, dismissPick,
+    advisor,
+    actions,
+    renderAdvisor,
+    focusedSymbol,
+    focusedName,
+    syncFocusSymbol,
+    chatPicks,
+    chatCatalysts,
+    dismissPick,
   } = useWorkspaceAdvisor("agent", urlSymbol);
   const {
-    proposals, inbox, ledger, memories, ledgerError, actingKey, handlePickAction, handleUpdateMemory,
-    handleDirectAddPool, handleDirectAddWatchlist, loadSideData,
+    proposals,
+    inbox,
+    ledger,
+    memories,
+    ledgerError,
+    actingKey,
+    handlePickAction,
+    handleUpdateMemory,
+    handleDirectAddPool,
+    handleDirectAddWatchlist,
+    loadSideData,
   } = actions;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -115,16 +142,24 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
   }
 
   const briefs = bundle?.briefs ?? [];
-  const topTabs: UnderlineTabItem<PickTab>[] = [
+  const feedCount = bundle?.feed_preview?.length ?? null;
+  const topTabs: UnderlineTabItem<AgentTab>[] = [
     { key: "picks", label: "今日精选", icon: <CopilotSpark size={14} />, badge: mergedPicks.length },
     { key: "briefs", label: "每日简报", icon: <Clock size={14} />, badge: briefs.length },
+    { key: "feed", label: "催化快讯", icon: <Flame size={14} />, badge: feedCount },
+    { key: "kol", label: "选手热议", icon: <Award size={14} /> },
   ];
 
+  const busy = loading || readingVerdict || fetchingIntel > 0;
+
   return (
-    <div className="relative flex min-h-full w-full min-w-0 flex-col lg:h-full lg:overflow-hidden">
-      <FetchingBar active={loading || readingVerdict} />
-      <UnderlineTabs
-        ariaLabel="AI 精选主视图"
+    <div
+      data-agent-tab={activeTab}
+      className="pgc-workspace-frame relative flex min-h-full w-full min-w-0 flex-col lg:h-full lg:overflow-hidden"
+    >
+      <FetchingBar active={busy} />
+      <UnderlineTabs<AgentTab>
+        ariaLabel="AI 情报室主视图"
         items={topTabs}
         activeKey={activeTab}
         onChange={setActiveTab}
@@ -153,21 +188,34 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
               <button
                 type="button"
                 onClick={() => showDrawer("proposals")}
-                className={"inline-flex h-7 items-center gap-1 rounded-subtle border px-2 text-[11px] font-semibold hover:border-optic " +
-                  (proposals.length ? "border-gold/40 bg-gold/10 text-gold" : "border-hairline bg-subtle text-ink1")}
+                className={
+                  "inline-flex h-7 items-center gap-1 rounded-subtle border px-2 text-[11px] font-semibold hover:border-optic " +
+                  (proposals.length ? "border-gold/40 bg-gold/10 text-gold" : "border-hairline bg-subtle text-ink1")
+                }
               >
                 <ShieldCheck size={14} />
                 {proposals.length ? (
-                  <>待确认 <span className="font-mono-num">{proposals.length}{inbox.pending.hasNextPage && "+"}</span></>
-                ) : "建议记录"}
+                  <>
+                    待确认{" "}
+                    <span className="font-mono-num">
+                      {proposals.length}
+                      {inbox.pending.hasNextPage && "+"}
+                    </span>
+                  </>
+                ) : (
+                  "建议记录"
+                )}
               </button>
             )}
             <AgentMoreMenu
               synced={!!bundle?.profile?.auto_sync_enabled}
               showDrawer={showDrawer}
-              loading={loading}
+              loading={busy}
               refresh={() => {
                 void loadBundle();
+                if (activeTab === "feed" || activeTab === "kol") {
+                  void client.invalidateQueries({ queryKey: ["intel"] });
+                }
                 if (owner) void loadSideData();
               }}
             />
@@ -175,12 +223,18 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
         }
       />
 
-      {isError && (
-        <div role="status" className="flex items-center justify-between gap-2 border-x border-hairline bg-rail px-4 py-1 text-xs text-ink1">
+      {isError && (activeTab === "picks" || activeTab === "briefs") && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 border-x border-hairline bg-rail px-4 py-1 text-xs text-ink1"
+        >
           简报和精选暂时无法更新。
-          <button className="desk-button" onClick={() => void loadBundle()}>重试</button>
+          <button className="desk-button" onClick={() => void loadBundle()}>
+            重试
+          </button>
         </div>
       )}
+
       {activeTab === "briefs" ? (
         <AgentBriefsWorkspace
           briefs={briefs}
@@ -191,6 +245,17 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
           onAsk={(prompt) => advisor.openWithPrompt(prompt, "")}
           onInspect={openQuickView}
           onPicks={() => setActiveTab("picks")}
+        />
+      ) : activeTab === "feed" || activeTab === "kol" ? (
+        <AgentIntelPanels
+          tab={activeTab}
+          bundle={bundle}
+          bundleError={isError}
+          bundleLoading={loading}
+          onRefreshBundle={() => void loadBundle()}
+          onAskPrompt={(prompt, symbol, name) => advisor.openWithPrompt(prompt, symbol || "", name)}
+          onInspectStock={openQuickView}
+          onSwitchTab={(tab) => setActiveTab(tab)}
         />
       ) : (
         <WarRoomOverviewTab
@@ -222,14 +287,17 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
             )
           }
           onAskPrompt={(prompt, symbol) => advisor.openWithPrompt(prompt, symbol || "")}
-          onSwitchTab={(tab) => router.push("/intel?tab=" + tab)}
+          onSwitchTab={(tab) => setActiveTab(tab)}
         />
       )}
 
-      {renderAdvisor((pick) => {
-        syncFocusSymbol(pick.symbol, pick.name);
-        setActiveTab("picks");
-      }, focusedSymbol ? stockVerdict?.pick?.name || selectedPick?.name : "")}
+      {renderAdvisor(
+        (pick) => {
+          syncFocusSymbol(pick.symbol, pick.name);
+          setActiveTab("picks");
+        },
+        focusedSymbol ? stockVerdict?.pick?.name || selectedPick?.name : ""
+      )}
 
       <WarRoomDrawerModal
         open={drawerOpen}

@@ -1,20 +1,19 @@
 "use client";
 
 import { composing } from "@/lib/composition";
-import dynamic from "next/dynamic";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowUpRight,
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  History,
   NotebookPen,
   Grid2X2,
   Plus,
   Star,
   X,
 } from "lucide-react";
-import Link from "next/link";
 import { PreviewFrame, PreviewHeading } from "./PreviewFrame";
 import { useState, type KeyboardEvent } from "react";
 import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
@@ -175,7 +174,7 @@ function CurrentStock() {
         <div className={styles.expand}>
           <button type="button" className="desk-button" onClick={() => stockIntent("research", symbol)}>
             <BookOpen size={14} />
-            个股研究
+            情报与便签
           </button>
           <button
             type="button"
@@ -262,19 +261,20 @@ function CurrentStock() {
   );
 }
 
-const Research = dynamic(() => import("@/components/research/DatedResearch").then((m) => m.DatedResearch), {
-  ssr: false,
-});
-
 function HistoricalStock({ day }: { day: string }) {
   const symbol = useTerminalStore((s) => s.quickViewSymbol ?? "");
   const queue = useTerminalStore((s) => s.quickViewQueue);
   const index = useTerminalStore((s) => s.quickViewIndex);
   const step = useTerminalStore((s) => s.stepQuickView);
   const close = useTerminalStore((s) => s.closeQuickView);
-  const source = useTerminalStore((s) => s.activeView);
-  const params = new URLSearchParams({ symbol, day, cutoff: "1" });
-  if (source === "theme" || source === "screener") params.set("source", source);
+  const openFullWatch = useTerminalStore((s) => s.openFullWatch);
+  const openDrillModal = useTerminalStore((s) => s.openDrillModal);
+  const [period, setPeriod] = useState<PreviewPeriod>("day");
+  const [range, setRange] = useState<"6m" | "1y" | "3y" | "all">("6m");
+  const [defaults] = useState(previewDefaults);
+  const quote = useChartQuote(symbol, period, range);
+  const item = queue[index];
+  const label = quote.data?.name || item?.name || symbol.slice(0, 6);
   return (
     <PreviewFrame
       onKeyDown={(e) => {
@@ -300,8 +300,12 @@ function HistoricalStock({ day }: { day: string }) {
       }}
     >
       <PreviewHeading className="flex flex-wrap items-center gap-2 px-1">
-        <Dialog.Title className="sr-only">
-          {queue[index]?.name || symbol.slice(0, 6)} 历史快览 {day}
+        <Dialog.Title className="flex items-center gap-2 text-sm font-semibold">
+          <span>{label}</span>
+          <span className="font-mono-num text-xs text-ink2">{symbol}</span>
+          <span className="font-mono-num rounded-subtle bg-gold/15 px-1.5 py-0.5 text-[11px] text-gold">
+            历史参照 · {day}
+          </span>
         </Dialog.Title>
         {queue.length > 1 && (
           <div className={styles.step}>
@@ -316,22 +320,42 @@ function HistoricalStock({ day }: { day: string }) {
             </button>
           </div>
         )}
-        <Link
+        <button
+          type="button"
           className="desk-button ml-auto"
-          onClick={close}
-          href={"/replay?" + new URLSearchParams({ focus: symbol, day, cutoff: "1" })}
+          onClick={() => {
+            close();
+            openDrillModal({ symbol, mode: "target" });
+          }}
         >
-          当日回放
-        </Link>
-        <Link className="desk-button !text-optic" href={"/research?" + params} onClick={close}>
-          当日研究
-        </Link>
+          <History size={14} />
+          K 线练盘
+        </button>
+        <button
+          type="button"
+          className="desk-button !text-optic"
+          onClick={() => {
+            close();
+            openFullWatch(symbol, { layoutMode: "single" });
+          }}
+        >
+          实盘看图
+          <ArrowUpRight size={14} />
+        </button>
         <Dialog.Close className={styles.close} aria-label="关闭快览">
           <X size={18} />
         </Dialog.Close>
       </PreviewHeading>
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl">
-        <Research key={symbol + day} symbol={symbol} day={day} preview />
+      <div className="min-h-0 flex-1 overflow-auto rounded-xl p-2">
+        <PreviewChart
+          {...quote}
+          symbol={symbol}
+          period={period}
+          range={range}
+          setPeriod={setPeriod}
+          setRange={setRange}
+          defaults={defaults}
+        />
       </div>
     </PreviewFrame>
   );

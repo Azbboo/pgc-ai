@@ -1,4 +1,3 @@
-import { decisionSource } from "@/lib/decisionSource";
 import { describe, expect, it } from "vitest";
 import {
   dayIsValid,
@@ -77,34 +76,6 @@ describe("从市场到研究的日期与筛选范围", () => {
       sortBy: "resonance",
     });
   });
-  it("研究完成返回同日行业和选股范围，只传递明确的筛选参数", () => {
-    const from = new URLSearchParams(
-      "day=2026-11-23&scene=sector_resonance_trend&scope=all&display=table&extra=ignored"
-    );
-    const href = researchHref("screener", "600519.SH", "2026-11-23", "观察", "IND:元器件", "INDUSTRY", from);
-    const params = new URL(href, "http://localhost").searchParams;
-    const back = decisionSource(params, "600519.SH").sourceHref!;
-    expect(Object.fromEntries(new URL(back, "http://localhost").searchParams)).toEqual({
-      day: "2026-11-23",
-      scene: "sector_resonance_trend",
-      scope: "all",
-      display: "table",
-      sector: "IND:元器件",
-      level: "INDUSTRY",
-    });
-    const liveHref = researchHref(
-      "theme",
-      "600519.SH",
-      "2026-11-23",
-      "观察",
-      undefined,
-      undefined,
-      new URLSearchParams()
-    );
-    expect(decisionSource(new URL(liveHref, "http://localhost").searchParams, "600519.SH").sourceHref).toBe(
-      "/theme?observed=2026-11-23"
-    );
-  });
   it("日期必须真实存在，拒绝将最近结果当作所选日", () => {
     expect(dayIsValid("2026-02-29")).toBe(false);
     expect(dayIsValid("2024-02-29")).toBe(true);
@@ -112,14 +83,10 @@ describe("从市场到研究的日期与筛选范围", () => {
     expect(() => exactDay({ trade_date: "2026-12-04" }, "2026-11-23")).toThrow();
     expect(exactDay({ trade_date: "2026-11-23" }, "2026-11-23").trade_date).toBe("2026-11-23");
   });
-  it("只携带本次公开依据、日期和标的，回放路径不含名单和个人筛选", () => {
-    const q = new URL(
-      researchHref("theme", "600519.SH", "2026-11-23", "食品&饮料 #".repeat(50), "AB&1", "INDUSTRY"),
-      "http://localhost"
-    ).searchParams;
-    expect(q.get("sector")).toBe("AB&1");
-    expect(q.get("reason")).toHaveLength(160);
-    expect(q.get("symbol")).toBe("600519.SH");
-    expect(replayStock("600519.SH", "2026-11-23")).toBe("/replay?focus=600519.SH&day=2026-11-23");
+  it("快捷路由统一回到实盘看盘且携带标的", () => {
+    expect(researchHref("theme", "600519.SH", "2026-11-23", "观察", "AB&1", "INDUSTRY")).toBe(
+      "/?symbol=600519.SH"
+    );
+    expect(replayStock("600519.SH", "2026-11-23")).toBe("/?symbol=600519.SH");
   });
 });

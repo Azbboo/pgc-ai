@@ -22,6 +22,7 @@ import { CopilotConversation } from "./CopilotConversation";
 import { CopilotRadar } from "./CopilotRadar";
 import { CopilotRules } from "./CopilotRules";
 import { CopilotSpark } from "./CopilotStart";
+import { QuickStockNotes } from "@/components/shared/QuickStockNotes";
 import { StockIntelTab } from "./StockIntelTab";
 import { MainlineAssistant } from "./MainlineDetail";
 import { streamDiagnosis } from "./copilotStream";
@@ -342,6 +343,9 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
     >
       <CopilotTabs active={tab} id={id} />
       <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + tab} className="flex min-h-0 flex-1 flex-col">
+        {!hidden && (tab === "copilot" || tab === "intel") && (
+          <QuickStockNotes key={"notes/" + symbol} symbol={symbol} name={name} collapsible />
+        )}
         {!hidden && tab === "copilot" && <MainlineAssistant symbol={symbol} busy={!!pending} />}
         {!hidden && tab === "copilot" && externalQuestion && target && (
           <div className="mx-2 mb-1 grid shrink-0 gap-2 rounded-card bg-subtle p-3 text-xs leading-5">

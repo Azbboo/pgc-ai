@@ -48,7 +48,7 @@ afterEach(() => {
 
 describe("导航意图", () => {
   it("略过短暂停留、失焦和触摸，悬停与聚焦共用一次延时", async () => {
-    const link = mount("/echelon");
+    const link = mount("/theme?panel=echelon");
     link.onPointerEnter({ pointerType: "mouse" });
     vi.advanceTimersByTime(79);
     link.onMouseLeave();
@@ -63,7 +63,7 @@ describe("导航意图", () => {
     vi.advanceTimersByTime(60);
     link.onFocus();
     await vi.advanceTimersByTimeAsync(20);
-    expect(router.prefetch).toHaveBeenCalledExactlyOnceWith("/echelon");
+    expect(router.prefetch).toHaveBeenCalledExactlyOnceWith("/theme?panel=echelon");
     expect(client.getQueryData(["echelon", "board-ladder", date])).toMatchObject({ trade_date: date });
     await client.fetchQuery(ladderQuery(date));
     expect(send).toHaveBeenCalledTimes(1);
@@ -78,10 +78,11 @@ describe("导航意图", () => {
     ["/screener?mode=evolution", ["screener", "evolution"]],
     ["/agent", ["agent", "briefings", "member"]],
     ["/agent?tab=briefs", ["agent", "briefings", "member"]],
-    ["/intel", ["intel", "feed", "ALL", ""]],
-    ["/intel?tab=kol", ["intel", "kol", "member", "rankings", 3, false]],
-    ["/trade", ["trade-journal", "member", "actual", "main"]],
-    ["/trade?tab=plans", ["trade-journal", "member", "actual", "main"]],
+    ["/agent?tab=feed", ["intel", "feed", "ALL", ""]],
+    ["/agent?tab=kol", ["intel", "kol", "member", "rankings", 3, false]],
+    ["/trade", ["today-plan-desk", "member", null]],
+    ["/trade?tab=plan", ["today-plan-desk", "member", null]],
+    ["/trade?tab=positions", ["trade-journal", "member", "actual", "main"]],
   ] as const)("键盘停留后按页面默认参数加载 %s", async (href, key) => {
     login();
     mount(href).onFocus();
@@ -93,7 +94,7 @@ describe("导航意图", () => {
   });
 
   it("访客只预取公开简报、快讯和热议，重复悬停共用简报", async () => {
-    for (const href of ["/agent?tab=briefs", "/intel?q=芯片", "/intel?tab=kol"]) mount(href).onFocus();
+    for (const href of ["/agent?tab=briefs", "/agent?tab=feed&q=芯片", "/agent?tab=kol"]) mount(href).onFocus();
     await vi.advanceTimersByTimeAsync(80);
     expect(send).toHaveBeenCalledTimes(3);
     expect(client.getQueryState(["agent", "briefings", null])?.status).toBe("success");
@@ -107,14 +108,14 @@ describe("导航意图", () => {
   it.each(["guest", "privacyMode", "hideSymbols", "hideResearch", "logout"] as const)(
     "%s 在等待期间生效，绝不请求个人账本", (flag) => {
       if (flag !== "guest") login();
-      mount("/trade").onPointerEnter({ pointerType: "mouse" });
+      mount("/trade?tab=positions").onPointerEnter({ pointerType: "mouse" });
       if (flag === "logout") useAuthStore.getState().clearAuth();
       else if (flag !== "guest") useTerminalStore.setState({ [flag]: true });
       vi.advanceTimersByTime(80);
-      prefetchRouteData(client, "/trade?tab=plans");
+      prefetchRouteData(client, "/trade?tab=plan");
       if (flag === "privacyMode" || flag === "hideSymbols" || flag === "hideResearch") {
         prefetchRouteData(client, "/agent");
-        prefetchRouteData(client, "/intel");
+        prefetchRouteData(client, "/agent?tab=feed");
       }
       expect(send).not.toHaveBeenCalled();
       expect(client.getQueryCache().getAll()).toHaveLength(0);
@@ -125,10 +126,10 @@ describe("导航意图", () => {
     login();
     const stop = clearQueriesOnUserChange(client);
     try {
-      prefetchRouteData(client, "/trade");
-      prefetchRouteData(client, "/trade?tab=plans");
+      prefetchRouteData(client, "/trade?tab=positions");
+      prefetchRouteData(client, "/trade?tab=fills");
       await vi.advanceTimersByTimeAsync(1);
-      prefetchRouteData(client, "/trade");
+      prefetchRouteData(client, "/trade?tab=positions");
       expect(send).toHaveBeenCalledTimes(1);
       expect(send.mock.calls[0]).toEqual([expect.stringContaining("/user/trades?account=actual&book_id=main"), expect.anything()]);
       useAuthStore.getState().clearAuth();

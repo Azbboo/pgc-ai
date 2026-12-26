@@ -20,7 +20,9 @@ import { EmptyJournal, JournalTotals } from "./JournalGlance";
 import { TradeComposer } from "./TradeComposer";
 import { DailyReview } from "./DailyReview";
 import { isDiaryDay } from "./dailyModel";
-import { FillsPanel, PlanList, PositionsPanel } from "./TradePanels";
+import { setFilters } from "@/components/theme/discoveryRoute";
+import { TodayPlanWorkspace } from "@/components/plan/TodayPlanWorkspace";
+import { FillsPanel, PositionsPanel } from "./TradePanels";
 import {
   tradeTime,
   collectPlans,
@@ -72,11 +74,25 @@ function JournalHome({
             : "cn-trade";
   const [account, setAccount] = useSheetField<Account>(scope + "/account", "actual");
   const [side, setSide] = useSheetField<Direction>([scope, selectedBook, account, "side"].join("/"), "buy");
-  const [savedTab, setSavedTab] = useSheetField<TradeTab>([scope, selectedBook, account, "tab"].join("/"), "positions");
+  const defaultTab: TradeTab = action
+    ? "fills"
+    : params.get("historyStock")
+      ? "history"
+      : params.get("focusStock")
+        ? "positions"
+        : "plan";
+  const [savedTab, setSavedTab] = useSheetField<TradeTab>([scope, selectedBook, account, "tab"].join("/"), defaultTab);
   // An explicit deep link must win even if this sheet previously switched to another section.
   const [linkedTab, setLinkedTab] = useState(() => initialTradeTab(requested));
+  useEffect(() => {
+    if (requested) setLinkedTab(initialTradeTab(requested));
+  }, [requested]);
   const tab = requested ? linkedTab : savedTab;
-  const setTab = requested ? setLinkedTab : setSavedTab;
+  const setTab = (next: TradeTab) => {
+    setLinkedTab(next);
+    setSavedTab(next);
+    setFilters({ tab: next });
+  };
   const [chosen, setSeed] = useSheetField<Stock | undefined>(
     [scope, selectedBook, account, "chosen"].join("/"),
     undefined
@@ -200,7 +216,7 @@ function JournalHome({
           {params.has("version")
             ? "预案版本有变，请重新核对。"
             : "未能匹配唯一预案，请重新选择。"}{" "}
-          <button className="text-optic" onClick={() => open("plans")}>
+          <button className="text-optic" onClick={() => open("plan")}>
             查看预案
           </button>
         </p>
@@ -225,6 +241,10 @@ function JournalHome({
           <button className={"mt-4 " + css.secondary} onClick={togglePrivacy}>
             显示交易信息
           </button>
+        </div>
+      ) : tab === "plan" ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <TodayPlanWorkspace embedded />
         </div>
       ) : !data ? (
         <div className="m-auto text-ink2">{isError ? "请检查登录状态或稍后重试" : "正在读取个人账本…"}</div>
@@ -273,8 +293,6 @@ function JournalHome({
               <HistoryPanel journal={data} watch={watch} review={openReview} />
             ) : tab === "positions" ? (
               <PositionsPanel key={account} journal={data} selected={seed?.symbol} pick={record} watch={watch} />
-            ) : tab === "plans" ? (
-              <PlanList journal={data} plans={plans} pick={record} watch={watch} />
             ) : (
               <FillsPanel
                 key={account + book + tab + focus}
@@ -344,8 +362,8 @@ export function TradeWorkspace() {
     return (
       <section className="m-auto max-w-sm rounded-card border border-line-strong bg-panel p-8 text-center text-sm">
         <LockKeyhole className="mx-auto mb-3 text-ink2" size={26} />
-        <h1 className="mb-2 font-semibold">我的交易</h1>
-        <p className="mb-5 text-xs text-ink2">登录后可管理预案、记成交和复盘。</p>
+        <h1 className="mb-2 font-semibold">计划与账本</h1>
+        <p className="mb-5 text-xs text-ink2">登录后可管理今日预案、记成交和复盘。</p>
         <Link
           className="inline-flex items-center rounded-subtle bg-optic px-4 py-2 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
           href="/login?next=/trade"

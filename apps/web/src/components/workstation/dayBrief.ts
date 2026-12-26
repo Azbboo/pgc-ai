@@ -161,7 +161,7 @@ export function personalBrief(
       ...planSummary(plan),
       date,
       priority: risk ? 0 : important ? 1 : 2,
-      link: "/trade?tab=plans&focusPlan=" + encodeURIComponent(plan.id),
+      link: "/trade?tab=plan&symbol=" + encodeURIComponent(plan.symbol),
     });
   }
   for (const note of notes) {
@@ -176,11 +176,7 @@ export function personalBrief(
       text: [t.status === "due" ? "到期复核" : "跟踪更新", note.title, t.evidence].join(" · "),
       date: t.as_of,
       priority: t.status === "due" ? 2 : 4,
-      link:
-        "/research?tab=tasks&symbol=" +
-        encodeURIComponent(note.symbol) +
-        "&note=" +
-        encodeURIComponent(note.id),
+      link: "/?symbol=" + encodeURIComponent(note.symbol),
     });
   }
   const rank = { limit: 0, position: 1, plan: 2, research: 3 };

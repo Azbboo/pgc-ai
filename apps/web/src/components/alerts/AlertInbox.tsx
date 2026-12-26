@@ -91,13 +91,10 @@ export function AlertInbox({ market }: { market: Market }) {
     if (isSubthemeCode(a.sector)) {
       router.push(subthemeHref(a.sector!, a.day));
     } else if (a.source === "research_job" && a.job_id) {
-      const params = new URLSearchParams({ mode: "study", job: a.job_id });
-      if (a.report_revision) params.set("version", String(a.report_revision));
-      router.push("/agent?" + params);
+      router.push("/agent");
     } else if (a.source === "research") {
-      router.push(
-        "/research?" + new URLSearchParams({ symbol: a.symbol, tab: "tasks", event: a.subject || "" })
-      );
+      if (a.symbol) store.openFullWatch(a.symbol, { rightTab: "intel" });
+      else router.push("/");
     } else if (a.source === "discipline") {
       router.push(a.rule_type === "unplanned" ? "/trade?tab=review" : "/trade?tab=risk");
     } else if (a.sector && a.day) {

@@ -1,24 +1,13 @@
 "use client";
 
-import { WorkspaceBar } from "@/components/shared/WorkspaceBar";
-
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
-import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { option, setFilters } from "@/components/theme/discoveryRoute";
 import { isLocalDay } from "@/lib/decisionSource";
-import { useEffect, useState } from "react";
-import {
-  ArrowUpRight,
-  Activity,
-  BookOpen,
-  ClipboardList,
-  ClipboardPaste,
-  ArrowLeft,
-  TrendingUp,
-} from "lucide-react";
+import { useEffect } from "react";
+import { Activity, ClipboardList, TrendingUp } from "lucide-react";
 import { PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
@@ -36,16 +25,12 @@ import { FetchingBar } from "@/components/shared/FetchingBar";
 import { SeatLeaderboardPanel } from "./SeatLeaderboardPanel";
 import { HotmoneyWorkbar, hotmoneyViews, type HotmoneyNav } from "./HotmoneyWorkbar";
 import { DragonTigerPanel } from "./DragonTigerPanel";
-import { ForumClipWorkspace } from "./ForumClipWorkspace";
 import { HotmoneyHoldingsPanel } from "./HotmoneyHoldingsPanel";
-import { PositionSlotTracker } from "./PositionSlotTracker";
 import { ReviewOverviewFlow } from "./ReviewOverviewFlow";
-import { TradeMirrorLedger } from "./TradeMirrorLedger";
 
 const SignalReview = dynamic(() => import("./SignalReview").then((m) => m.SignalReview));
 const primaryTabs = ["overview", "signals", "hotmoney"] as const;
 type ReviewPrimaryTab = (typeof primaryTabs)[number];
-type LedgerSubTab = "mirror" | "slots";
 
 export function DeductionWorkspace() {
   const hidden = useTerminalStore(reviewHidden);
@@ -62,11 +47,15 @@ export function DeductionWorkspace() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
 
+  const router = useRouter();
   const params = useSearchParams();
   const overrideIso = params.get("day");
   const [savedTab, saveTab] = useSheetField<ReviewPrimaryTab>("review/active", "overview");
   const tab = params.get("tab");
-  const specialist = tab === "clips" || tab === "ledger";
+  const legacyRedirect = tab === "ledger" ? "/trade" : tab === "clips" ? "/review" : null;
+  useEffect(() => {
+    if (legacyRedirect) router.replace(legacyRedirect, { scroll: false });
+  }, [legacyRedirect, router]);
   const primaryTab = option(tab, primaryTabs, option(savedTab, primaryTabs, "overview"));
   const hotmoneySub = option(params.get("sub"), hotmoneyViews, "lhb");
   const setHotmoneySub = (sub: HotmoneyNav["hotmoneySub"]) => setFilters({ tab: "hotmoney", sub });
@@ -83,7 +72,7 @@ export function DeductionWorkspace() {
     tradeDate && (overrideIso !== null || params.get("cutoff") === "1" || tradeDate !== rollingDays.at(-1)?.iso)
       ? tradeDate
       : undefined;
-  const { element: overview } = useScrollPlace(specialist ? "" : "review/overview/" + tradeDate + "/" + primaryTab);
+  const { element: overview } = useScrollPlace(legacyRedirect ? "" : "review/overview/" + tradeDate + "/" + primaryTab);
   const preview = (symbol: string, ctx?: QuickViewQueueContext) =>
     openQuickView(symbol, {
       day: ctx?.day ?? cutoff,
@@ -91,7 +80,7 @@ export function DeductionWorkspace() {
       items: ctx?.items ?? [],
     });
 
-  const needsReview = !specialist && primaryTab !== "signals";
+  const needsReview = !legacyRedirect && primaryTab !== "signals";
   // Share the dated report with the market cycle and agent evidence panels.
   const review = useQuery({
     ...cycleQuery(tradeDate),
@@ -183,29 +172,7 @@ export function DeductionWorkspace() {
   ];
 
   const cover = <p className="p-4 text-sm text-ink2">已开启隐私保护，复盘内容已隐藏。</p>;
-  if (specialist) {
-    return (
-      <div className="pgc-workspace-frame flex min-h-0 w-full flex-col lg:h-full">
-        <WorkspaceBar
-          className="text-xs"
-          left={<>
-            <button className="desk-button !text-optic" onClick={() => setPrimaryTab("overview")}>
-              <ArrowLeft size={14} />返回复盘简报
-            </button>
-            <h2 className="truncate border-l border-hairline pl-3 font-semibold">
-              {tab === "clips" ? <>观点剪藏<span className="hidden sm:inline"> · 外部复盘拆解与作者追踪</span></> : "旧版入口"}
-            </h2>
-          </>}
-          right={<Link href="/trade" className="desk-button">我的交易账本 <ArrowUpRight size={13} /></Link>}
-        />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {hidden ? cover : tab === "clips" ? (
-            <ForumClipWorkspace tradeDate={tradeDate} onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)} />
-          ) : <LedgerHandoff />}
-        </div>
-      </div>
-    );
-  }
+  if (legacyRedirect) return null;
 
   return (
     <div className="pgc-workspace-frame relative flex min-h-full min-h-0 w-full flex-col bg-app lg:h-full lg:overflow-hidden">
@@ -330,41 +297,5 @@ export function DeductionWorkspace() {
         </div>
       )}
     </div>
-  );
-}
-
-function LedgerHandoff() {
-  const [stored, switchTo] = useSheetField<LedgerSubTab>("review/mirror", "mirror");
-  const slots = stored === "slots";
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <section className="mx-auto max-w-[1160px] space-y-4 p-4">
-      <h2 className="text-base font-semibold">「账本与剪藏」已拆分为两个独立入口</h2>
-      <div className="grid gap-3 md:grid-cols-2">
-        {[
-          { href: "/trade", title: "前往我的交易账本", Icon: BookOpen,
-            hint: "记录实盘或模拟成交，管理执行计划，核对错题与每日复盘日记。" },
-          { href: "/review?tab=clips", title: "打开观点剪藏", Icon: ClipboardPaste,
-            hint: "粘贴外部复盘文字或截图，拆解核心标的并跟踪作者历史兑现率。" },
-        ].map(({ href, title, hint, Icon }) => (
-          <Link key={href} href={href} className="panel-card p-4 hover:border-optic/50 active:bg-subtle">
-            <span className="flex items-center gap-2 text-sm font-semibold text-optic">
-              <Icon size={17} />{title}<ArrowUpRight className="ml-auto" size={15} />
-            </span>
-            <p className="mt-3 text-xs leading-5 text-ink2">{hint}</p>
-          </Link>
-        ))}
-      </div>
-      <details className="border-t border-hairline text-xs" onToggle={(e) => setExpanded(e.currentTarget.open)}>
-        <summary className="cursor-pointer py-3 text-ink2 hover:text-ink1">查看旧版五格计划与行为记录（兼容入口）</summary>
-        <div className={css.subBar}>
-          <div className={css.subTabs}>
-            <button className="desk-button" aria-pressed={slots} onClick={() => switchTo("slots")}>核心计划</button>
-            <button className="desk-button" aria-pressed={!slots} onClick={() => switchTo("mirror")}>行为复盘</button>
-          </div>
-        </div>
-        {expanded && (slots ? <PositionSlotTracker /> : <TradeMirrorLedger />)}
-      </details>
-    </section>
   );
 }

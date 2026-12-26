@@ -1,5 +1,5 @@
 .toolbar { border-radius: var(--desk-round) var(--desk-round) 0 0; }
-.tools, .destinations, .destinations a, .more, .export, .title, .footer, .footer label, .download, .shortcuts a, .subBar, .subTabs {
+.tools, .destinations, .destinations a, .destinations button, .more, .export, .title, .footer, .footer label, .download, .shortcuts a, .shortcuts button, .subBar, .subTabs {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -7,19 +7,19 @@
 .tools, .subBar, .export, .more, .footer { font-size: 12px; }
 .tools { min-width: 0; }
 .destinations { margin-right: 8px; gap: 2px; }
-.destinations a, .more, .export {
+.destinations a, .destinations button, .more, .export {
   border-radius: var(--subtle-radius);
   min-height: 32px;
   white-space: nowrap;
   color: var(--ink-2);
   padding-inline: 8px;
 }
-.destinations a { gap: 3px; }
+.destinations a, .destinations button { gap: 3px; }
 .destinations svg { opacity: .7; }
 .more { display: none; }
 .export { background: rgb(var(--control-rgb)/.1); color: rgb(var(--control-rgb)); }
 :global([data-tone="light"]) .export { color: var(--control-label); }
-.destinations a:hover, .export:hover, .more:hover, .shortcuts a:hover, .title button:hover { background: var(--bg-subtle); color: var(--ink-1); }
+.destinations a:hover, .destinations button:hover, .export:hover, .more:hover, .shortcuts a:hover, .shortcuts button:hover, .title button:hover { background: var(--bg-subtle); color: var(--ink-1); }
 .subBar {
   background: var(--bg-panel);
   border-radius: var(--desk-round);
@@ -46,7 +46,7 @@
   background: var(--bg-panel);
 }
 .shortcuts { overflow-y: auto; }
-.shortcuts a { border-radius: var(--subtle-radius); font-size: 14px; padding: 12px 8px; justify-content: space-between; }
+.shortcuts a, .shortcuts button { width: 100%; border-radius: var(--subtle-radius); font-size: 14px; padding: 12px 8px; justify-content: space-between; text-align: left; }
 .shortcuts svg { color: var(--ink-2); }
 .title { justify-content: space-between; padding-left: 5px; }
 .title h2 { font-size: 15px; font-weight: 600; }

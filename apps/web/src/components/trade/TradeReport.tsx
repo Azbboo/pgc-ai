@@ -14,7 +14,6 @@ import {
 } from "./journal";
 import { periodReport, periods, reportDays, windowFor, type Period } from "./periodReport";
 import { planTiming } from "./growthProfile";
-import { FillLesson } from "@/components/research/library/Lesson";
 import { TradeReplayLink } from "./TradeReplayLink";
 import { useSheetField } from "@/hooks/useSheetField";
 import { GrowthReport } from "./GrowthReport";
@@ -251,7 +250,6 @@ function PeriodicReport({
                       查看原记录
                     </button>
                     <TradeReplayLink fill={f} />
-                    <FillLesson fill={f} account={journal.account} />
                   </div>
                   <p className="break-words text-ink2">
                     {planTiming(f) === "prior" ? "事前计划" : "记账时记录"}　

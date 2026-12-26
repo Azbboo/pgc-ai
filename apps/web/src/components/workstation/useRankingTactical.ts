@@ -36,9 +36,10 @@ export function useRankingTactical(day: string, historical: boolean, view: "revi
     if (id !== request.current) return;
     setPending(undefined);
     const state = useTerminalStore.getState();
+    const expectedView = view === "echelon" ? "theme" : view;
     if (
       state.privacyMode || state.hideSymbols || state.hideResearch ||
-      state.activeView !== view || state.rollingDays[state.dayIdx]?.iso !== day ||
+      state.activeView !== expectedView || state.rollingDays[state.dayIdx]?.iso !== day ||
       state.rollingDays.at(-1)?.iso !== day || (view === "echelon" && state.echelonMode !== mode)
     ) return;
     if (!levels) {

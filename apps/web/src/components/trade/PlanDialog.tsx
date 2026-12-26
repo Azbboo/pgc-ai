@@ -3,7 +3,6 @@
 import type { ApiAlertAssessment } from "@pgc-ai/api-contract";
 import { optionsFor, outcomes, ReminderAssessment } from "./ReminderAssessment";
 import { Challenge, CountercheckView } from "./Challenge";
-import { Principles } from "@/components/research/library/Memory";
 import { useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -387,7 +386,6 @@ export function PlanDialog({
               {preview && !!plan?.shared_entries?.length && (
                 <p className="mb-3 text-optic">同步至　{plan.shared_entries.map((e) => e.source).join("、")}</p>
               )}
-              {preview && <Principles symbol={draft.symbol} />}
               {preview && plan && <PlanComparison before={proposal(draft.symbol, plan)} after={draft} />}
               {book && preview && (
                 <details className="mb-3">

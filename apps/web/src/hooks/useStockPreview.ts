@@ -41,7 +41,6 @@ function readTarget(target: EventTarget | null) {
     state.hideSymbols ||
     (state.marketMode === "US") !== (row.dataset.usPreview != null) ||
     state.quickViewSymbol ||
-    state.activeView === "replay" ||
     state.stockContextMenu
   )
     return;

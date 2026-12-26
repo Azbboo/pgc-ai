@@ -56,7 +56,7 @@ export function BriefingStockActions({ stock, actions, tactical = false, avoid =
         </button>
       )}
       {allowed && (actions.selected.has(symbol)
-        ? <Link href={"/plan?symbol=" + encodeURIComponent(symbol)}>已在预案</Link>
+        ? <Link href={"/trade?tab=plan&symbol=" + encodeURIComponent(symbol)}>已在预案</Link>
         : <button type="button" className={css.add} onClick={() => actions.add(stock)}>+ 今日预案</button>)}
     </div>
   );

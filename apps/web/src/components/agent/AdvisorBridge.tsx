@@ -1,10 +1,9 @@
 "use client";
 
-import { canReference, copilotSourceLabel } from "@/lib/researchSource";
+import { canReference } from "@/lib/researchSource";
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useStudy } from "@/hooks/useStudy";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { useCopilotDrafts } from "@/stores/copilotDrafts";
 import { api } from "@/lib/api";
@@ -81,7 +80,6 @@ export function AdvisorSymbol({ choose }: { choose: (symbol: string) => void }) 
 export function AdvisorBridge({
   symbol,
   input,
-  turns,
   busy,
   insert,
 }: {
@@ -91,41 +89,15 @@ export function AdvisorBridge({
   busy: boolean;
   insert: (text: string) => void;
 }) {
-  const study = useStudy();
   const messages = useTerminalStore((s) => s.agentMessages);
   const draft = useCopilotDrafts((s) => s.bySymbol[symbol]);
   const watch = messages.filter(
     (m) => m.symbol === symbol && m.content.trim() && (m.role === "user" || canReference(m))
   );
   if (!symbol) return null;
-  const start = () => {
-    const question =
-      input.trim() ||
-      turns.findLast((t) => t.role === "user")?.text ||
-      draft ||
-      "核对近期表现、资料来源和风险。";
-    const excerpt = turns
-      .filter((t) => t.text.trim() && (t.role === "user" || canReference(t)))
-      .slice(-4)
-      .map(
-        (t) => (t.role === "user" ? "我" : copilotSourceLabel(t.engineMode) + "（待核验）") + "　" + t.text
-      )
-      .join("\n");
-    study({
-      symbols: [symbol],
-      focus: symbol,
-      question,
-      source: "投研对话",
-      excerpt,
-      returnTo: "/agent?mode=advisor&symbol=" + symbol,
-    });
-  };
   return (
     <div className="shrink-0 bg-panel px-3 pb-1 text-xs">
       <div className="flex flex-wrap items-center gap-1">
-        <button className="desk-button !text-optic" disabled={busy} onClick={start}>
-          转为研究任务
-        </button>
         {draft && (
           <button
             className="desk-button"

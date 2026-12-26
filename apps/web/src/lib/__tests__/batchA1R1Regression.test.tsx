@@ -161,8 +161,8 @@ describe("Batch A1 R1 regression suite (P1-1 through P1-5)", () => {
     const tourHtml = renderToStaticMarkup(<DeskSpotlightTour />);
     expect(tourHtml).toContain("活体交易日时间轨");
     expect(tourHtml).not.toContain("美股期权");
-    expect(tourHtml).toContain("看盘");
-    expect(tourHtml).toContain("复盘");
+    expect(tourHtml).toContain("核心工作台");
+    expect(tourHtml).toContain("盘后");
   });
 
   it("P1-4: AlertInbox drops unreachable US NightWatch branch while NightReview stays exported for AbsenceArchive", () => {

@@ -111,7 +111,7 @@ function Confirmations({ state, turnId, here }: Required<Props>) {
               {cards[card.type] === "pending" ? "处理中…" : titles[card.type][done ? 1 : 0]}
             </button>
             {done && card.type === "add_plan" && (
-              <Link className="ml-3 underline" href="/plan">
+              <Link className="ml-3 underline" href="/trade?tab=plan">
                 查看预案
               </Link>
             )}

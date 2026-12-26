@@ -106,7 +106,7 @@ export function MessageInput() {
         content, channel, stance, symbol: stock?.symbol, is_anonymous: anonymous,
       });
       if (generation !== useAuthStore.getState().generation) return;
-      useBarrageStore.getState().pushIncoming(item, useTerminalStore.getState().activeView !== "replay");
+      useBarrageStore.getState().pushIncoming(item, true);
       edit("");
       setStock(undefined);
     } catch (err) {

@@ -1,8 +1,9 @@
 "use client";
 
 import { EmptyState } from "@/components/shared/EmptyState";
-import { useEffect, useState } from "react";
-import { Layers, Network, TrendingUp } from "lucide-react";
+import { useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import { Layers, Network } from "lucide-react";
 import { api } from "@/lib/api";
 import { persistSopPicks } from "@/lib/sopSync";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
@@ -14,7 +15,6 @@ import { FetchingBar } from "@/components/shared/FetchingBar";
 import { CapitalSankeyChart } from "./CapitalSankeyChart";
 import { LadderFunnelMap } from "./LadderFunnelMap";
 import { SafetySpaceMatrix } from "./SafetySpaceMatrix";
-import { SectorTreemapChart } from "./SectorTreemapChart";
 import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
@@ -70,11 +70,11 @@ export function EchelonWorkspace() {
     }
   };
 
-  const [sectorSort, setSectorSort] = useState<"resonance" | "turnover">("resonance");
+  const searchParams = useSearchParams();
   const tradeDate = rollingDays[dayIdx]?.iso ?? "";
   const safetyMode = echelonMode === "SAFETY";
   const query = useQuery({
-    ...ladderQuery(tradeDate, sectorSort),
+    ...ladderQuery(tradeDate, "resonance"),
     enabled: !!tradeDate && !safetyMode,
     placeholderData: keepPreviousData,
   });
@@ -102,13 +102,12 @@ export function EchelonWorkspace() {
     },
   };
 
+  const urlTab = searchParams?.get("tab");
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const sp = new URLSearchParams(window.location.search);
-    if (sp.get("tab") === "safety") {
+    if (urlTab === "safety") {
       setEchelonMode("SAFETY");
     }
-  }, [setEchelonMode]);
+  }, [urlTab, setEchelonMode]);
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-col lg:h-full" data-preview-day={day}>
@@ -272,64 +271,20 @@ export function EchelonWorkspace() {
         )}
 
         {data && echelonMode !== "SAFETY" && (
-          <section className="grid grid-cols-1 gap-2 lg:grid-cols-12">
-            <div className="min-w-0 rounded-card border border-hairline bg-panel px-2 pb-2 lg:col-span-6">
-              <div className="-mx-2 mb-2 flex min-h-[34px] items-center gap-1.5 border-b border-hairline bg-rail/60 px-3 text-xs font-semibold text-ink1">
-                <Network className="h-3.5 w-3.5 text-optic" />
-                主力资金流向图 <span className="text-[10px] font-normal text-ink2">资金来源 → 核心主线 → 前排龙头</span>
-              </div>
-              {data.sankey.nodes.length > 0 && data.sankey.links.length > 0 ? (
-                <CapitalSankeyChart
-                  sankey={data.sankey}
-                  opticTheme={opticTheme}
-                  onSelectSymbol={(sym) => selectStock(sym, true, { day, title: "连板梯队", items: [] })}
-                />
-              ) : (
-                <EmptyState title="当日暂无可核对的资金流向数据" />
-              )}
+          <section className="min-w-0 rounded-card border border-hairline bg-panel px-2 pb-2">
+            <div className="-mx-2 mb-2 flex min-h-[34px] items-center gap-1.5 border-b border-hairline bg-rail/60 px-3 text-xs font-semibold text-ink1">
+              <Network className="h-3.5 w-3.5 text-optic" />
+              主力资金流向图 <span className="text-[10px] font-normal text-ink2">资金来源 → 核心主线 → 前排龙头</span>
             </div>
-
-            <div className="min-w-0 rounded-card border border-hairline bg-panel px-2 pb-2 lg:col-span-6">
-              <div className="-mx-2 mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-1 border-b border-hairline bg-rail/60 px-3 py-1 text-xs font-semibold text-ink1">
-                <div className="flex items-center gap-1.5">
-                  <TrendingUp className="h-3.5 w-3.5 text-up" />
-                  {sectorSort === "resonance" ? "板块共振强弱热力图" : "板块成交额 × 涨跌强弱热力图"}
-                </div>
-                <div className="flex items-center divide-x divide-hairline overflow-hidden rounded-subtle border border-hairline bg-panel text-[11px]">
-                  <button
-                    type="button"
-                    aria-pressed={sectorSort === "resonance"}
-                    onClick={() => setSectorSort("resonance")}
-                    className={`px-2 py-0.5 font-medium ${
-                      sectorSort === "resonance" ? "bg-optic/10 font-semibold text-optic" : "text-ink2 hover:text-ink1"
-                    }`}
-                  >
-                    按共振强度
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={sectorSort === "turnover"}
-                    onClick={() => setSectorSort("turnover")}
-                    className={`px-2 py-0.5 font-medium ${
-                      sectorSort === "turnover"
-                        ? "bg-optic/10 font-semibold text-optic"
-                        : "text-ink2 hover:text-ink1"
-                    }`}
-                  >
-                    按成交规模
-                  </button>
-                </div>
-              </div>
-              {data.treemap.children.some((sector) => sector.children.length > 0) ? (
-                <SectorTreemapChart
-                  treemap={data.treemap}
-                  opticTheme={opticTheme}
-                  onSelectSymbol={(sym) => selectStock(sym, true, { day, title: "连板梯队", items: [] })}
-                />
-              ) : (
-                <EmptyState title="当日暂无可核对的板块强弱数据" />
-              )}
-            </div>
+            {data.sankey.nodes.length > 0 && data.sankey.links.length > 0 ? (
+              <CapitalSankeyChart
+                sankey={data.sankey}
+                opticTheme={opticTheme}
+                onSelectSymbol={(sym) => selectStock(sym, true, { day, title: "连板梯队", items: [] })}
+              />
+            ) : (
+              <EmptyState title="当日暂无可核对的资金流向数据" />
+            )}
           </section>
         )}
       </div>

@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("in-place stock preview", () => {
   it("does not rebind the parked chart, research or trade editor", () => {
-    for (const view of ["watch", "research", "trade", "theme"] as const) {
+    for (const view of ["watch", "agent", "trade", "theme"] as const) {
       set({ activeView: view, activeSymbol: a, klinePeriod: "month", chartPlan: "old" });
       read().openQuickView(b, list);
       expect(read().quickViewQueue.map((x) => x.symbol)).toEqual([b, c]);

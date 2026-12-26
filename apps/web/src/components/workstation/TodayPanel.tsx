@@ -163,7 +163,7 @@ function PersonalBrief({ priority, morning }: { priority: boolean; morning: bool
             <button onClick={() => setAll(!all)}>{all ? "收起" : "展开 " + entries.length + " 项"}</button>
           )}
           <ClosePreparation priority={priority} plans={journal.data?.plans ?? []} />
-          <Link href="/plan">
+          <Link href="/trade?tab=plan">
             核对计划 <ArrowRight size={13} />
           </Link>
         </header>
@@ -197,7 +197,7 @@ function PersonalBrief({ priority, morning }: { priority: boolean; morning: bool
           return (
             <Link
               key={e.id}
-              href={e.type === "plan" ? "/plan?symbol=" + encodeURIComponent(e.symbol) : e.link}
+              href={e.type === "plan" ? "/trade?tab=plan&symbol=" + encodeURIComponent(e.symbol) : e.link}
               data-urgent={e.priority === 0}
               className={styles.event}
               title={[e.label, e.source, e.badge, e.text, e.date].filter(Boolean).join(" · ")}
@@ -248,7 +248,6 @@ export function TodayPanel() {
   const rows = history ? available : available.slice(0, user ? 5 : 9);
   const suffix = history ? "?day=" + overviewDay : "";
   const auction = "/screener?mode=auction" + (history ? "&day=" + overviewDay : "");
-  const replay = "/replay" + (asOf ? "?day=" + asOf + (history ? "&cutoff=1" : "") : "");
   const next = index < 0 ? days.findIndex((d) => d.iso > (overviewDay ?? "")) : index + 1;
   const phase = history ? "回看" : clock.phase;
   const expected = expectedClose(now);
@@ -297,10 +296,20 @@ export function TodayPanel() {
           {stage || "待更新"}{temp != null && " · " + Math.round(temp) + "°"}
         </b>
         <h1 className="tabular-nums">{readPulse(day, days[index - 1])}</h1>
-        <Link href={opening ? auction : replay}>
-          <History size={14} />
-          {opening ? "核对竞价" : "强弱回放"}
-        </Link>
+        {opening ? (
+          <Link href={auction}>
+            <History size={14} />
+            核对竞价
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => useTerminalStore.getState().openDrillModal({ mode: "random" })}
+          >
+            <History size={14} />
+            K 线练盘
+          </button>
+        )}
       </div>
       <DayNumbers days={days.slice(Math.max(0, index - 19), index + 1)} />
       {history ? (

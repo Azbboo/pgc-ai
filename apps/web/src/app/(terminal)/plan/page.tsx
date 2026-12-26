@@ -1,11 +1,6 @@
-import { Suspense } from "react";
-import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
-import { TodayPlanWorkspace } from "@/components/plan/TodayPlanWorkspace";
+import { redirect } from "next/navigation";
+import { buildLegacyRedirectUrl, type PageQuery } from "@/lib/legacyRoute";
 
-export default function PlanPage() {
-  return (
-    <Suspense fallback={<WorkspaceRouteSkeleton variant="ledger" label="正在载入今日预案" />}>
-      <TodayPlanWorkspace />
-    </Suspense>
-  );
+export default async function PlanRedirectPage({ searchParams }: { searchParams: Promise<PageQuery> }) {
+  redirect(buildLegacyRedirectUrl("plan", await searchParams));
 }

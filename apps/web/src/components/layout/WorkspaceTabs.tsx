@@ -19,21 +19,22 @@ import {
   type Sheet,
   type Workspace,
 } from "@/stores/workspaceTabs";
-import { researchCursor } from "@/lib/marketDate";
 
 function titleFor(snapshot: Workspace, search = "") {
   const p = new URLSearchParams(search);
-  const day = (snapshot.activeView === "research" ? researchCursor(p) : null) ?? p.get("day");
+  const day = p.get("day");
   const dated = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? " · " + day.slice(5) : "";
-  if (snapshot.activeView === "theme") return (p.get("name")?.slice(0, 10) || "市场主线") + dated;
+  if (snapshot.activeView === "theme") {
+    const panel = p.get("panel");
+    if (panel === "echelon") return "连板梯队" + (snapshot.historicalDay ? " · " + snapshot.historicalDay.slice(5) : "");
+    if (panel === "atlas") return "产业全景" + (snapshot.historicalDay ? " · " + snapshot.historicalDay.slice(5) : "");
+    if (panel === "subtheme") return "细分对标" + dated;
+    return (p.get("name")?.slice(0, 10) || "市场全景") + dated;
+  }
   if (snapshot.activeView === "screener")
     return (p.get("mode") === "auction" ? "竞价选股" : p.get("name")?.slice(0, 10) || VIEW_LABELS.screener) + dated;
-  if (snapshot.activeView === "review" || snapshot.activeView === "echelon")
-    return (
-      VIEW_LABELS[snapshot.activeView] +
-      (snapshot.historicalDay ? " · " + snapshot.historicalDay.slice(5) : "")
-    );
-  if (snapshot.activeView === "research" && p.get("tab") === "tasks") return "研究核验";
+  if (snapshot.activeView === "review")
+    return VIEW_LABELS.review + (snapshot.historicalDay ? " · " + snapshot.historicalDay.slice(5) : "");
   if (snapshot.activeView === "watch") {
     if (snapshot.watchPanel === "overview") return "今日总览";
     return (
@@ -48,12 +49,7 @@ function titleFor(snapshot: Workspace, search = "") {
             : { day: "日线", week: "周线", month: "月线", intraday: "分时" }[snapshot.klinePeriod])
     );
   }
-  return (
-    VIEW_LABELS[snapshot.activeView] +
-    (snapshot.activeView === "research"
-      ? " · " + snapshot.activeSymbol.split(".")[0] + (p.get("cutoff") ? dated : "")
-      : "")
-  );
+  return VIEW_LABELS[snapshot.activeView];
 }
 
 export type WorkspaceControls = {
@@ -89,7 +85,6 @@ function WorkspaceTabStrip({ children }: TabsProps) {
   const dragging = useRef<number | null>(null);
   const openSearch = useTerminalStore((s) => s.setCommandPaletteOpen);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  if (current.activeView === "replay") return null;
   const items = sheets.map((t) => (t.id === active ? { ...t, snapshot: current } : t));
 
   function saveCurrent(next: Sheet[]) {

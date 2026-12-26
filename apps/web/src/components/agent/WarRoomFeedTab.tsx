@@ -137,8 +137,8 @@ export function WarRoomFeedTab({
                   <Link href="/theme" className="desk-button !text-optic">
                     板块行情
                   </Link>
-                  <Link href="/research" className="desk-button">
-                    个股研究
+                  <Link href="/" className="desk-button">
+                    实盘看盘
                   </Link>
                 </div>
               )}
@@ -231,7 +231,7 @@ export function WarRoomFeedTab({
                           ))}
                           {item.atlas_tracks[0] && (
                             <Link
-                              href={`/atlas?track=${encodeURIComponent(item.atlas_tracks[0])}`}
+                              href={`/theme?panel=atlas&track=${encodeURIComponent(item.atlas_tracks[0])}`}
                               className="inline-flex items-center gap-0.5 rounded-subtle bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:underline"
                             >
                               <Compass className="h-2.5 w-2.5" />
@@ -314,7 +314,7 @@ export function WarRoomFeedTab({
                       ))}
                       {cat.atlas_track_key && (
                         <Link
-                          href={`/atlas?track=${encodeURIComponent(cat.atlas_track_key)}${
+                          href={`/theme?panel=atlas&track=${encodeURIComponent(cat.atlas_track_key)}${
                             cat.atlas_part_id ? `&part=${encodeURIComponent(cat.atlas_part_id)}` : ""
                           }`}
                           className="inline-flex items-center gap-1 rounded-subtle bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:underline"

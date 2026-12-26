@@ -22,13 +22,13 @@ import { SectorMap } from "./SectorMap";
 import { StyleDrawer } from "./StyleDrawer";
 import { SectorDossier } from "./SectorDossier";
 import { ThemeCapital, ThemeEvidence, ThemeHeading } from "./ThemeEvidence";
-import { dayIsValid, exactDay, readTheme, replayStock, sectorTarget, setFilters, withFilters } from "./discoveryRoute";
+import { dayIsValid, exactDay, readTheme, sectorTarget, setFilters, withFilters } from "./discoveryRoute";
 import { DiscoveryDay, InvalidDay } from "./DiscoveryDay";
 import { missingSectorMessage, nextOffset } from "./themeDiscovery";
 
 const changeSearch = (q: string) => setFilters({ q, pick: null, sector: null, name: null, panel: "list" });
 
-export function ThemeRadarWorkstation() {
+export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean } = {}) {
   const params = useSearchParams();
   const config = readTheme(params);
   const targetThemeQuery = useTerminalStore((s) => s.targetThemeQuery);
@@ -39,11 +39,11 @@ export function ThemeRadarWorkstation() {
     consumeTargetThemeQuery();
   }, [targetThemeQuery, consumeTargetThemeQuery]);
   if (config.day && !dayIsValid(config.day)) return <InvalidDay reset={() => setFilters({ day: null })} />;
-  if (config.showSubtheme) return <SubthemeCrossMarketView {...config} />;
-  return <ThemeRadar config={config} />;
+  if (config.showSubtheme) return <SubthemeCrossMarketView {...config} embedded={embedded} />;
+  return <ThemeRadar config={config} embedded={embedded} />;
 }
 
-function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
+function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>; embedded: boolean }) {
   const router = useRouter();
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
@@ -200,11 +200,13 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
 
   const { handleAddWatchlist, handleAddBattlePlan } = useSectorActions();
   const handleQuickViewStock = useCallback(
-    (symbol: string, queue: QuickViewQueueContext) => (day ? router.push(replayStock(symbol, day)) : selectStock(symbol, true, queue)),
-    [selectStock, day, router]
+    (symbol: string, queue: QuickViewQueueContext) =>
+      selectStock(symbol, true, day ? { ...queue, day } : queue),
+    [selectStock, day]
   );
 
-  const openStock = (symbol: string) => (day ? router.push(replayStock(symbol, day)) : selectStock(symbol, true));
+  const openStock = (symbol: string) =>
+    selectStock(symbol, true, day ? { day, title: selectedSector?.sector_name ?? "市场全景", items: [] } : undefined);
   const firstPage = stocks.data?.pages[0];
   const mapOpen = showMap && !!selectedSector;
   const inspect = () => {
@@ -214,7 +216,11 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
   return (
     <div
       data-preview-day={day || undefined}
-      className="relative flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full lg:min-h-0"
+      className={
+        embedded
+          ? "relative flex h-full min-h-0 flex-col overflow-hidden bg-app"
+          : "relative flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full lg:min-h-0"
+      }
     >
       <FetchingBar active={updating} />
       <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
@@ -232,10 +238,12 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             <span className="max-[399px]:hidden">{mapOpen ? "板块榜单" : "热力图"}</span>
             {mapOpen ? <List size={16} className="min-[400px]:hidden" /> : <Grid2X2 size={16} className="min-[400px]:hidden" />}
           </button>
-          <SubthemeToggle active={false} onChange={() => {
-            setShowCompare(false);
-            setFilters({ panel: "subtheme", subtheme: null, sector: null });
-          }} />
+          {!embedded && (
+            <SubthemeToggle active={false} onChange={() => {
+              setShowCompare(false);
+              setFilters({ panel: "subtheme", subtheme: null, sector: null });
+            }} />
+          )}
           <DiscoveryDay day={day} asOf={scope} change={(day) => setFilters({ day })} />
           <div className="contents" inert={changing}>
             <StyleDrawer day={scope} />

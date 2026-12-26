@@ -190,7 +190,7 @@ export function connectBarrage() {
         break;
       case "barrage_new":
         if (!frame.item?.message_id || !Array.isArray(frame.item.mentions)) return;
-        state().pushIncoming(frame.item, useTerminalStore.getState().activeView !== "replay");
+        state().pushIncoming(frame.item, true);
         if (frame.item.stance !== "SIGNAL" && (frame.item.mentions.length || frame.item.symbol)) refreshHot();
         break;
       case "barrage_react":
@@ -277,7 +277,6 @@ export function connectBarrage() {
       disconnect();
       return;
     }
-    if (next.activeView === "replay" && prev.activeView !== "replay") update({ floatingQueue: [] });
     if (next.marketMode !== prev.marketMode && state().channelScope === "FOLLOW") subscribe();
   });
   const unwatchSession = useAuthStore.subscribe((next, prev) => {

@@ -1,4 +1,3 @@
-import { researchCursor } from "@/lib/marketDate";
 import { readPeers } from "@/lib/decisionSource";
 import { closedPreview } from "@/stores/stockPreview";
 import { ReadingPosition } from "./readingPosition";
@@ -99,9 +98,12 @@ const filterKeys: Partial<Record<Workspace["activeView"], readonly string[]>> = 
     "sector",
     "pick",
     "panel",
+    "subtheme",
+    "tab",
+    "track",
+    "part",
     "name",
     "q",
-    "track",
     "sort",
     "horizon",
     "metric",
@@ -127,112 +129,31 @@ const filterKeys: Partial<Record<Workspace["activeView"], readonly string[]>> = 
     "auctionScene",
     "auctionSector",
   ],
-  research: [
-    "symbol",
-    "tab",
-    "day",
-    "cutoff",
-    "source",
-    "observed",
-    "sector",
-    "level",
-    "scene",
-    "scope",
-    "display",
-    "sort",
-    "direction",
-    "track",
-    "horizon",
-    "event",
-    "job",
-    "version",
-    "note",
-    "metric",
-    "order",
-    "tier",
-    "peers",
-    "decisions",
-    "cycle",
-    "bookPeriod",
-    "bookScope",
-    "at",
-  ],
   review: ["tab", "sub", "day", "horizon", "strategy"],
-  trade: ["tab", "focusPlan", "focusStock", "book", "day", "past", "fill", "historyStock"],
-  echelon: ["tab"],
-  atlas: ["track", "part"],
-  intel: ["tab", "symbol", "q"],
-  agent: ["mode", "tab", "symbol", "job", "version"],
+  trade: ["tab", "symbol", "focusPlan", "focusStock", "book", "day", "past", "fill", "historyStock"],
+  agent: ["mode", "tab", "symbol", "q"],
 };
 
 function filterSheet(snapshot: Workspace, search: string, separateWindow = false) {
-  const { activeView, activeSymbol } = snapshot;
+  const { activeView } = snapshot;
   const params = new URLSearchParams(search);
-  if (activeView === "research" && params.has("symbol") && params.get("symbol") !== activeSymbol) {
-    for (const key of [
-      "source",
-      "sector",
-      "day",
-      "level",
-      "symbol",
-      "observed",
-      "event",
-      "note",
-      "cutoff",
-      "peers",
-      "metric",
-      "order",
-      "tier",
-      "cycle",
-      "at",
-      "reviewAt",
-      "job",
-      "version",
-    ])
-      params.delete(key);
-  }
   const safe = new URLSearchParams();
   for (const key of filterKeys[activeView] ?? []) {
-    if (
-      separateWindow &&
-      [
-        "job",
-        "version",
-        "event",
-        "note",
-        "focusPlan",
-        "focusStock",
-        "q",
-        "fill",
-        "historyStock",
-        "past",
-        "decisions",
-      ].includes(key)
-    )
+    if (separateWindow && ["focusPlan", "focusStock", "q", "fill", "historyStock", "past"].includes(key)) {
       continue;
+    }
     const value = params.get(key);
     if (!value || value.length > 100) continue;
-    if (key === "job" && !/^[a-f0-9]{32}$/.test(value)) continue;
-    if (key === "version" && (!safe.has("job") || !/^[1-9]\d{0,8}$/.test(value))) continue;
-    if ((key === "cycle" || key === "bookPeriod") && !["short", "trend", "general", "all"].includes(value))
-      continue;
-    if (key === "bookScope" && value !== "all" && value !== "this") continue;
     if (key === "peers") {
-      const peers = readPeers(value, activeView === "research" ? activeSymbol : undefined);
+      const peers = readPeers(value);
       if (peers.length && params.has("sector")) safe.set(key, peers.join(","));
       continue;
     }
-    const pattern = ["name", "sector", "pick", "q", "auctionSector", "part", "track"].includes(key)
+    const pattern = ["name", "sector", "pick", "q", "auctionSector", "part", "track", "subtheme"].includes(key)
       ? /^[\p{Script=Han}\w .·()（）+:&-]+$/u
       : /^[A-Za-z0-9_:.-]+$/;
     if (pattern.test(value)) safe.set(key, value);
   }
-  if (activeView === "research") safe.set("symbol", activeSymbol);
-  // Never turn an invalid historical request into a current quote.
-  if (activeView === "research" && params.has("cutoff"))
-    safe.set("cutoff", params.get("cutoff") === "1" ? "1" : "0");
-  const cursor = activeView === "research" ? researchCursor(params) : null;
-  if (cursor) safe.set("reviewAt", cursor);
   return safe;
 }
 

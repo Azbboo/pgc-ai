@@ -31,7 +31,7 @@ const UI_FILES_TO_CHECK = [
   "../../components/kol/KolRecentFeedList.tsx",
   "../../components/kol/KolLeaderboardPanel.tsx",
   "../../components/kol/KolAuthorLeaderboard.tsx",
-  "../../components/intel/MarketIntelWorkspace.tsx",
+  "../../components/agent/AgentIntelPanels.tsx",
   "../../components/deduction/SeatLeaderboardDetail.tsx",
   "../../components/deduction/SeatLeaderboardPanel.tsx",
 ];

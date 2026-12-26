@@ -88,8 +88,8 @@ describe("ADR-007 Phase 2 Dual-Engine Sector UI Guardrails", () => {
       resolve(WEB_ROOT, "components/echelon/EchelonWorkspace.tsx"),
       "utf-8"
     );
-    expect(echelonSrc).toContain("按共振强度");
-    expect(echelonSrc).toContain("按成交规模");
+    expect(echelonSrc).toContain("晋级漏斗");
+    expect(echelonSrc).not.toContain("SectorTreemapChart");
 
     const leftPaneSrc = readFileSync(
       resolve(WEB_ROOT, "components/workstation/LeftWatchlistPane.tsx"),

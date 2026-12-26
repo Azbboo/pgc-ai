@@ -76,13 +76,32 @@ async function scenarioRetiredUsRoutes404(session, { webUrl }) {
 async function scenarioMarketSwitchAndAShareRegression(session, { webUrl }) {
   session.clearErrors();
 
-  // 1. Verify all 5 A-share views render cleanly without overflow or forbidden terms
-  for (const route of ["/", "/screener", "/theme", "/echelon", "/review"]) {
+  // 1. Verify all 6 core A-share views render cleanly without overflow or forbidden terms
+  for (const route of ["/", "/theme", "/screener", "/agent", "/review", "/trade"]) {
     await session.navigate(`${webUrl}${route}`, 900);
     await session.waitFor(`(document.body.innerText || "").trim().length > 40`, 8000);
     await checkViewportOverflow(session, undefined, `ashare_${route}`);
     await checkNoNaNOrUndefined(session, `ashare_${route}`);
     await checkForbiddenTerms(session, "cn_a", `ashare_${route}`);
+  }
+
+  // 1b. Verify all 6 retired A-share routes return 307 redirects to the 6 core workbenches
+  for (const [oldPath, expectedLocation] of [
+    ["/plan?symbol=600519.SH", "/trade?tab=plan&symbol=600519.SH"],
+    ["/echelon?tab=safety", "/theme?panel=echelon&tab=safety"],
+    ["/atlas?track=humanoid_robot", "/theme?panel=atlas&track=humanoid_robot"],
+    ["/intel?tab=kol", "/agent?tab=kol"],
+    ["/research?symbol=600519.SH", "/?symbol=600519.SH"],
+    ["/replay?symbol=600519.SH", "/?symbol=600519.SH"],
+  ]) {
+    const res = await fetch(`${webUrl}${oldPath}`, { redirect: "manual" });
+    if (res.status !== 307 && res.status !== 308) {
+      throw new Error(`Expected redirect for ${oldPath}, got ${res.status}`);
+    }
+    const loc = res.headers.get("location") || "";
+    if (!loc.endsWith(expectedLocation)) {
+      throw new Error(`Expected ${oldPath} -> ${expectedLocation}, got ${loc}`);
+    }
   }
 
   // 2. On '/', test ⌘K finds A-share stock 600519 and retired US switcher is absent

@@ -11,7 +11,10 @@ import { EchelonWorkspace } from "../EchelonWorkspace";
 import { LadderFunnelMap } from "../LadderFunnelMap";
 import { LadderStockTile, useLadderTactical } from "../LadderStockTile";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/echelon" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/theme",
+  useSearchParams: () => new URLSearchParams("panel=echelon"),
+}));
 
 const day = "2026-12-11";
 const symbol = "600410.SH";
@@ -40,7 +43,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, read) => read());
   useTerminalStore.setState({
-    ...useTerminalStore.getInitialState(), activeView: "echelon", dayIdx: 0, rollingDays: [{ iso: day } as RollingDayPulse],
+    ...useTerminalStore.getInitialState(), activeView: "theme", dayIdx: 0, rollingDays: [{ iso: day } as RollingDayPulse],
   });
 });
 afterEach(() => {
@@ -109,7 +112,7 @@ describe("涨停梯队工作区", () => {
     }
     kline.mockResolvedValueOnce({ symbol, period: "day", latest_trade_date: day, quote: { price: 12 } } as UniversalKlineResponse);
     const pending = launch?.(symbol);
-    useTerminalStore.setState({ activeView: "theme" });
+    useTerminalStore.setState({ activeView: "review" });
     await pending;
     expect(useTerminalStore.getState().tacticalSeed).toBeNull();
   });
