@@ -2,7 +2,6 @@
 
 import { isLightTheme } from "@/lib/themeRegistry";
 import * as Dialog from "@radix-ui/react-dialog";
-import { MarketSubnav } from "@/components/theme/MarketSubnav";
 import { AtlasStageControls } from "./AtlasStageControls";
 import { AtlasMetrics } from "./AtlasMetrics";
 import Link from "next/link";
@@ -191,7 +190,7 @@ export function AtlasWorkspace() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-col bg-app text-xs lg:h-full lg:overflow-hidden">
-      <MarketSubnav>
+      <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
         <Dialog.Root open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
           <Dialog.Trigger className="desk-button shrink-0 xl:!hidden" aria-label="选择产业图谱">
             <ListTree size={15} className="text-optic" />
@@ -229,7 +228,7 @@ export function AtlasWorkspace() {
           collapsed={drawerCollapsed}
           toggleDrawer={() => setDrawerCollapsed((v) => !v)}
         />
-      </MarketSubnav>
+      </div>
 
       {/* Active Track Live Catalyst Pulse Strip (linked from /agent) */}
       {activeTrack && atlasOverlays?.tracks?.[activeTrack.track_key] && (

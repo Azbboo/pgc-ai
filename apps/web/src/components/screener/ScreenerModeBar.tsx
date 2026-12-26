@@ -7,13 +7,8 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
-  Sunrise,
   Table2,
-  Target,
-  Trophy,
 } from "lucide-react";
-import { useTerminalStore } from "@/stores/useTerminalStore";
-import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import type { StrategyArenaPayload } from "@/types/terminal";
 
 export type ScreenerWorkspaceMode = "auction" | "radar" | "evolution";
@@ -33,7 +28,6 @@ type Props = {
   refreshing: boolean;
   poolCollapsed: boolean;
   poolCount: number;
-  handleModeChange: (mode: ScreenerWorkspaceMode) => void;
   setDisplayMode: (mode: RadarDisplayMode) => void;
   onTogglePool: () => void;
   onRefresh: () => void;
@@ -49,21 +43,17 @@ export function ScreenerModeBar({
   refreshing,
   poolCollapsed,
   poolCount,
-  handleModeChange,
   setDisplayMode,
   onTogglePool,
   onRefresh,
 }: Props) {
-  const strategyCountLabel = arena?.strategies.length;
   const triggered = arena?.intraday_timeline_meta?.total_triggered ?? 0;
-  const navMode = useTerminalStore((s) => s.navMode);
-  const flight = navMode === "flight";
-  if (flight && mode !== "radar") return null;
+  if (mode !== "radar") return null;
 
-  const tools = (
-    <div className={"flex flex-wrap items-center gap-1 whitespace-nowrap text-xs" + (flight && !historical ? " max-sm:contents" : "")}>
-      {!flight && dayControl}
-      {mode === "radar" && (
+  return (
+    <div className="pgc-screen-modes pgc-workspace-bar justify-between text-xs">
+      {dayControl}
+      <div className={"flex flex-wrap items-center gap-1 whitespace-nowrap text-xs" + (!historical ? " max-sm:contents" : "")}>
         <div
           role="group"
           aria-label="选股视图"
@@ -96,9 +86,7 @@ export function ScreenerModeBar({
             </button>
           ))}
         </div>
-      )}
 
-      {mode === "radar" && (
         <button
           type="button"
           disabled={loading || refreshing}
@@ -109,50 +97,9 @@ export function ScreenerModeBar({
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
-      )}
-      {!historical && <PoolToggle poolCollapsed={poolCollapsed} poolCount={poolCount} onTogglePool={onTogglePool} />}
-    </div>
-  );
-  if (flight) {
-    return (
-      <div className="pgc-screen-modes pgc-workspace-bar justify-between text-xs">
-        {dayControl}
-        {tools}
+        {!historical && <PoolToggle poolCollapsed={poolCollapsed} poolCount={poolCount} onTogglePool={onTogglePool} />}
       </div>
-    );
-  }
-  return (
-    <UnderlineTabs
-      className="pgc-screen-modes pgc-workspace-bar"
-      ariaLabel="选股工作台模式"
-      activeKey={mode}
-      onChange={handleModeChange}
-      items={[
-        {
-          key: "auction",
-          label: "竞价选股",
-          title: "09:25 竞价选股",
-          icon: <Sunrise className="h-3.5 w-3.5 text-gold" />,
-          tone: "gold",
-        },
-        {
-          key: "radar",
-          label: "选股雷达",
-          badge: strategyCountLabel,
-          icon: <Target className="h-3.5 w-3.5 text-optic" />,
-          tone: "optic",
-        },
-        {
-          key: "evolution",
-          label: "策略进化",
-          title: "战绩验真与策略进化",
-          icon: <Trophy className="h-3.5 w-3.5 text-gold" />,
-          badge: (arena?.pending_proposals ?? 0) > 0 ? arena!.pending_proposals : null,
-          tone: "gold",
-        },
-      ]}
-      rightSlot={tools}
-    />
+    </div>
   );
 }
 

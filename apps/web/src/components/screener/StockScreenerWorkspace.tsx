@@ -31,7 +31,6 @@ import { selectCandidates, type CandidateScope } from "./candidateSelection";
 import { usePoolLayout } from "./usePoolLayout";
 import { effectiveDisplayMode, PoolToggle, ScreenerModeBar, type RadarDisplayMode } from "./ScreenerModeBar";
 import { useBattlePlanActions } from "./useBattlePlanActions";
-import { isMorningAuctionFocusWindow } from "@/lib/screenerQueries";
 import { CallAuctionWorkspace } from "./CallAuctionWorkspace";
 import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
@@ -48,17 +47,15 @@ const StrategyEvolutionPanel = lazy(() =>
 
 export function StockScreenerWorkspace() {
   const params = useSearchParams();
-  const [morning] = useState(isMorningAuctionFocusWindow);
-  const flight = useTerminalStore((s) => s.navMode === "flight");
-  // The deck has a direct auction link. Its unqualified strategy link always means radar.
-  const config = readScreen(params, !flight && morning);
+  // FlightDeck has a direct /screener?mode=auction entry; unqualified /screener always opens radar.
+  const config = readScreen(params, false);
   if ([config.day, config.origin].some((d) => d && !dayIsValid(d))) {
     return <InvalidDay reset={() => setFilters({ day: null, observed: null, cluster: null })} />;
   }
-  return <StockScreen config={config} flight={flight} />;
+  return <StockScreen config={config} />;
 }
 
-function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>; flight: boolean }) {
+function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
   const router = useRouter();
   const study = useStudy();
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -82,7 +79,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
   const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { poolCollapsed, togglePool, handleModeChange } = usePoolLayout(mode, historical);
-  const poolToggle = flight && !historical && (
+  const poolToggle = !historical && (
     <PoolToggle poolCollapsed={poolCollapsed} poolCount={researchPool.length} onTogglePool={togglePool} />
   );
   const [playbookOpen, setPlaybookOpen] = useState(false);
@@ -247,7 +244,6 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
           refreshing={refreshing || timeline.fetching}
           poolCollapsed={poolCollapsed}
           poolCount={historical ? 0 : researchPool.length}
-          handleModeChange={handleModeChange}
           setDisplayMode={setDisplayMode}
           onTogglePool={togglePool}
           onRefresh={() => {

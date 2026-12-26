@@ -38,8 +38,6 @@ function Preference<T extends string>({ title, value, onChange, choices }: {
 
 export function WorkbenchCalibrateModal() {
   const userId = useAuthStore((s) => s.authUser?.user_id);
-  const navMode = useTerminalStore((s) => s.navMode);
-  const setNavMode = useTerminalStore((s) => s.setNavMode);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const setColorScheme = useTerminalStore((s) => s.setColorScheme);
   const closeOnboarding = useTerminalStore((s) => s.closeOnboarding);
@@ -66,10 +64,6 @@ export function WorkbenchCalibrateModal() {
           <Dialog.Description className="mt-2 border-b border-hairline pb-4 text-xs text-ink2">
             用 10 秒选好看盘习惯。点选立即生效，稍后也能在偏好设置里调整。
           </Dialog.Description>
-          <Preference title="导航模式" value={navMode} onChange={setNavMode} choices={[
-            ["flight", "时间轨导航（推荐）", "顺着早盘、盘中、复盘切换，看盘区更宽"],
-            ["classic", "经典侧栏", "左侧 64px 图标栏，沿用经典终端习惯"],
-          ]} />
           <ThemeCards variant="onboarding" />
           <Preference title="涨跌配色" value={colorScheme} onChange={setColorScheme} choices={[
             ["red-up", "红涨绿跌（A 股习惯）"], ["green-up", "绿涨红跌（国际习惯）"],

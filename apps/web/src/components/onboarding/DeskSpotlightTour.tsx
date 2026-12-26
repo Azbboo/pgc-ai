@@ -2,35 +2,31 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useAuthStore, useTerminalStore, type NavMode } from "@/stores/useTerminalStore";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { placeCard, visibleTarget } from "./spotlightGeometry";
 
-function tourSteps(mode: NavMode) {
-  return [
-    {
-      target: "nav-rail",
-      title: mode === "flight" ? "01 · 活体交易日时间轨" : "01 · 经典左侧导航栏",
-      copy: mode === "flight"
-        ? "顺着 08:45 早盘竞价、09:30 盘中看盘、选股策略到 15:00 盘后复盘一轨直达，右上工具箱收纳全部扩展页面。"
-        : "熟悉的左侧图标栏快速直达看盘、主线、选股、交易与盘后复盘，底部随时可一键切回时间轨导航。",
-    },
-    {
-      target: "tactical-chart",
-      title: "02 · K 线三色战术带与实时算仓",
-      copy: "点击「落子推演」或按 T 键，在主图直接拖拽目标、入场与防守三色带，右上卡尺实时算盈亏比与建议股数，并可一键挂双价盯盘。",
-    },
-    {
-      target: "quick-fill",
-      title: "03 · 盘中 B 键速记成交",
-      copy: "看盘时按 B 键或点此打开右侧速记抽屉，区分实盘冰青与模拟琥珀金双轨记账，保存后自动在不复权日线标出成交点。",
-    },
-    {
-      target: "copilot-pane",
-      title: "04 · AI 副驾驶与盯盘规则",
-      copy: "随时追问当前标的量价结构与均线位置，合法价位建议可一键落入主图战术带。切换页签即可管理情报、雷达与到价提醒。",
-    },
-  ];
-}
+const TOUR_STEPS = [
+  {
+    target: "nav-rail",
+    title: "01 · 活体交易日时间轨",
+    copy: "顺着 08:45 早盘竞价、09:30 盘中看盘、选股策略到 15:00 盘后复盘一轨直达，右上工具箱收纳全部扩展页面。",
+  },
+  {
+    target: "tactical-chart",
+    title: "02 · K 线三色战术带与实时算仓",
+    copy: "点击「落子推演」或按 T 键，在主图直接拖拽目标、入场与防守三色带，右上卡尺实时算盈亏比与建议股数，并可一键挂双价盯盘。",
+  },
+  {
+    target: "quick-fill",
+    title: "03 · 盘中 B 键速记成交",
+    copy: "看盘时按 B 键或点此打开右侧速记抽屉，区分实盘冰青与模拟琥珀金双轨记账，保存后自动在不复权日线标出成交点。",
+  },
+  {
+    target: "copilot-pane",
+    title: "04 · AI 副驾驶与盯盘规则",
+    copy: "随时追问当前标的量价结构与均线位置，合法价位建议可一键落入主图战术带。切换页签即可管理情报、雷达与到价提醒。",
+  },
+] as const;
 
 type Frame = ReturnType<typeof visibleTarget>;
 
@@ -56,7 +52,7 @@ function Scrim({ frame }: { frame: Frame }) {
 
 // The chart and assistant can mount after the route becomes ready. Track both
 // responsive copies of a control, but only highlight the one in the viewport.
-function useSpotlight(target: string, navMode: NavMode) {
+function useSpotlight(target: string) {
   const card = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<{ frame: Frame; left: number; top: number }>();
   useLayoutEffect(() => {
@@ -93,17 +89,15 @@ function useSpotlight(target: string, navMode: NavMode) {
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [target, navMode]);
+  }, [target]);
   return { card, layout };
 }
 
 function TourCard() {
   const step = useTerminalStore((s) => s.onboardingStep);
-  const navMode = useTerminalStore((s) => s.navMode);
-  const steps = tourSteps(navMode);
-  const { target, title, copy } = steps[step];
-  const { card, layout } = useSpotlight(target, navMode);
-  const last = step === steps.length - 1;
+  const { target, title, copy } = TOUR_STEPS[step];
+  const { card, layout } = useSpotlight(target);
+  const last = step === TOUR_STEPS.length - 1;
   const next = useRef<HTMLButtonElement>(null);
   const setStage = useTerminalStore((s) => s.setOnboardingStage);
   const close = useTerminalStore((s) => s.closeOnboarding);
@@ -142,7 +136,7 @@ function TourCard() {
         className="absolute max-h-[calc(100dvh-24px)] w-[min(340px,calc(100vw-24px))] overflow-auto rounded-md border border-line-strong bg-panel p-4 shadow-2xl"
       >
         <div className="mb-3 flex gap-1" aria-hidden>
-          {steps.map(({ target }, i) => (
+          {TOUR_STEPS.map(({ target }, i) => (
             <i key={target} className={`h-0.5 flex-1 ${i <= step ? "bg-optic" : "bg-subtle"}`} />
           ))}
         </div>

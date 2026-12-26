@@ -98,13 +98,12 @@ describe("首次登录两阶段引导", () => {
     }
   });
 
-  it("定轨即时更新三项偏好，四步导览支持前进、回退和完成", () => {
+  it("定轨即时更新主题与涨跌配色，四步导览统一使用时间轨并支持前进、回退和完成", () => {
     signIn("user_a");
     state().startOnboarding();
     expect(state().onboardingStage).toBe("calibrate");
-    renderStage().click("经典侧栏");
-    expect(state().navMode).toBe("classic");
     const stage = renderStage();
+    expect(stage.html).not.toMatch(/导航模式|经典侧栏/);
     expect(stage.html.match(/class="pgc-theme-card /g)).toHaveLength(7);
     expect(stage.html).toContain("sm:grid-cols-4");
     expect(stage.html).toContain("sm:grid-cols-3");
@@ -120,7 +119,8 @@ describe("首次登录两阶段引导", () => {
     expect(state().colorScheme).toBe("green-up");
     renderStage().click("进入 4 步实盘导览");
     expect(state()).toMatchObject({ onboardingStage: "tour", onboardingStep: 0 });
-    expect(renderStage().html).toContain("经典左侧导航栏");
+    expect(renderStage().html).toContain("活体交易日时间轨");
+    expect(renderStage().html).not.toContain("经典左侧导航栏");
     expect(renderStage().html).not.toContain("上一步");
     renderStage().click("下一步 (2/4)");
     expect(state().onboardingStep).toBe(1);
@@ -160,8 +160,8 @@ describe("首次登录两阶段引导", () => {
     expect(menu).toContain("重温新手引导");
     expect(help).toContain("启动互动引导（定轨 + 4 步聚光灯）");
     for (const entry of [menu, help]) expect(entry).toContain('startOnboarding("calibrate")');
-    for (const file of ["FlightDeckBar", "ClassicNavRail"]) expect(source("layout/" + file)).toContain('data-tour="nav-rail"');
-    for (const file of ["FlightDeckBar", "ClassicWorkbar"]) expect(source("layout/" + file)).toContain('data-tour="quick-fill"');
+    expect(source("layout/FlightDeckBar")).toContain('data-tour="nav-rail"');
+    expect(source("layout/FlightDeckBar")).toContain('data-tour="quick-fill"');
     expect(source("workstation/ChartControls")).toContain('data-tour="tactical-chart"');
     expect(source("workstation/RightCopilotPane")).toContain('data-tour="copilot-pane"');
   });

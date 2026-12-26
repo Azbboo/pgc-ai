@@ -10,7 +10,6 @@ import { ApiError } from "@/lib/httpClient";
 import { FetchingBar } from "@/components/shared/FetchingBar";
 import { MarketChange } from "@/components/shared/MarketChange";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { MarketSubnav } from "./MarketSubnav";
 import { DiscoveryDay } from "./DiscoveryDay";
 import { setFilters, stripSectorPrefix } from "./discoveryRoute";
 import { LatentPlanButton, StageBadge, SubthemeDetailPane } from "./SubthemeDetailPane";
@@ -83,7 +82,7 @@ export function SubthemeCrossMarketView({ day, selectedSubtheme, mobileDetail }:
       className="relative flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app text-xs text-ink1 md:h-[calc(100dvh-44px)] lg:h-full"
     >
       <FetchingBar active={query.isFetching} />
-      <MarketSubnav>
+      <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
         <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           <button type="button" aria-label="板块榜单" className="desk-button shrink-0"
             onClick={() => setFilters({ panel: "list", subtheme: null, sector: null })}>
@@ -95,7 +94,7 @@ export function SubthemeCrossMarketView({ day, selectedSubtheme, mobileDetail }:
             <RefreshCw size={14} className={query.isFetching ? "animate-spin" : ""} />
           </button>
         </div>
-      </MarketSubnav>
+      </div>
       {!!data?.latent_directions?.length && (
         <section aria-label="盘后潜伏" className="desk-scroll flex shrink-0 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-hairline bg-panel px-3 py-1.5 font-mono-num tabular-nums">
           <h2 className="font-semibold">{day ? "当日" : "今日"}盘后潜伏 <span className="text-ink2">≤2方向 / ≤5股</span></h2>

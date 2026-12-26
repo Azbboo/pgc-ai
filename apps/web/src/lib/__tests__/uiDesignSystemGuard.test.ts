@@ -67,6 +67,6 @@ describe("前端设计规范", () => {
     expect(radius.pattern.test("border-radius:16px 16px 0 0")).toBe(true);
     expect(radius.pattern.test("rounded-full rounded-card border-radius:999px; border-radius:50%")).toBe(false);
     expect(copy.pattern.test("行情来自 OPRA")).toBe(true);
-    expect(copy.pattern.test("ClassicDesktopRail")).toBe(false);
+    expect(copy.pattern.test("DesktopRail")).toBe(false);
   });
 });

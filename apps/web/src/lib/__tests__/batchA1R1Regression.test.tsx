@@ -157,9 +157,9 @@ describe("Batch A1 R1 regression suite (P1-1 through P1-5)", () => {
     expect(sections).not.toContain("美股期权");
     expect(aboutPage).not.toContain("美股期权");
 
-    useTerminalStore.setState({ navMode: "classic", onboardingStage: "tour", onboardingStep: 0 });
+    useTerminalStore.setState({ onboardingStage: "tour", onboardingStep: 0 });
     const tourHtml = renderToStaticMarkup(<DeskSpotlightTour />);
-    expect(tourHtml).toContain("经典左侧导航栏");
+    expect(tourHtml).toContain("活体交易日时间轨");
     expect(tourHtml).not.toContain("美股期权");
     expect(tourHtml).toContain("看盘");
     expect(tourHtml).toContain("复盘");

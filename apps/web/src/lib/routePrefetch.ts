@@ -5,7 +5,7 @@ import { dayIsValid, readScreen, readTheme } from "@/components/theme/discoveryR
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import {
   arenaQuery, auctionFilters, evolutionHistoryQuery, evolutionQuery,
-  isMorningAuctionFocusWindow, matrixQuery, performanceQuery,
+  matrixQuery, performanceQuery,
 } from "./screenerQueries";
 import { briefingQuery, cycleQuery, intelFeedQuery, kolRankingsQuery, journalQuery, ladderQuery, themeBoardQuery } from "./workspaceQueries";
 
@@ -37,7 +37,7 @@ export function prefetchRouteData(client: QueryClient, href: string) {
       break;
     }
     case "/screener": {
-      const screen = readScreen(params, useTerminalStore.getState().navMode === "classic" && isMorningAuctionFocusWindow());
+      const screen = readScreen(params, false);
       if (screen.mode === "auction") {
         const { strategyFilter, selectedSector } = auctionFilters(params);
         void client.prefetchQuery(matrixQuery(screen.day, strategyFilter, selectedSector));

@@ -5,7 +5,6 @@ import { Ellipsis, X, type LucideIcon } from "lucide-react";
 import { IntentLink } from "./IntentLink";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { toolHref } from "./flightDeckModel";
-import { NavModeSwitch } from "./NavModeSwitch";
 
 type MobileTab = { id: string; Icon: LucideIcon; href: string; shortLabel: string };
 type MoreLink = { label: string; href: string; Icon?: LucideIcon };
@@ -76,7 +75,6 @@ export function MobileNavBar({ items, active, more }: MobileNavProps) {
               <Dialog.Close onClick={() => openSettings(true)} className="rounded-lg bg-subtle p-3 text-left">
                 偏好设置
               </Dialog.Close>
-              <NavModeSwitch className="col-span-2 flex items-center gap-2 rounded-lg bg-subtle p-3 text-optic" />
             </div>
           </Dialog.Content>
         </Dialog.Portal>

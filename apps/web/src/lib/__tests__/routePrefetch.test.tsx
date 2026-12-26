@@ -138,13 +138,13 @@ describe("导航意图", () => {
     }
   });
 
-  it("经典侧栏晨间沿用竞价首屏，明确选择雷达则始终加载雷达", () => {
+  it("早盘窗口内 /screener 统一确定性预取雷达，显式 mode=auction 才预取竞价矩阵", () => {
     vi.setSystemTime(new Date("2026-12-11T09:20:00+08:00"));
-    useTerminalStore.setState({ navMode: "classic" });
     prefetchRouteData(client, "/screener");
-    expect(client.getQueryState(["auction", "matrix", "", "all", null])).toBeDefined();
-    prefetchRouteData(client, "/screener?mode=radar");
     expect(client.getQueryState(["screener", "arena", "opportunities", "", "", "", ""])).toBeDefined();
+    expect(client.getQueryState(["auction", "matrix", "", "all", null])).toBeUndefined();
+    prefetchRouteData(client, "/screener?mode=auction");
+    expect(client.getQueryState(["auction", "matrix", "", "all", null])).toBeDefined();
   });
 
   it("省流时只预热路由", () => {

@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { VIEW_LABELS, viewToPath } from "@/lib/routes";
-import { CN_NAV_ITEMS } from "../navItems";
+import { CN_FLIGHT_ACTS, TOOLBOX_GROUPS } from "../flightDeckModel";
 
 const memoryStorage = new Map<string, string>();
 if (typeof globalThis.localStorage === "undefined") {
@@ -37,42 +36,46 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     useAuthStore.getState().clearAuth();
   });
 
-  it("defines unique CN_NAV_ITEMS (7) mapped to valid routes & VIEW_LABELS", () => {
-    expect(CN_NAV_ITEMS.map((item) => item.id)).toEqual([
+  it("defines 4 unique CN_FLIGHT_ACTS and exposes all 12 A-share routes across deck and mobile nav", () => {
+    expect(CN_FLIGHT_ACTS.map((item) => item.id)).toEqual([
+      "auction",
       "watch",
-      "theme",
-      "screener",
-      "agent",
-      "intel",
-      "trade",
+      "research",
       "review",
     ]);
 
-    const ids = new Set(CN_NAV_ITEMS.map((x) => x.id));
-    const keys = new Set(CN_NAV_ITEMS.map((x) => x.keyHint));
-    expect(ids.size).toBe(CN_NAV_ITEMS.length);
-    expect(keys.size).toBe(CN_NAV_ITEMS.length);
+    const ids = new Set(CN_FLIGHT_ACTS.map((x) => x.id));
+    const keys = new Set(CN_FLIGHT_ACTS.map((x) => x.keyHint));
+    expect(ids.size).toBe(CN_FLIGHT_ACTS.length);
+    expect(keys.size).toBe(CN_FLIGHT_ACTS.length);
 
-    for (const item of CN_NAV_ITEMS) {
-      const routePath = viewToPath(item.id);
-      expect(routePath.startsWith("/")).toBe(true);
-      expect(Boolean(VIEW_LABELS[item.id])).toBe(true);
-      expect(item.label.length).toBeGreaterThan(0);
-      expect(item.shortLabel.length).toBeGreaterThan(0);
+    const mobileRail = readSrc("components/layout/PrimaryNavRail.tsx");
+    const mobileBar = readSrc("components/layout/MobileNavBar.tsx");
+    const toolboxHrefs = TOOLBOX_GROUPS.flatMap((g) => g.items.map((i) => i.href));
+    const reachableText = [
+      ...CN_FLIGHT_ACTS.map((x) => x.href),
+      ...toolboxHrefs,
+      mobileRail,
+      mobileBar,
+    ].join("\n");
+    for (const path of [
+      "/", "/plan", "/theme", "/echelon", "/atlas", "/screener",
+      "/agent", "/intel", "/review", "/trade", "/research", "/replay", "/account",
+    ]) {
+      expect(reachableText, `${path} must stay reachable`).toContain(path);
     }
   });
 
-  it("两种导航共用唯一的工作标签容器，标签按需出现", () => {
+  it("单一时间轨共享唯一的工作标签容器，且彻底移除经典侧栏与 navMode 分支", () => {
     const shell = readSrc("components/layout/TerminalShell.tsx");
     expect(shell.match(/<WorkspaceTabs>/g)).toHaveLength(1);
-    expect(shell).toContain("<PrimaryNavRail tabToolsRef={setTabToolsHost}");
-    expect(shell).toMatch(/<WorkspaceTabs>[\s\S]*<FlightDeckBar[\s\S]*<ClassicWorkbar[\s\S]*<\/WorkspaceTabs>/);
-    expect(shell).toContain("root.dataset.navMode = navMode");
+    expect(shell).toMatch(/<WorkspaceTabs>[\s\S]*<FlightDeckBar[\s\S]*<\/WorkspaceTabs>/);
+    expect(shell).not.toMatch(/ClassicWorkbar|ClassicNavRail|<PrimaryNavRail|data-nav-mode|navMode/);
     expect(shell).toContain("<QuickFillDrawer");
     expect(readSrc("components/layout/WorkspaceTabs.tsx")).toContain("items.length > 1");
     expect(readSrc("components/layout/PrimaryNavRail.tsx")).toContain('href: "/echelon"');
     expect(readSrc("components/layout/PrimaryNavRail.tsx").split("\n").length).toBeLessThan(260);
-    expect(readSrc("app/workspace.css")).not.toContain("主视图导航栏");
+    expect(readSrc("app/workspace.css")).not.toMatch(/主视图导航栏|pgc-classic-rail|pgc-tab-tools|data-nav-mode/);
     expect(readSrc("components/layout/FlightDeckBar.tsx")).toContain("useQuoteClock()");
     expect(readSrc("hooks/useQuoteClock.ts")).toContain("window.clearTimeout(timer)");
     expect(readSrc("components/layout/TopWorkstationBar.tsx")).toContain("快捷键指南 (?)");
@@ -107,12 +110,7 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     expect(topbar).not.toContain('aria-label="主视图切换"');
 
     const newFiles = [
-      "components/layout/navItems.ts",
-      "components/layout/ClassicNavRail.tsx",
-      "components/layout/ClassicWorkbar.tsx",
-      "components/layout/ClassicWorkbar.module.css",
       "components/layout/MobileNavBar.tsx",
-      "components/layout/NavModeSwitch.tsx",
       "components/layout/FlightDeckBar.tsx",
       "components/layout/FlightDeckBar.module.css",
       "components/layout/FlightDeckTools.tsx",

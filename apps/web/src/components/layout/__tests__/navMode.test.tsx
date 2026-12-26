@@ -6,8 +6,7 @@ import AgentPage from "@/app/(terminal)/agent/page";
 import { viewToPath } from "@/lib/routes";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { captureWorkspace, tabState } from "@/stores/workspaceTabs";
-import { MobileBottomNav, PrimaryNavRail } from "../PrimaryNavRail";
-import { MarketSubnav } from "@/components/theme/MarketSubnav";
+import { MobileBottomNav } from "../PrimaryNavRail";
 import { ScreenerModeBar } from "@/components/screener/ScreenerModeBar";
 import { TerminalShell } from "../TerminalShell";
 
@@ -23,7 +22,6 @@ const state = useTerminalStore.getState;
 let client: QueryClient;
 beforeEach(() => {
   vi.stubGlobal("React", React);
-  // Read current client preferences in the server renderer instead of the initial hydration snapshot.
   vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, getSnapshot) => getSnapshot());
   client = new QueryClient();
   route.path = "/";
@@ -46,7 +44,7 @@ function shell() {
   );
 }
 
-describe("本机导航模式", () => {
+describe("单一时间轨导航与旧偏好平滑升级", () => {
   it("连板梯队直达，仅点亮当前入口", () => {
     useTerminalStore.setState({ activeView: "echelon" });
     const html = shell();
@@ -54,99 +52,79 @@ describe("本机导航模式", () => {
     expect(html).not.toMatch(/盘面切片.*连板梯队/);
   });
 
-  it("时间轨保留页内工具，经典模式恢复市场切换与选股模式", () => {
-    const market = () => renderToStaticMarkup(
-      <MarketSubnav><button>日期</button></MarketSubnav>
-    );
+  it("仅渲染唯一时间轨与雷达页内工具，移除经典侧栏和模式切换", () => {
     const modes = (mode: "radar" | "auction" | "evolution") => renderToStaticMarkup(
       <ScreenerModeBar mode={mode} displayMode="split" historical={false} dayControl={<button>日期</button>}
-        arena={null} loading={false} refreshing={false} poolCollapsed poolCount={2} handleModeChange={vi.fn()}
+        arena={null} loading={false} refreshing={false} poolCollapsed poolCount={2}
         setDisplayMode={vi.fn()} onTogglePool={vi.fn()} onRefresh={vi.fn()} />
     );
-    expect(renderToStaticMarkup(<MarketSubnav />)).toBe("");
-    expect(market()).toContain("日期");
-    expect(market()).not.toMatch(/切换市场研究视图|主线雷达/);
     expect(modes("radar")).toMatch(/日期.*图\+表.*象限图.*明细表.*刷新.*待买预案.*\(2\)/);
     expect(modes("radar")).not.toContain("选股工作台模式");
     expect(modes("auction")).toBe("");
     expect(modes("evolution")).toBe("");
-    state().setNavMode("classic");
-    expect(market()).not.toContain("跨市场");
-    expect(market()).toMatch(/切换市场研究视图.*主线雷达.*涨停梯队.*产业全景.*日期/);
-    for (const mode of ["radar", "auction", "evolution"] as const) {
-      expect(modes(mode)).toMatch(/竞价选股.*选股雷达.*策略进化.*日期.*待买预案/);
-    }
+
+    const html = shell();
+    expect(html).toContain("交易日作战导航");
+    expect(html).not.toMatch(/主视图导航栏|切换为经典侧栏|经典侧栏/);
   });
 
-  it("默认时间轨，切到经典侧栏后持久化，退出账号及恢复标签不覆盖偏好", () => {
-    const snapshot = captureWorkspace(state());
-    expect(state().navMode).toBe("flight");
-    useAuthStore.getState().setAuth({ user_id: "1", role: "member", username: "test", display_name: "甲" }, "test");
-    state().setNavMode("classic");
-    const { partialize } = useTerminalStore.persist.getOptions();
-    expect(partialize?.(state())).toMatchObject({ navMode: "classic" });
-    useTerminalStore.setState(tabState({ id: 2, pinned: false, snapshot }));
-    expect(state().navMode).toBe("classic");
-    performLocalLogout();
-    expect(state().navMode).toBe("classic");
-    performLocalLogout();
-    expect(state().navMode).toBe("classic");
-    state().toggleNavMode();
-    expect(state().navMode).toBe("flight");
-    state().toggleNavMode();
-    expect(state().navMode).toBe("classic");
+  it("移动端底栏统一为四幕时间轨，不再出现经典底栏", () => {
+    useTerminalStore.setState({ marketMode: "CN_A", activeView: "watch" });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}><MobileBottomNav /></QueryClientProvider>
+    );
+    expect(html.replace(/<[^>]*>/g, "")).toBe("竞价看盘策略复盘更多");
+    expect(html).not.toContain("切换为经典侧栏");
   });
 
-  it("默认不占用侧栏，经典模式替换时间轨并保留场景、速记和布局工具", () => {
-    expect(renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>)).toBe("");
-    const flight = shell();
-    expect(flight).toContain("交易日作战导航");
-    expect(flight).not.toMatch(/主视图导航栏|竞价矩阵/);
-    state().setNavMode("classic");
-    const classic = shell();
-    expect(classic).not.toMatch(/交易日作战导航|更多工具箱/);
-    expect(classic).toMatch(/今日总览.*实盘看盘.*竞价矩阵.*多股对比/);
-    expect(classic).toMatch(/连板梯队.*产业全景.*强弱回放/);
-    expect(classic).toMatch(/更多看盘工具/);
-    expect(classic).toMatch(/布局.*速记成交.*新标签.*在新窗口打开当前页面/);
-    state().toggleNavMode();
-    expect(shell()).toContain("交易日作战导航");
-  });
-
-  it("经典 A 股侧栏只显示本市场的页面和移动入口", () => {
-    useTerminalStore.setState({ navMode: "classic", marketMode: "CN_A", activeView: "watch" });
-    const rail = renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>);
-    expect(rail).toContain('href="/plan"');
-    expect(rail.match(/<a /g)).toHaveLength(8);
-    expect(rail.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(rail).toContain("w-[64px]");
-    expect(rail).toContain("切换为时间轨导航");
-    state().toggleNavRail();
-    expect(renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>)).toContain("w-[168px]");
-    expect(renderToStaticMarkup(<QueryClientProvider client={client}><MobileBottomNav /></QueryClientProvider>).replace(/<[^>]*>/g, "")).toBe("看盘市场交易精选更多");
-  });
-
-  it("仅经典投研页展示九个原有入口，切换后保留个人页面", () => {
+  it("投研专项页仅保留简洁返回条，不再渲染经典九项投研导航", () => {
     route.search = "mode=methods";
-    state().setNavMode("classic");
-    const classic = renderToStaticMarkup(<AgentPage />);
-    expect(classic).toContain('aria-label="投研工作区"');
-    expect(classic.match(/<a /g)).toHaveLength(9);
-    expect(classic).toMatch(/返回 AI 精选.*研究任务.*个股研究.*个人档案.*跟踪任务.*资料库.*个人方法.*记忆与纪律.*圈内分享/);
-    expect(classic).toMatch(/aria-current="page"[^>]*>个人方法/);
-    expect(classic).toContain("返回 AI 精选");
-    state().toggleNavMode();
-    const flight = renderToStaticMarkup(<AgentPage />);
-    expect(flight).not.toContain("投研工作区");
-    expect(flight).toContain("返回 AI 精选");
+    const html = renderToStaticMarkup(<AgentPage />);
+    expect(html).not.toContain("投研工作区");
+    expect(html).toContain("返回 AI 精选");
+    expect(html).toContain("个人投研库 · 个人方法");
   });
 
-  it("经典模式下，隐藏股票不显示标签操作或带股票的回放地址，回放不显示导航", () => {
-    useTerminalStore.setState({ navMode: "classic", hideSymbols: true });
-    expect(shell()).not.toMatch(/新标签|速记成交|replay\?focus/);
+  it("隐私遮挡与回放模式正确隐藏速记与导航，且标签/登出不产生废弃导航键", () => {
+    const snapshot = captureWorkspace(state());
+    useAuthStore.getState().setAuth({ user_id: "1", role: "member", username: "test", display_name: "甲" }, "test");
+    const { partialize } = useTerminalStore.persist.getOptions();
+    const persisted = partialize?.(state()) as Record<string, unknown>;
+    expect(persisted).not.toHaveProperty("navMode");
+    expect(persisted).not.toHaveProperty("navRailExpanded");
+    useTerminalStore.setState(tabState({ id: 2, pinned: false, snapshot }));
+    performLocalLogout();
+    expect("navMode" in state()).toBe(false);
+
+    useTerminalStore.setState({ hideSymbols: true });
+    expect(shell()).not.toMatch(/速记成交|replay\?focus/);
     useTerminalStore.setState({ hideSymbols: false, privacyMode: true });
     expect(shell()).not.toContain("速记成交");
     state().setActiveView("replay");
     expect(shell()).not.toMatch(/主视图导航栏|移动端主视图导航|看盘视图|工作标签/);
+  });
+
+  it("历史 localStorage 含 navMode=classic 时静默忽略废弃键并完整保留主题/字号/密度偏好", async () => {
+    const legacy = {
+      state: {
+        navMode: "classic",
+        navRailExpanded: true,
+        opticTheme: "amber",
+        fontLevel: "large",
+        density: "compact",
+        colorScheme: "green-up",
+      },
+      version: 0,
+    };
+    const persistOpts = useTerminalStore.persist.getOptions();
+    const merged = persistOpts.merge?.(legacy.state, useTerminalStore.getInitialState()) as unknown as Record<string, unknown>;
+    expect(merged).toMatchObject({
+      opticTheme: "amber",
+      fontLevel: "large",
+      density: "compact",
+      colorScheme: "green-up",
+    });
+    expect(merged).not.toHaveProperty("navMode");
+    expect(merged).not.toHaveProperty("navRailExpanded");
   });
 });

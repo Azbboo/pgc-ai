@@ -19,7 +19,6 @@ import { ThemeSectorSidebar, type ThemeDimKey } from "./ThemeSectorSidebar";
 import { ThemeTrendCapitalCharts } from "./ThemeTrendCapitalCharts";
 import type { ThemeHorizonKey } from "./HorizonTabs";
 import { SectorMap } from "./SectorMap";
-import { MarketSubnav } from "./MarketSubnav";
 import { StyleDrawer } from "./StyleDrawer";
 import { SectorDossier } from "./SectorDossier";
 import { ThemeCapital, ThemeEvidence, ThemeHeading } from "./ThemeEvidence";
@@ -218,7 +217,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
       className="relative flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full lg:min-h-0"
     >
       <FetchingBar active={updating} />
-      <MarketSubnav>
+      <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
         <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-xs text-ink2 [scrollbar-width:none] sm:gap-1">
           <button
             type="button"
@@ -277,7 +276,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             <RefreshCw size={14} className={boardQuery.isFetching ? "animate-spin text-optic" : ""} />
           </button>
         </div>
-      </MarketSubnav>
+      </div>
       <div className="contents" inert={changing}>
         {!mapOpen && (scope || mobileDetail) && (
           <ThemeMainlineBar

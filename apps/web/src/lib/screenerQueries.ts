@@ -4,17 +4,11 @@ import type { AuctionStrategyFilter } from "@/types/callAuction";
 import type { StrategyArenaSelectionId } from "@/types/terminal";
 import { api } from "./api";
 import { callAuctionApi } from "./callAuctionApi";
-import { cnSession } from "./domesticSession";
 import { ApiError } from "./httpClient";
 import type { SectorLevelKey } from "./sectorResonanceApi";
 import { strategyTimeline, type TimelineParams } from "./timelineApi";
 
 const policy = { staleTime: 30_000, retry: false };
-
-export function isMorningAuctionFocusWindow() {
-  const { state, minute } = cnSession(new Date());
-  return state === "trading" && minute >= 510 && minute <= 600;
-}
 
 export function auctionFilters(params: Pick<URLSearchParams, "get">) {
   return {

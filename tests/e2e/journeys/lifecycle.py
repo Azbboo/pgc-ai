@@ -3,6 +3,7 @@
 import os
 
 from desk import Desk
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 PROBES = r"""(() => {
   const active = {sockets:0, channels:0, resize:0, intersect:0, mutations:0};
@@ -40,6 +41,7 @@ PROBES = r"""(() => {
     window[name] = id => {timers.delete(id); native(id);};
   }
   const socketChannels = {};
+  const seenChannels = new Set();
   const normalizeChannel = raw => {
     try { return new URL(String(raw || ''), location.href).pathname.replace(/\/+$/, '') || '/'; }
     catch { return String(raw || '').split(/[?#]/)[0].replace(/\/+$/, '') || '/'; }
@@ -49,6 +51,7 @@ PROBES = r"""(() => {
       super(url, ...args);
       const ch = normalizeChannel(url);
       active.sockets++;
+      seenChannels.add(ch);
       socketChannels[ch] = (socketChannels[ch] || 0) + 1;
       this.addEventListener('close', () => {
         active.sockets--;
@@ -68,7 +71,8 @@ PROBES = r"""(() => {
   };
   window.pageResources = () => {
     const vals = Object.values(socketChannels);
-    return {...active, socketChannels: {...socketChannels}, maxPerChannel: vals.length ? Math.max(...vals) : 0,
+    return {...active, socketChannels: {...socketChannels}, seenChannels: [...seenChannels],
+      maxPerChannel: vals.length ? Math.max(...vals) : 0,
       timers: timers.size, canvas:document.querySelectorAll('canvas').length, dom:document.getElementsByTagName('*').length};
   };
 })()"""
@@ -80,6 +84,15 @@ def cycles(d: Desk):
     d.register()
     plot = page.locator('section[aria-label="行情图"] canvas').first
     plot.wait_for()
+    # Dismiss FirstLoginOnboarding / WorkbenchCalibrateModal before driving navigation clicks.
+    onboarding = page.get_by_role("dialog", name="欢迎使用 PGC 看盘台")
+    skip_onboarding = onboarding.get_by_role("button", name="跳过引导", exact=True)
+    try:
+        skip_onboarding.wait_for(state="visible", timeout=3000)
+        skip_onboarding.click()
+        onboarding.wait_for(state="hidden", timeout=3000)
+    except PlaywrightTimeoutError:
+        pass
     origin = page.evaluate("performance.timeOrigin")
 
     def jump(path):
@@ -106,6 +119,10 @@ def cycles(d: Desk):
         counts = page.evaluate("window.pageResources()")
         assert counts["sockets"] >= 1 and counts["maxPerChannel"] <= 1 and counts["canvas"] > 0, counts
         assert all(c <= 1 for c in counts["socketChannels"].values()), counts
+        assert "/ws/us/options" not in counts["socketChannels"], counts
+        assert "/ws/us/options" not in counts.get("seenChannels", []), counts
+        assert all(not ch.startswith("/ws/us/") for ch in counts["socketChannels"]), counts
+        assert all(not ch.startswith("/ws/us/") for ch in counts.get("seenChannels", [])), counts
         return counts
 
     # The first round loads route chunks and framework observers. Compare

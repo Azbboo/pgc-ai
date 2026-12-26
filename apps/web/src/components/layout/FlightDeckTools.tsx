@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { TOOLBOX_GROUPS, toolHref } from "./flightDeckModel";
 import { ResearchShortcuts } from "./WorkspacePreferences";
-import { NavModeSwitch } from "./NavModeSwitch";
 import type { WorkspaceControls } from "./WorkspaceTabs";
 import css from "./FlightDeckBar.module.css";
 
@@ -77,7 +76,6 @@ export function FlightDeckTools({ current, newWindow, duplicate, restore }: Work
           ))}
           <section>
             <h3>工作台操作</h3>
-            <NavModeSwitch />
             {newWindow && (
               <>
                 <button onClick={duplicate}><CopyPlus size={14} />新建工作标签</button>

@@ -6,7 +6,7 @@ import { InstallControl } from "@/components/layout/WorkspaceInstall";
 import { LayoutSync } from "@/components/layout/LayoutSync";
 import { WorkspacePreferences } from "@/components/layout/WorkspacePreferences";
 import * as Dialog from "@/components/shared/ControlledDialog";
-import { Check, ChevronRight, Clock, Keyboard, PanelLeft, Settings, X } from "lucide-react";
+import { Check, ChevronRight, Keyboard, Settings, X } from "lucide-react";
 import { PrivacyControls } from "@/components/layout/PrivacyControls";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -86,8 +86,6 @@ export function SettingsModal() {
   const setScheme = useTerminalStore((s) => s.setColorScheme);
   const density = useTerminalStore((s) => s.density);
   const font = useTerminalStore((s) => s.fontLevel);
-  const navMode = useTerminalStore((s) => s.navMode);
-  const setNavMode = useTerminalStore((s) => s.setNavMode);
   const markers = useTerminalStore((s) => s.showKlineMarkers);
   const toggleMarkers = useTerminalStore((s) => s.toggleKlineMarkers);
   const autoHud = useTerminalStore((s) => s.tacticalAutoHud);
@@ -112,23 +110,6 @@ export function SettingsModal() {
             </Dialog.Close>
           </header>
           <div className="space-y-5 px-3 py-5 sm:px-5">
-            <div>
-              <Group title="导航模式">
-                <Choice active={navMode === "flight"} onClick={() => setNavMode("flight")}>
-                  <Clock size={16} />
-                  时间轨
-                </Choice>
-                <Choice active={navMode === "classic"} onClick={() => setNavMode("classic")}>
-                  <PanelLeft size={16} />
-                  经典侧栏
-                </Choice>
-              </Group>
-              <p className="mt-2 text-xs leading-5 text-ink2">
-                {navMode === "flight"
-                  ? "顶部四幕交易日时间轨，释放全宽看盘视野，进阶工具收纳在右上角工具箱。"
-                  : "保留左侧可折叠图标导航栏与经典顶部工具条，延续原有工作台操作习惯。"}
-              </p>
-            </div>
             <fieldset className="min-w-0 space-y-3 text-[13px]">
               <legend className="font-semibold">看盘主题</legend>
               <ThemeCards variant="settings" />

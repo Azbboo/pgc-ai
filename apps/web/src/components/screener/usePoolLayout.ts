@@ -7,7 +7,7 @@ export function usePoolLayout(mode: ScreenerWorkspaceMode, historical: boolean) 
   const showQueue = useSearchParams().get("pool") === "check" && !historical;
   const [poolCollapsed, setCollapsed] = useState(!showQueue);
 
-  // Both the deck and classic tabs can change the route without remounting the workspace.
+  // Route mode changes via FlightDeck can update the workspace without remounting.
   useEffect(() => {
     setCollapsed(!showQueue);
   }, [mode, showQueue, historical]);

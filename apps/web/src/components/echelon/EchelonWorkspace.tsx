@@ -6,7 +6,6 @@ import { Layers, Network, TrendingUp } from "lucide-react";
 import { api } from "@/lib/api";
 import { persistSopPicks } from "@/lib/sopSync";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
-import { MarketSubnav } from "@/components/theme/MarketSubnav";
 import { LadderStockTile, useLadderTactical, type LadderActions } from "./LadderStockTile";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -114,7 +113,7 @@ export function EchelonWorkspace() {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-col lg:h-full" data-preview-day={day}>
       <FetchingBar active={!safetyMode && query.isFetching} />
-      <MarketSubnav>
+      <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
         <UnderlineTabs
           size="inline"
           ariaLabel="连板梯队视角切换"
@@ -123,7 +122,7 @@ export function EchelonWorkspace() {
           onChange={setEchelonMode}
           rightSlot={<TradingCalendarPicker align="right" />}
         />
-      </MarketSubnav>
+      </div>
 
       <div inert={!safetyMode && query.isPlaceholderData} className="desk-scroll min-h-0 w-full space-y-2 p-1.5 lg:flex-1 lg:overflow-y-auto">
         {echelonMode === "SAFETY" ? (

@@ -37,7 +37,7 @@ export function AboutSections({ authenticated }: { authenticated: boolean }) {
       <section id="workflow" className="scroll-mt-12 border-b border-hairline py-10 sm:py-14">
         <h2 className="text-2xl font-bold tracking-tight">交易日四幕闭环</h2>
         <p className="mt-2 text-sm leading-relaxed text-ink2">
-          活体时间轨跟着交易日推进。习惯左侧图标栏，也可以随时切换到经典侧栏。
+          活体时间轨跟着交易日推进，从早盘竞价到盘后复盘一轨直达，进阶工具收纳在右上角工具箱。
         </p>
         <ol className="mt-6 grid gap-px overflow-hidden rounded-md border border-hairline bg-[var(--line)] sm:grid-cols-2 lg:grid-cols-4">
           {workflow.map(([time, label, text]) => (

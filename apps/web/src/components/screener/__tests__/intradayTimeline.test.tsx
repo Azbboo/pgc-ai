@@ -159,7 +159,7 @@ describe("盘中时间轴路由及查询", () => {
     function Modes({ displayMode, target }: { displayMode: RadarDisplayMode; target: string }) {
       const tree = ScreenerModeBar({
         mode: "radar", historical: false, dayControl: null, displayMode, arena, loading: false, refreshing: false,
-        poolCollapsed: true, poolCount: 0, handleModeChange: vi.fn(), setDisplayMode: change,
+        poolCollapsed: true, poolCount: 0, setDisplayMode: change,
         onTogglePool: vi.fn(), onRefresh: vi.fn(),
       });
       nodes(tree).find((n) => n.type === "button" && React.Children.toArray(n.props.children).includes(target))!.props.onClick!();

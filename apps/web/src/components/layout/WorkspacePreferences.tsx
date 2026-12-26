@@ -7,7 +7,6 @@ import { canFollow, followPending, groupNames, readGroupValue } from "@/hooks/us
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 export function WorkspacePreferences() {
-  const navMode = useTerminalStore((s) => s.navMode);
   const professional = useTerminalStore((s) => s.professional);
   const group = useTerminalStore((s) => s.windowGroup);
   const owner = useAuthStore((s) => s.authUser?.user_id);
@@ -33,9 +32,7 @@ export function WorkspacePreferences() {
       <p className="leading-5 text-ink2">
         {professional
           ? "看盘时可直接切换窗口组，快速定位计划、事件和盯盘规则。"
-          : navMode === "flight"
-            ? "专业模式可在看盘时联动窗口，并从工具箱直达计划、事件与规则。"
-            : "专业模式可在看盘时联动窗口，并从工具条直达计划、事件与规则。"}
+          : "专业模式可在看盘时联动窗口，并从工具箱直达计划、事件与规则。"}
       </p>
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <span className="font-medium">窗口联动</span>

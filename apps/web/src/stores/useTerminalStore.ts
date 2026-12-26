@@ -16,7 +16,6 @@ import { createWorkstationSlice, type WorkstationSlice } from "./slices/workstat
 import { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore } from "./useAuthStore";
 import { useRealtimeTickStore, type TickFlashInfo } from "./useRealtimeTickStore";
 
-export type { NavMode } from "./slices/layoutSlice";
 export type { QuickViewQueueContext, TickFlashInfo };
 export { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore, useRealtimeTickStore };
 
@@ -91,14 +90,21 @@ export const useTerminalStore = create<TerminalStore>()(
         leftPaneWidth: s.leftPaneWidth,
         rightPaneWidth: s.rightPaneWidth,
         reviewRightWidth: s.reviewRightWidth,
-        navMode: s.navMode,
-        navRailExpanded: s.navRailExpanded,
         onboardingDismissed: s.onboardingDismissed,
         quadSymbols: s.quadSymbols,
         compareSymbol: s.compareSymbol,
         recentSymbols: s.recentSymbols,
         activeSymbol: s.activeSymbol,
       }),
+      merge: (persisted, current) => {
+        if (!persisted || typeof persisted !== "object") return current;
+        // Silently drop retired classic-nav keys so legacy localStorage upgrades cleanly
+        // without losing theme, font, density, or other workstation preferences.
+        const cleaned = { ...(persisted as Record<string, unknown>) };
+        delete cleaned.navMode;
+        delete cleaned.navRailExpanded;
+        return { ...current, ...(cleaned as Partial<TerminalStore>) };
+      },
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         // Older snapshots only saved the current theme. Migrate both remembered
@@ -112,7 +118,6 @@ export const useTerminalStore = create<TerminalStore>()(
         state.lastLightTheme = isLightTheme(light) ? light : "daylight";
         state.visualStyle = "precision";
         state.followSystem = state.followSystem === true;
-        if (state.navMode !== "classic") state.navMode = "flight";
         if (state.klinePeriod === "intraday") {
           state.setKlinePeriod("day");
         }

@@ -12,14 +12,13 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { FirstLoginOnboarding } from "@/components/onboarding/FirstLoginOnboarding";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
-import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
+import { MobileBottomNav } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { SelectionBubble } from "@/components/research/SelectionBubble";
 import { useMemberChanges } from "@/hooks/useMemberChanges";
 import { useWindowGroup } from "@/hooks/useWindowGroup";
 import { privacyCover, PrivacyCover } from "./PrivacyControls";
 import { FlightDeckBar } from "./FlightDeckBar";
-import { ClassicWorkbar } from "./ClassicWorkbar";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
 import { useStockPreview } from "@/hooks/useStockPreview";
@@ -118,7 +117,6 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
   const density = useTerminalStore((s) => s.density);
   const fontLevel = useTerminalStore((s) => s.fontLevel);
   const privacyMode = useTerminalStore((s) => s.privacyMode);
-  const navMode = useTerminalStore((s) => s.navMode);
   const marketMoodStage = useTerminalStore((s) => s.marketMoodStage);
   const setRollingDays = useTerminalStore((s) => s.setRollingDays);
   const setDayIdx = useTerminalStore((s) => s.setDayIdx);
@@ -142,7 +140,6 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
   const setAuth = useAuthStore((s) => s.setAuth);
 
   const [dockHost, setDockHost] = useState<HTMLDivElement | null>(null);
-  const [tabToolsHost, setTabToolsHost] = useState<HTMLDivElement | null>(null);
   const quickFillOpen = useTerminalStore((s) => s.quickFillOpen);
   const setQuickFillOpen = useTerminalStore((s) => s.setQuickFillOpen);
   const openQuickFill = () => setQuickFillOpen(true);
@@ -170,13 +167,12 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.dataset.navMode = navMode;
     root.dataset.density = density;
     root.dataset.fontLevel = fontLevel;
     root.dataset.privacy = String(privacyMode);
     root.setAttribute("data-mood", marketMoodStage);
     root.setAttribute("data-terminal-ready", "1");
-  }, [marketMoodStage, density, fontLevel, privacyMode, navMode]);
+  }, [marketMoodStage, density, fontLevel, privacyMode]);
 
   // TanStack Query: rolling trading days pulse (deduplicated & cached across all routes)
   const rollingQuery = useRollingDaysQuery(120, true);
@@ -302,21 +298,13 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
       )}
 
       <div
-        className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${navMode === "classic" ? "md:flex-row" : ""} ${locked ? "overflow-hidden" : ""}`}
+        className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${locked ? "overflow-hidden" : ""}`}
       >
-        {!replay && <PrimaryNavRail tabToolsRef={setTabToolsHost} />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* Keep open and recently closed sheets mounted, including while replay hides the controls. */}
           <WorkspaceTabs>
-            {(controls) => navMode === "flight" ? (
+            {(controls) => (
               <FlightDeckBar controls={controls} date={date} onOpenQuickFill={openQuickFill} />
-            ) : (
-              <ClassicWorkbar
-                controls={controls}
-                date={date}
-                toolsHost={tabToolsHost}
-                onOpenQuickFill={allowFill ? openQuickFill : undefined}
-              />
             )}
           </WorkspaceTabs>
           <div data-barrage-host="" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
