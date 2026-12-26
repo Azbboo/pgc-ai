@@ -20,27 +20,35 @@ TIER_DIRS: tuple[Path, ...] = (
     E2E_ROOT / "tier4",
 )
 
-EXPECTED_FEATURES: tuple[str, ...] = (
-    "F-U1-01",
-    "F-U1-02",
-    "F-U1-03",
-    "F-U1-04",
-    "F-U1-05",
-    "F-U1-06",
-    "F-U2-01",
-    "F-U2-02",
-    "F-U2-03",
-    "F-U2-04",
-    "F-U2-05",
-    "F-U3-01",
-    "F-U3-02",
-    "F-U3-03",
-    "F-U3-04",
-    "F-U3-05",
-    "F-U3-06",
-    "F-U4-01",
-    "F-U4-02",
-)
+# Minimum (tier1, tier2) counts per feature after Batch A1 retired frontend /us/* pages
+# while keeping all backend US API/engine tests and A-share browser coverage intact.
+MIN_FEATURE_COUNTS: dict[str, tuple[int, int]] = {
+    "F-U1-01": (5, 5),
+    "F-U1-02": (5, 5),
+    "F-U1-03": (5, 5),
+    "F-U1-04": (5, 5),
+    "F-U1-05": (5, 5),
+    "F-U1-06": (5, 5),
+    "F-U2-01": (5, 5),
+    "F-U2-02": (5, 5),
+    "F-U2-03": (5, 5),
+    "F-U2-04": (5, 5),
+    "F-U2-05": (5, 5),
+    "F-U3-01": (4, 5),
+    "F-U3-02": (4, 2),
+    "F-U3-03": (2, 3),
+    "F-U3-04": (4, 2),
+    "F-U3-05": (2, 3),
+    "F-U3-06": (5, 5),
+    "F-U4-01": (5, 5),
+    "F-U4-02": (5, 5),
+}
+EXPECTED_FEATURES: tuple[str, ...] = tuple(MIN_FEATURE_COUNTS.keys())
+MIN_TIER1_TOTAL = sum(v[0] for v in MIN_FEATURE_COUNTS.values())
+MIN_TIER2_TOTAL = sum(v[1] for v in MIN_FEATURE_COUNTS.values())
+MIN_TIER3_TOTAL = 19
+MIN_TIER4_TOTAL = 10
+MIN_ALL_TOTAL = MIN_TIER1_TOTAL + MIN_TIER2_TOTAL + MIN_TIER3_TOTAL + MIN_TIER4_TOTAL
 
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"sk-[A-Za-z0-9]{20,}"),
@@ -176,25 +184,25 @@ def run_audit(*, require_tier3_tier4: bool = True) -> tuple[bool, list[str], dic
     counts = collect_marker_counts(paths)
 
     tiers = counts["tiers"]
-    if tiers.get("tier1", 0) < 95:
-        errors.append(f"tier1 count {tiers.get('tier1', 0)} < 95")
-    if tiers.get("tier2", 0) < 95:
-        errors.append(f"tier2 count {tiers.get('tier2', 0)} < 95")
-    for fid in EXPECTED_FEATURES:
+    if tiers.get("tier1", 0) < MIN_TIER1_TOTAL:
+        errors.append(f"tier1 count {tiers.get('tier1', 0)} < {MIN_TIER1_TOTAL}")
+    if tiers.get("tier2", 0) < MIN_TIER2_TOTAL:
+        errors.append(f"tier2 count {tiers.get('tier2', 0)} < {MIN_TIER2_TOTAL}")
+    for fid, (min_t1, min_t2) in MIN_FEATURE_COUNTS.items():
         c1 = counts["t1_features"].get(fid, 0)
         c2 = counts["t2_features"].get(fid, 0)
-        if c1 < 5:
-            errors.append(f"tier1 feature {fid} count {c1} < 5")
-        if c2 < 5:
-            errors.append(f"tier2 feature {fid} count {c2} < 5")
+        if c1 < min_t1:
+            errors.append(f"tier1 feature {fid} count {c1} < {min_t1}")
+        if c2 < min_t2:
+            errors.append(f"tier2 feature {fid} count {c2} < {min_t2}")
 
     if require_tier3_tier4:
-        if tiers.get("tier3", 0) < 19:
-            errors.append(f"tier3 count {tiers.get('tier3', 0)} < 19")
-        if tiers.get("tier4", 0) < 10:
-            errors.append(f"tier4 count {tiers.get('tier4', 0)} < 10")
-        if counts["total"] < 219:
-            errors.append(f"total collected count {counts['total']} < 219")
+        if tiers.get("tier3", 0) < MIN_TIER3_TOTAL:
+            errors.append(f"tier3 count {tiers.get('tier3', 0)} < {MIN_TIER3_TOTAL}")
+        if tiers.get("tier4", 0) < MIN_TIER4_TOTAL:
+            errors.append(f"tier4 count {tiers.get('tier4', 0)} < {MIN_TIER4_TOTAL}")
+        if counts["total"] < MIN_ALL_TOTAL:
+            errors.append(f"total collected count {counts['total']} < {MIN_ALL_TOTAL}")
 
     return (len(errors) == 0), errors, counts
 

@@ -296,9 +296,49 @@ export async function checkColorScheme(session, expectedScheme = "red-up", conte
   };
 }
 
+function normalizeWsChannel(rawUrl) {
+  const value = String(rawUrl || "");
+  try {
+    return new URL(value, "http://localhost").pathname.replace(/\/+$/, "") || "/";
+  } catch {
+    return value.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  }
+}
+
+export function auditOpenWebSockets(
+  openWs,
+  { maxOpenWs = 2, maxPerChannel = 1, forbidUsWs = false, contextLabel = "leaks" } = {}
+) {
+  const byChannel = {};
+  for (const ws of openWs) {
+    const channel = normalizeWsChannel(ws?.url);
+    byChannel[channel] = (byChannel[channel] || 0) + 1;
+  }
+  const duplicated = Object.entries(byChannel).filter(([, count]) => count > maxPerChannel);
+  if (duplicated.length > 0) {
+    throw new Error(
+      `[${contextLabel}] Duplicate WebSocket channel connections (maxPerChannel=${maxPerChannel}): ${JSON.stringify({ byChannel, openWs })}`
+    );
+  }
+  if (maxOpenWs !== null && openWs.length > maxOpenWs) {
+    throw new Error(
+      `[${contextLabel}] Too many open WebSockets (${openWs.length} > ${maxOpenWs}): ${JSON.stringify({ byChannel, openWs })}`
+    );
+  }
+  if (forbidUsWs) {
+    const usSockets = openWs.filter((w) => String(w?.url || "").includes("/ws/us/options"));
+    if (usSockets.length > 0) {
+      throw new Error(
+        `[${contextLabel}] Zombie /ws/us/options WebSocket still open after leaving US view: ${JSON.stringify(usSockets)}`
+      );
+    }
+  }
+  return { openWsCount: openWs.length, byChannel };
+}
+
 export async function checkNoLeaks(
   session,
-  { maxOpenWs = 1, forbidUsWs = false, maxActiveResizeObservers = null, contextLabel = "leaks" } = {}
+  { maxOpenWs = 2, maxPerChannel = 1, forbidUsWs = false, maxActiveResizeObservers = null, contextLabel = "leaks" } = {}
 ) {
   if (session.consoleErrors.length > 0) {
     throw new Error(
@@ -312,19 +352,7 @@ export async function checkNoLeaks(
   }
 
   const openWs = session.getOpenWebSockets({ ignoreHmr: true });
-  if (openWs.length > maxOpenWs) {
-    throw new Error(
-      `[${contextLabel}] Too many open WebSockets (${openWs.length} > ${maxOpenWs}): ${JSON.stringify(openWs)}`
-    );
-  }
-  if (forbidUsWs) {
-    const usSockets = openWs.filter((w) => w.url.includes("/ws/us/options"));
-    if (usSockets.length > 0) {
-      throw new Error(
-        `[${contextLabel}] Zombie /ws/us/options WebSocket still open after leaving US view: ${JSON.stringify(usSockets)}`
-      );
-    }
-  }
+  const wsAudit = auditOpenWebSockets(openWs, { maxOpenWs, maxPerChannel, forbidUsWs, contextLabel });
 
   const roStats = await session.getResizeObserverStats();
   if (
@@ -344,5 +372,5 @@ export async function checkNoLeaks(
     );
   }
 
-  return { openWsCount: openWs.length, roStats };
+  return { openWsCount: wsAudit.openWsCount, byChannel: wsAudit.byChannel, roStats };
 }

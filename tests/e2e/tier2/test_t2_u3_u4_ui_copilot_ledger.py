@@ -19,6 +19,23 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 RETIRED_US_ROUTES = (
     "/us", "/us/options", "/us/flow", "/us/lab", "/us/stocks", "/us/review", "/admin/data/universe",
 )
+NATIVE_DIALOG_GLOBAL_RE = re.compile(r"\b(?:window|globalThis|self)\.(?:alert|confirm|prompt)\s*\(")
+NATIVE_DIALOG_BARE_RE = re.compile(r"(?<![.\w$])(?P<name>alert|confirm|prompt)\s*\(")
+
+
+def find_native_dialog_calls(src: str) -> list[str]:
+    """Return global native browser dialog calls while ignoring property calls (e.g. event.prompt()) and local declarations."""
+    hits = NATIVE_DIALOG_GLOBAL_RE.findall(src)
+    local_decls = set(re.findall(r"(?:function|(?:const|let|var))\s+(alert|confirm|prompt)\b", src))
+    for match in NATIVE_DIALOG_BARE_RE.finditer(src):
+        name = match.group("name")
+        prefix = src[max(0, match.start() - 24) : match.start()]
+        if re.search(r"\bfunction\s+$", prefix):
+            continue
+        if name in local_decls:
+            continue
+        hits.append(match.group(0))
+    return hits
 
 
 def _run_browser(scenario: str) -> dict[str, Any]:
@@ -267,9 +284,9 @@ def test_t2_f_u3_06_02_rules_invalid_threshold_rejected_without_native_alert(e2e
     )
     assert resp.status_code == 422
     comp_dir = REPO_ROOT / "apps" / "web" / "src" / "components"
-    native_re = re.compile(r"\b(?:window\.)?(?:alert|confirm|prompt)\s*\(")
     for tsx in comp_dir.rglob("*.tsx"):
-        assert not native_re.search(tsx.read_text(encoding="utf-8")), f"Native dialog in {tsx}"
+        hits = find_native_dialog_calls(tsx.read_text(encoding="utf-8"))
+        assert not hits, f"Native dialog call(s) {hits} in {tsx}"
 
 
 @contextmanager

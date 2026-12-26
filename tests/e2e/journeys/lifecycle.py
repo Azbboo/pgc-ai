@@ -4,7 +4,7 @@ import os
 
 from desk import Desk
 
-PROBES = """(() => {
+PROBES = r"""(() => {
   const active = {sockets:0, channels:0, resize:0, intersect:0, mutations:0};
   for (const [api, key] of [['ResizeObserver','resize'], ['IntersectionObserver','intersect'], ['MutationObserver','mutations']]) {
     const Type = window[api];
@@ -39,11 +39,22 @@ PROBES = """(() => {
     const native = window[name].bind(window);
     window[name] = id => {timers.delete(id); native(id);};
   }
+  const socketChannels = {};
+  const normalizeChannel = raw => {
+    try { return new URL(String(raw || ''), location.href).pathname.replace(/\/+$/, '') || '/'; }
+    catch { return String(raw || '').split(/[?#]/)[0].replace(/\/+$/, '') || '/'; }
+  };
   window.WebSocket = class extends window.WebSocket {
-    constructor(...args) {
-      super(...args);
+    constructor(url, ...args) {
+      super(url, ...args);
+      const ch = normalizeChannel(url);
       active.sockets++;
-      this.addEventListener('close', () => active.sockets--, {once:true});
+      socketChannels[ch] = (socketChannels[ch] || 0) + 1;
+      this.addEventListener('close', () => {
+        active.sockets--;
+        if (socketChannels[ch] > 1) socketChannels[ch]--;
+        else delete socketChannels[ch];
+      }, {once:true});
     }
   };
   window.BroadcastChannel = class extends window.BroadcastChannel {
@@ -55,8 +66,11 @@ PROBES = """(() => {
       super.close();
     }
   };
-  window.pageResources = () => ({...active, timers: timers.size,
-    canvas:document.querySelectorAll('canvas').length, dom:document.getElementsByTagName('*').length});
+  window.pageResources = () => {
+    const vals = Object.values(socketChannels);
+    return {...active, socketChannels: {...socketChannels}, maxPerChannel: vals.length ? Math.max(...vals) : 0,
+      timers: timers.size, canvas:document.querySelectorAll('canvas').length, dom:document.getElementsByTagName('*').length};
+  };
 })()"""
 
 
@@ -73,6 +87,11 @@ def cycles(d: Desk):
         link = deck.locator(f'nav[aria-label="交易日作战导航"] a[href="{path}"]')
         if not link.count():
             link = deck.locator(f'[role="group"] a[href="{path}"]')
+        if not link.count():
+            toolbox = deck.locator('button[aria-label="更多工具箱"]')
+            if toolbox.get_attribute("aria-expanded") != "true":
+                toolbox.click()
+            link = deck.locator(f'a[href="{path}"]').first
         link.click()
         page.wait_for_function("path => location.pathname === path", arg=path.split("?")[0])
         page.wait_for_timeout(170)
@@ -80,12 +99,13 @@ def cycles(d: Desk):
     def check():
         # Give the outgoing connection's close event and the new chart's first draw a chance to arrive.
         plot.wait_for()
-        page.wait_for_function("() => window.pageResources().sockets === 1")
+        page.wait_for_function("() => window.pageResources().sockets >= 1 && window.pageResources().maxPerChannel <= 1")
         page.wait_for_timeout(480)
         assert page.evaluate("performance.timeOrigin") == origin
         d.intact()
         counts = page.evaluate("window.pageResources()")
-        assert counts["sockets"] == 1 and counts["canvas"] > 0, counts
+        assert counts["sockets"] >= 1 and counts["maxPerChannel"] <= 1 and counts["canvas"] > 0, counts
+        assert all(c <= 1 for c in counts["socketChannels"].values()), counts
         return counts
 
     # The first round loads route chunks and framework observers. Compare

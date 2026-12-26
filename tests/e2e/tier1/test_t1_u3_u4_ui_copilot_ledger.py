@@ -201,6 +201,16 @@ def test_t1_f_u3_04_04_flow_filter_sentiment_bullish(e2e_api_client: Any) -> Non
 
 @pytest.mark.tier1
 @pytest.mark.live
+@pytest.mark.feature("F-U3-04")
+def test_t1_f_u3_04_05_flow_unfiltered_api_returns_200(e2e_api_client: Any) -> None:
+    """T1-F-U3-04-05: Unfiltered /api/v1/us/flow returns 200 with finite payload."""
+    flow_resp = e2e_api_client.get("/api/v1/us/flow")
+    assert flow_resp.status_code == 200, flow_resp.text
+    assert_no_nan_inf(flow_resp.json(), "t1_flow_unfiltered")
+
+
+@pytest.mark.tier1
+@pytest.mark.live
 @pytest.mark.feature("F-U3-05")
 def test_t1_f_u3_05_02_lab_bull_call_spread_payoff_and_metrics(e2e_api_client: Any) -> None:
     """T1-F-U3-05-02: /api/v1/us/lab/simulate computes finite Bull Call Spread metrics."""

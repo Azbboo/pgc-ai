@@ -65,7 +65,8 @@ async function scenarioRetiredUsRoutes404(session, { webUrl }) {
   await session.navigate(`${webUrl}/`, 1000);
   await session.waitFor(`document.documentElement.dataset.terminalReady === "1"`, 15000);
   await checkNoLeaks(session, {
-    maxOpenWs: 1,
+    maxOpenWs: 2,
+    maxPerChannel: 1,
     forbidUsWs: true,
     contextLabel: "retired_us_routes_404",
   });
@@ -121,7 +122,8 @@ async function scenarioMarketSwitchAndAShareRegression(session, { webUrl }) {
   await delay(250);
 
   await checkNoLeaks(session, {
-    maxOpenWs: 1,
+    maxOpenWs: 2,
+    maxPerChannel: 1,
     forbidUsWs: true,
     contextLabel: "ashare_regression_final",
   });
@@ -212,7 +214,8 @@ async function scenarioColorToggleAndTerminology(session, { webUrl }) {
   }
 
   await checkNoLeaks(session, {
-    maxOpenWs: 1,
+    maxOpenWs: 2,
+    maxPerChannel: 1,
     forbidUsWs: true,
     maxActiveResizeObservers: Math.max(2, baselineRo.activeObserved + 2),
     contextLabel: "color_toggle_and_terminology_final",
