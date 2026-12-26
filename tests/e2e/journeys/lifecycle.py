@@ -3,7 +3,6 @@
 import os
 
 from desk import Desk
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 PROBES = r"""(() => {
   const active = {sockets:0, channels:0, resize:0, intersect:0, mutations:0};
@@ -84,15 +83,8 @@ def cycles(d: Desk):
     d.register()
     plot = page.locator('section[aria-label="行情图"] canvas').first
     plot.wait_for()
-    # Dismiss FirstLoginOnboarding / WorkbenchCalibrateModal before driving navigation clicks.
-    onboarding = page.get_by_role("dialog", name="欢迎使用 PGC 看盘台")
-    skip_onboarding = onboarding.get_by_role("button", name="跳过引导", exact=True)
-    try:
-        skip_onboarding.wait_for(state="visible", timeout=3000)
-        skip_onboarding.click()
-        onboarding.wait_for(state="hidden", timeout=3000)
-    except PlaywrightTimeoutError:
-        pass
+    # Ensure FirstLoginOnboarding / WorkbenchCalibrateModal is dismissed before driving navigation clicks.
+    d.dismiss_onboarding(timeout_ms=500)
     origin = page.evaluate("performance.timeOrigin")
 
     def jump(path):

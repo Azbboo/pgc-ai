@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from isolated import HOST
-from playwright.sync_api import Browser, Locator, Page, expect
+from playwright.sync_api import Browser, Locator, Page, TimeoutError as PlaywrightTimeoutError, expect
 
 
 @dataclass
@@ -94,9 +94,26 @@ class Desk:
         self.see("该用户名可以使用")
         self.btn("注册并进入工作台").click()
 
-    def register(self, invitation: str = "", *, password: str | None = None):
+    def dismiss_onboarding(self, timeout_ms: int = 3000) -> bool:
+        """Dismiss FirstLoginOnboarding / WorkbenchCalibrateModal overlay if shown."""
+        onboarding = self.page.get_by_role("dialog", name="欢迎使用 PGC 看盘台")
+        skip_btn = onboarding.get_by_role("button", name="跳过引导", exact=True)
+        try:
+            skip_btn.wait_for(state="visible", timeout=timeout_ms)
+            skip_btn.click()
+            onboarding.wait_for(state="hidden", timeout=timeout_ms)
+            return True
+        except PlaywrightTimeoutError:
+            return False
+
+    def register(self, invitation: str = "", *, password: str | None = None, dismiss_onboarding: bool = True):
         self.submit_registration(invitation, password=password)
         self.page.wait_for_url(self.web + "/")
+        if dismiss_onboarding:
+            self.page.wait_for_function(
+                "() => document.documentElement.getAttribute('data-terminal-ready') === '1'"
+            )
+            self.dismiss_onboarding()
 
     @property
     def owner(self) -> str:

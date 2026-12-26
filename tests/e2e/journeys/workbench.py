@@ -239,6 +239,8 @@ def keyboard(d: Desk):
 def tabs(d: Desk):
     p = d.page
     d.register()
+    d.dismiss_onboarding(timeout_ms=500)
+    expect(p.get_by_role("dialog", name="欢迎使用 PGC 看盘台")).to_have_count(0)
     chart = p.locator('section[aria-label="行情图"]')
     d.btn("周K").click()
     d.btn("更多工具箱").click()

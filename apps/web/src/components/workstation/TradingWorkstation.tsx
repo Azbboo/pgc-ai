@@ -53,6 +53,8 @@ export function TradingWorkstation() {
           <button
             key={key}
             type="button"
+            data-tour={key === "assistant" ? "copilot-pane" : undefined}
+            data-tour-surface={key === "assistant" ? "mobile" : undefined}
             aria-pressed={pane === key}
             onClick={() => setPane(key)}
             className="desk-button flex-1"

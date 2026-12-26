@@ -5,8 +5,10 @@ from __future__ import annotations
 _DIALOG_NAMES = frozenset({"alert", "confirm", "prompt"})
 _GLOBAL_DIALOG_OBJS = frozenset({"window", "globalThis", "self"})
 _DECL_KEYWORDS = frozenset({"const", "let", "var"})
-_REGEX_PREV_PUNCT = frozenset({"(", "[", "{", ",", ";", ":", "=", "!", "?", "&", "|", "~", "^", "+", "-", "*"})
+_REGEX_PREV_PUNCT = frozenset({"(", "[", "{", ",", ";", ":", "=", "=>", "!", "?", "&", "|", "~", "^", "+", "-", "*"})
 _REGEX_PREV_IDS = frozenset({"return", "case", "throw", "in", "of", "typeof", "void", "delete", "new"})
+_FN_EXPR_PREV_PUNCT = frozenset({"=", "(", "[", ",", ":", "?", "!", "~", "+", "-", "*", "/", "%", "&", "|", "^", "<", ">", "=>"})
+_FN_EXPR_PREV_IDS = frozenset({"return", "throw", "yield", "await", "typeof", "void", "delete", "new", "in", "instanceof", "of", "case"})
 
 
 def _can_start_regex(tokens: list[tuple[str, str]]) -> bool:
@@ -120,17 +122,97 @@ def _tokenize_ts(src: str) -> list[tuple[str, str]]:
             tokens.append(("punct", "?."))
             i += 2
             continue
+        if ch == "=" and i + 1 < n and src[i + 1] == ">":
+            tokens.append(("punct", "=>"))
+            i += 2
+            continue
         tokens.append(("punct", ch))
         i += 1
     return tokens
 
 
+def _is_function_expression(tokens: list[tuple[str, str]], fn_kw_idx: int) -> bool:
+    """Return True when `function` at fn_kw_idx starts a function expression rather than a declaration."""
+    prev_idx = fn_kw_idx - 1
+    if prev_idx >= 0 and tokens[prev_idx] == ("id", "async"):
+        prev_idx -= 1
+    if prev_idx < 0:
+        return False
+    kind, val = tokens[prev_idx]
+    if kind == "punct":
+        return val in _FN_EXPR_PREV_PUNCT
+    return kind == "id" and val in _FN_EXPR_PREV_IDS
+
+
+def _skip_balanced(tokens: list[tuple[str, str]], start: int, open_ch: str, close_ch: str) -> int:
+    depth = 0
+    j = start
+    n = len(tokens)
+    while j < n:
+        tok = tokens[j]
+        if tok == ("punct", open_ch):
+            depth += 1
+        elif tok == ("punct", close_ch):
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return n
+
+
+def _find_fn_body_brace(tokens: list[tuple[str, str]], name_idx: int) -> int | None:
+    """Locate the opening `{` token index of the body for `function name(...) { ... }`."""
+    j = name_idx + 1
+    n = len(tokens)
+    if j < n and tokens[j] == ("punct", "<"):
+        j = _skip_balanced(tokens, j, "<", ">")
+    if j >= n or tokens[j] != ("punct", "("):
+        return None
+    j = _skip_balanced(tokens, j, "(", ")")
+    if j < n and tokens[j] == ("punct", "{"):
+        return j
+    if j < n and tokens[j] == ("punct", ":"):
+        j += 1
+        while j < n:
+            tok = tokens[j]
+            if tok == ("punct", "{"):
+                after = _skip_balanced(tokens, j, "{", "}")
+                if after < n and tokens[after] == ("punct", "{"):
+                    j = after
+                    continue
+                return j
+            if tok == ("punct", "("):
+                j = _skip_balanced(tokens, j, "(", ")")
+                continue
+            if tok == ("punct", "<"):
+                j = _skip_balanced(tokens, j, "<", ">")
+                continue
+            if tok == ("punct", "["):
+                j = _skip_balanced(tokens, j, "[", "]")
+                continue
+            if tok == ("punct", ";"):
+                return None
+            j += 1
+    return None
+
+
+def _function_keyword_index(tokens: list[tuple[str, str]], name_idx: int) -> int | None:
+    """If name_idx is the identifier of `function [*] name`, return the index of `function`."""
+    if name_idx >= 1 and tokens[name_idx - 1] == ("id", "function"):
+        return name_idx - 1
+    if name_idx >= 2 and tokens[name_idx - 1] == ("punct", "*") and tokens[name_idx - 2] == ("id", "function"):
+        return name_idx - 2
+    return None
+
+
 def find_native_dialog_calls(src: str) -> list[str]:
-    """Return global native dialog calls while scoping local alert/confirm/prompt declarations to their block."""
+    """Return global native dialog calls while scoping declarations and named function expressions accurately."""
     tokens = _tokenize_ts(src)
     parents: list[int] = [-1]
     decls: list[set[str]] = [set()]
     tok_block: list[int] = []
+    # Map opening-brace token index -> named function expression identifier(s) scoped ONLY to that body.
+    fn_expr_body_decls: dict[int, set[str]] = {}
     cur = 0
     n = len(tokens)
 
@@ -138,7 +220,8 @@ def find_native_dialog_calls(src: str) -> list[str]:
         if kind == "punct" and val == "{":
             new_id = len(parents)
             parents.append(cur)
-            decls.append(set())
+            body_names = fn_expr_body_decls.get(idx)
+            decls.append(set(body_names) if body_names else set())
             cur = new_id
             tok_block.append(cur)
         elif kind == "punct" and val == "}":
@@ -147,10 +230,19 @@ def find_native_dialog_calls(src: str) -> list[str]:
                 cur = parents[cur]
         else:
             tok_block.append(cur)
-            if cur > 0 and kind == "id" and val in _DIALOG_NAMES and idx > 0:
-                prev_kind, prev_val = tokens[idx - 1]
-                if prev_kind == "id" and (prev_val == "function" or prev_val in _DECL_KEYWORDS):
-                    decls[cur].add(val)
+            if kind == "id" and val in _DIALOG_NAMES and idx > 0:
+                fn_kw_idx = _function_keyword_index(tokens, idx)
+                if fn_kw_idx is not None:
+                    if _is_function_expression(tokens, fn_kw_idx):
+                        body_brace = _find_fn_body_brace(tokens, idx)
+                        if body_brace is not None:
+                            fn_expr_body_decls.setdefault(body_brace, set()).add(val)
+                    elif cur > 0:
+                        decls[cur].add(val)
+                elif cur > 0:
+                    prev_kind, prev_val = tokens[idx - 1]
+                    if prev_kind == "id" and prev_val in _DECL_KEYWORDS:
+                        decls[cur].add(val)
 
     def has_local_decl(block_id: int, name: str) -> bool:
         b = block_id
@@ -166,9 +258,9 @@ def find_native_dialog_calls(src: str) -> list[str]:
             continue
         if idx + 1 >= n or tokens[idx + 1] != ("punct", "("):
             continue
-        prev = tokens[idx - 1] if idx > 0 else ("", "")
-        if prev == ("id", "function"):
+        if _function_keyword_index(tokens, idx) is not None:
             continue
+        prev = tokens[idx - 1] if idx > 0 else ("", "")
         if prev[0] == "punct" and prev[1] in (".", "?."):
             obj = tokens[idx - 2] if idx >= 2 else ("", "")
             if obj[0] == "id" and obj[1] in _GLOBAL_DIALOG_OBJS:

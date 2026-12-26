@@ -23,6 +23,8 @@ export function MobileNavBar({ items, active, more }: MobileNavProps) {
   return (
     <nav
       aria-label="移动端主视图导航"
+      data-tour="nav-rail"
+      data-tour-surface="mobile"
       className="pgc-mobile-nav fixed inset-x-0 bottom-0 z-30 flex h-14 shrink-0 items-center justify-around bg-rail/95 px-1 backdrop-blur-md md:hidden"
     >
       {items.map(({ id, href, Icon, shortLabel }) => (

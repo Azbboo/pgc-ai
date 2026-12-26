@@ -7,9 +7,9 @@ import {
   isOnboardingCompleted, markOnboardingCompleted, ONBOARDING_STORAGE_PREFIX, resetOnboardingCompleted,
 } from "@/lib/onboardingState";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { DeskSpotlightTour } from "../DeskSpotlightTour";
+import { DeskSpotlightTour, resolveTourStep } from "../DeskSpotlightTour";
 import { WorkbenchCalibrateModal } from "../WorkbenchCalibrateModal";
-import { placeCard, visibleTarget } from "../spotlightGeometry";
+import { placeCard, resolveVisibleAnchor, visibleTarget } from "../spotlightGeometry";
 
 // Render portal children in the Node renderer. Radix routes Escape and Close
 // through the same onOpenChange callback. Browser tests exercise the focus trap.
@@ -161,9 +161,62 @@ describe("首次登录两阶段引导", () => {
     expect(help).toContain("启动互动引导（定轨 + 4 步聚光灯）");
     for (const entry of [menu, help]) expect(entry).toContain('startOnboarding("calibrate")');
     expect(source("layout/FlightDeckBar")).toContain('data-tour="nav-rail"');
+    expect(source("layout/FlightDeckBar")).toContain('data-tour-surface="desktop"');
     expect(source("layout/FlightDeckBar")).toContain('data-tour="quick-fill"');
+    expect(source("layout/MobileNavBar")).toContain('data-tour="nav-rail"');
+    expect(source("layout/MobileNavBar")).toContain('data-tour-surface="mobile"');
     expect(source("workstation/ChartControls")).toContain('data-tour="tactical-chart"');
     expect(source("workstation/RightCopilotPane")).toContain('data-tour="copilot-pane"');
+    expect(source("workstation/TradingWorkstation")).toContain('"copilot-pane"');
+    expect(source("workstation/TradingWorkstation")).toContain('data-tour-surface={key === "assistant" ? "mobile" : undefined}');
+  });
+
+  it("移动端导览解析真实可见锚点并展示移动端准确文案，桌面端保持时间轨与副驾驶文案", () => {
+    const mobileVp = { width: 390, height: 844 };
+    const desktopVp = { width: 1440, height: 900 };
+    const zeroRect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+
+    // Mobile 390x844: desktop FlightDeckBar is display:none (0x0), MobileNavBar is visible at bottom
+    const mobileNav = resolveVisibleAnchor(
+      [
+        { rect: zeroRect, visible: false, surface: "desktop" },
+        { rect: { left: 0, top: 788, right: 390, bottom: 844, width: 390, height: 56 }, visible: true, surface: "mobile" },
+      ],
+      mobileVp
+    );
+    expect(mobileNav.surface).toBe("mobile");
+    expect(mobileNav.frame).toEqual({ left: 0, top: 784, right: 390, bottom: 844 });
+    const mobileStep1 = resolveTourStep(0, mobileNav.surface);
+    expect(mobileStep1.title).toContain("底部四幕导航");
+    expect(mobileStep1.copy).toContain("更多");
+    expect(mobileStep1.copy).not.toContain("右上工具箱");
+
+    // Mobile 390x844 Step 4: desktop RightCopilotPane is hidden, mobile tab button is visible
+    const mobileCopilot = resolveVisibleAnchor(
+      [
+        { rect: { left: 262, top: 88, right: 384, bottom: 124, width: 122, height: 36 }, visible: true, surface: "mobile" },
+        { rect: zeroRect, visible: false, surface: "desktop" },
+      ],
+      mobileVp
+    );
+    expect(mobileCopilot.surface).toBe("mobile");
+    expect(mobileCopilot.frame).toEqual({ left: 258, top: 84, right: 388, bottom: 128 });
+    const mobileStep4 = resolveTourStep(3, mobileCopilot.surface);
+    expect(mobileStep4.title).toContain("切换 AI 副驾驶");
+    expect(mobileStep4.copy).toContain("副驾驶");
+
+    // Desktop 1440x900: desktop FlightDeckBar & RightCopilotPane visible, mobile controls hidden
+    const desktopNav = resolveVisibleAnchor(
+      [
+        { rect: { left: 0, top: 44, right: 1440, bottom: 84, width: 1440, height: 40 }, visible: true, surface: "desktop" },
+        { rect: zeroRect, visible: false, surface: "mobile" },
+      ],
+      desktopVp
+    );
+    expect(desktopNav.surface).toBe("desktop");
+    expect(desktopNav.frame).not.toBeNull();
+    expect(resolveTourStep(0, desktopNav.surface).copy).toContain("右上工具箱");
+    expect(resolveTourStep(3, "desktop").title).toBe("04 · AI 副驾驶与盯盘规则");
   });
 
   it("隐藏目标居中，四个方向避让并保留 12px 边距", () => {

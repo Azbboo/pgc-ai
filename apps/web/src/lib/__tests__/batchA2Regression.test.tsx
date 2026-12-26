@@ -106,21 +106,28 @@ describe("Batch A2 regression: single FlightDeck navigation, legacy storage upgr
     expect("navRailExpanded" in saved).toBe(false);
   });
 
-  it("verifies PGC-B24 E2E guards in lifecycle.py and dialog_audit.py", () => {
+  it("verifies PGC-B24 & R1 E2E guards in desk.py, lifecycle.py, workbench.py and dialog_audit.py", () => {
+    const desk = readFileSync(resolve(REPO_ROOT, "tests/e2e/journeys/desk.py"), "utf8");
+    expect(desk).toContain("def dismiss_onboarding");
+    expect(desk).toContain("欢迎使用 PGC 看盘台");
+    expect(desk).toContain("跳过引导");
+    expect(desk).toContain("self.dismiss_onboarding()");
+
     const lifecycle = readFileSync(resolve(REPO_ROOT, "tests/e2e/journeys/lifecycle.py"), "utf8");
     expect(lifecycle).toContain('"/ws/us/options" not in counts["socketChannels"]');
     expect(lifecycle).toContain('"/ws/us/options" not in counts.get("seenChannels", [])');
-    expect(lifecycle).toContain("欢迎使用 PGC 看盘台");
-    expect(lifecycle).toContain("跳过引导");
+    expect(lifecycle).toContain("d.dismiss_onboarding(");
 
     const workbench = readFileSync(resolve(REPO_ROOT, "tests/e2e/journeys/workbench.py"), "utf8");
     expect(workbench).not.toContain('d.btn("切换为经典侧栏").click()');
     expect(workbench).not.toContain("切换为时间轨导航");
     expect(workbench).not.toContain('"data-nav-mode", "classic"');
     expect(workbench).toContain('assert root.get_attribute("data-nav-mode") is None');
+    expect(workbench).toContain("d.dismiss_onboarding(");
 
     const dialogAudit = readFileSync(resolve(REPO_ROOT, "tests/e2e/helpers/dialog_audit.py"), "utf8");
     expect(dialogAudit).toContain("def find_native_dialog_calls");
-    expect(dialogAudit).toContain("has_local_decl");
+    expect(dialogAudit).toContain("def _is_function_expression");
+    expect(dialogAudit).toContain("fn_expr_body_decls");
   });
 });
