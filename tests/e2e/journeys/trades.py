@@ -30,10 +30,14 @@ class ReminderTime(DecisionTime):
 
 
 def plan(d: Desk, quote_day: str):
-    d.go("/research?symbol=" + PEER)
     write_note(d, quote_day=quote_day)
-    d.btn("制定预案").click()
-    expect(d.dialog.get_by_placeholder("为什么关注这只股票？")).to_have_value(THESIS)
+    d.go("/trade?tab=plan")
+    search = d.page.get_by_label("搜索股票加入今日预案")
+    search.fill(PEER[:6])
+    d.page.get_by_role("option").filter(has_text=PEER[:6]).first.click()
+    d.btn("升级正式预案").click()
+    d.dialog.get_by_placeholder("为什么关注这只股票？").fill(THESIS)
+    d.dialog.get_by_placeholder("写下可核实的反证或失效条件").fill("量价方向分歧")
     d.dialog.get_by_label("核验条件 1").fill("核对当日成交记录")
     d.dialog.get_by_placeholder("条件满足后如何处理？").fill("重新核对跟踪资料")
     for key, value in zip(
@@ -46,7 +50,7 @@ def plan(d: Desk, quote_day: str):
 
 
 def add_alert(d: Desk):
-    d.go("/trade?tab=plans")
+    d.go("/trade?tab=plan")
     d.btn("到价提醒").click()
     d.dialog.get_by_role("button", name="观察上沿").click()
     d.btn("确认添加提醒").click()
@@ -98,7 +102,7 @@ def triggered(d: Desk):
     assert count() == 0
     d.open()
     d.page.clock.set_fixed_time(datetime.fromisoformat(DAY + "T15:01:00").replace(tzinfo=CN))
-    d.go("/trade?tab=plans")
+    d.go("/trade?tab=plan")
     d.btn("消息中心").click()
     d.dialog.get_by_text("触发时情景", exact=False).first.click()
     d.btn("核验").click()

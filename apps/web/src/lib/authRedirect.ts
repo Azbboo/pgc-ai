@@ -27,6 +27,8 @@ export function sanitizeNextUrl(raw: string | null | undefined): string {
   if (
     !trimmed.startsWith("/") ||
     trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    /[\x00-\x1f\x7f]/.test(trimmed) ||
     trimmed.startsWith("/login") ||
     trimmed.startsWith("/register")
   ) {

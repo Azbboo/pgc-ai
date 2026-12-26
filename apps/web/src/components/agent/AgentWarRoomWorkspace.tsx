@@ -52,7 +52,12 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const client = useQueryClient();
   const activeTab = resolveAgentTab(searchParams);
-  const setActiveTab = (tab: AgentTab) => setFilters({ mode: null, tab: tab === "picks" ? null : tab });
+  const setActiveTab = (tab: AgentTab) =>
+    setFilters({
+      mode: null,
+      tab: tab === "picks" ? null : tab,
+      ...(tab !== "briefs" ? { job_id: null, job: null, revision: null, version: null } : {}),
+    });
 
   const owner = !hidden && accessToken ? (authUser?.user_id ?? null) : null;
   const {

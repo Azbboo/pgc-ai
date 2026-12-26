@@ -355,23 +355,30 @@ function JournalHome({
 
 function JournalScope(props: DeskProps) {
   const params = useSearchParams();
+  const hasExplicitBook = params.has("book");
   const urlBook = params.get("book");
-  const [selectedBook, setSelectedBook] = useSheetField("cn-book", initialBook(urlBook));
-  const lastUrlBook = useRef(urlBook);
+  const explicitBook = hasExplicitBook ? initialBook(urlBook) : null;
+  const [selectedBook, setSelectedBook] = useSheetField("cn-book", explicitBook ?? "main");
+  const [override, setOverride] = useState<{ forUrl: string | null; book: string } | null>(null);
+
+  // Explicit URL deep link (?book=<32-hex> or ?book=main) always takes immediate precedence
+  // over locally persisted memory, unless the user explicitly changed the selector on this exact URL.
+  const effectiveBook =
+    (override && override.forUrl === urlBook ? override.book : (explicitBook ?? selectedBook)) || "main";
+
   useEffect(() => {
-    if (urlBook !== lastUrlBook.current) {
-      lastUrlBook.current = urlBook;
-      if (urlBook !== null) setSelectedBook(initialBook(urlBook));
+    if (explicitBook && !(override && override.forUrl === urlBook) && explicitBook !== selectedBook) {
+      setSelectedBook(explicitBook);
     }
-  }, [urlBook, setSelectedBook]);
+  }, [explicitBook, override, urlBook, selectedBook, setSelectedBook]);
+
   const handleBookChange = (id: string) => {
     const normalized = initialBook(id);
     setSelectedBook(normalized);
-    const nextUrlBook = normalized === "main" ? null : normalized;
-    lastUrlBook.current = nextUrlBook;
-    setFilters({ book: nextUrlBook });
+    setOverride({ forUrl: urlBook, book: normalized });
+    setFilters({ book: normalized === "main" ? null : normalized });
   };
-  return <JournalHome {...props} selectedBook={selectedBook} setBook={handleBookChange} />;
+  return <JournalHome {...props} selectedBook={effectiveBook} setBook={handleBookChange} />;
 }
 
 export function TradeWorkspace() {

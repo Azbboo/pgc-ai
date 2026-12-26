@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ListChecks, LockKeyhole } from "lucide-react";
 import { useSmallWorkspace } from "@/hooks/useNarrowScreen";
@@ -15,14 +15,45 @@ import { mainlandSymbol } from "@/stores/stockPreview";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PlanButton } from "@/components/trade/PlanDialog";
+import type { Plan } from "@/components/trade/journal";
 import { usePlans } from "@/components/trade/usePlans";
 import { ArchivedPlansPane } from "./ArchivedPlansPane";
 import { TodayPlanDetailPane } from "./TodayPlanDetailPane";
 import { TodayPlanListPane } from "./TodayPlanListPane";
 import { TodayPlanToolbar } from "./TodayPlanToolbar";
 import { observeDeskClock } from "./deskClock";
-import { visibleRows, type Filter, type Order, type Save } from "./model";
+import { visibleRows, type Filter, type Item, type Order, type Save } from "./model";
 import css from "./Plan.module.css";
+
+function matchesPlanId(plan: Plan, focusId: string): boolean {
+  return (
+    plan.id === focusId ||
+    plan.id === "book:" + focusId ||
+    plan.book?.plan_id === focusId ||
+    Boolean(plan.shared_entries?.some((e) => e.id === focusId))
+  );
+}
+
+function syntheticRowFromPlan(plan: Plan): Item {
+  return {
+    symbol: plan.symbol,
+    name: plan.name,
+    tier: "formal",
+    origin_label: plan.source || "正式预案",
+    sources: ["formal_plan"],
+    added_at: plan.saved_at || "",
+    trigger_position: "waiting",
+    trigger_label: plan.status || "跟踪中",
+    dist_to_trigger_pct: null,
+    formal_plan_id: plan.id,
+    low: plan.low,
+    high: plan.high,
+    stop: plan.stop,
+    target: plan.target,
+    note: plan.goal,
+    book: (plan.book ?? null) as Item["book"],
+  };
+}
 
 export function TodayPlanWorkspace({ embedded = false }: { embedded?: boolean } = {}) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
@@ -50,6 +81,7 @@ export function TodayPlanWorkspace({ embedded = false }: { embedded?: boolean } 
 function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   owner: string; token: string; day: string | null; requested: string; focusPlan: string | null; embedded: boolean;
 }) {
+  const router = useRouter();
   const client = useQueryClient();
   const small = useSmallWorkspace();
   const [filter, setFilter] = useState<Filter>("all");
@@ -57,40 +89,49 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   const [tab, setTab] = useState(0);
   const [choice, choose] = useState(requested);
   const [dismissedFocus, setDismissedFocus] = useState<string | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(focusPlan);
   const localSelection = useRef("");
   const lastRequested = useRef(requested);
+  const lastFocusPlan = useRef(focusPlan);
   const [detail, show] = useState(!!requested || !!focusPlan);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const { data, refetch, isError, isFetching } = useQuery(todayPlanQuery(owner, token, day));
-  const activePlans = usePlans(false, Boolean(focusPlan), true);
+  const activePlans = usePlans(false, true, true);
   const session = data?.trade_date;
   const refresh = useCallback(() => { void refetch(); }, [refetch]);
 
   const activeFocus = focusPlan && focusPlan !== dismissedFocus ? focusPlan : null;
+
+  useEffect(() => {
+    if (focusPlan !== lastFocusPlan.current) {
+      lastFocusPlan.current = focusPlan;
+      setDismissedFocus(null);
+      setSelectedPlanId(focusPlan);
+    }
+  }, [focusPlan]);
+
   const matchedFormalPlan = useMemo(() => {
     if (!activeFocus || !activePlans.data) return undefined;
-    return activePlans.data.find(
-      (p) =>
-        p.id === activeFocus ||
-        p.id === "book:" + activeFocus ||
-        p.symbol.toUpperCase() === activeFocus.toUpperCase() ||
-        p.shared_entries?.some((e) => e.id === activeFocus)
-    );
+    return activePlans.data.find((p) => matchesPlanId(p, activeFocus));
   }, [activeFocus, activePlans.data]);
 
   const focusedRow = useMemo(() => {
     if (!activeFocus || !data?.items) return undefined;
+    // Match exact formal plan ID first; never silently fall back to another plan on the same symbol
+    // unless matchedFormalPlan resolved the exact formal plan ID.
+    if (matchedFormalPlan) {
+      return (
+        data.items.find((r) => r.symbol.toUpperCase() === matchedFormalPlan.symbol.toUpperCase()) ??
+        syntheticRowFromPlan(matchedFormalPlan)
+      );
+    }
     const direct = data.items.find(
       (r) =>
         (r.formal_plan_id && (r.formal_plan_id === activeFocus || "book:" + r.formal_plan_id === activeFocus)) ||
         r.symbol.toUpperCase() === activeFocus.toUpperCase()
     );
-    if (direct) return direct;
-    if (matchedFormalPlan) {
-      return data.items.find((r) => r.symbol.toUpperCase() === matchedFormalPlan.symbol.toUpperCase());
-    }
-    return undefined;
+    return direct;
   }, [activeFocus, data?.items, matchedFormalPlan]);
 
   useEffect(() => {
@@ -98,9 +139,10 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
     const targetSymbol = focusedRow?.symbol ?? matchedFormalPlan?.symbol ?? "";
     if (!targetSymbol) return;
     choose(targetSymbol);
+    if (matchedFormalPlan) setSelectedPlanId(matchedFormalPlan.id);
     setFilter("all");
     show(true);
-  }, [activeFocus, focusedRow?.symbol, matchedFormalPlan?.symbol]);
+  }, [activeFocus, focusedRow?.symbol, matchedFormalPlan]);
 
   useEffect(() => {
     if (requested === lastRequested.current) return;
@@ -122,7 +164,32 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   useEffect(() => observeDeskClock(day, refresh), [day, refresh]);
 
   const rows = visibleRows(data?.items ?? [], filter, order);
-  const current = rows.find((r) => r.symbol === choice) ?? focusedRow ?? rows[0];
+  const current =
+    (choice ? rows.find((r) => r.symbol === choice) : undefined) ??
+    (activeFocus ? focusedRow : undefined) ??
+    rows[0];
+
+  const symbolPlans = useMemo(() => {
+    if (!current || !activePlans.data) return [];
+    return activePlans.data.filter(
+      (p) => p.symbol.toUpperCase() === current.symbol.toUpperCase() && Boolean(p.book)
+    );
+  }, [current, activePlans.data]);
+
+  const activePlan = useMemo(() => {
+    if (matchedFormalPlan && current && matchedFormalPlan.symbol.toUpperCase() === current.symbol.toUpperCase()) {
+      const explicitChoice = selectedPlanId
+        ? symbolPlans.find((p) => matchesPlanId(p, selectedPlanId))
+        : undefined;
+      return explicitChoice ?? matchedFormalPlan;
+    }
+    if (selectedPlanId) {
+      const explicit = symbolPlans.find((p) => matchesPlanId(p, selectedPlanId));
+      if (explicit) return explicit;
+    }
+    return undefined;
+  }, [matchedFormalPlan, current, selectedPlanId, symbolPlans]);
+
   const opened = useRef("");
   useEffect(() => {
     if (!data || opened.current === requested) return;
@@ -132,16 +199,44 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
       show(false);
     }
   }, [data, requested]);
+
+  const clearFocusFromUrl = useCallback(
+    (nextSymbol?: string) => {
+      if (typeof window === "undefined") return;
+      if (window.location.pathname !== "/trade" && window.location.pathname !== "/plan") return;
+      const url = new URL(window.location.href);
+      const hadFocus = url.searchParams.has("focusPlan");
+      url.searchParams.delete("focusPlan");
+      if (nextSymbol) {
+        localSelection.current = nextSymbol;
+        url.searchParams.set("symbol", nextSymbol);
+      }
+      const next = url.pathname + url.search + url.hash;
+      if (hadFocus) {
+        router.replace(next, { scroll: false });
+      } else if (next !== window.location.pathname + window.location.search + window.location.hash) {
+        window.history.replaceState(null, "", next);
+      }
+    },
+    [router]
+  );
+
   const select = (symbol: string) => {
     choose(symbol);
     show(true);
-    if ((window.location.pathname === "/trade" || window.location.pathname === "/plan") && symbol !== requested) {
-      const url = new URL(window.location.href);
-      localSelection.current = symbol;
-      url.searchParams.set("symbol", symbol);
-      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    if (focusPlan) {
+      setDismissedFocus(focusPlan);
     }
+    setSelectedPlanId(null);
+    clearFocusFromUrl(symbol);
   };
+
+  const dismissFocus = () => {
+    if (focusPlan) setDismissedFocus(focusPlan);
+    setSelectedPlanId(null);
+    clearFocusFromUrl();
+  };
+
   const save: Save = async (change) => {
     if (writing.current || isError) return false;
     const state = useTerminalStore.getState();
@@ -182,7 +277,7 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   if (!data || isError) return <div className={css.empty}>{isError
     ? <button onClick={refresh}>未能读取今日预案，点击重试</button> : "正在核对今日预案…"}</div>;
   const focusResolved = !activeFocus || Boolean(focusedRow || matchedFormalPlan || !activePlans.isPending);
-  const focusName = focusedRow?.name ?? matchedFormalPlan?.name ?? null;
+  const focusName = matchedFormalPlan?.name ?? focusedRow?.name ?? null;
   const showDetail = !small || (detail && current);
   return (
     <div className={(embedded ? "h-full " : "pgc-workspace-frame panel-card ") + css.desk}>
@@ -193,9 +288,9 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
           <span>
             {focusName ? "已定位到 " + focusName : "原预案已变动或归档"}
           </span>
-          {!focusedRow && matchedFormalPlan && (
+          {matchedFormalPlan && (
             <PlanButton plan={matchedFormalPlan} className="text-optic hover:underline">
-              查看/编辑正式预案
+              编辑此预案
             </PlanButton>
           )}
           {!focusName && (
@@ -209,7 +304,7 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
           <button
             type="button"
             className="ml-auto text-optic hover:underline"
-            onClick={() => setDismissedFocus(activeFocus)}
+            onClick={dismissFocus}
           >
             查看全部预案
           </button>
@@ -219,8 +314,19 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
         {(!small || !showDetail) && <TodayPlanListPane rows={rows} filter={filter} setFilter={setFilter}
           order={order} setOrder={setOrder} save={save} busy={busy} selected={current?.symbol} select={select} />}
         {showDetail && (current
-          ? <TodayPlanDetailPane key={current.symbol} row={current} day={data.trade_date} tab={tab}
-              setTab={setTab} save={save} busy={busy} back={() => show(false)}/>
+          ? <TodayPlanDetailPane
+              key={current.symbol + ":" + (activePlan?.id ?? "")}
+              row={current}
+              day={data.trade_date}
+              tab={tab}
+              setTab={setTab}
+              save={save}
+              busy={busy}
+              activePlan={activePlan}
+              symbolPlans={symbolPlans}
+              onSelectPlan={setSelectedPlanId}
+              back={() => show(false)}
+            />
           : <EmptyState icon={<ListChecks size={16} />} title="暂无个股预案" />)}
       </div>
     </div>

@@ -377,13 +377,17 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
           : st.sandboxRiskPct,
     })),
   openDrillModal: (opts) =>
-    set({
-      drillModalOpen: true,
-      drillMode: opts?.mode ?? (opts?.symbol ? "target" : "random"),
-      drillSymbol: opts?.symbol ? opts.symbol.trim().toUpperCase() : null,
-      commandPaletteOpen: false,
-      stockContextMenu: null,
-    }),
+    set((st) =>
+      st.hideSymbols
+        ? st
+        : {
+            drillModalOpen: true,
+            drillMode: opts?.mode ?? (opts?.symbol ? "target" : "random"),
+            drillSymbol: opts?.symbol ? opts.symbol.trim().toUpperCase() : null,
+            commandPaletteOpen: false,
+            stockContextMenu: null,
+          }
+    ),
   closeDrillModal: () => set({ drillModalOpen: false }),
   openSeatDossier: (traderName) => {
     const clean = traderName.trim();

@@ -15,15 +15,17 @@ THESIS = "核对成交与均线变化"
 
 
 def write_note(d: Desk, title=TITLE, thesis=THESIS, period="趋势", quote_day=DAY):
-    d.btn(period).click()
-    for field, value in {"title": title, "thesis": thesis, "counter": "量价方向分歧"}.items():
-        d.page.locator(f'[name="{field}"]').fill(value)
-    d.btn("引用行情").click()
-    quote = d.page.locator('[name="evidence"]').input_value()
-    assert title != TITLE or (quote_day in quote and "星桥乙号 600411" in quote and "未复权" in quote)
-    d.btn("保存研究档案").click()
-    d.btn("开始跟踪").wait_for()
-    return quote
+    # Quick stock notes on `/` replace the retired heavy `/research` workspace.
+    del title, period, quote_day
+    d.go("/?symbol=" + PEER)
+    toggle = d.page.get_by_role("button", name="个股便签", exact=False).first
+    if toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
+    d.page.get_by_label("个股快捷便签内容").fill(thesis)
+    d.page.get_by_label("失效条件（可选）").fill("量价方向分歧")
+    d.btn("记一条").click()
+    d.see("量价方向分歧")
+    return thesis
 
 
 def archive(d: Desk):

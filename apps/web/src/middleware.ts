@@ -16,22 +16,60 @@ const LEGACY_REDIRECT_PATHS: Record<string, LegacyRouteName> = {
   "/replay": "replay",
 };
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function parseHostCandidate(raw: string | null): { hostname: string; port: string; host: string } | null {
+  const first = raw?.split(",")[0]?.trim() ?? "";
+  if (!first || !/^[a-zA-Z0-9._:\-[\]]+$/.test(first)) return null;
+  try {
+    const parsed = new URL(`http://${first}`);
+    return { hostname: parsed.hostname.toLowerCase(), port: parsed.port, host: parsed.host };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Emit a strict same-origin HTTP 307 redirect preserving the client's actual
- * Host/Proto (e.g. 127.0.0.1 stays 127.0.0.1; localhost stays localhost)
- * while satisfying Next.js 15 Edge Middleware's absolute Location URL requirement.
+ * Emit a strict same-origin HTTP 307 redirect immune to Host / X-Forwarded-Host injection:
+ * - Only accepts an alternate host when BOTH the request's actual hostname and the candidate
+ *   Host header are loopback hosts on the exact same port (so 127.0.0.1 stays 127.0.0.1 and
+ *   localhost stays localhost under Next.js 15's NextURL normalization) OR when explicitly
+ *   listed in ALLOWED_REDIRECT_HOSTS.
+ * - Never reflects untrusted X-Forwarded-Host or forged Host values (e.g. evil.com).
  */
 function sameOrigin307(request: NextRequest, target: string) {
-  const safe = target.startsWith("/") && !target.startsWith("//") && !target.includes("\\") ? target : "/";
-  const rawHost = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "")
-    .split(",")[0]
-    ?.trim();
-  const rawProto = (request.headers.get("x-forwarded-proto") || request.nextUrl.protocol.replace(":", "") || "http")
-    .split(",")[0]
-    ?.trim();
-  const proto = rawProto === "https" || rawProto === "http" ? rawProto : "http";
-  const origin =
-    rawHost && /^[a-zA-Z0-9._:\-[\]]+$/.test(rawHost) ? `${proto}://${rawHost}` : request.nextUrl.origin;
+  const safe =
+    target.startsWith("/") &&
+    !target.startsWith("//") &&
+    !target.includes("\\") &&
+    !/[\x00-\x1f\x7f]/.test(target)
+      ? target
+      : "/";
+
+  const reqHostname = request.nextUrl.hostname.toLowerCase();
+  const reqPort = request.nextUrl.port;
+  const reqProto = request.nextUrl.protocol === "https:" ? "https" : "http";
+  const allowedHosts = new Set(
+    (process.env.ALLOWED_REDIRECT_HOSTS || "")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  // Check Host header ONLY (never blindly reflect untrusted X-Forwarded-Host).
+  const hostCandidate = parseHostCandidate(request.headers.get("host"));
+  let origin = request.nextUrl.origin;
+  if (hostCandidate) {
+    const sameLoopback =
+      LOOPBACK_HOSTS.has(reqHostname) &&
+      LOOPBACK_HOSTS.has(hostCandidate.hostname) &&
+      hostCandidate.port === reqPort;
+    const explicitlyAllowed = allowedHosts.has(hostCandidate.host.toLowerCase());
+    if (sameLoopback || explicitlyAllowed) {
+      origin = `${reqProto}://${hostCandidate.host}`;
+    }
+  }
+
   return NextResponse.redirect(new URL(safe, origin), 307);
 }
 

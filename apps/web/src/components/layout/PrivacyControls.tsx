@@ -26,13 +26,13 @@ function setPrivacy(patch: Partial<Pick<TerminalStore, Key>>) {
     ...patch,
     toasts: [],
     planDraft: null,
+    ...(patch.hideSymbols ? { drillModalOpen: false } : {}),
     ...(patch.hideSymbols || patch.hideResearch
       ? {
           commandPaletteOpen: false,
           stockContextMenu: null,
           quickViewSymbol: null,
           waitingSymbol: null,
-          drillModalOpen: false,
           seatDossierTrader: null,
           notificationDrawerOpen: false,
           pickMode: null,

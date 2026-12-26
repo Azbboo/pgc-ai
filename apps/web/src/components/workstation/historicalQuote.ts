@@ -1,7 +1,28 @@
 import { observedAmount, sanitizeAshareBars } from "@/lib/klineHelpers";
-import type { KlinePeriod, UniversalKlineBar as Bar, UniversalKlineResponse as Quote } from "@/types/terminal";
+import type {
+  KlineMarkersPayload,
+  KlinePeriod,
+  UniversalKlineBar as Bar,
+  UniversalKlineResponse as Quote,
+} from "@/types/terminal";
+
+function roundTo(n: number, digits: number) {
+  const factor = 10 ** digits;
+  return Math.round(n * factor) / factor;
+}
+
+function computeEma(values: number[], period: number): number[] {
+  if (!values.length) return [];
+  const k = 2 / (period + 1);
+  const out = [values[0]];
+  for (let i = 1; i < values.length; i += 1) {
+    out.push(values[i] * k + out[i - 1] * (1 - k));
+  }
+  return out;
+}
 
 // A published weekly or monthly bar can already contain later closes in the period.
+// Aggregate OHLCV first, then strictly recalculate MA, BOLL, and MACD to match chart_history.py.
 function aggregateByBucket(days: Bar[], bucketOf: (iso: string) => string | number) {
   const result: Bar[] = [];
   let lastBucket: string | number | undefined;
@@ -9,8 +30,9 @@ function aggregateByBucket(days: Bar[], bucketOf: (iso: string) => string | numb
     const bucket = bucketOf(day.iso);
     const current = result.at(-1);
     if (bucket !== lastBucket || !current) {
+      const prevClose = current?.c ?? day.prev;
       lastBucket = bucket;
-      result.push({ ...day, vMult: null });
+      result.push({ ...day, prev: prevClose, vMult: null });
       continue;
     }
     const a = observedAmount(current), b = observedAmount(day);
@@ -20,18 +42,64 @@ function aggregateByBucket(days: Bar[], bucketOf: (iso: string) => string | numb
     current.c = day.c;
     current.hasTrades ||= day.hasTrades;
     current.turnoverKnown = a != null && b != null;
-    if (a != null && b != null) current.turnoverYi = a + b;
+    if (a != null && b != null) current.turnoverYi = roundTo(a + b, 2);
   }
+  const closes = result.map((bar) => bar.c);
+  const ema12 = computeEma(closes, 12);
+  const ema26 = computeEma(closes, 26);
+  const difArr = ema12.map((a, i) => a - ema26[i]);
+  const deaArr = computeEma(difArr, 9);
+  const histArr = difArr.map((d, i) => 2 * (d - deaArr[i]));
+
   for (const [i, bar] of result.entries()) {
-    const avg = (n: number) => i + 1 < n ? 0 :
-      result.slice(i + 1 - n, i + 1).reduce((sum, x) => sum + x.c, 0) / n;
-    bar.ma5 = avg(5);
-    bar.ma10 = avg(10);
-    bar.ma20 = avg(20);
-    bar.ma60 = avg(60);
-    if (bar.prev > 0) bar.pctChg = (bar.c / bar.prev - 1) * 100;
+    const avg = (n: number) =>
+      i + 1 < n ? 0 : closes.slice(i + 1 - n, i + 1).reduce((sum, x) => sum + x, 0) / n;
+    const ma5 = avg(5);
+    const ma10 = avg(10);
+    const ma20 = avg(20);
+    const ma60 = avg(60);
+    const w20 = i >= 19 ? closes.slice(i - 19, i + 1) : [];
+    const std20 = w20.length ? Math.sqrt(w20.reduce((s, x) => s + (x - ma20) ** 2, 0) / 20) : 0;
+
+    bar.ma5 = roundTo(ma5, 2);
+    bar.ma10 = roundTo(ma10, 2);
+    bar.ma20 = roundTo(ma20, 2);
+    bar.ma60 = roundTo(ma60, 2);
+    bar.bollU = w20.length ? roundTo(ma20 + 2 * std20, 2) : 0;
+    bar.bollL = w20.length ? roundTo(Math.max(0.01, ma20 - 2 * std20), 2) : 0;
+    bar.dif = roundTo(difArr[i], 3);
+    bar.dea = roundTo(deaArr[i], 3);
+    bar.macd = roundTo(histArr[i], 3);
+    if (bar.prev > 0) bar.pctChg = roundTo((bar.c / bar.prev - 1) * 100, 2);
   }
   return result;
+}
+
+export function historicalMarkers(payload: KlineMarkersPayload, day: string): KlineMarkersPayload {
+  const markers = payload.markers.filter((m) => m.date <= day);
+  let zt_count = 0;
+  let zb_count = 0;
+  let lhb_count = 0;
+  let high_conf_lhb_count = 0;
+  for (const m of markers) {
+    if (m.kind === "zt") zt_count += 1;
+    else if (m.kind === "zb") zb_count += 1;
+    else if (m.kind === "lhb_buy" || m.kind === "lhb_sell") {
+      lhb_count += 1;
+      if (m.auth_grade === "HIGH") high_conf_lhb_count += 1;
+    }
+  }
+  return {
+    ...payload,
+    markers,
+    summary: {
+      zt_count,
+      zb_count,
+      lhb_count,
+      high_conf_lhb_count,
+      latest_dna_tag: markers.at(-1)?.short_label ?? "",
+    },
+  };
 }
 
 export function historicalQuote(data: Quote, period: KlinePeriod, day: string): Quote | null {

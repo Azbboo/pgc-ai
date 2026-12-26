@@ -29,7 +29,10 @@ export function useReferencePrice(symbol: string) {
 
 /** Share the same dated bars across the chart, its annotations and the copilot. */
 export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineRange, unadjusted = false, asOfDay?: string) {
-  const adjust = useTerminalStore((s) => (unadjusted || period === "intraday" ? "none" : s.klineAdjustMode));
+  // Historical as-of views must never apply future ex-dividend/split factors (qfq); force unadjusted raw prices.
+  const adjust = useTerminalStore((s) =>
+    unadjusted || Boolean(asOfDay) || period === "intraday" ? "none" : s.klineAdjustMode
+  );
   const owner = useAuthStore((s) => s.authUser?.user_id ?? null);
   const client = useQueryClient();
   const options = useMemo(() => {

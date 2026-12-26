@@ -444,6 +444,6 @@ describe("Batch A3 R1 regression (P0-1..P0-4 & P1-1..P1-9)", () => {
     expect(navigate).toHaveBeenCalledWith("/theme");
 
     const shellSrc = readFileSync(resolve(WEB_SRC, "components/layout/TerminalShell.tsx"), "utf8");
-    expect(shellSrc).toContain("{drillModalOpen && <KlineDrillModal />}");
+    expect(shellSrc).toContain("{!hideSymbols && drillModalOpen && <KlineDrillModal />}");
   });
 });

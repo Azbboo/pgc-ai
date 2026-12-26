@@ -37,17 +37,43 @@ function copyRemaining(
   }
 }
 
+const LEGACY_ROUTE_MAP: Record<string, LegacyRouteName> = {
+  "/plan": "plan",
+  "/echelon": "echelon",
+  "/atlas": "atlas",
+  "/intel": "intel",
+  "/research": "research",
+  "/replay": "replay",
+};
+
+function singleStepLegacyRedirect(pathname: string, params: URLSearchParams): string | null {
+  const legacyRoute = LEGACY_ROUTE_MAP[pathname];
+  if (legacyRoute) {
+    return buildLegacyRedirectUrlRaw(legacyRoute, params);
+  }
+  if (pathname === "/agent") return legacyAgentRedirectUrlRaw(params);
+  if (pathname === "/review") return legacyReviewRedirectUrlRaw(params);
+  if (pathname === "/trade") return legacyTradeRedirectUrlRaw(params);
+  return null;
+}
+
 /**
- * Deterministic server-side redirect target builder for the 6 retired A-share routes:
- * - /plan?view=review&... -> /review?tab=plan&... (single-hop)
- * - /plan?...             -> /trade?tab=plan&...
- * - /echelon?...          -> /theme?panel=echelon&...
- * - /atlas?...            -> /theme?panel=atlas&...
- * - /intel?...            -> /agent?tab=feed|kol&...
- * - /research?...         -> /?symbol=X or /
- * - /replay?...           -> /?symbol=X or /
+ * Normalize a redirect target to a fixed point so compound legacy queries
+ * (e.g. /plan?view=trade&tab=plans or /plan?view=review&tab=clips&day=...)
+ * ALWAYS resolve in a single HTTP 307 hop with zero secondary redirects.
  */
-export function buildLegacyRedirectUrl(route: LegacyRouteName, input: PageQuery | URLSearchParams): string {
+function normalizeLegacyTarget(initial: string): string {
+  let current = initial;
+  for (let i = 0; i < 4; i += 1) {
+    const parsed = new URL(current, "http://localhost");
+    const next = singleStepLegacyRedirect(parsed.pathname, parsed.searchParams);
+    if (!next || next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+function buildLegacyRedirectUrlRaw(route: LegacyRouteName, input: PageQuery | URLSearchParams): string {
   const incoming = toParams(input);
   switch (route) {
     case "plan": {
@@ -99,14 +125,13 @@ export function buildLegacyRedirectUrl(route: LegacyRouteName, input: PageQuery 
   }
 }
 
+export function buildLegacyRedirectUrl(route: LegacyRouteName, input: PageQuery | URLSearchParams): string {
+  return normalizeLegacyTarget(buildLegacyRedirectUrlRaw(route, input));
+}
+
 const RETIRED_AGENT_MODES = new Set(["study", "library", "methods", "memory"]);
 
-/**
- * Redirects retired personal-research modes (/agent?mode=study|library|methods|memory)
- * and normalizes legacy /agent?mode=feed|kol|brief|briefs to /agent?tab=...
- * while preserving all target-consumed query parameters (symbol, day, job_id, revision, etc.).
- */
-export function legacyAgentRedirectUrl(input: PageQuery | URLSearchParams): string | null {
+function legacyAgentRedirectUrlRaw(input: PageQuery | URLSearchParams): string | null {
   const incoming = toParams(input);
   const mode = (incoming.get("mode") ?? "").toLowerCase();
   if (!mode) return null;
@@ -139,11 +164,12 @@ export function legacyAgentRedirectUrl(input: PageQuery | URLSearchParams): stri
   return null;
 }
 
-/**
- * Redirects retired /review?tab=ledger -> /trade and /review?tab=clips -> /review
- * while preserving target-consumed query parameters such as day, date, book, or symbol.
- */
-export function legacyReviewRedirectUrl(input: PageQuery | URLSearchParams): string | null {
+export function legacyAgentRedirectUrl(input: PageQuery | URLSearchParams): string | null {
+  const raw = legacyAgentRedirectUrlRaw(input);
+  return raw ? normalizeLegacyTarget(raw) : null;
+}
+
+function legacyReviewRedirectUrlRaw(input: PageQuery | URLSearchParams): string | null {
   const incoming = toParams(input);
   const tab = (incoming.get("tab") ?? "").toLowerCase();
   if (tab === "ledger") {
@@ -159,10 +185,12 @@ export function legacyReviewRedirectUrl(input: PageQuery | URLSearchParams): str
   return null;
 }
 
-/**
- * Normalizes legacy /trade?tab=plans -> /trade?tab=plan while preserving focusPlan, past, symbol, day, book, etc.
- */
-export function legacyTradeRedirectUrl(input: PageQuery | URLSearchParams): string | null {
+export function legacyReviewRedirectUrl(input: PageQuery | URLSearchParams): string | null {
+  const raw = legacyReviewRedirectUrlRaw(input);
+  return raw ? normalizeLegacyTarget(raw) : null;
+}
+
+function legacyTradeRedirectUrlRaw(input: PageQuery | URLSearchParams): string | null {
   const incoming = toParams(input);
   const tab = (incoming.get("tab") ?? "").toLowerCase();
   if (tab !== "plans") return null;
@@ -170,6 +198,11 @@ export function legacyTradeRedirectUrl(input: PageQuery | URLSearchParams): stri
   next.set("tab", "plan");
   copyRemaining(incoming, next, new Set(["tab", "view"]));
   return queryPath("/trade", next);
+}
+
+export function legacyTradeRedirectUrl(input: PageQuery | URLSearchParams): string | null {
+  const raw = legacyTradeRedirectUrlRaw(input);
+  return raw ? normalizeLegacyTarget(raw) : null;
 }
 
 // Single-page bookmarks used ?view=... with the same filters, date and symbol as the page.

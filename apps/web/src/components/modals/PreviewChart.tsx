@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { ChartLegend, IndicatorLegend } from "@/components/workstation/ChartLegend";
+import { historicalMarkers } from "@/components/workstation/historicalQuote";
 import { KlineMarkerCard } from "@/components/workstation/KlineMarkerCard";
 import { ProKlineChart } from "@/components/workstation/ProKlineChart";
 import { useChartQuote } from "@/components/workstation/useChartQuote";
@@ -77,7 +78,7 @@ export function PreviewChart({
   const entry = useTerminalStore((s) => s.customTrigPrice);
   const exit = useTerminalStore((s) => s.customStopPrice);
   const pool = useTerminalStore((s) => s.researchPool.find((p) => p.symbol === symbol && activePoolItem(p)));
-  const basis = useTerminalStore((s) => s.klineAdjustMode);
+  const basis = useTerminalStore((s) => (asOfDay ? "none" : s.klineAdjustMode));
   const series = [symbol, period, range, basis, asOfDay ?? ""].join("/");
   useEffect(() => {
     setPoint(null);
@@ -95,10 +96,7 @@ export function PreviewChart({
     refetchOnWindowFocus: false,
   });
   const rawPayload = showEvents && events.data?.symbol.toUpperCase() === symbol ? events.data : null;
-  const payload =
-    rawPayload && asOfDay
-      ? { ...rawPayload, markers: rawPayload.markers.filter((m) => m.date <= asOfDay) }
-      : rawPayload;
+  const payload = rawPayload && asOfDay ? historicalMarkers(rawPayload, asOfDay) : rawPayload;
   const measured = poolLevels(pool);
   const prices = !asOfDay && !hidden && !!data && !data.adj_applied && basis === "none" && (custom || measured);
   const buy = !prices ? 0 : custom ? entry : (measured?.trig ?? 0);

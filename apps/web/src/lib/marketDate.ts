@@ -24,7 +24,10 @@ export function marketDate({ view, search, days, calendar, overview }: Input) {
   const latest = Math.max(0, days.length - 1);
   const params = new URLSearchParams(search);
   const panel = params.get("panel");
-  const isThemeCalendar = view === "theme" && (panel === "echelon" || panel === "atlas");
+  const tab = params.get("tab");
+  const isThemeCalendar =
+    view === "theme" &&
+    (panel === "echelon" || panel === "atlas" || tab === "echelon" || tab === "atlas");
   const queryBound =
     (view === "theme" && !isThemeCalendar) ||
     (view === "screener" && params.get("mode") !== "evolution") ||

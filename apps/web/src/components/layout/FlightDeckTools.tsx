@@ -28,6 +28,7 @@ export function FlightDeckTools({
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const hideSymbols = useTerminalStore((s) => s.hideSymbols);
   const hidden = useTerminalStore((s) => s.hideSymbols || s.hideResearch || s.privacyMode);
 
   useEffect(() => {
@@ -87,7 +88,7 @@ export function FlightDeckTools({
                 速记成交 (B)
               </button>
             )}
-            {!hidden && (
+            {!hideSymbols && (
               <button
                 type="button"
                 onClick={() => useTerminalStore.getState().openDrillModal({ mode: "random" })}

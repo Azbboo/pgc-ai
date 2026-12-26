@@ -39,5 +39,9 @@ export const MOBILE_MORE_LINKS: readonly MoreLink[] = [
 
 export function MobileBottomNav() {
   const view = useTerminalStore((s) => s.activeView);
-  return <MobileNavBar items={MOBILE_PRIMARY_TABS} active={view} more={MOBILE_MORE_LINKS} />;
+  const hideSymbols = useTerminalStore((s) => s.hideSymbols);
+  const moreLinks = hideSymbols
+    ? MOBILE_MORE_LINKS.filter((item) => item.label !== "K 线练盘")
+    : MOBILE_MORE_LINKS;
+  return <MobileNavBar items={MOBILE_PRIMARY_TABS} active={view} more={moreLinks} />;
 }

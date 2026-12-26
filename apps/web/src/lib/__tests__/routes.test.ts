@@ -47,6 +47,10 @@ describe("App Router workstation route mapping", () => {
     expect(sanitizeNextUrl("/screener?symbol=600410.SH")).toBe("/screener?symbol=600410.SH");
     expect(sanitizeNextUrl("https://evil.example/phish")).toBe("/");
     expect(sanitizeNextUrl("//evil.example")).toBe("/");
+    expect(sanitizeNextUrl("/\\evil.example")).toBe("/");
+    expect(sanitizeNextUrl("/\\/evil.example")).toBe("/");
+    expect(sanitizeNextUrl("\\evil.example")).toBe("/");
+    expect(sanitizeNextUrl("/trade\r\nX-Test: 1")).toBe("/");
     expect(sanitizeNextUrl("/login?next=/")).toBe("/");
     expect(sanitizeNextUrl("/register")).toBe("/");
     expect(sanitizeNextUrl(null)).toBe("/");
