@@ -28,6 +28,7 @@ export interface VpvrResult {
   vahPrice: number;
   avgCost: number;
   referencePrice: number;
+  isHistoricalWindow: boolean;
   profitRatioPct: number;
   totalWeight: number;
   weightMode: "turnover" | "equal";
@@ -66,13 +67,14 @@ function hasKnownPositiveTurnover(bar: UniversalKlineBar): boolean {
 
 /**
  * Compute dynamic Visible-Range Volume Profile (VPVR) strictly from visible bars.
- * Never reads bars outside `visibleRange`, never fabricates volume when unknown,
- * and defends flat-price / single-bar / zero-denominator edge cases.
+ * Reference price is always the last visible bar close (zero future-price leakage).
+ * If any traded bar in the visible slice lacks known positive turnover, downgrades
+ * honestly to equal weighting across all traded visible bars (`weightMode: "equal"`).
  */
 export function computeVisibleVpvr(
   bars: readonly UniversalKlineBar[],
   visibleRange: VpvrVisibleRange | null,
-  currentPrice?: number | null,
+  _currentPrice?: number | null,
   binCount = 32
 ): VpvrResult | null {
   if (!Array.isArray(bars) || bars.length === 0) return null;
@@ -89,19 +91,19 @@ export function computeVisibleVpvr(
   }
   if (visible.length === 0) return null;
 
-  const useTurnover = visible.some(hasKnownPositiveTurnover);
-  const weightMode: "turnover" | "equal" = useTurnover ? "turnover" : "equal";
+  const traded = visible.filter((bar) => bar.hasTrades !== false);
+  if (traded.length === 0) return null;
+
+  const allKnownTurnover = traded.every(hasKnownPositiveTurnover);
+  const weightMode: "turnover" | "equal" = allKnownTurnover ? "turnover" : "equal";
 
   const weighted: Array<{ bar: UniversalKlineBar; weight: number }> = [];
   let minLow = Infinity;
   let maxHigh = -Infinity;
   let totalWeight = 0;
 
-  for (const bar of visible) {
-    const w = useTurnover
-      ? hasKnownPositiveTurnover(bar) ? bar.turnoverYi : 0
-      : bar.hasTrades !== false ? 1 : 0;
-    if (w <= 0) continue;
+  for (const bar of traded) {
+    const w = allKnownTurnover ? bar.turnoverYi : 1;
     weighted.push({ bar, weight: w });
     totalWeight += w;
     if (bar.l < minLow) minLow = bar.l;
@@ -111,9 +113,9 @@ export function computeVisibleVpvr(
     return null;
   }
 
-  const lastVisibleClose = visible[visible.length - 1].c;
-  const referencePrice =
-    currentPrice != null && Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : lastVisibleClose;
+  // Strictly use last visible bar close to prevent future-quote leakage on historical viewports.
+  const referencePrice = visible[visible.length - 1].c;
+  const isHistoricalWindow = toIndex < bars.length - 1;
 
   if (maxHigh - minLow <= 1e-9) {
     const mid = (minLow + maxHigh) / 2;
@@ -124,7 +126,7 @@ export function computeVisibleVpvr(
         isPoc: true, inValueArea: true, zone: isProfit ? "profit" : "trapped",
       }],
       minLow, maxHigh, pocIndex: 0, pocPrice: mid, pocShare: 1,
-      valPrice: minLow, vahPrice: maxHigh, avgCost: mid, referencePrice,
+      valPrice: minLow, vahPrice: maxHigh, avgCost: mid, referencePrice, isHistoricalWindow,
       profitRatioPct: isProfit ? 100 : 0, totalWeight, weightMode,
       barCount: weighted.length, fromIndex, toIndex,
     };
@@ -209,7 +211,7 @@ export function computeVisibleVpvr(
     bins, minLow, maxHigh, pocIndex,
     pocPrice: bins[pocIndex].mid, pocShare: bins[pocIndex].share,
     valPrice: bins[vaLow].low, vahPrice: bins[vaHigh].high,
-    avgCost: weightedCostSum / sumW, referencePrice,
+    avgCost: weightedCostSum / sumW, referencePrice, isHistoricalWindow,
     profitRatioPct: Math.min(100, Math.max(0, (profitWeight / sumW) * 100)),
     totalWeight: sumW, weightMode, barCount: weighted.length, fromIndex, toIndex,
   };

@@ -70,6 +70,9 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     setPickMode(null);
     setMeasureMode(false);
   }, [activeSymbol, klinePeriod, klineRange, owner, hidden, chartLayoutMode, klineAdjustMode, setPickMode]);
+  useEffect(() => {
+    if (pickMode) setMeasureMode(false);
+  }, [pickMode]);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const minute = chartLayoutMode === "single" && klinePeriod === "intraday";
@@ -144,6 +147,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     activeSymbol === kdata?.symbol &&
     !!kdata?.bars.length;
   const selected = canStudy && !pickMode ? days : null;
+  const activeMeasure = measureMode && !pickMode && !selected;
   const { layer, hint, muted } = useTacticalChart(
     symKey, currentPlan, single && klinePeriod === "day" && !pickMode && !selected, plotPrices, hidden, kdata?.name
   );
@@ -269,7 +273,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   showBoll={showBoll}
                   showChip={showChip}
                   showTd9={showTd9}
-                  measureMode={measureMode}
+                  measureMode={activeMeasure}
                   onMeasureModeChange={setMeasureMode}
                   subIndicator={subIndicator}
                   trigPrice={showPrices || (showDrawn && drawn.trig) ? customTrigPrice : 0}
@@ -393,14 +397,15 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       {!minute && (
         <ChartTools
           selecting={!!selected}
-          measuring={measureMode}
+          measuring={activeMeasure}
           tacticalActive={!!layer}
           toggleMeasure={
             single && !!kdata?.bars.length
               ? () => {
+                  const next = !activeMeasure;
                   setPickMode(null);
                   setDays(null);
-                  setMeasureMode((v) => !v);
+                  setMeasureMode(next);
                 }
               : undefined
           }

@@ -45,7 +45,7 @@ function roundedPill(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 
 function clearVpvrDataset(host: HTMLDivElement) {
   if (!host.dataset) return;
-  for (const k of ["vpvrPoc", "vpvrProfit", "vpvrAvgCost", "vpvrWeightMode", "vpvrRange"] as const) delete host.dataset[k];
+  for (const k of ["vpvrPoc", "vpvrProfit", "vpvrAvgCost", "vpvrWeightMode", "vpvrRange", "vpvrRefPrice", "vpvrWindowMode", "vpvrPocTagX", "vpvrPlotW"] as const) delete host.dataset[k];
 }
 
 function withClip(ctx: CanvasRenderingContext2D, plotW: number, maxY: number, fn: () => void) {
@@ -104,9 +104,9 @@ function paintRangeMeasure(
 
 function paintVpvr(
   ctx: CanvasRenderingContext2D, chart: IChartApi, candle: ISeriesApi<"Candlestick">,
-  host: HTMLDivElement, pal: ThemePalette, mono: string, plotW: number, maxY: number, options: OverlayOptions
+  host: HTMLDivElement, pal: ThemePalette, mono: string, plotW: number, axisW: number, maxY: number, options: OverlayOptions
 ) {
-  const { bars, chipBins, currentPrice, legendInset, suppressCanvasRiskBand } = options;
+  const { bars, chipBins, legendInset, suppressCanvasRiskBand } = options;
   if (!bars?.length) {
     if (!chipBins.length) return;
     const maxBarW = Math.min(130, plotW * 0.24);
@@ -122,16 +122,18 @@ function paintVpvr(
   }
 
   const vis = chart.timeScale().getVisibleLogicalRange?.() ?? null;
-  const vpvr = computeVisibleVpvr(bars, vis ? { from: vis.from, to: vis.to } : null, currentPrice, 32);
+  const vpvr = computeVisibleVpvr(bars, vis ? { from: vis.from, to: vis.to } : null, null, 32);
   if (!vpvr) return clearVpvrDataset(host);
   if (host.dataset) {
     Object.assign(host.dataset, {
       vpvrPoc: vpvr.pocPrice.toFixed(2), vpvrProfit: vpvr.profitRatioPct.toFixed(1),
       vpvrAvgCost: vpvr.avgCost.toFixed(2), vpvrWeightMode: vpvr.weightMode,
-      vpvrRange: `${vpvr.fromIndex}-${vpvr.toIndex}`,
+      vpvrRange: `${vpvr.fromIndex}-${vpvr.toIndex}`, vpvrRefPrice: vpvr.referencePrice.toFixed(2),
+      vpvrWindowMode: vpvr.isHistoricalWindow ? "historical" : "live", vpvrPlotW: String(Math.round(plotW)),
     });
   }
 
+  const yPoc = candle.priceToCoordinate(vpvr.pocPrice);
   withClip(ctx, plotW, maxY, () => {
     const yVah = candle.priceToCoordinate(vpvr.vahPrice);
     const yVal = candle.priceToCoordinate(vpvr.valPrice);
@@ -157,23 +159,18 @@ function paintVpvr(
       const barH = flat ? 8 : Math.max(2, Math.abs(yLow! - yHigh!) - 1);
       if (top + barH < 4 || top > maxY - 2) continue;
       const bw = Math.max(3, (bin.weight / peakW) * maxBarW);
-    const isProfit = bin.mid <= vpvr.referencePrice;
-    ctx.fillStyle = isProfit
-      ? pal.isLight
-        ? `rgba(217, 70, 56, ${bin.inValueArea ? 0.38 : 0.21})`
-        : `rgba(245, 110, 72, ${bin.inValueArea ? 0.42 : 0.23})`
-      : bin.inValueArea
-        ? pal.isLight ? "rgba(59, 106, 168, 0.36)" : "rgba(96, 165, 250, 0.36)"
-        : pal.isLight ? "rgba(71, 85, 105, 0.20)" : "rgba(148, 163, 184, 0.21)";
-    ctx.fillRect(plotW - bw, top, bw, barH);
-    if (bin.isPoc) { ctx.fillStyle = pal.gold; ctx.fillRect(plotW - 2.5, top, 2.5, barH); }
+      const isProfit = bin.mid <= vpvr.referencePrice;
+      ctx.fillStyle = isProfit
+        ? pal.isLight
+          ? `rgba(217, 70, 56, ${bin.inValueArea ? 0.38 : 0.21})`
+          : `rgba(245, 110, 72, ${bin.inValueArea ? 0.42 : 0.23})`
+        : bin.inValueArea
+          ? pal.isLight ? "rgba(59, 106, 168, 0.36)" : "rgba(96, 165, 250, 0.36)"
+          : pal.isLight ? "rgba(71, 85, 105, 0.20)" : "rgba(148, 163, 184, 0.21)";
+      ctx.fillRect(plotW - bw, top, bw, barH);
+      if (bin.isPoc) { ctx.fillStyle = pal.gold; ctx.fillRect(plotW - 2.5, top, 2.5, barH); }
     }
 
-    const pillY = suppressCanvasRiskBand
-      ? Math.max(28, maxY - 25)
-      : plotW < 520 ? Math.max(24, (legendInset ?? 24) + 2) : 8;
-
-    const yPoc = candle.priceToCoordinate(vpvr.pocPrice);
     if (yPoc !== null && yPoc >= 8 && yPoc <= maxY - 4) {
       ctx.strokeStyle = pal.gold;
       ctx.lineWidth = 1.2;
@@ -183,42 +180,46 @@ function paintVpvr(
       ctx.lineTo(plotW, yPoc);
       ctx.stroke();
       ctx.setLineDash([]);
-
-      const pocLabel = `POC ¥${vpvr.pocPrice.toFixed(2)}`;
-      ctx.font = `700 10px ${mono}, monospace`;
-      const tagW = Math.ceil(ctx.measureText(pocLabel).width) + 10;
-      const tagX = Math.max(4, plotW - tagW - 4);
-      let tagY = Math.max(6, Math.min(maxY - 20, yPoc - 9));
-      if (!suppressCanvasRiskBand && tagY < pillY + 22 && tagY + 17 > pillY - 2) {
-        tagY = Math.min(maxY - 20, pillY + 23);
-      }
-      ctx.fillStyle = pal.isLight ? "rgba(180, 83, 9, 0.94)" : "rgba(245, 158, 11, 0.92)";
-      roundedPill(ctx, tagX, tagY, tagW, 17, 4);
-      ctx.fill();
-      ctx.fillStyle = pal.isLight ? "#ffffff" : "#0b0f17";
-      ctx.textAlign = "left";
-      ctx.fillText(pocLabel, tagX + 5, tagY + 12);
     }
 
-    const summary = `获利盘 ${vpvr.profitRatioPct.toFixed(1)}% · 均成本 ¥${vpvr.avgCost.toFixed(2)}` +
+    const profitTag = vpvr.isHistoricalWindow ? "区间获利" : "获利盘";
+    const summary = `${profitTag} ${vpvr.profitRatioPct.toFixed(1)}% · 均成本 ¥${vpvr.avgCost.toFixed(2)}` +
       (vpvr.weightMode === "equal" ? " · 等权" : "");
     ctx.font = `600 11px ${mono}, monospace`;
     const pillW = Math.min(plotW - 12, Math.ceil(ctx.measureText(summary).width) + 20);
     const pillX = Math.max(6, plotW - pillW - 8);
-    ctx.fillStyle = pal.pillBg;
-    ctx.strokeStyle = pal.pillStroke;
-    ctx.lineWidth = 1;
+    const pillY = suppressCanvasRiskBand
+      ? Math.max(28, maxY - 25)
+      : plotW < 520 ? Math.max(24, (legendInset ?? 24) + 2) : 8;
+    ctx.fillStyle = pal.pillBg; ctx.strokeStyle = pal.pillStroke; ctx.lineWidth = 1;
     roundedPill(ctx, pillX, pillY, pillW, 20, 5);
-    ctx.fill();
-    ctx.stroke();
+    ctx.fill(); ctx.stroke();
     ctx.fillStyle = pal.gold;
-    ctx.beginPath();
-    ctx.arc(pillX + 8, pillY + 10, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = pal.ink1;
-    ctx.textAlign = "left";
+    ctx.beginPath(); ctx.arc(pillX + 8, pillY + 10, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pal.ink1; ctx.textAlign = "left";
     ctx.fillText(summary, pillX + 14, pillY + 14, pillW - 18);
   });
+
+  // Render POC price label strictly inside the right price-axis gutter (zero K-line occlusion).
+  if (yPoc !== null && yPoc >= 8 && yPoc <= maxY - 4 && axisW >= 24) {
+    const tagX = plotW + 2;
+    const tagW = Math.max(22, axisW - 4);
+    const tagH = 17;
+    const tagY = Math.max(4, Math.min(maxY - tagH - 2, Math.round(yPoc - tagH / 2)));
+    const fullLabel = `POC ${vpvr.pocPrice.toFixed(2)}`;
+    const compactLabel = `¥${vpvr.pocPrice.toFixed(2)}`;
+    ctx.save();
+    ctx.font = `700 10px ${mono}, monospace`;
+    const pocLabel = ctx.measureText(fullLabel).width <= tagW - 6 ? fullLabel : compactLabel;
+    ctx.fillStyle = pal.isLight ? "rgba(180, 83, 9, 0.96)" : "rgba(245, 158, 11, 0.94)";
+    roundedPill(ctx, tagX, tagY, tagW, tagH, 3);
+    ctx.fill();
+    ctx.fillStyle = pal.isLight ? "#ffffff" : "#0b0f17";
+    ctx.textAlign = "center";
+    ctx.fillText(pocLabel, tagX + tagW / 2, tagY + 12, tagW - 4);
+    ctx.restore();
+    if (host.dataset) host.dataset.vpvrPocTagX = String(Math.round(tagX));
+  }
 }
 
 function paintTdSequential(
@@ -343,7 +344,7 @@ export function paintChartOverlay(
   }
 
   if (measure) paintRangeMeasure(ctx, chart, candle, pal, plotW, maxY, measure, bars);
-  if (showChip) paintVpvr(ctx, chart, candle, host, pal, mono, plotW, maxY, options);
+  if (showChip) paintVpvr(ctx, chart, candle, host, pal, mono, plotW, axis, maxY, options);
   else clearVpvrDataset(host);
   if (showTd9 && bars?.length && tdPoints?.length) paintTdSequential(ctx, chart, candle, host, pal, mono, plotW, maxY, bars, tdPoints);
   else if (host.dataset) delete host.dataset.td9Visible;

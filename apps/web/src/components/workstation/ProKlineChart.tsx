@@ -148,12 +148,6 @@ export function ProKlineChart({
   const effectivePeriod = period === "intraday" ? "day" : period;
   const plotted = useMemo(() => withLiveCandle(cleanBars, symbolKey, liveTick), [cleanBars, symbolKey, liveTick]);
   const tdPoints = useMemo(() => (showTd9 ? computeTdSequential(plotted) : []), [showTd9, plotted]);
-  const measure = useRangeMeasure({
-    hostRef, chartRef, bars: plotted, period: effectivePeriod,
-    resetKey: `${symbolKey}|${effectivePeriod}|${klineRange ?? ""}|${adjusted ?? ""}`,
-    measureMode, disabled: Boolean(selection || pickMode),
-    onExitMode: () => onMeasureModeChange?.(false),
-  });
   const places = useTerminalStore((s) => s.places);
   const position = useTerminalStore((s) =>
     mainChart || compact
@@ -161,16 +155,21 @@ export function ProKlineChart({
       : ""
   );
   const structureKey = `${position}|${symbolKey}|${effectivePeriod}|${showMA}|${showBoll}|${subIndicator}|${opticTheme}|${colorScheme}|${cleanBars.length > 0 ? "1" : "0"}`;
+  const measure = useRangeMeasure({
+    hostRef, chartRef, bars: plotted, period: effectivePeriod,
+    resetKey: `${symbolKey}|${effectivePeriod}|${klineRange ?? ""}|${adjusted ?? ""}`,
+    chartKey: structureKey, measureMode, disabled: Boolean(selection || pickMode),
+    onExitMode: () => onMeasureModeChange?.(false),
+  });
 
   const range = useRef(selection),
     paintRange = useRef<(() => void) | null>(null);
   range.current = selection;
   const refreshLayer = useRef<(() => void) | null>(null);
   const suppressCanvasRiskBand = !!(journalLayer?.drafting || journalLayer?.source);
-  const currentPrice = liveTick?.price ?? snapshotPrice ?? plotted.at(-1)?.c ?? null;
   const options = {
     showRiskSandbox, suppressCanvasRiskBand, trigPrice, stopPrice, targetPrice,
-    showChip, chipBins, bars: plotted, currentPrice, showTd9, tdPoints,
+    showChip, chipBins, bars: plotted, showTd9, tdPoints,
     measure: measure.visual, legendInset,
   };
   const overlay = useRef(options);
@@ -248,7 +247,7 @@ export function ProKlineChart({
     });
 
     chart.subscribeClick((param) => {
-      if (range.current || measureModeRef.current) return;
+      if (range.current) return;
       const mode = pickModeRef.current;
       if (mode && param.point) {
         if (param.point.y > (host.clientHeight - 26) * 0.73) return;
@@ -258,6 +257,7 @@ export function ProKlineChart({
         }
         return;
       }
+      if (measureModeRef.current) return;
       if (param.time && onSelectMarkerRef.current && markersRef.current.length > 0) {
         const clickedDate = String(param.time);
         const hit = markersRef.current.find((m) => m.date === clickedDate);
@@ -444,7 +444,7 @@ export function ProKlineChart({
     return () => window.cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    structureKey, effectivePeriod, planLevels, cleanBars, plotted, currentPrice,
+    structureKey, effectivePeriod, planLevels, cleanBars, plotted,
     trigPrice, stopPrice, targetPrice, showRiskSandbox, suppressCanvasRiskBand,
     showChip, chipBins, showTd9, tdPoints, measure.visual, legendInset,
     showMarkers, markers, opticTheme, colorScheme,
@@ -453,7 +453,7 @@ export function ProKlineChart({
   return (
     <div
       ref={hostRef}
-      className={`relative h-full w-full overflow-hidden ${pickMode ? "cursor-crosshair ring-1 ring-inset ring-gold" : measureMode ? "cursor-crosshair" : ""}`}
+      className={`relative h-full w-full overflow-hidden ${pickMode ? "cursor-crosshair ring-1 ring-inset ring-gold" : measureMode ? "cursor-crosshair touch-none" : ""}`}
     >
       {readout}
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 z-10 h-full w-full" />

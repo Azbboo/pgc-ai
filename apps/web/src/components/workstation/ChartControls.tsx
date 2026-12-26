@@ -312,7 +312,10 @@ export function ChartTools({
                         const st = useTerminalStore.getState();
                         if (st.klineAdjustMode !== "none") {
                           st.pushToast({ title: "请先切到不复权图，再标记实际价格", tone: "info" });
-                        } else setPick(mode);
+                        } else {
+                          if (measuring) toggleMeasure?.();
+                          setPick(mode);
+                        }
                         close();
                       }}
                     >

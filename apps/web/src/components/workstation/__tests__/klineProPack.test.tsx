@@ -107,19 +107,25 @@ describe("vpvrCalc · 动态可见区间筹码分布", () => {
     expect(fallback.barCount).toBe(60);
   });
 
-  it("一字板平价与单根 bar 零除零/零 NaN，正确计算获利盘", () => {
+  it("一字板平价与单根 bar 零除零/零 NaN，按可见末收正确计算获利盘", () => {
     const flatBars = [0, 1, 2].map((i) =>
       makeBar(i, 15.0, { o: 15.0, h: 15.0, l: 15.0, turnoverYi: 8 })
     );
-    const atProfit = computeVisibleVpvr(flatBars, { from: 0, to: 2 }, 15.0, 32)!;
+    const atProfit = computeVisibleVpvr(flatBars, { from: 0, to: 2 }, null, 32)!;
     expect(atProfit.bins).toHaveLength(1);
     expect(atProfit.pocPrice).toBe(15.0);
     expect(atProfit.avgCost).toBe(15.0);
+    expect(atProfit.referencePrice).toBe(15.0);
     expect(atProfit.profitRatioPct).toBe(100);
     expect(Number.isFinite(atProfit.pocShare)).toBe(true);
 
-    const trapped = computeVisibleVpvr(flatBars, { from: 0, to: 2 }, 14.5, 32)!;
-    expect(trapped.profitRatioPct).toBe(0);
+    const dropTail = [
+      makeBar(0, 15.0, { o: 15.0, h: 15.0, l: 15.0, turnoverYi: 100 }),
+      makeBar(1, 14.0, { o: 14.0, h: 14.0, l: 14.0, turnoverYi: 1 }),
+    ];
+    const trapped = computeVisibleVpvr(dropTail, { from: 0, to: 1 }, null, 32)!;
+    expect(trapped.referencePrice).toBe(14.0);
+    expect(trapped.profitRatioPct).toBeLessThan(5);
   });
 
   it("全区间成交额未知时诚实降级为等权模式，空数组或全停牌返回 null", () => {
@@ -297,8 +303,8 @@ describe("chartOverlay · Canvas 渲染与双主题清理", () => {
     const zoomed = runOverlay("daylight", { from: 55, to: 89 }, { showChip: true, showTd9: true, withMeasure: false });
 
     expect(wide.setMarkers).not.toHaveBeenCalled();
-    expect(wide.texts.some((t) => t.startsWith("POC ¥"))).toBe(true);
-    expect(wide.texts.some((t) => t.includes("获利盘") && t.includes("均成本"))).toBe(true);
+    expect(wide.texts.some((t) => /^(POC |¥)\d+\.\d{2}$/.test(t))).toBe(true);
+    expect(wide.texts.some((t) => (t.includes("获利盘") || t.includes("区间获利")) && t.includes("均成本"))).toBe(true);
     expect(wide.texts.some((t) => t === "高9")).toBe(true);
     expect(wide.texts.join(" ")).not.toMatch(/NaN|Infinity|undefined/);
     expect(zoomed.host.dataset.vpvrPoc).not.toBe(wide.host.dataset.vpvrPoc);

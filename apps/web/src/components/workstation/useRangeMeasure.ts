@@ -12,12 +12,34 @@ interface Params {
   bars: readonly UniversalKlineBar[];
   period: KlinePeriod;
   resetKey: string;
+  chartKey: string;
   measureMode: boolean;
   disabled: boolean;
   onExitMode?: () => void;
 }
 
-type Selection = { anchor: number; target: number | null };
+type Selection = { anchorIso: string; targetIso: string | null };
+type DragState = {
+  id: number;
+  kind: "mode" | "shift" | "touch";
+  anchorIso: string;
+  startX: number;
+  moved: boolean;
+  epoch: number;
+};
+type ScrollConfig = {
+  mouseWheel?: boolean;
+  pressedMouseMove?: boolean;
+  horzTouchDrag?: boolean;
+  vertTouchDrag?: boolean;
+};
+
+const DEFAULT_SCROLL: ScrollConfig = {
+  mouseWheel: true,
+  pressedMouseMove: true,
+  horzTouchDrag: true,
+  vertTouchDrag: true,
+};
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
   return (
@@ -26,51 +48,127 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** Pointer + Shift+Drag + Escape controller for interactive K-line range measurement. */
+/**
+ * Pointer + Touch + Shift+Drag + Escape controller for interactive K-line range measurement.
+ * Anchors endpoints by immutable bar ISO date, locks lightweight-charts scroll/touch panning
+ * during measurement, and cleanly aborts mid-drag state on Esc / stock switch / cancel.
+ */
 export function useRangeMeasure({
-  hostRef, chartRef, bars, period, resetKey, measureMode, disabled, onExitMode,
+  hostRef, chartRef, bars, period, resetKey, chartKey, measureMode, disabled, onExitMode,
 }: Params) {
   const [sel, setSel] = useState<Selection | null>(null);
+  const [shiftDragging, setShiftDragging] = useState(false);
+
   const selRef = useRef(sel);
   selRef.current = sel;
   const modeRef = useRef(measureMode);
   modeRef.current = measureMode;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
   const barsRef = useRef(bars);
   barsRef.current = bars;
   const exitRef = useRef(onExitMode);
   exitRef.current = onExitMode;
   const prevModeRef = useRef(measureMode);
 
-  useEffect(() => { setSel(null); }, [resetKey, period, disabled]);
-  useEffect(() => {
-    if (prevModeRef.current && !measureMode) setSel(null);
-    prevModeRef.current = measureMode;
-  }, [measureMode]);
+  const dragRef = useRef<DragState | null>(null);
+  const epochRef = useRef(0);
+  const savedScrollRef = useRef<{ chart: IChartApi; opts: ScrollConfig } | null>(null);
 
-  const clear = useCallback(() => {
-    setSel(null);
-    exitRef.current?.();
+  const unlockScroll = useCallback(() => {
+    const saved = savedScrollRef.current;
+    if (!saved) return;
+    savedScrollRef.current = null;
+    try {
+      saved.chart.applyOptions?.({ handleScroll: saved.opts });
+    } catch { /* chart may already be removed */ }
   }, []);
 
-  const active = measureMode || sel !== null;
+  const lockScroll = useCallback(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (savedScrollRef.current?.chart === chart) return;
+    if (savedScrollRef.current) unlockScroll();
+    const raw = chart.options?.().handleScroll;
+    const opts: ScrollConfig =
+      typeof raw === "object" && raw !== null ? { ...raw } : { ...DEFAULT_SCROLL };
+    savedScrollRef.current = { chart, opts };
+    chart.applyOptions?.({
+      handleScroll: { ...opts, pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false },
+    });
+  }, [chartRef, unlockScroll]);
+
+  const abortDrag = useCallback(() => {
+    epochRef.current += 1;
+    const activeDrag = dragRef.current;
+    dragRef.current = null;
+    setShiftDragging(false);
+    if (activeDrag && activeDrag.kind !== "touch") {
+      const host = hostRef.current;
+      try {
+        if (host?.hasPointerCapture?.(activeDrag.id)) host.releasePointerCapture(activeDrag.id);
+      } catch { /* ignore already released */ }
+    }
+    if (!modeRef.current || disabledRef.current) unlockScroll();
+  }, [hostRef, unlockScroll]);
+
+  useEffect(() => {
+    abortDrag();
+    setSel(null);
+  }, [resetKey, period, disabled, abortDrag]);
+
+  useEffect(() => {
+    if (prevModeRef.current && !measureMode) {
+      abortDrag();
+      setSel(null);
+    }
+    prevModeRef.current = measureMode;
+  }, [measureMode, abortDrag]);
+
+  // Synchronously hold lightweight-charts scroll/touch lock whenever measureMode or shiftDrag is active
+  const scrollLocked = (measureMode || shiftDragging) && !disabled;
+  useEffect(() => {
+    if (!scrollLocked) {
+      unlockScroll();
+      return;
+    }
+    lockScroll();
+    return () => unlockScroll();
+  }, [scrollLocked, chartKey, lockScroll, unlockScroll]);
+
+  // Auto-clear if either ISO endpoint scrolled out of the current bars window
+  useEffect(() => {
+    if (!sel) return;
+    const hasAnchor = bars.some((b) => b.iso === sel.anchorIso);
+    const hasTarget = sel.targetIso === null || bars.some((b) => b.iso === sel.targetIso);
+    if (!hasAnchor || !hasTarget) setSel(null);
+  }, [bars, sel]);
+
+  const clear = useCallback(() => {
+    abortDrag();
+    setSel(null);
+    exitRef.current?.();
+  }, [abortDrag]);
+
+  const active = measureMode || sel !== null || shiftDragging;
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
+      abortDrag();
       setSel(null);
       exitRef.current?.();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [active]);
+  }, [active, abortDrag]);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host || disabled) return;
-    let drag: { id: number; kind: "mode" | "shift"; anchor: number; startX: number; moved: boolean } | null = null;
 
-    const toBarIndex = (clientX: number, clientY: number, strict: boolean): number | null => {
+    const toBar = (clientX: number, clientY: number, strict: boolean): UniversalKlineBar | null => {
       const scale = chartRef.current?.timeScale();
       const list = barsRef.current;
       if (!scale || !list.length) return null;
@@ -81,69 +179,159 @@ export function useRangeMeasure({
       if (strict && (x < 0 || x > plotW || y < 0 || y > (rect.height - scale.height()) * 0.76)) return null;
       const logical = scale.coordinateToLogical(Math.max(0, Math.min(plotW, x)));
       if (logical === null || !Number.isFinite(logical)) return null;
-      return Math.max(0, Math.min(list.length - 1, Math.round(logical)));
+      return list[Math.max(0, Math.min(list.length - 1, Math.round(logical)))] ?? null;
     };
 
-    const onDown = (e: PointerEvent) => {
+    const startGesture = (
+      id: number, kind: DragState["kind"], clientX: number, clientY: number, e: Event
+    ) => {
+      const bar = toBar(clientX, clientY, true);
+      if (!bar) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (kind !== "shift" && selRef.current && selRef.current.targetIso === null) {
+        dragRef.current = null;
+        setSel({ anchorIso: selRef.current.anchorIso, targetIso: bar.iso });
+        return;
+      }
+      if (kind === "shift") {
+        lockScroll();
+        setShiftDragging(true);
+      }
+      const epoch = ++epochRef.current;
+      dragRef.current = { id, kind, anchorIso: bar.iso, startX: clientX, moved: false, epoch };
+      setSel(kind === "shift" ? { anchorIso: bar.iso, targetIso: bar.iso } : { anchorIso: bar.iso, targetIso: null });
+      if (kind !== "touch") {
+        try { host.setPointerCapture?.(id); } catch { /* ignore */ }
+      }
+    };
+
+    const updateGesture = (clientX: number, clientY: number, e: Event) => {
+      const d = dragRef.current;
+      if (!d || d.epoch !== epochRef.current) return;
+      if (disabledRef.current || (d.kind !== "shift" && !modeRef.current)) {
+        abortDrag();
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const bar = toBar(clientX, clientY, false);
+      if (!bar) return;
+      if (!d.moved && (Math.abs(clientX - d.startX) >= 4 || bar.iso !== d.anchorIso)) d.moved = true;
+      if (d.moved) setSel({ anchorIso: d.anchorIso, targetIso: bar.iso });
+    };
+
+    const finishGesture = (expectedId: number) => {
+      const d = dragRef.current;
+      if (!d || d.id !== expectedId) return;
+      const wasUnmovedShift = d.kind === "shift" && !d.moved;
+      abortDrag();
+      if (wasUnmovedShift) setSel(null);
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
       if (!e.isPrimary || e.button !== 0 || isInteractiveTarget(e.target)) return;
+      if (dragRef.current?.kind === "touch") return;
       const inMode = modeRef.current;
       const isShift = e.shiftKey && !inMode;
       if (!inMode && !isShift) return;
-      const idx = toBarIndex(e.clientX, e.clientY, true);
-      if (idx === null) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (inMode && selRef.current && selRef.current.target === null) {
-        setSel({ anchor: selRef.current.anchor, target: idx });
-        drag = null;
+      startGesture(e.pointerId, isShift ? "shift" : "mode", e.clientX, e.clientY, e);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d || d.kind === "touch" || d.id !== e.pointerId) return;
+      updateGesture(e.clientX, e.clientY, e);
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (dragRef.current?.kind !== "touch") finishGesture(e.pointerId);
+    };
+
+    const onLostCapture = () => {
+      if (dragRef.current && dragRef.current.kind !== "touch") abortDrag();
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (!modeRef.current || e.touches.length !== 1 || isInteractiveTarget(e.target)) return;
+      if (dragRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
-      drag = { id: e.pointerId, kind: isShift ? "shift" : "mode", anchor: idx, startX: e.clientX, moved: false };
-      setSel(isShift ? { anchor: idx, target: idx } : { anchor: idx, target: null });
-      try { host.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+      const t = e.touches[0];
+      startGesture(t.identifier, "touch", t.clientX, t.clientY, e);
     };
 
-    const onMove = (e: PointerEvent) => {
-      if (!drag || drag.id !== e.pointerId) return;
+    const onTouchMove = (e: TouchEvent) => {
+      const d = dragRef.current;
+      if (!d || !modeRef.current) return;
       e.preventDefault();
       e.stopPropagation();
-      const idx = toBarIndex(e.clientX, e.clientY, false);
-      if (idx === null) return;
-      if (!drag.moved && (Math.abs(e.clientX - drag.startX) >= 4 || idx !== drag.anchor)) drag.moved = true;
-      if (drag.moved) setSel({ anchor: drag.anchor, target: idx });
+      if (d.kind !== "touch") return;
+      const t = Array.from(e.touches).find((item) => item.identifier === d.id);
+      if (t) updateGesture(t.clientX, t.clientY, e);
     };
 
-    const finish = (e: PointerEvent) => {
-      if (!drag || drag.id !== e.pointerId) return;
-      const done = drag;
-      drag = null;
-      try { if (host.hasPointerCapture?.(e.pointerId)) host.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-      if (done.kind === "shift" && !done.moved) setSel(null);
+    const onTouchEnd = (e: TouchEvent) => {
+      const d = dragRef.current;
+      if (!d || d.kind !== "touch") return;
+      const ended = Array.from(e.changedTouches).some((item) => item.identifier === d.id);
+      if (ended) finishGesture(d.id);
     };
 
-    host.addEventListener("pointerdown", onDown, true);
-    host.addEventListener("pointermove", onMove, true);
-    host.addEventListener("pointerup", finish, true);
-    host.addEventListener("pointercancel", finish, true);
+    host.addEventListener("pointerdown", onPointerDown, true);
+    host.addEventListener("pointermove", onPointerMove, true);
+    host.addEventListener("pointerup", onPointerUp, true);
+    host.addEventListener("pointercancel", onPointerUp, true);
+    host.addEventListener("lostpointercapture", onLostCapture, true);
+    host.addEventListener("touchstart", onTouchStart, { capture: true, passive: false });
+    host.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
+    host.addEventListener("touchend", onTouchEnd, true);
+    host.addEventListener("touchcancel", onTouchEnd, true);
     return () => {
-      host.removeEventListener("pointerdown", onDown, true);
-      host.removeEventListener("pointermove", onMove, true);
-      host.removeEventListener("pointerup", finish, true);
-      host.removeEventListener("pointercancel", finish, true);
+      abortDrag();
+      host.removeEventListener("pointerdown", onPointerDown, true);
+      host.removeEventListener("pointermove", onPointerMove, true);
+      host.removeEventListener("pointerup", onPointerUp, true);
+      host.removeEventListener("pointercancel", onPointerUp, true);
+      host.removeEventListener("lostpointercapture", onLostCapture, true);
+      host.removeEventListener("touchstart", onTouchStart, true);
+      host.removeEventListener("touchmove", onTouchMove, true);
+      host.removeEventListener("touchend", onTouchEnd, true);
+      host.removeEventListener("touchcancel", onTouchEnd, true);
     };
-  }, [hostRef, chartRef, disabled]);
+  }, [hostRef, chartRef, disabled, abortDrag, lockScroll]);
+
+  const resolved = useMemo(() => {
+    if (!sel) return null;
+    const anchorIdx = bars.findIndex((b) => b.iso === sel.anchorIso);
+    if (anchorIdx < 0) return null;
+    if (sel.targetIso === null) return { anchorIdx, targetIdx: null as number | null };
+    const targetIdx = bars.findIndex((b) => b.iso === sel.targetIso);
+    if (targetIdx < 0) return null;
+    return { anchorIdx, targetIdx };
+  }, [bars, sel]);
 
   const result: RangeMeasureResult | null = useMemo(
-    () => (sel && sel.target !== null ? computeRangeMeasure(bars, sel.anchor, sel.target, period) : null),
-    [bars, sel, period]
+    () => (resolved && resolved.targetIdx !== null ? computeRangeMeasure(bars, resolved.anchorIdx, resolved.targetIdx, period) : null),
+    [bars, resolved, period]
   );
 
   const visual: MeasureVisual | null = useMemo(() => {
-    if (result) return { startIndex: result.startIndex, endIndex: result.endIndex, startIso: result.startIso, endIso: result.endIso, deltaPct: result.deltaPct };
-    if (sel && bars[sel.anchor]) return { startIndex: sel.anchor, endIndex: sel.anchor, startIso: bars[sel.anchor].iso, endIso: bars[sel.anchor].iso, deltaPct: null };
+    if (result) {
+      return {
+        startIndex: result.startIndex, endIndex: result.endIndex,
+        startIso: result.startIso, endIso: result.endIso, deltaPct: result.deltaPct,
+      };
+    }
+    if (resolved && bars[resolved.anchorIdx]) {
+      const b = bars[resolved.anchorIdx];
+      return { startIndex: resolved.anchorIdx, endIndex: resolved.anchorIdx, startIso: b.iso, endIso: b.iso, deltaPct: null };
+    }
     return null;
-  }, [result, sel, bars]);
+  }, [result, resolved, bars]);
 
-  const anchorIso = sel && sel.target === null ? (bars[sel.anchor]?.iso ?? null) : null;
+  const anchorIso = resolved && resolved.targetIdx === null ? (bars[resolved.anchorIdx]?.iso ?? null) : null;
   return { result, visual, anchorIso, clear };
 }
