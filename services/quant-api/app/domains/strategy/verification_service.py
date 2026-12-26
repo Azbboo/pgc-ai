@@ -256,15 +256,18 @@ def _run_track_verification(
     now: datetime,
     existing_open: dict[str, list[str]],
     feedback_ctx: dict[str, Any],
+    scheduled_batch: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    extra = evolution_startup.EVOLUTION_EXTRA_DAYS if run_evolution else 0
     bundle = load_market_history_bundle(
         db,
-        max_days=track_history_days(track, days) + (25 if run_evolution else 0),
+        as_of=scheduled_batch["trade_date"] if scheduled_batch else None,
+        max_days=track_history_days(track, days) + extra,
         use_cache=False,
-        eval_days=track_eval_days(track, days) + (25 if run_evolution else 0),
+        eval_days=track_eval_days(track, days) + extra,
         skip_tables=track_skip_tables(track),
     )
-    if not bundle.dates:
+    if not evolution_startup.track_ready(db, scheduled_batch, track, bundle.dates):
         return {"empty": True}
     latest_td = bundle.dates[-1]
     short_span = min(len(bundle.dates), days)
@@ -294,6 +297,8 @@ def _run_track_verification(
         compact["shadow_forward"] = fwd
         store_metrics(db, sv["version_id"], compact)
 
+    if scheduled_batch and not evolution_startup.feed_matches(db, scheduled_batch):
+        return {"empty": True}
     audited = audit_user_battle_plan(db, bundle) if audit_battle_plan else 0
     created = dismissed = 0
     if run_evolution and active_results:
@@ -327,24 +332,25 @@ def sync_and_verify_strategy_arena(
     force_rescan: bool = False,
     hydrate_remote: bool = False,
     settings: Settings | None = None,
+    expected_day: str | None = None,
 ) -> dict[str, Any]:
-    """Full pipeline: ensure versions -> (optional remote 45d sync) -> split-track verify & evolve -> audit battle plan."""
+    """Hydrate before scheduled readiness checks, then seed versions and verify both tracks."""
     if getattr(db, "read_only", False):
-        return {
-            "ok": False,
-            "reason": "read_only_olap",
-            "sync_info": {"synced": False, "reason": "read_only_olap"},
-        }
+        return {"ok": False, "reason": "read_only_olap", "sync_info": {"synced": False, "reason": "read_only_olap"}}
     requested = sessions.now_cn()
     cfg = settings or get_settings()
     with _evo_lock:
-        ensure_default_strategy_versions(db)
         sync_info: dict[str, Any] = {"synced": False, "reason": "local_cache"}
-        if hydrate_remote and cfg.has_meoz_api_key():
+        remote = hydrate_remote and cfg.has_meoz_api_key()
+        if remote:
             sync_info = ensure_screener_window(db, days=days, force=False, settings=cfg)
             clear_bundle_cache()
 
-        batch = evolution_startup.begin_batch(db, requested, days, run_evolution, sync_info)
+        batch = evolution_startup.begin_batch(db, requested, days, run_evolution, sync_info if remote else None)
+        if expected_day and not evolution_startup.ready_for_close(batch, expected_day):
+            return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
+        # Seeding can archive an active version. Defer it until after the readiness check.
+        ensure_default_strategy_versions(db)
         active_and_shadow = at_close(list_strategy_versions(db), None)
         # Group scoring peers together without changing legacy verification horizons.
         trend_versions = [v for v in active_and_shadow if risk_track(v["strategy_id"]) != "short_term"]
@@ -362,23 +368,18 @@ def sync_and_verify_strategy_arena(
             feedback_ctx = load_evolution_feedback_context(db)
 
         tracks_plan: list[tuple[str, list[dict[str, Any]], bool]] = []
-        if short_versions:
+        if short_versions or not trend_versions:
             tracks_plan.append(("SHORT_TERM", short_versions, not trend_versions))
         if trend_versions:
             tracks_plan.append(("TREND_ROTATION", trend_versions, True))
-        if not tracks_plan:
-            tracks_plan.append(("SHORT_TERM", [], True))
 
         latest_td = start_date = ""
-        track_dates = set()
         history_days = audited_plan_cnt = proposals_created = proposals_dismissed = 0
 
         for track, track_versions, do_audit in tracks_plan:
             try:
                 out = _run_track_verification(
-                    db,
-                    track,
-                    track_versions,
+                    db, track, track_versions,
                     days=days,
                     force_rescan=force_rescan,
                     run_evolution=run_evolution,
@@ -386,25 +387,26 @@ def sync_and_verify_strategy_arena(
                     now=now,
                     existing_open=existing_open,
                     feedback_ctx=feedback_ctx,
+                    scheduled_batch=batch if expected_day else None,
                 )
             finally:
                 clear_bundle_cache()
                 release_os_memory()
-            if out["empty"]:
+            if out["empty"] or (latest_td and latest_td != out["latest_td"]):
                 return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
             latest_td = out["latest_td"]
-            track_dates.add(latest_td)
             history_days = out["history_days"]
             start_date = out["start_date"]
             audited_plan_cnt += out["audited"]
             proposals_created += out["created"]
             proposals_dismissed += out["dismissed"]
 
-        if len(track_dates) != 1:
-            return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
-        evolution_startup.record_completion(db, active_and_shadow, latest_td, batch)
+        signed = evolution_startup.record_completion(db, active_and_shadow, latest_td, batch)
+        if expected_day and not signed:
+            return {"ok": False, "reason": "post_close_unverified", "sync_info": sync_info}
         return {
             "ok": True,
+            **({"verified_day": expected_day} if expected_day else {}),
             "latest_trade_date": latest_td,
             "history_days": history_days,
             "start_date": start_date,
@@ -453,11 +455,11 @@ class StrategyEvolutionScheduler:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
-    def _verify(self) -> dict[str, Any]:
+    def _verify(self, expected_day: str | None) -> dict[str, Any]:
         try:
             result = sync_and_verify_strategy_arena(
                 self.db, days=evolution_startup.REQUIRED_DAYS, run_evolution=True, force_rescan=False,
-                hydrate_remote=self.settings.has_meoz_api_key(), settings=self.settings,
+                hydrate_remote=self.settings.has_meoz_api_key(), settings=self.settings, expected_day=expected_day,
             )
             if result.get("ok") and int(result.get("proposals_generated") or 0) > 0:
                 from app.domains.strategy.service import polish_top_pending_proposal_with_llm
@@ -485,8 +487,8 @@ class StrategyEvolutionScheduler:
                     scheduled = not startup or (due and launched < window)
                     covered = not scheduled and evolution_startup.skip_startup(self.db, now, launched_at=launched)
                     if not covered:
-                        result = self._verify()
-                        covered = result.get("ok") is True and result.get("latest_trade_date") == today_iso
+                        result = self._verify(evolution_startup.expected_close(now))
+                        covered = result.get("ok") is True and result.get("verified_day") == today_iso
                     # Empty or stale data must leave the daily window open for the next tick.
                     if due and covered:
                         self._last_run_date = today_iso

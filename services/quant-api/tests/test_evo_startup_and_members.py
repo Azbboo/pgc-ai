@@ -69,7 +69,7 @@ def drive(db, clock, monkeypatch, start, *ticks, ready=None):
     def run(*args, **kwargs):
         assert kwargs["run_evolution"]
         calls.append(clock.at)
-        return {"ok": True, "latest_trade_date": str(clock.at.date())}
+        return {"ok": True, "latest_trade_date": str(clock.at.date()), "verified_day": kwargs["expected_day"]}
 
     with monkeypatch.context() as patch:
         patch.setattr(scheduler._stop_event, "wait", wait)

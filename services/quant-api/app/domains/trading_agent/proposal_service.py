@@ -37,8 +37,8 @@ def _utc(value: datetime | None) -> str | None:
     return value.replace(tzinfo=UTC).isoformat() if value else None
 
 
-def _payload(row: dict[str, Any]) -> dict[str, Any]:
-    payload = _decode_json(row.get("payload_json"), {})
+def _proposal_json(row: dict[str, Any], field: str) -> dict[str, Any]:
+    payload = _decode_json(row.get(field), {})
     return without_post_close(payload) if row["proposal_type"] == "STRATEGY_EVOLUTION" else payload
 
 
@@ -55,8 +55,8 @@ def _format_proposal_row(row: dict[str, Any]) -> dict[str, Any]:
         "proposal_type": str(row["proposal_type"]),
         "title": str(row.get("title") or ""),
         "rationale": str(row.get("rationale") or ""),
-        "payload": _payload(row),
-        "risk_check": _decode_json(row.get("risk_check_json"), {}),
+        "payload": _proposal_json(row, "payload_json"),
+        "risk_check": _proposal_json(row, "risk_check_json"),
         "status": str(row.get("status") or "PENDING"),
         "target_ref_id": str(row.get("target_ref_id") or ""),
         "expires_at": _utc(row.get("expires_at")),
@@ -155,8 +155,8 @@ def _resolve_locked(
         raise HTTPException(422, "只有修改后确认可以调整数值")
     if row["market"] != "CN_A" or row["asset_class"] != "EQUITY":
         raise HTTPException(409, "请在对应市场核对该建议")
-    payload = _payload(row)
-    risk = _decode_json(row.get("risk_check_json"), {})
+    payload = _proposal_json(row, "payload_json")
+    risk = _proposal_json(row, "risk_check_json")
     if dec == "UNDO":
         if row["status"] not in ("ACCEPTED", "MODIFIED_ACCEPTED") or ptype == "STRATEGY_EVOLUTION":
             raise HTTPException(409, "当前建议不可撤销")

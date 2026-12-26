@@ -232,7 +232,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
                 "version_tag": str(r["version_tag"]),
                 "parent_version_id": str(r.get("parent_version_id") or ""),
                 "status": str(r["status"]),
-                "params": version_params(r),
+                "params": activation.without_post_close(version_params(r)),
                 "summary": summary,
                 "change_note": str(r.get("change_note") or ""),
                 "created_at": str(r.get("created_at") or ""),

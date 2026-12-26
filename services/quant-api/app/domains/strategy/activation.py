@@ -31,6 +31,14 @@ def summary_object(raw: Any) -> Row:
     return dict(value) if isinstance(value, dict) else {}
 
 
+def clean_params_json(row: Row) -> str:
+    """Remove legacy evidence when a locked version changes status."""
+    raw = row["params_json"]
+    value = json.loads(raw) if isinstance(raw, str) else raw
+    clean = without_post_close(value)
+    return raw if isinstance(raw, str) and clean == value else json.dumps(clean, ensure_ascii=False)
+
+
 def utc_timestamp(value: Any) -> datetime:
     stamp = datetime.fromisoformat(str(value))
     return stamp.astimezone(UTC).replace(tzinfo=None) if stamp.tzinfo else stamp
@@ -57,14 +65,14 @@ def archive_active(db: DuckDBClient, now: datetime, *, strategy_id: str = "", ve
     )
     if not current:
         return None
-    summary = summary_object(current["summary_json"])
+    summary = without_post_close(summary_object(current["summary_json"]))
     windows = summary.get("activation_windows") or [_window(current["promoted_at"] or current["created_at"])]
     for window in windows:
         if window["to"] is None:
             window["to"] = _iso(now)
     summary["activation_windows"] = windows
-    db.execute("UPDATE strategy_versions SET summary_json=? WHERE version_id=?",
-               [json.dumps(summary, ensure_ascii=False), current["version_id"]])
+    db.execute("UPDATE strategy_versions SET summary_json=?, params_json=? WHERE version_id=?",
+               [json.dumps(summary, ensure_ascii=False), clean_params_json(current), current["version_id"]])
     return current
 
 
@@ -104,7 +112,7 @@ def store_metrics(db: DuckDBClient, version_id: str, metrics: Row) -> None:
         row = locked_version(tx, version_id)
         if not row:
             return
-        summary = summary_object(row["summary_json"])
+        summary = without_post_close(summary_object(row["summary_json"]))
         # Replacement metrics invalidate the old batch until the entire run succeeds.
         keys = ("activation_windows", "retired_at", "retired_from")
         updated = {k: v for k, v in without_post_close(metrics).items() if k not in keys}

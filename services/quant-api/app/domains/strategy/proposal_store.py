@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
 
+from app.domains.strategy.activation import without_post_close
 from app.engines.strategy_arena import MarketHistoryBundle, build_attribution_and_proposal
 from app.engines.strategy_arena.eval_cache import evolution_batch
 from app.engines.strategy_arena.evolution import verification_window
@@ -50,6 +51,7 @@ def upsert_track_proposals(
                 )
                 dismissed += 1
             continue
+        prop = without_post_close(prop)
         open_ids = existing_open.get(sid, [])
         pid = open_ids[0] if open_ids else f"prop-{sid[:6]}-{uuid.uuid4().hex[:8]}"
         for dup_pid in open_ids[1:]:

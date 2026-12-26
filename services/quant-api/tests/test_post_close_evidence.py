@@ -49,10 +49,10 @@ def test_reject_consistent_but_insufficient_batch_on_all_versions(market, clock,
     assert drive(market, clock, monkeypatch, local("17:00")) == [local("17:00")]
 
 
-def close_feed(db, at, close):
-    day = date.fromisoformat(DAY)
+def close_feed(db, at, close, session=DAY):
+    day = date.fromisoformat(session)
     row = (day, "600001.SH", "样本", 10, 11, 9, close, 10, (close - 10) * 10, 100, 2)
-    ts = local(at).timestamp()
+    ts = local(at, session).timestamp()
     return save_batch(db, DailyBatch(day, 1, [row], set(), 0), started=ts - 1, received=ts, is_close=True)
 
 
@@ -117,7 +117,7 @@ def test_daily_tick_retries_until_current_session_is_verified(db, clock, monkeyp
         if seconds == 60:
             observed.append((len(results), scheduler._last_run_date == MONDAY))
             if len(observed) == 1:
-                quotes(db, [("600001.SH", 2, 1)], MONDAY)
+                close_feed(db, "15:25:30", 10, session=MONDAY)
             if (tick := next(later, None)) is None:
                 scheduler._stop_event.set()
             else:
@@ -125,7 +125,7 @@ def test_daily_tick_retries_until_current_session_is_verified(db, clock, monkeyp
 
     monkeypatch.setattr(scheduler._stop_event, "wait", wait)
     scheduler._run_loop()
-    assert results[0] == (45, stale, DAY if stale else "no_market_data")
+    assert results[0] == (45, False, "no_market_data")
     assert observed == [(1, False), (2, True), (2, True)]
     assert results[1] == (45, True, MONDAY)
     assert len(summaries(db)) == 6 and all(s[POST_CLOSE]["trade_date"] == MONDAY for s in summaries(db))

@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from app.domains.strategy import tracking
+from app.domains.strategy.activation import without_post_close
 from app.domains.strategy.repository import _parse_json
 from app.domains.strategy.version_params import version_params
 from app.engines.strategy_arena import is_retired_strategy
@@ -75,7 +76,7 @@ def _diff(sid: str, before: Row, after: Row, proposal: Row | None) -> list[RuleD
         if original.get(label) != proposed.get(label)
     ]
     if not changes and proposal:
-        saved = _parse_json(proposal.get("diff_items_json"), [])
+        saved = without_post_close(_parse_json(proposal.get("diff_items_json"), []))
         if isinstance(saved, list):
             changes = [
                 RuleDifference(label=str(r["field"]), before=str(r["old"]), after=str(r["new"]))
@@ -205,7 +206,7 @@ def preview(db: DuckDBClient, ref: str, action: Action, *, locked: Row | None = 
     effect = effects.get(
         action, "将切换所有成员后续选股与排序使用的版本。既有收盘留档、私人计划和成交记录保持原样。"
     )
-    changes = _diff(sid, before, after, row if is_proposal else None)
+    changes = _diff(sid, without_post_close(before), without_post_close(after), row if is_proposal else None)
     # The same proposal identifier can get fresh evidence during the nightly verification.
     signature = [
         ref,

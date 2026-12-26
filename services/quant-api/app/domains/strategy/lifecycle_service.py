@@ -129,15 +129,15 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
     else:
         overall_brief = f"当前 {len(active_versions)} 套选股策略中暂无已验真的历史样本，待完成历史验真后展示战绩。"
 
-    return {
+    return activation.without_post_close({
         "latest_trade_date": latest_td,
         "history_days": len(dates),
         "overall_brief": overall_brief,
         "pending_count": pending_cnt,
-        "proposals": activation.without_post_close(proposals),
+        "proposals": proposals,
         "shadow_versions": shadow_versions,
         "version_tree": versions,
-    }
+    })
 
 
 def get_proposal_snapshot(db: DuckDBClient, proposal_id: str) -> dict[str, Any]:
@@ -281,7 +281,7 @@ def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | 
     new_params = _parse_json(row.get("proposed_params_json"), {})
     if action in ("adopt", "shadow"):
         # Reuse the locked parent even for a proposal saved before inheritance was explicit.
-        new_params = inherit_exit_rules(sid, version_exit(current), new_params)
+        new_params = activation.without_post_close(inherit_exit_rules(sid, version_exit(current), new_params))
     title = str(row["title"])
     now = datetime.now(UTC).replace(tzinfo=None)
 
@@ -431,9 +431,9 @@ def rollback_strategy_version(
         )
         summary = activation.activated_summary(target, current, now, siblings=siblings)
         if not tx.execute_returning_one(
-            """UPDATE strategy_versions SET status='ACTIVE', promoted_at=?, summary_json=?
+            """UPDATE strategy_versions SET status='ACTIVE', promoted_at=?, summary_json=?, params_json=?
                WHERE version_id=? AND status=? RETURNING version_id""",
-            [now, summary, version_id, target["status"]],
+            [now, summary, activation.clean_params_json(target), version_id, target["status"]],
         ):
             raise ValueError("目标版本已变化，请重新核对")
     return _after_change(db,{
@@ -466,13 +466,13 @@ def _retire(db: DuckDBClient, version_id: str) -> dict[str, Any]:
     sname = str(target["strategy_name"])
     vtag = str(target["version_tag"])
     now = datetime.now(UTC).replace(tzinfo=None)
-    summary = activation.summary_object(target.get("summary_json"))
+    summary = activation.without_post_close(activation.summary_object(target.get("summary_json")))
     summary["retired_at"] = now.isoformat() + "Z"
     summary["retired_from"] = "SHADOW"
     if not db.execute_returning_one(
-        """UPDATE strategy_versions SET status='ARCHIVED', summary_json=?
+        """UPDATE strategy_versions SET status='ARCHIVED', summary_json=?, params_json=?
            WHERE version_id=? AND status='SHADOW' RETURNING version_id""",
-        [json.dumps(summary, ensure_ascii=False), version_id],
+        [json.dumps(summary, ensure_ascii=False), activation.clean_params_json(target), version_id],
     ):
         raise ValueError("目标版本已变化，请重新核对")
     db.execute(
