@@ -32,6 +32,7 @@ const ranges = [
 type Props = ReturnType<typeof useChartQuote> & {
   symbol: string;
   tick?: LiveTick;
+  asOfDay?: string;
   period: PreviewPeriod;
   range: KlineRange;
   setPeriod: (p: PreviewPeriod) => void;
@@ -54,6 +55,7 @@ type Layer = keyof ReturnType<typeof previewDefaults>;
 export function PreviewChart({
   symbol,
   tick,
+  asOfDay,
   period,
   range,
   setPeriod,
@@ -76,7 +78,7 @@ export function PreviewChart({
   const exit = useTerminalStore((s) => s.customStopPrice);
   const pool = useTerminalStore((s) => s.researchPool.find((p) => p.symbol === symbol && activePoolItem(p)));
   const basis = useTerminalStore((s) => s.klineAdjustMode);
-  const series = [symbol, period, range, basis].join("/");
+  const series = [symbol, period, range, basis, asOfDay ?? ""].join("/");
   useEffect(() => {
     setPoint(null);
     setEvent(null);
@@ -85,16 +87,20 @@ export function PreviewChart({
     point?.series === series ? (data?.bars.find((row) => row.iso === point.bar.iso) ?? null) : null;
   const showEvents = layers.events && period === "day";
   const events = useQuery({
-    queryKey: ["preview-events", symbol, range],
+    queryKey: ["preview-events", symbol, range, asOfDay ?? "live"],
     queryFn: () => api.stockKlineMarkers(symbol, range),
     enabled: showEvents && !!data?.bars.length,
     retry: false,
-    staleTime: 60_000,
+    staleTime: asOfDay ? Infinity : 60_000,
     refetchOnWindowFocus: false,
   });
-  const payload = showEvents && events.data?.symbol.toUpperCase() === symbol ? events.data : null;
+  const rawPayload = showEvents && events.data?.symbol.toUpperCase() === symbol ? events.data : null;
+  const payload =
+    rawPayload && asOfDay
+      ? { ...rawPayload, markers: rawPayload.markers.filter((m) => m.date <= asOfDay) }
+      : rawPayload;
   const measured = poolLevels(pool);
-  const prices = !hidden && !!data && !data.adj_applied && basis === "none" && (custom || measured);
+  const prices = !asOfDay && !hidden && !!data && !data.adj_applied && basis === "none" && (custom || measured);
   const buy = !prices ? 0 : custom ? entry : (measured?.trig ?? 0);
   const stop = !prices ? 0 : custom ? exit : (measured?.stop ?? 0);
   const toggle = (key: Layer, label: string) => (

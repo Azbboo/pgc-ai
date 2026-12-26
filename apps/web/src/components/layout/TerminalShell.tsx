@@ -339,7 +339,7 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
       )}
       {!hideSymbols && !hideResearch && quickViewSymbol && <StockQuickViewModal />}
       {!hideSymbols && !hideResearch && seatDossierTrader && <SeatDossierModal />}
-      {!hideSymbols && !hideResearch && drillModalOpen && <KlineDrillModal />}
+      {drillModalOpen && <KlineDrillModal />}
       {!hideSymbols && commandPaletteOpen && <CommandPaletteModal />}
       {shortcutsHelpOpen && <ShortcutsHelpModal />}
       {!hideSymbols && stockContextMenu && <StockContextMenu />}

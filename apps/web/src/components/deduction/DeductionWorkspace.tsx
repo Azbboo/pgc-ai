@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { option, setFilters } from "@/components/theme/discoveryRoute";
 import { isLocalDay } from "@/lib/decisionSource";
+import { legacyReviewRedirectUrl } from "@/lib/legacyRoute";
 import { useEffect } from "react";
 import { Activity, ClipboardList, TrendingUp } from "lucide-react";
 import { PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
@@ -52,7 +53,7 @@ export function DeductionWorkspace() {
   const overrideIso = params.get("day");
   const [savedTab, saveTab] = useSheetField<ReviewPrimaryTab>("review/active", "overview");
   const tab = params.get("tab");
-  const legacyRedirect = tab === "ledger" ? "/trade" : tab === "clips" ? "/review" : null;
+  const legacyRedirect = legacyReviewRedirectUrl(params);
   useEffect(() => {
     if (legacyRedirect) router.replace(legacyRedirect, { scroll: false });
   }, [legacyRedirect, router]);

@@ -1,15 +1,15 @@
 import { observedAmount, sanitizeAshareBars } from "@/lib/klineHelpers";
 import type { KlinePeriod, UniversalKlineBar as Bar, UniversalKlineResponse as Quote } from "@/types/terminal";
 
-// A published weekly bar can already contain Friday's close when reviewing Thursday.
-function weeks(days: Bar[]) {
+// A published weekly or monthly bar can already contain later closes in the period.
+function aggregateByBucket(days: Bar[], bucketOf: (iso: string) => string | number) {
   const result: Bar[] = [];
-  let lastWeek: number | undefined;
+  let lastBucket: string | number | undefined;
   for (const day of days) {
-    const week = Math.floor((Date.parse(day.iso) / 86_400_000 + 3) / 7);
+    const bucket = bucketOf(day.iso);
     const current = result.at(-1);
-    if (week !== lastWeek || !current) {
-      lastWeek = week;
+    if (bucket !== lastBucket || !current) {
+      lastBucket = bucket;
       result.push({ ...day, vMult: null });
       continue;
     }
@@ -36,7 +36,12 @@ function weeks(days: Bar[]) {
 
 export function historicalQuote(data: Quote, period: KlinePeriod, day: string): Quote | null {
   const days = sanitizeAshareBars(data.bars).filter((b) => b.iso <= day && Number.isFinite(Date.parse(b.iso)));
-  const bars = period === "week" ? weeks(days) : days;
+  const bars =
+    period === "week"
+      ? aggregateByBucket(days, (iso) => Math.floor((Date.parse(iso) / 86_400_000 + 3) / 7))
+      : period === "month"
+        ? aggregateByBucket(days, (iso) => iso.slice(0, 7))
+        : days;
   const last = bars.at(-1);
   // Minute timestamps only carry HH:mm. Require an explicit matching session before displaying them.
   const intraday = period === "intraday" && data.latest_trade_date === day && data.intraday_available

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, NotebookPen, Plus } from "lucide-react";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
-import { useNotebook } from "@/hooks/useNotebook";
+import { notebookQueryKey, useNotebook } from "@/hooks/useNotebook";
 import { isReadOnlySession } from "@/lib/authSession";
 import { checkTime } from "@/lib/noteHelpers";
 import { researchNotesApi } from "@/lib/researchNotesApi";
@@ -63,7 +63,9 @@ export function QuickStockNotes({
         deadline: null,
       });
       if (useAuthStore.getState().accessToken === token) {
-        client.setQueryData(["research-notes", owner], updated);
+        const key = notebookQueryKey(owner);
+        client.setQueryData(key, updated);
+        void client.invalidateQueries({ queryKey: key });
       }
       setThesis("");
       setCounter("");

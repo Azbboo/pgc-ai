@@ -72,7 +72,7 @@ function PointRow({ point: p, fill, review }: { point: Point; fill?: Fill; revie
   const job =
     p.job_id &&
     p.revision &&
-    new URLSearchParams({ mode: "study", job: p.job_id, version: String(p.revision) });
+    new URLSearchParams({ tab: "briefs", job_id: p.job_id, revision: String(p.revision) });
   const isFill = p.kind === "fill";
   return (
     <li className={css.row} data-linked={!!p.linked}>

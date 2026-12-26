@@ -1,8 +1,8 @@
-"""Invitation, trial, private archive and selective share. Run last (closes registration)."""
+"""Invitation, trial membership and per-member private quick-note isolation. Run last (closes registration)."""
 
 from desk import Desk
 from playwright.sync_api import expect
-from research import PEER, THESIS, TITLE, write_note
+from research import PEER, THESIS
 from selects import choose_option
 
 
@@ -33,10 +33,11 @@ def issue(d: Desk):
     return codes
 
 
-def inbox(who: Desk):
-    who.go("/research")
-    who.btn("圈内分享").click()
-    who.btn("指定给我").click()
+def open_quick_notes(who: Desk):
+    who.go("/?symbol=" + PEER)
+    toggle = who.page.get_by_role("button", name="个股便签", exact=False).first
+    if toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
 
 
 def invite(d: Desk):
@@ -54,25 +55,17 @@ def invite(d: Desk):
             reused.submit_registration(codes[0])
             reused.see("邀请码无效")
             assert reused.page.url.endswith("/register")
+        # Legacy /research?symbol=... redirects cleanly to /?symbol=...
         author.go("/research?symbol=" + PEER)
-        write_note(author)
-        author.btn("分享摘要").click()
-        author.page.get_by_label("成员用户名").fill(reader.username)
-        author.page.get_by_label("分享标题").fill("核对公开材料")
-        author.page.get_by_label("分享摘要内容").fill("只核对公开的业务进展，下一次披露后再看。")
-        author.btn("预览摘要").click()
-        author.btn("确认分享给指定成员").click()
-        author.btn("撤回分享").wait_for()
-        inbox(reader)
-        reader.see("核对公开材料")
-        for private in [THESIS, TITLE]:
-            expect(reader.page.get_by_text(private)).to_have_count(0)
-        empty = "暂时没有指定给你的摘要。"
-        inbox(other)
-        other.see(empty)
-        expect(other.page.get_by_text("核对公开材料")).to_have_count(0)
-        author.btn("撤回分享").click()
-        author.btn("分享摘要").wait_for()
-        expect(reader.page.get_by_text(empty)).to_be_visible(timeout=23000)
-        expect(reader.page.get_by_text("核对公开材料")).to_have_count(0)
+        assert author.page.url.endswith("/?symbol=" + PEER)
+        open_quick_notes(author)
+        author.page.get_by_label("个股快捷便签内容").fill(THESIS)
+        author.btn("记一条").click()
+        author.see(THESIS)
+        open_quick_notes(reader)
+        expect(reader.page.get_by_text(THESIS)).to_have_count(0)
+        open_quick_notes(other)
+        expect(other.page.get_by_text(THESIS)).to_have_count(0)
+        author.go("/trade?tab=plan")
+        author.see("今日预案")
         reader.intact()

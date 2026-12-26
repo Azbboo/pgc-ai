@@ -85,22 +85,27 @@ async function scenarioMarketSwitchAndAShareRegression(session, { webUrl }) {
     await checkForbiddenTerms(session, "cn_a", `ashare_${route}`);
   }
 
-  // 1b. Verify all 6 retired A-share routes return 307 redirects to the 6 core workbenches
+  // 1b. Verify all retired A-share routes return strict same-origin HTTP 307 redirects
   for (const [oldPath, expectedLocation] of [
     ["/plan?symbol=600519.SH", "/trade?tab=plan&symbol=600519.SH"],
+    ["/plan?view=review&symbol=600519.SH", "/review?tab=plan&symbol=600519.SH"],
+    ["/trade?tab=plans&focusPlan=p2", "/trade?tab=plan&focusPlan=p2"],
     ["/echelon?tab=safety", "/theme?panel=echelon&tab=safety"],
     ["/atlas?track=humanoid_robot", "/theme?panel=atlas&track=humanoid_robot"],
     ["/intel?tab=kol", "/agent?tab=kol"],
+    ["/agent?mode=brief&symbol=600519.SH", "/agent?tab=briefs&symbol=600519.SH"],
+    ["/review?tab=clips&day=2026-12-25", "/review?day=2026-12-25"],
     ["/research?symbol=600519.SH", "/?symbol=600519.SH"],
     ["/replay?symbol=600519.SH", "/?symbol=600519.SH"],
   ]) {
     const res = await fetch(`${webUrl}${oldPath}`, { redirect: "manual" });
-    if (res.status !== 307 && res.status !== 308) {
-      throw new Error(`Expected redirect for ${oldPath}, got ${res.status}`);
+    if (res.status !== 307) {
+      throw new Error(`Expected HTTP 307 redirect for ${oldPath}, got ${res.status}`);
     }
     const loc = res.headers.get("location") || "";
-    if (!loc.endsWith(expectedLocation)) {
-      throw new Error(`Expected ${oldPath} -> ${expectedLocation}, got ${loc}`);
+    const sameOrigin = loc === expectedLocation || loc === `${webUrl}${expectedLocation}`;
+    if (!sameOrigin) {
+      throw new Error(`Expected same-origin 307 ${oldPath} -> ${expectedLocation}, got ${loc}`);
     }
   }
 

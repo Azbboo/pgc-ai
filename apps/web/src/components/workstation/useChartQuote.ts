@@ -35,7 +35,7 @@ export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineR
   const options = useMemo(() => {
     const key = chartQuoteKey(owner, symbol, period, range, adjust);
     const queryKey = asOfDay ? [...key, "as-of", asOfDay] : key;
-    const requested = asOfDay && period === "week" ? "day" : period;
+    const requested = asOfDay && (period === "week" || period === "month") ? "day" : period;
     const fetchQuote = async (refresh: boolean) => {
       const result = await api.kline(symbol, requested, range, { adjust, refresh: refresh && !asOfDay });
       if (

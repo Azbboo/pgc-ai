@@ -272,7 +272,7 @@ function HistoricalStock({ day }: { day: string }) {
   const [period, setPeriod] = useState<PreviewPeriod>("day");
   const [range, setRange] = useState<"6m" | "1y" | "3y" | "all">("6m");
   const [defaults] = useState(previewDefaults);
-  const quote = useChartQuote(symbol, period, range);
+  const quote = useChartQuote(symbol, period, range, false, day);
   const item = queue[index];
   const label = quote.data?.name || item?.name || symbol.slice(0, 6);
   return (
@@ -350,6 +350,7 @@ function HistoricalStock({ day }: { day: string }) {
         <PreviewChart
           {...quote}
           symbol={symbol}
+          asOfDay={day}
           period={period}
           range={range}
           setPeriod={setPeriod}

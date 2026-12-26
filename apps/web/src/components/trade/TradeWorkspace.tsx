@@ -6,7 +6,8 @@ import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useEffect, useRef, useState } from "react";
 import { EyeOff, LockKeyhole } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { sanitizeNextUrl } from "@/lib/authRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { useMobileWorkspace } from "@/hooks/useNarrowScreen";
 import { TradeFilters, TradeNavigation } from "./TradeNavigation";
@@ -102,6 +103,13 @@ function JournalHome({
   const [collapsed, setCollapsed] = useSheetField([scope, selectedBook, account, "collapsed"].join("/"), false);
   const composerOpen = !hidden && (mobile ? editing : !collapsed);
   const [focus, setFocus] = useState(account === "actual" ? selectedFill : 0);
+  const lastSelectedFill = useRef(selectedFill);
+  useEffect(() => {
+    if (selectedFill !== lastSelectedFill.current) {
+      lastSelectedFill.current = selectedFill;
+      if (account === "actual" && selectedFill > 0) setFocus(selectedFill);
+    }
+  }, [account, selectedFill]);
   useEffect(() => {
     const key = window.location.hash.match(/^#fill-([1-9]\d{0,12})$/);
     if (requested === "fills" && !selectedFill && key) setFocus(Number(key[1]));
@@ -347,18 +355,34 @@ function JournalHome({
 
 function JournalScope(props: DeskProps) {
   const params = useSearchParams();
-  const [selectedBook, setBook] = useSheetField(
-    "cn-book/" + (params.has("book") ? params.toString() : ""),
-    initialBook(params.get("book"))
-  );
-  return <JournalHome {...props} selectedBook={selectedBook} setBook={setBook} />;
+  const urlBook = params.get("book");
+  const [selectedBook, setSelectedBook] = useSheetField("cn-book", initialBook(urlBook));
+  const lastUrlBook = useRef(urlBook);
+  useEffect(() => {
+    if (urlBook !== lastUrlBook.current) {
+      lastUrlBook.current = urlBook;
+      if (urlBook !== null) setSelectedBook(initialBook(urlBook));
+    }
+  }, [urlBook, setSelectedBook]);
+  const handleBookChange = (id: string) => {
+    const normalized = initialBook(id);
+    setSelectedBook(normalized);
+    const nextUrlBook = normalized === "main" ? null : normalized;
+    lastUrlBook.current = nextUrlBook;
+    setFilters({ book: nextUrlBook });
+  };
+  return <JournalHome {...props} selectedBook={selectedBook} setBook={handleBookChange} />;
 }
 
 export function TradeWorkspace() {
   const userId = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
+  const pathname = usePathname() || "/trade";
   const params = useSearchParams();
-  if (!token || !userId)
+  if (!token || !userId) {
+    const qs = params.toString();
+    const rawNext = pathname + (qs ? "?" + qs : "");
+    const safeNext = sanitizeNextUrl(rawNext);
     return (
       <section className="m-auto max-w-sm rounded-card border border-line-strong bg-panel p-8 text-center text-sm">
         <LockKeyhole className="mx-auto mb-3 text-ink2" size={26} />
@@ -366,11 +390,12 @@ export function TradeWorkspace() {
         <p className="mb-5 text-xs text-ink2">登录后可管理今日预案、记成交和复盘。</p>
         <Link
           className="inline-flex items-center rounded-subtle bg-optic px-4 py-2 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
-          href="/login?next=/trade"
+          href={"/login?" + new URLSearchParams({ next: safeNext })}
         >
           登录查看
         </Link>
       </section>
     );
-  return <JournalScope key={userId + ":" + params.toString()} userId={userId} token={token} />;
+  }
+  return <JournalScope key={userId} userId={userId} token={token} />;
 }

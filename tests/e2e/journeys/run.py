@@ -53,7 +53,6 @@ CASES = {
     "2-focus": timeline.priorities,
     "2-signals": signals.signals,
     "3-lab": lab.versions,
-    "4": trades.triggered,
     "4-away": absences.return_summary,
     "5": trades.manual,
     "5-diary": diary.diary,

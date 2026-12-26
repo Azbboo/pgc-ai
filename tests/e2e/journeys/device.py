@@ -40,7 +40,7 @@ def device(d: Desk):
     assert page.evaluate("async()=>await caches.keys()") == []
     d.context.set_offline(True)
     try:
-        d.go("/trade?tab=plans")
+        d.go("/trade?tab=plan")
         d.see("暂时无法连接工作台")
         text = page.locator("body").inner_text()
         assert "600410" not in text and d.username not in text
@@ -48,7 +48,7 @@ def device(d: Desk):
         d.context.set_offline(False)
     d.click("重新连接")
     d.btn("消息中心").wait_for()
-    assert page.url == d.web + "/trade?tab=plans"
+    assert page.url == d.web + "/trade?tab=plan"
     d.intact()
 
 

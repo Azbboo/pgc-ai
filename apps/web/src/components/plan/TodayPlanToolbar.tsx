@@ -101,7 +101,7 @@ export function TodayPlanToolbar({ data, save, busy, refresh, refreshing }: {
       <div className={css.tools}>
         <TodayPlanAuctionImportModal day={data.trade_date} busy={busy} save={save}/>
         <ClosePreparation plans={plans.data ?? []} />
-        <Link href="/trade?tab=plans">历史归档 <ArrowUpRight size={13}/></Link>
+        <Link href="/trade?tab=plan&past=1">历史归档 <ArrowUpRight size={13}/></Link>
         <button onClick={refresh} aria-label="刷新预案" title="刷新预案" disabled={refreshing}>
           <RefreshCw size={14} className={refreshing ? "animate-spin" : ""}/>
         </button>

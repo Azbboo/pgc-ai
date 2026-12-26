@@ -26,6 +26,7 @@ export type AgentTab = "picks" | "briefs" | "feed" | "kol";
 export function resolveAgentTab(params: Pick<URLSearchParams, "get">): AgentTab {
   const tab = (params.get("tab") ?? "").toLowerCase();
   if (tab === "briefs" || tab === "feed" || tab === "kol" || tab === "picks") return tab;
+  if (params.get("job_id") || params.get("job")) return "briefs";
   const mode = (params.get("mode") ?? "").toLowerCase();
   if (mode === "brief" || mode === "briefs") return "briefs";
   if (mode === "feed" || mode === "kol") return mode;
@@ -42,6 +43,8 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
   const searchParams = useSearchParams();
   const urlSymbol = stockFromLink(searchParams);
   const urlMode = searchParams?.get("mode") ?? "";
+  const urlJobId = (searchParams?.get("job_id") ?? searchParams?.get("job") ?? "").trim() || null;
+  const urlRevision = (searchParams?.get("revision") ?? searchParams?.get("version") ?? "").trim() || null;
 
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
@@ -242,6 +245,9 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
           catalysts={mergedCatalysts}
           loading={loading && !bundle}
           failed={isError}
+          reportJobId={urlJobId}
+          reportRevision={urlRevision}
+          onCloseReport={() => setFilters({ job_id: null, job: null, revision: null, version: null })}
           onAsk={(prompt) => advisor.openWithPrompt(prompt, "")}
           onInspect={openQuickView}
           onPicks={() => setActiveTab("picks")}

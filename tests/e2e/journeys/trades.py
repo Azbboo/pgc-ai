@@ -212,7 +212,7 @@ def manual(d: Desk):
             d.page.get_by_role("tab", name=label).click()
 
     d.register()
-    d.go("/trade")
+    d.go("/trade?tab=fills")
     form = d.page.locator("#trade-composer")
     form.locator("input[type=search]").fill(STOCK[:6])
     form.get_by_role("option", name="星桥样本").first.click()

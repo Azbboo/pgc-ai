@@ -46,9 +46,10 @@ function buildPanoramaTabs(): UnderlineTabItem<PanoramaTab>[] {
 
 export function resolvePanoramaTab(params: Pick<URLSearchParams, "get">, showSubtheme: boolean): PanoramaTab {
   const panel = params.get("panel");
-  if (panel === "echelon") return "echelon";
-  if (panel === "atlas") return "atlas";
-  if (showSubtheme || panel === "subtheme") return "subtheme";
+  const tab = params.get("tab");
+  if (panel === "echelon" || tab === "echelon") return "echelon";
+  if (panel === "atlas" || tab === "atlas") return "atlas";
+  if (showSubtheme || panel === "subtheme" || tab === "subtheme") return "subtheme";
   return "mainline";
 }
 
@@ -79,13 +80,13 @@ export function MarketPanoramaWorkspace() {
   function switchTab(next: PanoramaTab) {
     if (next === activeTab) return;
     if (next === "mainline") {
-      setFilters({ panel: null, subtheme: null, tab: null, track: null, part: null });
+      setFilters({ panel: null, subtheme: null, sector: null, tab: null, track: null, part: null });
     } else if (next === "subtheme") {
       setFilters({ panel: "subtheme", subtheme: null, sector: null, tab: null, track: null, part: null });
     } else if (next === "echelon") {
-      setFilters({ panel: "echelon", subtheme: null, sector: null, track: null, part: null });
+      setFilters({ panel: "echelon", subtheme: null, sector: null, tab: null, track: null, part: null });
     } else {
-      setFilters({ panel: "atlas", subtheme: null, sector: null, tab: null });
+      setFilters({ panel: "atlas", subtheme: null, sector: null, tab: null, track: null, part: null });
     }
   }
 
@@ -94,7 +95,7 @@ export function MarketPanoramaWorkspace() {
   return (
     <div
       data-panorama-tab={activeTab}
-      className="pgc-workspace-frame flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full"
+      className="pgc-workspace-frame flex h-full min-h-0 flex-col overflow-hidden bg-app"
     >
       <UnderlineTabs<PanoramaTab>
         ariaLabel="市场全景主视图"
@@ -103,7 +104,7 @@ export function MarketPanoramaWorkspace() {
         onChange={switchTab}
         className="shrink-0 border-b border-hairline bg-panel"
       />
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {badDay ? (
           <InvalidDay reset={() => setFilters({ day: null })} />
         ) : activeTab === "subtheme" ? (

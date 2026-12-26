@@ -34,7 +34,7 @@ def statement(d: Desk):
         d.intact()
         assert d.dialog.evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
 
-    d.go("/trade")
+    d.go("/trade?tab=positions")
     open_record()
     d.dialog.get_by_role("combobox").first.fill("600410")
     d.dialog.get_by_role("option", name=re.compile("星桥样本")).first.click()
@@ -75,7 +75,7 @@ def statement(d: Desk):
     old = p
     d.open()
     p = d.page
-    d.go("/trade")
+    d.go("/trade?tab=positions")
     open_record()
     d.btn("撤销", d.dialog).click()
     d.btn("确认撤销", d.dialog).click()

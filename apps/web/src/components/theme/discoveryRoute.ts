@@ -58,7 +58,8 @@ export function readTheme(params: Params) {
   const subtheme = params.get("subtheme")?.trim();
   const sector = params.get("sector");
   const panel = params.get("panel");
-  const isSpecialPanel = panel === "echelon" || panel === "atlas";
+  const tab = params.get("tab");
+  const isSpecialPanel = panel === "echelon" || panel === "atlas" || tab === "echelon" || tab === "atlas";
   const showSubtheme = !isSpecialPanel && (panel === "subtheme" || isSubthemeCode(subtheme) || isSubthemeCode(sector));
   const code = subtheme || (isSubthemeCode(sector) ? sector!.trim() : "");
   const selectedSubtheme = showSubtheme && code ? (isSubthemeCode(code) ? code : "SUB:" + code).toUpperCase() : "";

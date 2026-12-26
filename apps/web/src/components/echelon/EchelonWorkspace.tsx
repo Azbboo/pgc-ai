@@ -110,7 +110,7 @@ export function EchelonWorkspace() {
   }, [urlTab, setEchelonMode]);
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-col lg:h-full" data-preview-day={day}>
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col" data-preview-day={day}>
       <FetchingBar active={!safetyMode && query.isFetching} />
       <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
         <UnderlineTabs
@@ -123,7 +123,10 @@ export function EchelonWorkspace() {
         />
       </div>
 
-      <div inert={!safetyMode && query.isPlaceholderData} className="desk-scroll min-h-0 w-full space-y-2 p-1.5 lg:flex-1 lg:overflow-y-auto">
+      <div
+        inert={!safetyMode && query.isPlaceholderData}
+        className="desk-scroll min-h-0 w-full flex-1 space-y-2 overflow-y-auto p-1.5 pb-6"
+      >
         {echelonMode === "SAFETY" ? (
           <SafetySpaceMatrix tradeDate={tradeDate} />
         ) : !data ? (

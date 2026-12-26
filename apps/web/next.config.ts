@@ -11,6 +11,7 @@ const internalOrigin = (
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  skipMiddlewareUrlNormalize: true,
   async rewrites() {
     return [{ source: "/api/v1/:path*", destination: `${internalOrigin}/api/v1/:path*` }];
   },

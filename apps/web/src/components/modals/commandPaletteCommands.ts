@@ -68,7 +68,7 @@ export function buildCnPaletteCommands(ctx: {
       keywords: "shichang quanjing ticai yidong bankuai 市场 全景 题材 异动 板块 轮动 2",
       shortcut: "2",
       icon: "theme",
-      run: () => setActiveView("theme"),
+      run: () => navigate("/theme"),
     },
     {
       id: "go-screener",
