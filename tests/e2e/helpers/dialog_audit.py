@@ -9,6 +9,10 @@ _REGEX_PREV_PUNCT = frozenset({"(", "[", "{", ",", ";", ":", "=", "=>", "!", "?"
 _REGEX_PREV_IDS = frozenset({"return", "case", "throw", "in", "of", "typeof", "void", "delete", "new"})
 _FN_EXPR_PREV_PUNCT = frozenset({"=", "(", "[", ",", ":", "?", "!", "~", "+", "-", "*", "/", "%", "&", "|", "^", "<", ">", "=>"})
 _FN_EXPR_PREV_IDS = frozenset({"return", "throw", "yield", "await", "typeof", "void", "delete", "new", "in", "instanceof", "of", "case"})
+_TYPE_PREFIX_PUNCT = frozenset({"|", "&", "?", "!", "-", "+"})
+_TYPE_PREFIX_IDS = frozenset({"typeof", "keyof", "readonly", "unique", "infer", "new", "asserts", "abstract", "import"})
+_TYPE_CONT_PUNCT = frozenset({"|", "&", "=>", "?", ":", "."})
+_TYPE_CONT_IDS = frozenset({"extends", "is"})
 
 
 def _can_start_regex(tokens: list[tuple[str, str]]) -> bool:
@@ -118,6 +122,13 @@ def _tokenize_ts(src: str) -> list[tuple[str, str]]:
                 i += 1
             tokens.append(("id", src[start:i]))
             continue
+        if ch.isdigit():
+            start = i
+            i += 1
+            while i < n and (src[i].isalnum() or src[i] in ("_", ".")):
+                i += 1
+            tokens.append(("num", src[start:i]))
+            continue
         if ch == "?" and i + 1 < n and src[i + 1] == ".":
             tokens.append(("punct", "?."))
             i += 2
@@ -161,7 +172,7 @@ def _skip_balanced(tokens: list[tuple[str, str]], start: int, open_ch: str, clos
 
 
 def _find_fn_body_brace(tokens: list[tuple[str, str]], name_idx: int) -> int | None:
-    """Locate the opening `{` token index of the body for `function name(...) { ... }`."""
+    """Locate the exact opening `{` token index of the body for `function name[<T>](...)[ : ReturnType ] { ... }`."""
     j = name_idx + 1
     n = len(tokens)
     if j < n and tokens[j] == ("punct", "<"):
@@ -171,28 +182,52 @@ def _find_fn_body_brace(tokens: list[tuple[str, str]], name_idx: int) -> int | N
     j = _skip_balanced(tokens, j, "(", ")")
     if j < n and tokens[j] == ("punct", "{"):
         return j
-    if j < n and tokens[j] == ("punct", ":"):
-        j += 1
-        while j < n:
-            tok = tokens[j]
-            if tok == ("punct", "{"):
-                after = _skip_balanced(tokens, j, "{", "}")
-                if after < n and tokens[after] == ("punct", "{"):
-                    j = after
-                    continue
-                return j
-            if tok == ("punct", "("):
-                j = _skip_balanced(tokens, j, "(", ")")
+    if j >= n or tokens[j] != ("punct", ":"):
+        return None
+
+    j += 1
+    expecting_type_start = True
+    while j < n:
+        kind, val = tokens[j]
+        if kind == "punct" and val == ";":
+            return None
+        if expecting_type_start:
+            if kind == "punct" and val == "{":
+                j = _skip_balanced(tokens, j, "{", "}")
+                expecting_type_start = False
                 continue
-            if tok == ("punct", "<"):
+            if kind == "punct" and val == "(":
+                j = _skip_balanced(tokens, j, "(", ")")
+                expecting_type_start = False
+                continue
+            if kind == "punct" and val == "[":
+                j = _skip_balanced(tokens, j, "[", "]")
+                expecting_type_start = False
+                continue
+            if kind == "punct" and val == "<":
                 j = _skip_balanced(tokens, j, "<", ">")
                 continue
-            if tok == ("punct", "["):
-                j = _skip_balanced(tokens, j, "[", "]")
+            if (kind == "punct" and val in _TYPE_PREFIX_PUNCT) or (kind == "id" and val in _TYPE_PREFIX_IDS):
+                j += 1
                 continue
-            if tok == ("punct", ";"):
-                return None
+            expecting_type_start = False
             j += 1
+            continue
+
+        # A primary type atom just ended; `{` here unambiguously starts the function body.
+        if kind == "punct" and val == "{":
+            return j
+        if kind == "punct" and val == "<":
+            j = _skip_balanced(tokens, j, "<", ">")
+            continue
+        if kind == "punct" and val == "[":
+            j = _skip_balanced(tokens, j, "[", "]")
+            continue
+        if (kind == "punct" and val in _TYPE_CONT_PUNCT) or (kind == "id" and val in _TYPE_CONT_IDS):
+            expecting_type_start = True
+            j += 1
+            continue
+        j += 1
     return None
 
 
