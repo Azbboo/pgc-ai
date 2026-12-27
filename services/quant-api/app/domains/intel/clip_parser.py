@@ -28,39 +28,91 @@ from app.utils.math_safe import safe_float
 
 MAX_IMAGE_BASE64_LEN = 6 * 1024 * 1024  # ~4.5MB raw binary
 
+_AMBIGUOUS = {
+    "300024": "机器人", "920670": "数字人", "600536": "中国软件", "300059": "东方财富",
+    "000591": "太阳能", "300033": "同花顺", "601099": "太平洋", "600628": "新世界",
+}
+_GENERIC_NAMES = frozenset(_AMBIGUOUS.values()) | {
+    "机器人概念", "新能源", "半导体", "大数据", "元宇宙", "云计算", "工业母机", "人工智能",
+    "数字货币", "创新药", "大消费", "新材料", "航空航天", "计算机", "软件", "光伏",
+}
+_TOPIC_PREFIX = re.compile(r"(?:人形|工业|智能|AI|服务|仿生|题材催化[：:]?)\s*$", re.I)
+_TOPIC_SUFFIX = re.compile(r"^\s*(?:板块|题材|方向|概念|产业链|行业|赛道|领域|指数)")
+_CODE = re.compile(r"(?<!\d)([034689]\d{5})(?!\d)")
+
+
+def _name_position(name: str, code: str, text: str) -> int:
+    """Return the first *stock* reference, skipping earlier topical uses."""
+    name = _AMBIGUOUS.get(code, name)
+    if not name or name not in text:
+        return -1
+    if name not in _GENERIC_NAMES and len(name) != 2:
+        return text.find(name)
+    escaped = re.escape(name)
+    for match in re.finditer(rf"\${escaped}\$|【{escaped}】", text):
+        if not (_TOPIC_PREFIX.search(text[:match.start()]) or _TOPIC_SUFFIX.match(text[match.end():])):
+            return match.start() + 1
+    return -1
+
+
+def accepts_stock_reference(symbol: str, name: str, text: str) -> bool:
+    """Apply the same confidence gate to defaults, LLM guesses and historical bylines."""
+    code = symbol.split(".")[0]
+    name = _AMBIGUOUS.get(code, name.strip())
+    if len(name) != 2 and name not in _GENERIC_NAMES:
+        return True
+    return any(m[1] == code for m in _CODE.finditer(text)) or _name_position(name, code, text) >= 0
+
+
 _BEAR_CUES = (
-    "回避",
-    "出货",
-    "核按钮",
-    "兑现",
-    "清仓",
-    "止损",
-    "不追",
-    "风险",
-    "派发",
-    "看空",
-    "见顶",
-    "退潮",
-    "拉萨",
-    "接飞刀",
+    "回避", "规避", "核按钮", "兑现", "清仓", "止损", "风险", "派发", "看空", "见顶",
+    "退潮", "拉萨", "接飞刀", "接盘", "大面", "套人", "A杀", "割肉", "减仓", "卖出", "出局",
+    "下车", "破位", "跌停", "砸盘", "炸板", "冲高回落", "走弱", "弱势", "大跌", "跳水", "下跌",
+    "闷杀", "套牢", "出逃", "止盈", "落袋", "爆雷", "利空", "亏损", "断板", "退市", "杀跌",
+    "暴跌", "跌破", "地板", "阴跌", "看跌", "不及预期", "跌幅居前", "重挫", "大阴线", "冲高卖",
+    "回落", "减持", "爆亏", "杀到", "跳空低开", "亏钱", "大亏", "下挫", "大幅回撤", "跌超",
+    "卖点", "净流出", "走低", "下行", "抛压", "跳空下跌", "走坏", "被套", "阴线",
+    "跌幅偏离", "下杀", "回撤", "负反馈", "弱修复", "反弹无力", "无力回封", "爆头", "被打压", "抛售", "冲板失败",
+    "空仓", "卖完", "卖了", "出掉", "弃买", "跌幅超", "亏了", "破均线", "吃面", "亏钱效应",
+    "走A", "低开低走", "绿盘", "破板", "看衰", "撤单", "走人", "调整压力", "补跌", "崩盘", "撤退", "低于预期", "转弱", "高开低走", "谨慎",
 )
-_PULLBACK_CUES = ("低吸", "回踩", "分歧", "5日线", "10日线", "均价线", "缩量", "承接", "潜伏")
+_PULLBACK_CUES = (
+    "低吸", "回踩", "分歧买", "分歧上车", "分歧接", "5日线", "10日线", "均价线", "缩量",
+    "低位挖掘", "回调企稳", "低位布局", "回调布局", "止跌企稳", "等回调", "承接", "潜伏", "均线买", "回调买", "逢低", "埋伏", "抄底", "低位吸", "等回落", "企稳再买",
+)
 _BULL_CUES = (
-    "看好",
-    "看多",
-    "核心",
-    "龙一",
-    "龙头",
-    "主线",
-    "打板",
-    "排板",
-    "加仓",
-    "先手",
-    "共振",
-    "领涨",
-    "强转强",
-    "上车",
-    "主升",
+    "推荐", "优先修复", "修复在即", "确定性强", "强度高", "高开高走", "唯一量产",
+    "净买", "大单一字", "开一字", "顶一字", "一字开", "地天板", "正反馈", "高景气",
+    "持仓", "继续持股", "开仓", "买了", "强修复", "领头", "启动板", "跨年龙",
+    "重估", "加速量产", "国内唯一", "订单饱满", "高增长", "大单封", "涨幅偏离", "强于大盘",
+    "看好", "看多", "核心", "龙一", "龙头", "主线", "打板", "排板", "加仓", "先手", "共振",
+    "领涨", "强转强", "上车", "主升", "连板", "格局", "反包", "弱转强", "二波", "突破", "看高一线",
+    "看涨", "看高", "总龙", "涨停", "首板", "封板", "晋级", "涨幅居前", "回封", "强势", "走强",
+    "超预期", "卡位", "转强", "大涨", "拉升", "新高", "上攻", "走高", "冲板", "反弹", "补涨",
+    "一字板", "秒板", "主攻", "买入", "买进", "买点", "扫板", "吃肉", "重仓", "建仓", "满仓",
+    "进场", "介入", "持有", "锁仓", "做多", "做多头", "空间板", "中军", "强龙", "人气王",
+    "爆发", "放量上涨", "上涨", "利好", "增持", "受益", "稀缺", "独家", "最正宗", "弹性最大",
+    "上板", "抢筹", "暴涨", "加速板", "卡异动", "涨超", "涨逾", "利润增长", "大增", "冲高",
+    "站上", "领跑", "涨幅第一", "强度第一", "逆势上涨", "封单", "净流入",
+    "走牛", "强者恒强", "龙首", "升浪", "反包板", "龙回头", "一字预期",
+    "放量上攻", "预期差", "弹性大", "高弹性", "景气度提升", "增长潜力", "空间巨大",
+    "大幅增长", "大幅提升", "业绩爆发", "盈利增长", "放量大涨", "新订单", "行业领先", "行业第一",
+    "领军", "唯一供应商", "独供", "供货商龙头", "受惠", "确定性高", "前排",
+    "反核", "反攻", "大阳线", "最强", "抢板", "连阳", "反抽", "新龙", "强封", "冲击新高",
+    "一字涨停", "封死", "大肉", "红盘", "回流", "爆炒", "大赚", "盈利", "赚钱效应", "扫货",
+    "进攻", "擒龙", "抢先手", "龙二", "一进二", "二进三", "活口", "补仓", "卡龙", "抱团",
+    "拉板", "转涨", "拉高", "飙升", "翻红", "突破口", "上行", "向上", "高看",
+    "弹性标的", "低估", "翻倍", "业绩增长", "业绩预增", "订单大增", "供不应求", "涨价", "反转", "强于预期",
+)
+_NEGATIVE = re.compile(
+    r"(?:不宜|不要|别|不再|切勿|避免|不建议|不能|不敢|不值得|不考虑|不适合|不应该|不打算|不)(?:盲目)?"
+    r"(?:推荐|持有|持仓|开仓|看多|看涨|看好|追高?|打板|接力|上车|加仓|买入|低吸|参与|做多|接盘)"
+)
+_NEGATED = re.compile(
+    r"(?:不再|不是|不建议|不会|不可|没有|没能|并非|无需|不能|不|无|未能|未|没|别)"
+    r"(?:继续|出现|形成|有效|再|是)?(?:看空|看跌|出货|减仓|清仓|割肉|兑现|止损|卖出|退潮|见顶|回避|风险|"
+    r"断板|卖掉|卖完|转弱|承接|突破|涨停|跌停|封板|连板|走强|龙头|核心|格局|反包|弱转强|大面|A杀|利空|利好)"
+    r"|风险(?:解除|消除)|利空出尽|涨跌停|涨停股分析|跌停股分析"
 )
 
 _VISION_PROMPT = """你是 A 股复盘情报提取助手。请仔细识别这张复盘截图（可能是淘股吧实盘帖、复盘啦涨停表、龙虎榜或自选笔记），
@@ -172,28 +224,66 @@ async def _call_multimodal_llm(
 
 
 def _infer_local_stance(context_snippet: str) -> str:
-    bear_hits = sum(1 for k in _BEAR_CUES if k in context_snippet)
-    pb_hits = sum(1 for k in _PULLBACK_CUES if k in context_snippet)
-    bull_hits = sum(1 for k in _BULL_CUES if k in context_snippet)
-    if bear_hits > max(pb_hits, bull_hits) and bear_hits >= 1:
-        return "BEAR"
-    if pb_hits >= 1 and pb_hits >= bull_hits:
-        return "PULLBACK"
-    if bull_hits >= 1:
-        return "BULL"
+    # Score the conclusion of a reversal first. Mask negated phrases as a whole.
+    text = context_snippet.upper().split("风险提示：")[0].replace("龙头股份", "")
+    text = re.sub(r"不但|不只是|不仅", "", text)
+    text = re.sub(r"(?:产品|手机|机器人)?出货(?:量|预期|规模|目标|增长|数据|能力|同比|环比|超|达|约|\d)", "", text)
+    text = re.sub(r"盈利\s*[-－]", "亏损", text)
+    text = re.sub(r"(?:无法|没能|未能|没有|未|没|不)(?:有效)?(?:突破|封板|涨停|站稳|承接)", "走弱", text)
+    text = re.sub(r"没有(?:出现)?[^，。]{0,10}低吸|不给低吸|不低吸", "", text)
+    text = re.sub(
+        r"止跌回稳|涨跌幅|非推荐|不构成推荐|持仓成本|不做推荐|差点(?:就)?(?:拉板|涨停|封板|反包)|"
+        r"未能(?:晋级|反包)|(?:空仓|放弃)观望|无持仓|没有持仓|未持仓|没有买入", " ", text,
+    )
+    # A past failure should not reverse today's explicit plan. Keep competing
+    # instructions separate, e.g. “别追高，等分歧低吸”.
+    text = re.sub(r"(?:昨天|昨日|上周)[^，,]{0,25}[，,](?:今天|今日)", "", text)
+    for part in reversed(re.split(r"但是|但|不过|然而|反而|转而|[，,](?=等(?:回踩|分歧|低吸))", text)):
+        if _NEGATIVE.search(part):
+            return "BEAR"
+        part = _NEGATED.sub(" ", part)
+        if re.search(r"又断板|高度被压制|转弱|后排.{0,10}放弃|走势.{0,4}不好|冲板失败|收盘回落|封板失败", part):
+            return "BEAR"
+        if re.search(
+            r"卖出|卖完|卖了|兑现点|冲高(?:就|要|是|后)?(?:卖|走|兑现)|清仓|止损|核按钮|割肉|见顶|"
+            r"派发|出货|净流出|封死地板", part,
+        ):
+            return "BEAR"
+        if re.search(r"(?:低吸|分歧买|回踩买).{0,10}(?:失败|被套|亏钱|大面|亏损)|放弃低吸", part):
+            return "BEAR"
+        if re.search(r"低吸|分歧买|均线买|回踩买", part):
+            return "PULLBACK"
+        bear = sum(k in part for k in _BEAR_CUES)
+        if re.search(r"(?:跌(?:幅|了|近|超|回)?[：:]?\s*[-－]?|(?<!\d)[-－])\d+(?:\.\d+)?[%％]", part):
+            bear += 1
+        pullback = sum(k in part for k in _PULLBACK_CUES)
+        bull = sum(k in part for k in _BULL_CUES)
+        if re.search(r"(?:涨(?:幅|了|近|超)?[：:]?\s*|\+)\d+(?:\.\d+)?[%％]|(?<!\d)[1-9]\d?\s*(?:连板|天\d+板|板(?!块)|进[2-9])", part):
+            bull += 1
+        if bear and bear >= max(pullback, bull):
+            return "BEAR"
+        if pullback and pullback >= bull:
+            return "PULLBACK"
+        if bull:
+            return "BULL"
     return "WATCH"
 
 
-def _extract_clause_around(text: str, pos: int, length: int) -> str:
+def _clause_bounds(text: str, pos: int, length: int) -> tuple[int, int]:
     """Extract the local Chinese clause around a stock mention without bleeding across sentence boundaries."""
     delimiters = "。！？；;\n"
     left = pos
-    while left > 0 and text[left - 1] not in delimiters and (pos - left) < 28:
+    while left > 0 and text[left - 1] not in delimiters and (pos - left) < 64:
         left -= 1
     right = pos + length
-    while right < len(text) and text[right] not in delimiters and (right - (pos + length)) < 56:
+    while right < len(text) and text[right] not in delimiters and (right - (pos + length)) < 72:
         right += 1
-    return text[left:right].replace("\n", " ").strip()
+    return left, right
+
+
+def _extract_clause_around(text: str, pos: int, length: int) -> str:
+    left, right = _clause_bounds(text, pos, length)
+    return text[left:right].strip()
 
 
 def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list[dict[str, Any]]:
@@ -218,12 +308,32 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
 
     found: dict[str, dict[str, Any]] = {}
 
+    # Keep adjacent opinions from crossing a stock change at a comma.
+    mentions = {name for name, _, _ in name_rows if name in text}
+    mentions.update(m[1] for m in _CODE.finditer(text) if m[1] in code_map)
+
+    def context(pos: int, length: int, name: str) -> str:
+        start, end = _clause_bounds(text, pos, length)
+        left, right = text[start:pos], text[pos + length:end]
+        others = mentions - {name, text[pos:pos + length]}
+        preceding = max((left.rfind(other) for other in others), default=-1)
+        following = min((right.index(other) for other in others if other in right), default=len(right))
+        if preceding >= 0:
+            boundary = re.search("[，,]", left[preceding:])
+            if boundary:
+                left = left[preceding + boundary.end():]
+        if following < len(right):
+            split = max(right.rfind(",", 0, following), right.rfind("，", 0, following))
+            if split >= 0:
+                right = right[:split]
+        return (left + text[pos:pos + length] + right).strip()
+
     # 1. Explicit 6-digit stock codes
-    for m in re.finditer(r"(?<!\d)([036]\d{5}|[489]\d{5})(?!\d)", text):
+    for m in _CODE.finditer(text):
         code = m.group(1)
         if code in code_map:
             sym, name = code_map[code]
-            snippet = _extract_clause_around(text, m.start(), m.end() - m.start())
+            snippet = context(m.start(), m.end() - m.start(), name)
             found[sym] = {
                 "symbol": sym,
                 "name": name,
@@ -232,12 +342,12 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
             }
 
     # 2. Chinese stock short names (skip ultra-generic 2-char words unless bounded cleanly)
-    for name, sym, _code in name_rows:
+    for name, sym, code in name_rows:
         if sym in found:
             continue
-        pos = text.find(name)
+        pos = _name_position(name, code, text)
         if pos != -1:
-            snippet = _extract_clause_around(text, pos, len(name))
+            snippet = context(pos, len(name), name)
             found[sym] = {
                 "symbol": sym,
                 "name": name,

@@ -9,10 +9,51 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
+from app.domains.kol.accounts import HUMAN_AUTHOR, HUMAN_REVIEW
+from app.domains.kol.review_queries import (
+    count_real_reviews_for_date,
+    get_batch_stock_kol_counts,
+    get_latest_real_review_trade_date,
+    get_scorecards_map,
+    list_author_reviews,
+    list_pending_outcome_reviews,
+    list_real_reviews_in_window,
+    list_recent_reviews,
+    list_stock_reviews,
+)
 from app.storage.duckdb_client import DuckDBClient
+
+__all__ = [
+    "bind_reviews_to_author",
+    "compute_review_content_hash",
+    "count_authors",
+    "count_real_reviews_for_date",
+    "delete_author",
+    "find_author_by_name_or_handle",
+    "get_author",
+    "get_batch_stock_kol_counts",
+    "get_latest_real_review_trade_date",
+    "get_scorecards_map",
+    "insert_review_if_new",
+    "list_active_review_counts_by_author",
+    "list_author_reviews",
+    "list_authors",
+    "list_pending_outcome_reviews",
+    "list_real_reviews_for_scorecard",
+    "list_real_reviews_in_window",
+    "list_recent_reviews",
+    "list_reviews_for_outcome_backfill",
+    "list_stock_reviews",
+    "list_unlinked_real_review_authors",
+    "update_author_tier_and_active",
+    "update_review_outcome",
+    "update_reviews_tier_for_author",
+    "upsert_author",
+    "upsert_scorecard",
+]
 
 
 def compute_review_content_hash(
@@ -59,10 +100,11 @@ def count_authors(db: DuckDBClient, *, active_only: bool = True) -> int:
 def list_authors(db: DuckDBClient, *, active_only: bool = False) -> list[dict[str, Any]]:
     sql = (
         "SELECT author_id, display_name, tier, school_tag, platform_handles_json, "
-        "bio, is_active, created_at, updated_at FROM kol_authors"
+        "bio, is_active, created_at, updated_at FROM kol_authors "
+        f"WHERE {HUMAN_AUTHOR}"
     )
     if active_only:
-        sql += " WHERE is_active = TRUE"
+        sql += " AND is_active = TRUE"
     sql += " ORDER BY CASE tier WHEN 'S' THEN 1 WHEN 'A' THEN 2 ELSE 3 END, display_name ASC"
     rows = db.fetchall_dicts(sql)
     for r in rows:
@@ -268,10 +310,10 @@ def list_unlinked_real_review_authors(db: DuckDBClient) -> list[dict[str, Any]]:
 
 def list_active_review_counts_by_author(db: DuckDBClient) -> dict[str, int]:
     rows = db.fetchall_dicts(
-        """
+        f"""
         SELECT author_id, COUNT(*) AS cnt
         FROM stock_kol_reviews
-        WHERE is_ai_simulated = FALSE
+        WHERE is_ai_simulated = FALSE AND {HUMAN_REVIEW}
           AND author_id IS NOT NULL
           AND author_id <> ''
         GROUP BY author_id
@@ -289,11 +331,11 @@ def list_reviews_for_outcome_backfill(
 ) -> list[dict[str, Any]]:
     if recompute_all and since_trade_date:
         rows = db.fetchall_dicts(
-            """
+            f"""
             SELECT review_id, trade_date, symbol, author_id, author_name, stance,
                    entry_close, t1_close_pct, t3_close_pct, outcome_status
             FROM stock_kol_reviews
-            WHERE is_ai_simulated = FALSE AND trade_date >= ?
+            WHERE is_ai_simulated = FALSE AND {HUMAN_REVIEW} AND trade_date >= ?
             ORDER BY trade_date ASC
             LIMIT ?
             """,
@@ -301,11 +343,11 @@ def list_reviews_for_outcome_backfill(
         )
     else:
         rows = db.fetchall_dicts(
-            """
+            f"""
             SELECT review_id, trade_date, symbol, author_id, author_name, stance,
                    entry_close, t1_close_pct, t3_close_pct, outcome_status
             FROM stock_kol_reviews
-            WHERE is_ai_simulated = FALSE AND outcome_status IN ('PENDING', 'PARTIAL')
+            WHERE is_ai_simulated = FALSE AND {HUMAN_REVIEW} AND outcome_status IN ('PENDING', 'PARTIAL')
             ORDER BY trade_date ASC
             LIMIT ?
             """,
@@ -382,76 +424,6 @@ def insert_review_if_new(db: DuckDBClient, record: dict[str, Any]) -> bool:
     return True
 
 
-def list_stock_reviews(
-    db: DuckDBClient,
-    symbol: str,
-    *,
-    days: int = 7,
-    include_ai: bool = True,
-    limit: int = 20,
-    anchor_date: str | None = None,
-) -> list[dict[str, Any]]:
-    base_day = datetime.now(UTC).date()
-    if anchor_date:
-        try:
-            base_day = datetime.fromisoformat(str(anchor_date)[:10]).date()
-        except ValueError:
-            pass
-    cutoff = (base_day - timedelta(days=max(1, days))).isoformat()
-    ai_clause = "" if include_ai else " AND is_ai_simulated = FALSE"
-    rows = db.fetchall_dicts(
-        f"""
-        SELECT review_id, trade_date, symbol, stock_name, author_id, author_name,
-               author_tier, source_platform, source_url, content_hash, published_at,
-               stance, summary_text, key_levels_text, raw_excerpt, is_ai_simulated,
-               crosscheck_grade, crosscheck_note, entry_close, t1_close_pct,
-               t3_close_pct, outcome_status, created_at
-        FROM stock_kol_reviews
-        WHERE UPPER(symbol) = ? AND trade_date >= ?{ai_clause}
-        ORDER BY CASE author_tier WHEN 'S' THEN 1 WHEN 'A' THEN 2 WHEN 'B' THEN 3 ELSE 4 END ASC,
-                 published_at DESC
-        LIMIT ?
-        """,
-        [symbol.strip().upper(), cutoff, max(1, min(50, limit))],
-    )
-    for r in rows:
-        r["trade_date"] = str(r.get("trade_date") or "")[:10]
-        r["published_at"] = str(r.get("published_at") or "")[:19]
-        r["created_at"] = str(r.get("created_at") or "")[:19]
-        r["is_ai_simulated"] = bool(r.get("is_ai_simulated", False))
-    return rows
-
-
-def count_real_reviews_for_date(db: DuckDBClient, symbol: str, trade_date_iso: str) -> int:
-    return int(
-        db.fetch_scalar(
-            """
-            SELECT COUNT(*) FROM stock_kol_reviews
-            WHERE UPPER(symbol) = ? AND trade_date = ? AND is_ai_simulated = FALSE
-            """,
-            [symbol.strip().upper(), trade_date_iso[:10]],
-        )
-        or 0
-    )
-
-
-def list_pending_outcome_reviews(db: DuckDBClient, *, limit: int = 300) -> list[dict[str, Any]]:
-    rows = db.fetchall_dicts(
-        """
-        SELECT review_id, trade_date, symbol, author_id, author_name, stance,
-               entry_close, t1_close_pct, t3_close_pct, outcome_status
-        FROM stock_kol_reviews
-        WHERE is_ai_simulated = FALSE AND outcome_status IN ('PENDING', 'PARTIAL')
-        ORDER BY trade_date ASC
-        LIMIT ?
-        """,
-        [max(1, limit)],
-    )
-    for r in rows:
-        r["trade_date"] = str(r.get("trade_date") or "")[:10]
-    return rows
-
-
 def update_review_outcome(
     db: DuckDBClient,
     review_id: str,
@@ -477,10 +449,10 @@ def list_real_reviews_for_scorecard(
     since_trade_date: str,
 ) -> list[dict[str, Any]]:
     rows = db.fetchall_dicts(
-        """
+        f"""
         SELECT review_id, trade_date, author_id, stance, t1_close_pct, t3_close_pct, outcome_status
         FROM stock_kol_reviews
-        WHERE is_ai_simulated = FALSE
+        WHERE is_ai_simulated = FALSE AND {HUMAN_REVIEW}
           AND author_id IS NOT NULL
           AND author_id <> ''
           AND trade_date >= ?
@@ -515,161 +487,3 @@ def upsert_scorecard(db: DuckDBClient, card: dict[str, Any]) -> None:
             now,
         ],
     )
-
-
-def get_scorecards_map(db: DuckDBClient) -> dict[str, dict[str, Any]]:
-    rows = db.fetchall_dicts(
-        """
-        SELECT author_id, window_days, total_calls, verified_calls, t1_win_rate,
-               t1_avg_pct, t3_avg_pct, noodle_rate, reliability_tag, updated_at
-        FROM kol_scorecards
-        """
-    )
-    out: dict[str, dict[str, Any]] = {}
-    for r in rows:
-        r["updated_at"] = str(r.get("updated_at") or "")[:19]
-        out[str(r["author_id"])] = r
-    return out
-
-
-def list_author_reviews(
-    db: DuckDBClient,
-    author_id: str,
-    *,
-    limit: int = 30,
-) -> list[dict[str, Any]]:
-    rows = db.fetchall_dicts(
-        """
-        SELECT review_id, trade_date, symbol, stock_name, author_id, author_name,
-               author_tier, source_platform, source_url, published_at, stance,
-               summary_text, key_levels_text, crosscheck_grade, crosscheck_note,
-               entry_close, t1_close_pct, t3_close_pct, outcome_status
-        FROM stock_kol_reviews
-        WHERE author_id = ? AND is_ai_simulated = FALSE
-        ORDER BY published_at DESC, trade_date DESC
-        LIMIT ?
-        """,
-        [author_id, max(1, min(100, limit))],
-    )
-    for r in rows:
-        r["trade_date"] = str(r.get("trade_date") or "")[:10]
-        r["published_at"] = str(r.get("published_at") or "")[:19]
-    return rows
-
-
-def list_recent_reviews(
-    db: DuckDBClient,
-    *,
-    limit: int = 30,
-    include_ai: bool = False,
-) -> list[dict[str, Any]]:
-    ai_clause = "" if include_ai else " WHERE is_ai_simulated = FALSE"
-    rows = db.fetchall_dicts(
-        f"""
-        SELECT review_id, trade_date, symbol, stock_name, author_id, author_name,
-               author_tier, source_platform, source_url, published_at, stance,
-               summary_text, key_levels_text, is_ai_simulated, crosscheck_grade,
-               crosscheck_note, entry_close, t1_close_pct, t3_close_pct, outcome_status
-        FROM stock_kol_reviews{ai_clause}
-        ORDER BY published_at DESC, trade_date DESC
-        LIMIT ?
-        """,
-        [max(1, min(100, limit))],
-    )
-    for r in rows:
-        r["trade_date"] = str(r.get("trade_date") or "")[:10]
-        r["published_at"] = str(r.get("published_at") or "")[:19]
-        r["is_ai_simulated"] = bool(r.get("is_ai_simulated", False))
-    return rows
-
-
-def get_batch_stock_kol_counts(
-    db: DuckDBClient,
-    symbols: list[str],
-    *,
-    days: int = 7,
-    anchor_date: str | None = None,
-) -> dict[str, dict[str, Any]]:
-    clean_syms = list(dict.fromkeys(str(s or "").strip().upper() for s in symbols if str(s or "").strip()))[:100]
-    if not clean_syms:
-        return {}
-    base_day = datetime.now(UTC).date()
-    if anchor_date:
-        try:
-            base_day = datetime.fromisoformat(str(anchor_date)[:10]).date()
-        except ValueError:
-            pass
-    cutoff = (base_day - timedelta(days=max(1, days))).isoformat()
-    placeholders = ", ".join("?" for _ in clean_syms)
-    rows = db.fetchall_dicts(
-        f"""
-        SELECT UPPER(symbol) AS symbol, author_tier, stance, is_ai_simulated
-        FROM stock_kol_reviews
-        WHERE UPPER(symbol) IN ({placeholders}) AND trade_date >= ?
-        """,
-        [*clean_syms, cutoff],
-    )
-    tier_rank = {"S": 1, "A": 2, "B": 3, "AI": 4}
-    out: dict[str, dict[str, Any]] = {}
-    for r in rows:
-        sym = str(r.get("symbol") or "").upper()
-        if not sym:
-            continue
-        bucket = out.setdefault(
-            sym,
-            {
-                "symbol": sym,
-                "real_count": 0,
-                "ai_count": 0,
-                "bull": 0,
-                "pullback": 0,
-                "diverge": 0,
-                "bear": 0,
-                "top_tier": "AI",
-            },
-        )
-        if bool(r.get("is_ai_simulated", False)):
-            bucket["ai_count"] += 1
-        else:
-            bucket["real_count"] += 1
-        st = str(r.get("stance") or "DIVERGE").upper()
-        if st == "BULL":
-            bucket["bull"] += 1
-        elif st == "PULLBACK":
-            bucket["pullback"] += 1
-        elif st == "BEAR":
-            bucket["bear"] += 1
-        else:
-            bucket["diverge"] += 1
-        cur_tier = str(r.get("author_tier") or "B").upper()
-        if tier_rank.get(cur_tier, 9) < tier_rank.get(str(bucket["top_tier"]), 9):
-            bucket["top_tier"] = cur_tier
-    return out
-
-
-def get_latest_real_review_trade_date(db: DuckDBClient) -> str | None:
-    """Return latest trade_date present in real (non-AI) KOL reviews."""
-    val = db.fetch_scalar("SELECT MAX(trade_date) FROM stock_kol_reviews WHERE is_ai_simulated = FALSE")
-    return str(val)[:10] if val else None
-
-
-def list_real_reviews_in_window(
-    db: DuckDBClient, *, since_trade_date: str, limit: int = 1200
-) -> list[dict[str, Any]]:
-    """Return real (non-AI) reviews since `since_trade_date` for consensus ranking."""
-    rows = db.fetchall_dicts(
-        """
-        SELECT review_id, trade_date, symbol, stock_name, author_id, author_name,
-               author_tier, source_platform, source_url, published_at, stance,
-               summary_text, key_levels_text, raw_excerpt, crosscheck_grade, crosscheck_note
-        FROM stock_kol_reviews
-        WHERE is_ai_simulated = FALSE AND trade_date >= ?
-        ORDER BY published_at DESC, trade_date DESC
-        LIMIT ?
-        """,
-        [str(since_trade_date or "")[:10], max(1, min(2000, limit))],
-    )
-    for r in rows:
-        r["trade_date"] = str(r.get("trade_date") or "")[:10]
-        r["published_at"] = str(r.get("published_at") or "")[:19]
-    return rows

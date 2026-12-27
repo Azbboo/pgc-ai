@@ -56,7 +56,6 @@ def briefing_sections(
     )
     # Display caps must never feed the sums, multi-day scanner or veto list.
     camps["capital_traps"] = _representative_traps(camps["capital_traps"])
-    detail["listed_stocks"] = detail["listed_stocks"][:26]
     for row in detail["listed_stocks"]:
         for side in ("buy_seats", "sell_seats"):
             row[side] = row[side][:5]

@@ -84,7 +84,8 @@ def test_camp_totals_are_independent_of_stock_and_seat_display_caps(db):
             seat(db, symbol=symbol, idx=rank, buy=.1)
     data = _build_offline_panoramic(db, DAY)
     listed = data["dragon_tiger"]["listed_stocks"]
-    assert len(listed) == 26 and all(len(row["buy_seats"]) == 5 for row in listed)
+    assert len(listed) == data["dragon_tiger"]["summary_stats"]["total_stocks"] == 30
+    assert all(len(row["buy_seats"]) == 5 for row in listed)
     inst = data["capital_camps"]["camps"][0]
     assert inst["stock_count"] == 30 and inst["net_yi"] == 18
 

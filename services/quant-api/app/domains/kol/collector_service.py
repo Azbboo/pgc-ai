@@ -12,8 +12,6 @@ from app.connectors.kol_forum_sources import (
     KolRawPost,
     fetch_public_author_feed,
     fetch_public_stock_posts,
-    fetch_tgb_hot_stocks,
-    fetch_ths_hot_stocks,
 )
 from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.intel.clip_parser import (
@@ -22,8 +20,11 @@ from app.domains.intel.clip_parser import (
     _infer_local_stance,
     _lookup_stock_price_on_or_near,
     _resolve_mention_symbol,
+    accepts_stock_reference,
 )
 from app.domains.intel.dossier_service import get_stock_intel_dossier
+from app.domains.kol.accounts import is_automated_kol_account
+from app.domains.kol.collection_targets import _collect_hot_target_stocks
 from app.domains.kol.repository import (
     compute_review_content_hash,
     find_author_by_name_or_handle,
@@ -34,7 +35,6 @@ from app.domains.kol.repository import (
 )
 from app.domains.kol.seed_authors import (
     ensure_seed_kol_authors,
-    is_system_aggregator_author,
     make_live_author_id,
 )
 from app.engines.intel_crosscheck import CrowdingVerdict, evaluate_clip_mention
@@ -107,6 +107,8 @@ def passes_kol_quality_filter(
     authors: list[dict[str, Any]],
 ) -> tuple[bool, dict[str, Any] | None, str]:
     """Filter out retail shills/noise; admit S/A whitelist or substantive high-like B-tier posts."""
+    if is_automated_kol_account(post.author_name, post.source_platform):
+        return False, None, "automated"
     merged = f"{post.title} {post.content}"
     if any(bad in merged for bad in SPAM_NOISE_KEYWORDS):
         return False, None, "spam_keyword"
@@ -154,6 +156,9 @@ def ingest_kol_posts(
     dossier_cache: dict[str, dict[str, Any]] = {}
 
     for post in posts:
+        if force_admit and is_automated_kol_account(post.author_name, post.source_platform):
+            stats["skipped_noise"] += 1
+            continue
         if not force_admit:
             ok, matched_author, _ = passes_kol_quality_filter(post, authors)
             if not ok:
@@ -169,7 +174,7 @@ def ingest_kol_posts(
             sym = normalize_symbol(default_symbol)
             code = sym.split(".")[0]
             s_name = str(default_stock_name or code)
-            if (code and code in full_text) or (s_name and s_name in full_text) or force_admit:
+            if accepts_stock_reference(sym, s_name, full_text) and (code in full_text or s_name in full_text or force_admit):
                 mentions = [
                     {
                         "symbol": sym,
@@ -184,7 +189,7 @@ def ingest_kol_posts(
             continue
 
         raw_author_name = str(post.author_name or "社区精华").strip()
-        if matched_author is None and not is_system_aggregator_author(raw_author_name):
+        if matched_author is None:
             matched_author = find_author_by_name_or_handle(
                 db,
                 raw_author_name,
@@ -247,7 +252,7 @@ def ingest_kol_posts(
                 stance="WATCH" if stance == "DIVERGE" else stance,
                 pct_chg=pct,
                 boards=boards,
-                vol_mult=1.5,
+                vol_mult=dossier.get("vol_mult"),
                 crowding=_build_crowding_obj(dossier),
                 lhb_profile=lhb_profile,
                 anomaly_risk=anom_risk,
@@ -292,74 +297,6 @@ def ingest_kol_posts(
                 stats["deduped"] += 1
 
     return stats
-
-
-def _collect_hot_target_stocks(
-    db: DuckDBClient,
-    *,
-    max_symbols: int = 55,
-    include_live_rankings: bool = False,
-) -> list[tuple[str, str]]:
-    """Gather high-priority stocks using separate OLAP & OLTP queries (never cross-layer join)."""
-    targets: dict[str, str] = {}
-
-    # 1. Hot ranks (OLAP)
-    latest_hot = db.fetch_scalar("SELECT MAX(trade_date) FROM intel_hot_ranks")
-    if latest_hot:
-        for r in db.fetchall_dicts(
-            "SELECT symbol, name FROM intel_hot_ranks WHERE trade_date = ? ORDER BY rank_num ASC LIMIT 15",
-            [str(latest_hot)[:10]],
-        ):
-            sym = normalize_symbol(str(r.get("symbol") or ""))
-            if sym and sym not in targets:
-                targets[sym] = str(r.get("name") or sym.split(".")[0])
-
-    # 2. Latest snapshot strong/active movers (OLAP)
-    latest_snap = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-    if latest_snap:
-        for r in db.fetchall_dicts(
-            """
-            SELECT symbol, name FROM screener_daily_snapshot
-            WHERE trade_date = ? AND pct_chg >= 7.0
-            ORDER BY amount_yi DESC LIMIT 12
-            """,
-            [str(latest_snap)[:10]],
-        ):
-            sym = normalize_symbol(str(r.get("symbol") or ""))
-            if sym and sym not in targets:
-                targets[sym] = str(r.get("name") or sym.split(".")[0])
-
-    # 3. User watchlists & battle plans (OLTP — separate query)
-    oltp_syms: list[str] = []
-    for tbl in ("user_watchlists", "user_battle_plan_meta"):
-        try:
-            for r in db.fetchall_dicts(f"SELECT DISTINCT symbol FROM {tbl} LIMIT 15"):
-                sym = normalize_symbol(str(r.get("symbol") or ""))
-                if sym and sym not in targets and sym not in oltp_syms:
-                    oltp_syms.append(sym)
-        except Exception:
-            continue
-
-    if oltp_syms:
-        placeholders = ", ".join("?" for _ in oltp_syms)
-        dir_rows = db.fetchall_dicts(
-            f"SELECT symbol, name FROM stock_directory WHERE UPPER(symbol) IN ({placeholders})",
-            oltp_syms,
-        )
-        name_lookup = {str(r["symbol"]).upper(): str(r["name"]) for r in dir_rows}
-        for sym in oltp_syms:
-            if sym not in targets:
-                targets[sym] = name_lookup.get(sym, sym.split(".")[0])
-
-    # 4. External public live hot rankings (10jqka hourly hot + Taoguba 24h notice)
-    if include_live_rankings and len(targets) < max_symbols:
-        for sym, s_name in [*fetch_ths_hot_stocks(limit=35), *fetch_tgb_hot_stocks(limit=25)]:
-            if sym and sym not in targets:
-                targets[sym] = s_name
-            if len(targets) >= max_symbols:
-                break
-
-    return list(targets.items())[: max(1, max_symbols)]
 
 
 def sync_kol_public_reviews(
@@ -434,6 +371,8 @@ async def publish_admin_public_clip(
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Admin bridge pushing curated paid/private notes into public `stock_kol_reviews`."""
+    if author_name and is_automated_kol_account(author_name, source_platform):
+        raise ValueError("自动资讯和热榜账号不能发布实盘点评。")
     clean_text = str(raw_text or "").strip()
     if len(clean_text) < 4:
         raise ValueError("剪报正文过短，请先粘贴有效的观点内容。")
@@ -450,6 +389,8 @@ async def publish_admin_public_clip(
             if not resolved:
                 continue
             sym, name = resolved
+            if not accepts_stock_reference(sym, name, f"{title}\n{clean_text}"):
+                continue
             mentions.append(
                 {
                     "symbol": sym,
