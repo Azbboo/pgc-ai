@@ -7,7 +7,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.intel.clip_parser import accepts_stock_reference
 from app.domains.kol.accounts import is_automated_kol_account
 from app.domains.kol.rankings_olap import _load_olap_quote_map, _load_olap_theme_context
@@ -19,6 +18,7 @@ from app.domains.kol.repository import (
 )
 from app.domains.kol.review_risk import _review_risk_flags, direction_flags
 from app.domains.kol.seed_authors import ensure_seed_kol_authors
+from app.domains.market import completed
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -86,11 +86,10 @@ def get_kol_hot_rankings(
     """Aggregate real KOL/community discussions into ranked hot directions and stocks."""
     ensure_seed_kol_authors(db)
     clean_days = 1 if days <= 1 else (7 if days >= 7 else 3)
-    anchor_date = (
-        get_latest_real_review_trade_date(db)
-        or _latest_db_trade_date(db, settings)
-        or datetime.now(CN_TZ).date().isoformat()
-    )
+    anchor_date = get_latest_real_review_trade_date(db)
+    if not anchor_date:
+        now = datetime.now(CN_TZ)
+        anchor_date = (completed.latest_intel_day(db, now) or now.date()).isoformat()
     try:
         anchor_dt = datetime.fromisoformat(anchor_date[:10]).date()
     except ValueError:

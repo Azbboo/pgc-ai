@@ -6,6 +6,8 @@ SYSTEM_AGGREGATOR_AUTHORS = frozenset({
 })
 _SUFFIXES = ("资讯", "资讯号", "小秘书", "公告", "快讯", "官方", "早报", "晚报", "人气热榜", "高赞帖")
 _MARKERS = ("AI推演",)
+# Python whitespace through IDEOGRAPHIC SPACE (U+3000), including control separators.
+_TRIM_CHARS = "".join(chr(i) for i in range(0x3001) if chr(i).isspace() and i not in (9, 10, 13))
 
 
 def is_automated_kol_account(
@@ -21,7 +23,11 @@ def is_automated_kol_account(
 
 def _human_sql(column: str) -> str:
     # Only module constants enter the SQL. Use the same labels in PostgreSQL and DuckDB.
-    name = f"trim(coalesce({column}, ''))"
+    # TRIM defaults differ across engines. Match str.strip(), including Unicode spaces.
+    name = f"coalesce({column}, '')"
+    for char in (9, 10, 13):
+        name = f"replace({name}, chr({char}), ' ')"
+    name = f"trim({name}, '{_TRIM_CHARS}')"
     exact = ", ".join(f"'{s}'" for s in sorted(SYSTEM_AGGREGATOR_AUTHORS))
     predicates = [f"{name} <> ''", f"{name} NOT IN ({exact})"]
     predicates.extend(f"{name} NOT LIKE '%{s}'" for s in _SUFFIXES)

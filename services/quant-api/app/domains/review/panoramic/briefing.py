@@ -1,6 +1,7 @@
 """One seat pipeline and one text summary for both review paths."""
 from __future__ import annotations
 
+from app.domains.market.industry_history import industries_at
 from app.domains.review.panoramic.capital_camps import build_capital_camps, stock_flows
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.flow_map import _build_flow_map
@@ -25,25 +26,27 @@ def briefing_sections(
     dir_map: dict[str, Row], snap_by_sym: dict[str, Row], sealed: dict[str, Row], stage_key: str,
     space_dragons: list[Row], broken_board_watch: list[Row], broken_boards: list[Row],
     limit_downs_and_nukes: list[Row], deep_retrace_traps: list[Row],
-    metadata: ReviewMetadata | None = None,
+    metadata: ReviewMetadata | None = None, industries: dict[str, str] | None = None,
     lhb_stocks: list[Row] | None = None, lhb_seats: list[Row] | None = None,
     hm_entries: list[tuple[str, str, str]] | None = None,
 ) -> Row:
+    if industries is None:
+        industries = industries_at(db, target_td)
     stocks, seats = selected(lhb_stocks or [], target_td), selected(lhb_seats or [], target_td)
     if not stocks or not seats:
         if not seats:
             hm_entries = []
-        local_stocks, local_seats = local_lhb(db, target_td)
+        local_stocks, local_seats = local_lhb(db, target_td, industries=industries)
         stocks, seats = stocks or local_stocks, seats or local_seats
     metadata = metadata or review_metadata(db, target_td)
     alias_rows = metadata.alias_rows
     detail = _build_dragon_tiger_section(
         target_td, stocks, seats, hm_entries or [], dir_map, alias_rows,
-        untrimmed=True, aliases_available=metadata.aliases_available,
+        industries=industries, untrimmed=True, aliases_available=metadata.aliases_available,
     )
     flows = stock_flows(detail["listed_stocks"])
     camps = build_capital_camps(
-        db, target_td, flows, alias_rows, mainlines, mem_map, dir_map, snap_by_sym,
+        db, target_td, flows, metadata.prior_aliases, mainlines, mem_map, dir_map, snap_by_sym,
         aliases_available=metadata.aliases_available,
     )
     focus = build_focus_watchlist(

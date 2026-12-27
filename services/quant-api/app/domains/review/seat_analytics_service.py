@@ -127,9 +127,6 @@ def get_seat_leaderboard(
             gkey = trader_lbl
             disp = trader_lbl
 
-        if search and (search.lower() not in disp.lower() and search.lower() not in sname.lower()):
-            continue
-
         is_buy, auth = seat_call(r)
         is_verified = auth["auth_grade"] == "HIGH"
         if verified_only and is_buy and not is_verified and role not in ("NORMAL", "BRANCH"):
@@ -191,7 +188,13 @@ def get_seat_leaderboard(
                     g["t3_closes"].append(perf[2])
 
     items: list[dict[str, Any]] = []
+    query = search.strip().casefold()
     for g in groups.values():
+        # A branch search selects its entire trader, even beyond the six displayed branches.
+        if query and query not in g["display_name"].casefold() and not any(
+            query in branch.casefold() for branch in g["branches"]
+        ):
+            continue
         if g["appearances"] < min_appearances:
             continue
         t1_c = g["t1_closes"]

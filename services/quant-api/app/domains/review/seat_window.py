@@ -1,7 +1,7 @@
 """Shared read model for leaderboard, dossier and local chart markers."""
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.config import Settings, get_settings
 from app.domains.market.industry_history import industries_at
@@ -24,7 +24,19 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
-def _load_window_lhb_rows(
+class SeatWindow(NamedTuple):
+    rows: list[dict[str, Any]]
+    actual_days: int
+    aliases: list[dict[str, Any]]
+    replay_cutoff: str | None
+
+
+def _load_window_lhb_rows(db: DuckDBClient, **kwargs: Any) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
+    """Compatibility view for consumers that don't need the forward price horizon."""
+    return load_seat_window(db, **kwargs)[:3]
+
+
+def load_seat_window(
     db: DuckDBClient,
     *,
     days: int,
@@ -33,7 +45,7 @@ def _load_window_lhb_rows(
     as_of_day: str | None = None,
     symbol_filter: str | None = None,
     target: str | None = None,
-) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
+) -> SeatWindow:
     if initialize_aliases and not as_of_day:
         ensure_seed_seat_aliases(db)
     configured = list_seat_aliases(db)
@@ -59,8 +71,11 @@ def _load_window_lhb_rows(
     )
     allowed_dates = [str(x["td"])[:10] for x in date_rows if x.get("td")]
     if not allowed_dates:
-        return [], 0, alias_rows
+        return SeatWindow([], 0, alias_rows, as_of_day)
     historical = as_of_day is not None and date_rows[0]["has_newer"]
+    # For the latest LHB window (even explicitly dated), use the same live
+    # quote horizon as the leaderboard. Prices can arrive before newer seats.
+    replay_cutoff = cutoff if historical else None
     hm_entries = [] if historical else _load_hotmoney_seat_dict(settings or get_settings())
     revisions = read_revisions(db) or []
     dated = {
@@ -106,7 +121,7 @@ def _load_window_lhb_rows(
             if target in name or target in label or (len(norm) >= 4 and norm in normalize_seat_pattern(name)):
                 names.add(name)
         if not names:
-            return [], len(allowed_dates), alias_rows
+            return SeatWindow([], len(allowed_dates), alias_rows, replay_cutoff)
         condition += f" AND s.seat_name IN ({','.join('?' for _ in names)})"
         params.extend(sorted(names))
     raw_rows = db.fetchall_dicts(
@@ -138,7 +153,7 @@ def _load_window_lhb_rows(
         rows.append(r)
     if target:
         rows = _match_target(rows, target)
-    return rows, len(allowed_dates), alias_rows
+    return SeatWindow(rows, len(allowed_dates), alias_rows, replay_cutoff)
 
 
 def _match_target(all_rows: list[dict[str, Any]], target: str) -> list[dict[str, Any]]:

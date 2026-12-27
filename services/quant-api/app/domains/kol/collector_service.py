@@ -21,6 +21,7 @@ from app.domains.intel.clip_parser import (
     _lookup_stock_price_on_or_near,
     _resolve_mention_symbol,
     accepts_stock_reference,
+    stock_excerpt,
 )
 from app.domains.intel.dossier_service import get_stock_intel_dossier
 from app.domains.kol.accounts import is_automated_kol_account
@@ -283,7 +284,7 @@ def ingest_kol_posts(
                     "stance": stance,
                     "summary_text": summary_clean,
                     "key_levels_text": key_levels,
-                    "raw_excerpt": str(post.content or "")[:600],
+                    "raw_excerpt": stock_excerpt(sym, stock_name, post.title or "", post.content or ""),
                     "is_ai_simulated": False,
                     "crosscheck_grade": cross_grade,
                     "crosscheck_note": cross_note,

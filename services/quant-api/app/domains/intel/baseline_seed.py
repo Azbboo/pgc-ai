@@ -29,12 +29,7 @@ def _latest_db_trade_date(db: DuckDBClient, settings: Settings | None = None) ->
     if cfg.has_meoz_api_key():
         return get_latest_real_trade_date(cfg)
     at = sessions.now_cn()
-    day = (
-        completed.latest(db, at)
-        or completed.latest_from(db, "intel_hot_ranks", until_day=at.date())
-        or completed.latest_from(db, "market_pulse_daily", at)
-        or completed.latest_from(db, "daily_quotes", at)
-    )
+    day = completed.latest_intel_day(db, at)
     return day.isoformat() if day else get_latest_real_trade_date(cfg)
 
 

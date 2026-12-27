@@ -20,7 +20,7 @@ def _build_dragon_tiger_section(
     hm_entries: list[tuple[str, str, str]],
     dir_map: dict[str, dict[str, Any]],
     alias_rows: list[dict[str, Any]] | None = None,
-    *, untrimmed: bool = False, aliases_available: bool = True,
+    *, untrimmed: bool = False, aliases_available: bool = True, industries: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Join longhubang_stock + longhubang_seat + 121 hot-money traders with deduplicated net attribution."""
     # Filter out convertible bonds (11*, 12*) and ST stocks
@@ -37,7 +37,7 @@ def _build_dragon_tiger_section(
             "symbol": sym,
             "code": code6,
             "name": name,
-            "industry": str((dir_map.get(sym) or {}).get("industry") or st.get("industry") or "A股"),
+            "industry": industries.get(sym, "A股") if industries is not None else st.get("industry") or "A股",
             "close": round(safe_float(st.get("close"), 0.0), 2),
             "pct_chg": round(safe_float(st.get("pct_chg"), 0.0), 2),
             "turnover_rate": round(safe_float(st.get("turnover_rate"), 0.0), 1),
@@ -82,7 +82,7 @@ def _build_dragon_tiger_section(
                 "symbol": sym,
                 "code": code6,
                 "name": name,
-                "industry": str((dir_map.get(sym) or {}).get("industry") or "A股"),
+                "industry": industries.get(sym, "A股") if industries is not None else "A股",
                 "close": 0.0,
                 "pct_chg": 0.0,
                 "turnover_rate": 0.0,

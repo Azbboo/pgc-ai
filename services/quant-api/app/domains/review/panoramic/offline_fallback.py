@@ -17,6 +17,7 @@ from app.domains.review.panoramic.ladder_and_noodles import (
     _format_space_dragons,
     _scan_noodles,
 )
+from app.domains.review.panoramic.lhb_loader import directory_at
 from app.domains.review.panoramic.metadata import ReviewMetadata
 from app.domains.sector.membership import member_lists
 from app.engines.seat_authenticity import classify_theme_multiday
@@ -36,10 +37,8 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
     lp_rows = db.fetchall_dicts(
         """
         SELECT lp.symbol, lp.name, lp.limit_type, lp.is_break, lp.limit_times,
-               lp.fd_amount_yi, lp.first_time, lp.open_times, lp.close, lp.pct_chg, lp.amount_yi,
-               COALESCE(d.industry, '核心板块') AS industry
+               lp.fd_amount_yi, lp.first_time, lp.open_times, lp.close, lp.pct_chg, lp.amount_yi
         FROM limit_pool_history lp
-        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
         WHERE lp.trade_date = ? AND UPPER(lp.name) NOT LIKE '%ST%' AND lp.name NOT LIKE '%退%'
         ORDER BY lp.limit_times DESC, lp.first_time ASC
         """,
@@ -47,14 +46,16 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
     )
     snap_rows = db.fetchall_dicts(
         """
-        SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi,
-               COALESCE(d.industry, '核心板块') AS industry
+        SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi
         FROM screener_daily_snapshot s
-        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
         WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
         """,
         [quote_td],
     )
+
+    dir_map, industries = directory_at(db, target_td)
+    for row in [*lp_rows, *snap_rows]:
+        row["industry"] = industries.get(str(row["symbol"]).upper(), "核心板块")
 
     # Space dragons from local limit_pool_history or echelon_ladder_daily
     sealed = [r for r in lp_rows if r.get("limit_type") == "u" and not r.get("is_break")]
@@ -160,7 +161,6 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
     high_rows = high_feedback(feedback, {str(r["symbol"]).upper() for r in sealed})
     broken_boards, limit_downs_and_nukes, deep_retrace_traps = _scan_noodles(lp_rows, snap_rows, high_rows)
 
-    dir_map = {r["sym"]: r for r in db.fetchall_dicts("SELECT upper(symbol) AS sym, name, industry FROM stock_directory")}
     snap_by_sym = by_symbol
     zt_by_sym = {
         str(r["symbol"]).upper(): r
@@ -196,7 +196,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
         ladder_gaps=ladder_gaps,
         gap_alert=gap_alert,
         **briefing_sections(
-            db, target_td, metadata=metadata, mainlines=mainlines, mem_map=memberships, dir_map=dir_map,
+            db, target_td, metadata=metadata, industries=industries, mainlines=mainlines, mem_map=memberships, dir_map=dir_map,
             snap_by_sym=snap_by_sym, sealed=zt_by_sym, stage_key=header["stage_key"],
             space_dragons=space_dragons, broken_board_watch=broken_board_watch, broken_boards=broken_boards,
             limit_downs_and_nukes=limit_downs_and_nukes, deep_retrace_traps=deep_retrace_traps,

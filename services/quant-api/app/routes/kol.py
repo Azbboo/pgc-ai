@@ -26,6 +26,7 @@ from app.domains.kol.repository import (
     list_authors,
     upsert_author,
 )
+from app.domains.kol.review_queries import RECENT_REVIEWS_MAX
 from app.domains.kol.review_service import get_stock_kol_reviews, refresh_or_analyze_stock_kol
 from app.domains.kol.scorecard_service import backfill_kol_outcomes_and_scorecards
 from app.domains.kol.seed_authors import ensure_seed_kol_authors
@@ -152,7 +153,7 @@ def get_kol_batch_stock_badges(
 
 @router.get("/reviews/recent")
 def get_recent_reviews_feed(
-    limit: int = Query(default=60, ge=1, le=150),
+    limit: int = Query(default=60, ge=1, le=RECENT_REVIEWS_MAX),
     include_ai: bool = Query(default=False),
     _user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),

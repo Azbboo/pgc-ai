@@ -4,9 +4,16 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
+from app.domains.market.industry_history import industries_at
 from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.helpers import _iso_from_compact
-from app.domains.review.seat_registry import list_seat_aliases, normalize_seat_pattern
+from app.domains.review.seat_registry import (
+    aliases_for_day,
+    list_seat_aliases,
+    normalize_seat_pattern,
+    review_day_cutoff,
+)
+from app.domains.review.seat_revisions import identities_at, read_revisions
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_div, safe_float
@@ -23,9 +30,30 @@ def selected(rows: list[Row], day: str) -> list[Row]:
     return [r for r in rows if _iso_from_compact(r.get("tradedate") or r.get("trade_date") or day) == day]
 
 
+def alias_window(db: DuckDBClient, days: list[str]) -> dict[str, list[Row]]:
+    """Resolve each session from the same OLTP evidence, before filtering inactive rows."""
+    configured = list_seat_aliases(db)
+    revisions = read_revisions(db)
+    if not revisions:
+        # Pre-journal snapshots must still suppress disabled, archived tags.
+        return {day: aliases_for_day(configured, day) for day in days}
+    return {day: identities_at(configured, revisions, str(review_day_cutoff(day))) for day in days}
+
+
 def aliases(db: DuckDBClient, as_of: str, *, active_only: bool = True) -> list[Row]:
-    # A dated empty set is authoritative. Let review_metadata distinguish a read failure.
-    return list_seat_aliases(db, active_only=active_only, as_of=as_of)
+    rows = alias_window(db, [as_of])[as_of]
+    return [r for r in rows if not active_only or r.get("is_active", True)]
+
+
+def directory_at(db: DuckDBClient, day: str) -> tuple[dict[str, Row], dict[str, str]]:
+    """A directory refresh is not historical evidence of a stock's industry."""
+    industries = industries_at(db, day)
+    names = db.fetchall_dicts("SELECT upper(symbol) AS sym, name FROM stock_directory WHERE updated_at <= ?",
+                              [day + " 07:00:00"])
+    directory = {r["sym"]: r for r in names}
+    for sym, industry in industries.items():
+        directory.setdefault(sym, {"sym": sym})["industry"] = industry
+    return directory, industries
 
 
 def _amounts_yi(row: Row) -> tuple[float, float, float]:
@@ -39,18 +67,22 @@ def _amounts_yi(row: Row) -> tuple[float, float, float]:
     return buy, sell, net
 
 
-def local_lhb(db: DuckDBClient, day: str) -> tuple[list[Row], list[Row]]:
+def local_lhb(
+    db: DuckDBClient, day: str, *, industries: dict[str, str] | None = None,
+) -> tuple[list[Row], list[Row]]:
+    if industries is None:
+        industries = industries_at(db, day)
     summaries = db.fetchall_dicts(
         """SELECT l.symbol, l.name, l.reason, l.buy_yi, l.sell_yi, l.net_yi,
                   coalesce(s.close, q.close, l.close) AS close,
                   coalesce(s.pct_chg, q.pct_chg, l.pct_chg) AS pct_chg,
                   coalesce(s.amount_yi, q.turnover_yi) AS amount_yi, q.turnover_rate,
-                  d.industry, d.name AS directory_name, s.name AS snapshot_name
+                  d.name AS directory_name, s.name AS snapshot_name
            FROM intel_lhb_summary l
            LEFT JOIN screener_daily_snapshot s USING (trade_date, symbol)
            LEFT JOIN daily_quotes q USING (trade_date, symbol)
-           LEFT JOIN stock_directory d USING (symbol)
-           WHERE l.trade_date = ? ORDER BY l.symbol""", [day],
+           LEFT JOIN stock_directory d ON d.symbol=l.symbol AND d.updated_at <= ?
+           WHERE l.trade_date = ? ORDER BY l.symbol""", [day + " 07:00:00", day],
     )
     seats = db.fetchall_dicts(
         """SELECT symbol, side, seat_idx, seat_name, buy_yi, sell_yi, net_yi, hot_money_tag
@@ -67,7 +99,7 @@ def local_lhb(db: DuckDBClient, day: str) -> tuple[list[Row], list[Row]]:
         buy, sell, net = _amounts_yi(r)
         amount = safe_float(r["amount_yi"])
         stocks[sym] = dict(
-            symbol=sym, name=name, reason=r["reason"], industry=r["industry"],
+            symbol=sym, name=name, reason=r["reason"], industry=industries.get(sym, "A股"),
             close=safe_float(r["close"]), pct_chg=observed(r["pct_chg"]),
             turnover_rate=safe_float(r["turnover_rate"]), amount=amount * 1e8,
             lhb_buy=buy * 1e8, lhb_sell=sell * 1e8, net_amount=net * 1e8,

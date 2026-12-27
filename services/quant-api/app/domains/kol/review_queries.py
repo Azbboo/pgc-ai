@@ -7,6 +7,8 @@ from app.domains.kol.accounts import HUMAN_AUTHOR, HUMAN_REVIEW, VISIBLE_REVIEW
 from app.domains.kol.review_risk import normalize_verdict
 from app.storage.duckdb_client import DuckDBClient
 
+RECENT_REVIEWS_MAX = 150
+
 
 def list_stock_reviews(
     db: DuckDBClient,
@@ -139,7 +141,7 @@ def list_recent_reviews(
         ORDER BY published_at DESC, trade_date DESC
         LIMIT ?
         """,
-        [max(1, min(100, limit))],
+        [max(1, min(RECENT_REVIEWS_MAX, limit))],
     )
     for r in rows:
         r["trade_date"] = str(r.get("trade_date") or "")[:10]

@@ -286,6 +286,7 @@ def test_full_window_including_oldest_seat_beyond_8000(db):
 def test_dossier_and_board_count_same_rows_beyond_36_and_no_future_prices(db):
     quote(db, "2026-12-23", 10)
     quote(db, DAY, 11)
+    seat(db, "另一营业部", DAY)  # Keep 12-23 a replay day when the newest LHB date is a live view.
     name = "真实营业部"
     for idx in range(40):
         seat(db, name, "2026-12-23", idx=idx)

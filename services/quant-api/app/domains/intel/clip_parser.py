@@ -36,8 +36,10 @@ _GENERIC_NAMES = frozenset(_AMBIGUOUS.values()) | {
     "机器人概念", "新能源", "半导体", "大数据", "元宇宙", "云计算", "工业母机", "人工智能",
     "数字货币", "创新药", "大消费", "新材料", "航空航天", "计算机", "软件", "光伏",
 }
-_TOPIC_PREFIX = re.compile(r"(?:人形|工业|智能|AI|服务|仿生|题材催化[：:]?)\s*$", re.I)
-_TOPIC_SUFFIX = re.compile(r"^\s*(?:板块|题材|方向|概念|产业链|行业|赛道|领域|指数)")
+_TOPIC = r"(?:板块|题材|方向|概念|产业链|行业|赛道|领域|指数)"
+_SEPARATORS = r"[\s：:、，,／/—\-·|（）()]*"
+_TOPIC_PREFIX = re.compile(rf"(?:人形|工业|智能|AI|服务|仿生|题材催化|{_TOPIC}){_SEPARATORS}$", re.I)
+_TOPIC_SUFFIX = re.compile(rf"^{_SEPARATORS}{_TOPIC}")
 _CODE = re.compile(r"(?<!\d)([034689]\d{5})(?!\d)")
 
 
@@ -55,13 +57,37 @@ def _name_position(name: str, code: str, text: str) -> int:
     return -1
 
 
+def _reference_position(code: str, name: str, text: str) -> int:
+    for match in _CODE.finditer(text):
+        if match[1] == code:
+            return match.start()
+    return _name_position(name, code, text)
+
+
+def stock_excerpt(symbol: str, name: str, title: str, content: str, limit: int = 600) -> str:
+    """Keep each row's evidence even when the title and body both exceed display limits."""
+    code = symbol.split(".")[0]
+    full_text = f"{title}\n{content}"
+    pos = _reference_position(code, name, full_text)
+    if pos < 0:
+        return content[:limit]
+    if pos < len(title):
+        content = full_text
+    else:
+        pos -= len(title) + 1
+    if pos + max(6, len(name) + 1) <= limit:
+        return content[:limit]
+    start = max(0, min(pos - limit // 2, len(content) - limit))
+    return content[start:start + limit]
+
+
 def accepts_stock_reference(symbol: str, name: str, text: str) -> bool:
     """Apply the same confidence gate to defaults, LLM guesses and historical bylines."""
     code = symbol.split(".")[0]
     name = _AMBIGUOUS.get(code, name.strip())
     if len(name) != 2 and name not in _GENERIC_NAMES:
         return True
-    return any(m[1] == code for m in _CODE.finditer(text)) or _name_position(name, code, text) >= 0
+    return _reference_position(code, name, text) >= 0
 
 
 _BEAR_CUES = (
@@ -105,8 +131,8 @@ _BULL_CUES = (
     "弹性标的", "低估", "翻倍", "业绩增长", "业绩预增", "订单大增", "供不应求", "涨价", "反转", "强于预期",
 )
 _NEGATIVE = re.compile(
-    r"(?:不宜|不要|别|不再|切勿|避免|不建议|不能|不敢|不值得|不考虑|不适合|不应该|不打算|不)(?:盲目)?"
-    r"(?:推荐|持有|持仓|开仓|看多|看涨|看好|追高?|打板|接力|上车|加仓|买入|低吸|参与|做多|接盘)"
+    r"(?:不宜|不要|别|不再|切勿|避免|不建议|不能|不敢|不值得|不考虑|不适合|不应该|不打算|切忌|勿|暂不|慎重?|不)\s*(?:盲目)?"
+    r"(?:推荐|持有|持仓|开仓|看多|看涨|看好|追高?|追涨|打板|接力|上车|加仓|买入|低吸|参与|做多|接盘|介入|建仓|抄底|进场)"
 )
 _NEGATED = re.compile(
     r"(?:不再|不是|不建议|不会|不可|没有|没能|并非|无需|不能|不|无|未能|未|没|别)"
@@ -230,7 +256,7 @@ def _infer_local_stance(context_snippet: str) -> str:
     text = re.sub(r"(?:产品|手机|机器人)?出货(?:量|预期|规模|目标|增长|数据|能力|同比|环比|超|达|约|\d)", "", text)
     text = re.sub(r"盈利\s*[-－]", "亏损", text)
     text = re.sub(r"(?:无法|没能|未能|没有|未|没|不)(?:有效)?(?:突破|封板|涨停|站稳|承接)", "走弱", text)
-    text = re.sub(r"没有(?:出现)?[^，。]{0,10}低吸|不给低吸|不低吸", "", text)
+    text = re.sub(r"没有(?:出现)?[^，。]{0,10}低吸|不给低吸", "", text)
     text = re.sub(
         r"止跌回稳|涨跌幅|非推荐|不构成推荐|持仓成本|不做推荐|差点(?:就)?(?:拉板|涨停|封板|反包)|"
         r"未能(?:晋级|反包)|(?:空仓|放弃)观望|无持仓|没有持仓|未持仓|没有买入", " ", text,

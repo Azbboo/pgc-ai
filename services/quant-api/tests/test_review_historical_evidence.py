@@ -6,7 +6,7 @@ import pytest
 
 from app.config import Settings
 from app.connectors import intel_sources
-from app.domains.review import seat_history_sync, seat_registry
+from app.domains.review import seat_history_sync, seat_registry, seat_revisions
 from app.domains.review.panoramic import capital_camps, service
 from app.domains.review.panoramic.briefing import briefing_sections
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
@@ -257,6 +257,11 @@ def test_future_edit_cannot_relabel_today_or_earlier_sessions(db, monkeypatch):
         seat(db, BRANCH, .41, idx=2, day=day)
     alias(db, monkeypatch, 1, "星辰春风南路营业部")
     alias(db, monkeypatch, 15, BRANCH)
+    # With a journal, only the original (unrelated) branch is known on DAY.
+    assert [a["seat_pattern"] for a in aliases(db, DAY)] == ["星辰春风南路营业部"]
+    assert offline(db, DAY)["capital_camps"]["camps"][2]["net_yi"] == 0
+    # A legacy snapshot without the journal cannot reconstruct the old branch.
+    db.execute("DELETE FROM platform_settings WHERE setting_key=?", [seat_revisions.KEY])
     assert aliases(db, DAY) == []
     # When the current snapshot includes the new name, earlier days still filter the edit.
     latest = aliases(db, "2026-12-15")
@@ -283,6 +288,10 @@ def test_later_deactivation_still_blocks_a_previously_archived_tag(db, monkeypat
     alias(db, monkeypatch, 1, BRANCH)
     assert offline(db, DAY)["capital_camps"]["camps"][2]["net_yi"] == .41
     alias(db, monkeypatch, 15, BRANCH, active=False)
+    # S50 records when deactivation took effect. S49 snapshots have only the current flag.
+    assert offline(db, DAY)["capital_camps"]["camps"][2]["net_yi"] == .41
+    assert not aliases(db, "2026-12-15")
+    db.execute("DELETE FROM platform_settings WHERE setting_key=?", [seat_revisions.KEY])
     assert aliases(db, DAY) == []
     rows = aliases(db, DAY, active_only=False)
     assert rows and not rows[0]["is_active"]
@@ -345,7 +354,7 @@ def test_registry_outage_blocks_archived_tags_across_three_sessions_and_recovers
     db.execute("UPDATE intel_lhb_seats SET hot_money_tag='历史游资' WHERE seat_idx=2")
     if disabled:
         alias(db, monkeypatch, 1, BRANCH)
-        alias(db, monkeypatch, 15, BRANCH, active=False)
+        alias(db, monkeypatch, 2, BRANCH, active=False)  # Already disabled for all three sessions.
     before = review_metadata(db, DAY)
     normal = offline(db, DAY)["capital_camps"]
     assert normal["camps"][2]["net_yi"] == (0 if disabled else .41)

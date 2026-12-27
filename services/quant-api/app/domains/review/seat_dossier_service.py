@@ -8,7 +8,7 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.domains.review.panoramic.helpers import _norm_seat_name
 from app.domains.review.seat_analytics_service import _build_forward_perf_map
-from app.domains.review.seat_window import SeatAmounts, _load_window_lhb_rows, seat_call
+from app.domains.review.seat_window import SeatAmounts, load_seat_window, seat_call
 from app.engines.seat_authenticity import (
     DEFAULT_HOT_PROFILE,
     TRADER_PROFILES,
@@ -35,12 +35,12 @@ def get_seat_dossier(
     except ValueError:
         # An invalid replay date must not silently return the latest trades.
         cutoff = date.min.isoformat()
-    matched, scanned_days, aliases = _load_window_lhb_rows(
+    matched, scanned_days, aliases, replay_cutoff = load_seat_window(
         db, days=days, settings=cfg, as_of_day=cutoff, target=target,
     )
     perf_map = _build_forward_perf_map(
         db, [r["symbol"] for r in matched], min((r["trade_date"] for r in matched), default=""),
-        as_of_day=cutoff,
+        as_of_day=replay_cutoff,
     )
     enriched: list[dict[str, Any]] = []
     branch_counts: dict[str, int] = {}
