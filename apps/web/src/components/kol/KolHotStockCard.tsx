@@ -144,6 +144,8 @@ export function KolHotStockCard({
           {onAskStock && (
             <button
               type="button"
+              data-testid="kol-stock-ask-btn"
+              data-stock-symbol={st.symbol}
               onClick={() => onAskStock(st.symbol, st.stock_name, buildAskSummary())}
               className="inline-flex items-center gap-1 rounded-subtle bg-optic px-2 py-1 font-semibold text-[var(--control-ink)] hover:brightness-105"
               title="结合量价与实盘点评向参谋提问"

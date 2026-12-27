@@ -39,6 +39,7 @@ interface DragonTigerPanelProps extends HotmoneyNav {
   initialFlag?: LhbFlagKey | null;
   initialSymbol?: string | null;
   dossierWindowDays?: number;
+  desktopPrimarySlot?: ReactNode;
   desktopRightSlot?: ReactNode;
   onClearUrlFilter?: (keys: Array<"camp" | "flag" | "symbol">) => void;
   onSelectStock: (symbol: string) => void;
@@ -74,6 +75,7 @@ export function DragonTigerPanel({
   initialFlag = null,
   initialSymbol = null,
   dossierWindowDays = DEFAULT_DOSSIER_WINDOW_DAYS,
+  desktopPrimarySlot,
   desktopRightSlot,
   onClearUrlFilter,
   onSelectStock,
@@ -106,18 +108,25 @@ export function DragonTigerPanel({
     () => (focusSymbol ? filteredStocks.find((s) => matchSymbol(s.symbol, s.code, focusSymbol)) : undefined),
     [filteredStocks, focusSymbol]
   );
+  const focusMissing = Boolean(focusSymbol && !matchedInitial);
 
   const [selected, setSelected] = useState<string | undefined>(() => matchedInitial?.symbol ?? filteredStocks[0]?.symbol);
+  const rowRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+
   useEffect(() => {
-    if (matchedInitial) setSelected(matchedInitial.symbol);
+    if (!matchedInitial) return;
+    setSelected(matchedInitial.symbol);
+    rowRefs.current.get(matchedInitial.symbol)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [matchedInitial]);
 
-  const current = filteredStocks.find((s) => s.symbol === selected) ?? filteredStocks[0];
+  const current = focusMissing
+    ? undefined
+    : filteredStocks.find((s) => s.symbol === selected) ?? filteredStocks[0];
   if (current && current.symbol !== selected) setSelected(current.symbol);
 
   const dossier = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    dossier.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    dossier.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [filter.trader]);
 
   const categories = useMemo<readonly [BoardCategory, string, number][]>(() => {
@@ -140,10 +149,22 @@ export function DragonTigerPanel({
 
   const toggle = (trader: string) => setFilter((prev) => ({ ...prev, trader: prev.trader === trader ? "" : trader }));
 
+  const clearFocusSymbol = () => {
+    setFocusSymbol("");
+    onClearUrlFilter?.(["symbol"]);
+  };
+
   const resetAllFilters = () => {
     setFilter(initial);
     setFocusSymbol("");
     onClearUrlFilter?.(["camp", "flag", "symbol"]);
+  };
+
+  const handleSelectRow = (sym: string, code: string) => {
+    setSelected(sym);
+    if (focusSymbol && !matchSymbol(sym, code, focusSymbol)) {
+      clearFocusSymbol();
+    }
   };
 
   const activeFilterCount =
@@ -174,6 +195,7 @@ export function DragonTigerPanel({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-app text-xs">
       <HotmoneyWorkbar
         {...nav}
+        primarySlot={desktopPrimarySlot}
         popoverLabel="筛选"
         activeFilterCount={activeFilterCount}
         rightSlot={desktopRightSlot}
@@ -207,7 +229,7 @@ export function DragonTigerPanel({
           placeholder="搜索代码/名称/题材"
           aria-label="搜索代码/名称/题材"
           onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
-          className="h-6 w-36 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic"
+          className="h-6 w-28 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic xl:w-36"
         />
         <span className="font-mono-num hidden 2xl:inline">
           高可信 {highConfTradersCount}/{data.active_traders.length} 路
@@ -226,10 +248,7 @@ export function DragonTigerPanel({
           setFilter((prev) => ({ ...prev, flag: null }));
           onClearUrlFilter?.(["flag"]);
         }}
-        onClearSymbol={() => {
-          setFocusSymbol("");
-          onClearUrlFilter?.(["symbol"]);
-        }}
+        onClearSymbol={clearFocusSymbol}
         onResetAll={resetAllFilters}
       />
 
@@ -313,6 +332,10 @@ export function DragonTigerPanel({
               return (
                 <li
                   key={st.symbol}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(st.symbol, el);
+                    else rowRefs.current.delete(st.symbol);
+                  }}
                   data-highlighted-symbol={isFocused ? "true" : undefined}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -326,7 +349,7 @@ export function DragonTigerPanel({
                     type="button"
                     className={`${columns} py-2 text-[11px] text-ink1 sm:text-xs`}
                     aria-pressed={current === st}
-                    onClick={() => setSelected(st.symbol)}
+                    onClick={() => handleSelectRow(st.symbol, st.code)}
                   >
                     <span className="min-w-0 text-left">
                       <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
@@ -403,7 +426,7 @@ export function DragonTigerPanel({
               );
             })}
           </ul>
-          {!current && (
+          {filteredStocks.length === 0 && (
             <div className="py-8 text-center text-ink2">
               暂无符合条件的个股
               <button type="button" className="ml-2 font-semibold text-optic hover:underline" onClick={resetAllFilters}>
@@ -412,7 +435,24 @@ export function DragonTigerPanel({
             </div>
           )}
         </section>
-        {current && (
+        {focusMissing ? (
+          <aside
+            aria-label="席位验真与买五卖五资金天平"
+            className="flex min-h-0 min-w-0 flex-col items-center justify-center gap-2 bg-panel p-6 text-center text-ink2"
+          >
+            <p className="font-semibold text-ink1">
+              当日龙虎榜未检索到目标标的 <span className="font-mono-num text-gold">{focusSymbol}</span>
+            </p>
+            <p className="text-[11px]">该标的不在当前筛选或当日龙虎榜清单中，可清除定位查看全榜席位。</p>
+            <button
+              type="button"
+              onClick={clearFocusSymbol}
+              className="mt-1 rounded-subtle border border-optic/50 bg-optic/10 px-3 py-1 font-semibold text-optic hover:bg-optic/20"
+            >
+              清除定位查看全榜
+            </button>
+          </aside>
+        ) : current ? (
           <DragonTigerInspector
             key={current.symbol}
             stock={current}
@@ -421,7 +461,7 @@ export function DragonTigerPanel({
             onAddToPlan={onAddToPlan}
             openSeatDossier={openSeatDossier}
           />
-        )}
+        ) : null}
       </div>
     </div>
   );

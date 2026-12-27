@@ -164,7 +164,7 @@ export function StockKolReviewsCard({
         <div className="flex shrink-0 items-center gap-1">
           <Link
             href={
-              "/agent?tab=kol&view=leaderboard&sub=leaderboard" +
+              "/agent?tab=kol&sub=leaderboard" +
               (symbol ? `&symbol=${encodeURIComponent(symbol)}` : "")
             }
             className="rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink2 hover:border-optic hover:text-optic"
@@ -277,7 +277,7 @@ export function StockKolReviewsCard({
                     )}
                     {!rev.is_ai_simulated && rev.author_tier !== "AI" ? (
                       <Link
-                        href={`/agent?tab=kol&view=leaderboard&author=${encodeURIComponent(
+                        href={`/agent?tab=kol&sub=leaderboard&author=${encodeURIComponent(
                           rev.author_id || rev.author_name
                         )}${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ""}`}
                         title="查看该博主 30 日胜率档案"

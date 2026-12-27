@@ -12,22 +12,10 @@ import { KolHotRankingsPanel } from "./KolHotRankingsPanel";
 import { KolRecentFeedList } from "./KolRecentFeedList";
 import { type KolSubMode } from "./KolWorkbar";
 
-function parseKolViewParam(raw: string | null): KolSubMode | null {
+export function parseKolViewParam(raw: string | null): KolSubMode | null {
   const v = (raw ?? "").trim().toLowerCase();
   if (v === "rankings" || v === "recent" || v === "leaderboard") return v;
   return null;
-}
-
-// Capture ?view= at module boot before workspace route legacy cleanup strips "view" on cold load.
-let pendingBootKolView: KolSubMode | null =
-  typeof window !== "undefined" && window.location.pathname === "/agent"
-    ? parseKolViewParam(new URLSearchParams(window.location.search).get("view"))
-    : null;
-
-function consumeBootKolView(): KolSubMode | null {
-  const v = pendingBootKolView;
-  pendingBootKolView = null;
-  return v;
 }
 
 type Props = {
@@ -36,7 +24,7 @@ type Props = {
 
 export function KolLeaderboardPanel({ onAskStock }: Props) {
   const searchParams = useSearchParams();
-  const urlView = parseKolViewParam(searchParams?.get("view") ?? searchParams?.get("sub") ?? null);
+  const urlView = parseKolViewParam(searchParams?.get("sub") ?? searchParams?.get("view") ?? null);
   const urlAuthor = (searchParams?.get("author") ?? "").trim();
   const urlSymbol = (searchParams?.get("symbol") ?? "").trim();
 
@@ -45,32 +33,29 @@ export function KolLeaderboardPanel({ onAskStock }: Props) {
   const inspectStock = useTerminalStore((s) => s.openQuickView);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const [savedMode, setSavedMode] = useSheetField<KolSubMode>("intel/kol/view", "rankings");
-  const [pinnedMode, setPinnedMode] = useState<KolSubMode | null>(
-    () => urlView ?? consumeBootKolView() ?? (urlAuthor ? "leaderboard" : null)
-  );
   const [selectedAuthor, setSelectedAuthor] = useState(urlAuthor);
 
-  const subMode: KolSubMode = urlView ?? (urlAuthor ? "leaderboard" : pinnedMode ?? savedMode);
+  // Sync local author strictly with URL: leaving and re-entering without ?author= never restores stale author.
+  useEffect(() => {
+    setSelectedAuthor(urlAuthor);
+  }, [urlAuthor]);
 
   useEffect(() => {
     if (urlView) {
-      setPinnedMode(urlView);
       setSavedMode(urlView);
     } else if (urlAuthor) {
-      setPinnedMode("leaderboard");
       setSavedMode("leaderboard");
     }
   }, [urlView, urlAuthor, setSavedMode]);
 
-  useEffect(() => {
-    if (urlAuthor) setSelectedAuthor(urlAuthor);
-  }, [urlAuthor]);
+  const subMode: KolSubMode = urlView ?? (urlAuthor ? "leaderboard" : savedMode);
 
   function changeSubMode(next: KolSubMode) {
-    setPinnedMode(next);
     setSavedMode(next);
+    if (next !== "leaderboard") setSelectedAuthor("");
     setFilters({
-      view: next === "rankings" ? null : next,
+      sub: next === "rankings" ? null : next,
+      view: null,
       ...(next !== "leaderboard" ? { author: null } : {}),
     });
   }
@@ -85,12 +70,12 @@ export function KolLeaderboardPanel({ onAskStock }: Props) {
 
   function showAuthor(id: string) {
     setSelectedAuthor(id);
-    setPinnedMode("leaderboard");
     setSavedMode("leaderboard");
-    setFilters({ view: "leaderboard", author: id || null });
+    setFilters({ sub: "leaderboard", view: null, author: id || null });
   }
 
   const kolNav = { subMode, onChangeSub: changeSubMode };
+  const activeAuthorParam = urlAuthor || selectedAuthor;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs lg:overflow-hidden">
@@ -102,25 +87,21 @@ export function KolLeaderboardPanel({ onAskStock }: Props) {
           onAskStock={onAskStock}
         />
       ) : subMode === "recent" ? (
-        recent.isError && !recent.data ? (
-          <p role="status" className="p-4 text-ink2">
-            实盘点评读取失败，请刷新重试。
-          </p>
-        ) : (
-          <KolRecentFeedList
-            {...kolNav}
-            reviews={recent.data?.reviews ?? []}
-            loading={recent.isLoading}
-            onInspectStock={inspectStock}
-            onSelectStock={openFullWatch}
-            onInspectAuthor={showAuthor}
-            onAskStock={onAskStock}
-          />
-        )
+        <KolRecentFeedList
+          {...kolNav}
+          reviews={recent.data?.reviews ?? []}
+          loading={recent.isLoading}
+          error={recent.isError && !recent.data}
+          onRetry={() => void recent.refetch()}
+          onInspectStock={inspectStock}
+          onSelectStock={openFullWatch}
+          onInspectAuthor={showAuthor}
+          onAskStock={onAskStock}
+        />
       ) : (
         <KolAuthorLeaderboard
           {...kolNav}
-          initialId={selectedAuthor || urlAuthor}
+          initialId={activeAuthorParam}
           contextSymbol={urlSymbol}
           inspectStock={inspectStock}
           onAskStock={onAskStock}

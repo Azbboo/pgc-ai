@@ -57,7 +57,7 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
       mode: null,
       tab: tab === "picks" ? null : tab,
       ...(tab !== "briefs" ? { job_id: null, job: null, revision: null, version: null } : {}),
-      ...(tab !== "kol" ? { view: null, author: null } : {}),
+      ...(tab !== "kol" ? { sub: null, view: null, author: null } : {}),
     });
 
   const owner = !hidden && accessToken ? (authUser?.user_id ?? null) : null;

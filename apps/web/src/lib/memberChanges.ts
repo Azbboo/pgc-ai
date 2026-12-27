@@ -1,4 +1,5 @@
 import { useAuthStore } from "@/stores/useAuthStore";
+import { isReadOnlySession } from "./authSession";
 import { request, type RequestOptions } from "./httpClient";
 
 export type Change = "book" | "plans" | "journal" | "ranking" | "research" | "advisor" | "alerts";
@@ -26,7 +27,7 @@ export function publishMemberChange(owner: string | undefined, area: Change) {
 export async function saveMemberList<T>(path: string, options: RequestOptions): Promise<T> {
   const before = useAuthStore.getState();
   const owner = before.authUser?.user_id;
-  if (!owner || !options.token || before.accessToken !== options.token)
+  if (isReadOnlySession(before.authUser, options.token) || !owner || !options.token || before.accessToken !== options.token)
     throw new Error("请登录个人账户后再试");
   const result = await request<T>(path, options);
   if (!current(owner) || useAuthStore.getState().accessToken !== options.token) throw new Error("账户已切换");

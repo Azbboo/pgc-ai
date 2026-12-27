@@ -1,7 +1,7 @@
 "use client";
 
-import { useContext, useEffect, useMemo, useState } from "react";
-import { QueryClientContext } from "@tanstack/react-query";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { PanelHeader } from "@/components/shared/PanelHeader";
 import { useRankingTactical } from "@/components/workstation/useRankingTactical";
 import { fmtPct } from "@/lib/formatters";
@@ -12,17 +12,17 @@ import type {
   HoldingsMode,
   HoldingsScope,
   SeatLeaderboardItem,
-  SeatLeaderboardPayload,
   StockHoldingRankItem,
   TraderHoldingRankItem,
 } from "@/types/terminal";
 import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
 import { fmtYiWan, statusMeta } from "./holdingMetrics";
 import { HotmoneyHoldingDetails } from "./HotmoneyHoldingDetails";
+import { HoldingsWorkbarPopover } from "./HoldingsWorkbarPopover";
+import { createHoldingsController, type HoldingsViewMode } from "./holdingsController";
+import { seatLeaderboardQueryKey } from "./lhbHelpers";
 
-type HoldingsViewMode = "stocks" | "traders";
-
-const SEAT_WINRATE_QUERY_KEY = ["review", "seats", 30, "trader", true, "win_rate", ""] as const;
+export const HOLDINGS_WINRATE_LIMIT = 120;
 
 interface HotmoneyHoldingsPanelProps extends HotmoneyNav {
   onSelectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
@@ -30,17 +30,21 @@ interface HotmoneyHoldingsPanelProps extends HotmoneyNav {
   sopPicks: string[];
   tradeDate?: string;
   historical?: boolean;
+  desktopPrimarySlot?: ReactNode;
+  desktopRightSlot?: ReactNode;
 }
 
-export function HotmoneyHoldingsPanel({
+function HotmoneyHoldingsInner({
   onSelectStock,
   onAddToPlan,
   sopPicks,
   tradeDate,
   historical = false,
+  desktopPrimarySlot,
+  desktopRightSlot,
+  winrateItems,
   ...nav
-}: HotmoneyHoldingsPanelProps) {
-  const queryClient = useContext(QueryClientContext);
+}: HotmoneyHoldingsPanelProps & { winrateItems: SeatLeaderboardItem[] }) {
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
   const activeDay = tradeDate || rollingDays[dayIdx]?.iso || rollingDays.at(-1)?.iso || "";
@@ -52,7 +56,6 @@ export function HotmoneyHoldingsPanel({
   const [mode, setMode] = useState<HoldingsMode>("calibrated");
   const [includeExit, setIncludeExit] = useState(false);
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [actualDays, setActualDays] = useState(0);
@@ -61,100 +64,64 @@ export function HotmoneyHoldingsPanel({
   const [selectedSymbol, setSelectedSymbol] = useState("");
   const [selectedHolder, setSelectedHolder] = useState("");
 
-  // 250ms debounced search with timer cleanup on unmount/change
-  useEffect(() => {
-    const trimmed = search.trim();
-    if (trimmed === debouncedSearch) return;
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(trimmed);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [search, debouncedSearch]);
+  const controllerRef = useRef<ReturnType<typeof createHoldingsController> | null>(null);
+  const latestSearchRef = useRef(search);
+  latestSearchRef.current = search;
 
-  // Strict single-endpoint fetch based on active viewMode (halves API load)
+  // Create controller once and dispose (clearing timers + ignoring in-flight responses) on unmount
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    const params = {
+    const ctrl = createHoldingsController({
+      onLoading: setLoading,
+      onStocks: (d, items) => {
+        setActualDays(d);
+        setStockItems(items);
+        setSelectedSymbol((prev) =>
+          prev && items.some((x) => x.symbol === prev) ? prev : items[0]?.symbol || ""
+        );
+      },
+      onTraders: (d, items) => {
+        setActualDays(d);
+        setTraderItems(items);
+        setSelectedHolder((prev) =>
+          prev && items.some((x) => x.holder_key === prev) ? prev : items[0]?.holder_key || ""
+        );
+      },
+      onError: (vm) => {
+        setActualDays(0);
+        if (vm === "stocks") setStockItems([]);
+        else setTraderItems([]);
+      },
+    });
+    controllerRef.current = ctrl;
+    return () => {
+      ctrl.dispose();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  // Immediate fetch on initial mount or view/filter change (flushes latest search & cancels pending search timer)
+  useEffect(() => {
+    controllerRef.current?.fetchNow({
+      viewMode,
       days,
       scope,
       mode,
-      includeSuspectedExit: includeExit,
-      search: debouncedSearch,
-      limit: 60,
-    };
+      includeExit,
+      search: latestSearchRef.current,
+    });
+  }, [viewMode, days, scope, mode, includeExit]);
 
-    const req =
-      viewMode === "stocks"
-        ? reviewApi.stockHoldingsRanking(params).then((stRes) => {
-            if (!active) return;
-            setActualDays(stRes.actual_days || 0);
-            setStockItems(stRes.items || []);
-            setSelectedSymbol((prev) =>
-              prev && stRes.items.some((x) => x.symbol === prev)
-                ? prev
-                : stRes.items[0]?.symbol || ""
-            );
-          })
-        : reviewApi.traderHoldingsRanking(params).then((trRes) => {
-            if (!active) return;
-            setActualDays(trRes.actual_days || 0);
-            setTraderItems(trRes.items || []);
-            setSelectedHolder((prev) =>
-              prev && trRes.items.some((x) => x.holder_key === prev)
-                ? prev
-                : trRes.items[0]?.holder_key || ""
-            );
-          });
-
-    req
-      .catch(() => {
-        if (!active) return;
-        setActualDays(0);
-        if (viewMode === "stocks") setStockItems([]);
-        else setTraderItems([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [viewMode, days, scope, mode, includeExit, debouncedSearch]);
-
-  // Shared 30-day seat winrate lookup via React Query cache (graceful when absent)
-  const cachedBoard = queryClient?.getQueryData<SeatLeaderboardPayload>(SEAT_WINRATE_QUERY_KEY);
-  const [winrateItems, setWinrateItems] = useState<SeatLeaderboardItem[]>(() => cachedBoard?.items ?? []);
-
-  useEffect(() => {
-    if (cachedBoard?.items) {
-      setWinrateItems(cachedBoard.items);
-      return;
-    }
-    if (!queryClient) return;
-    let alive = true;
-    void queryClient
-      .fetchQuery({
-        queryKey: SEAT_WINRATE_QUERY_KEY,
-        queryFn: () =>
-          reviewApi.seatLeaderboard({
-            days: 30,
-            groupBy: "trader",
-            verifiedOnly: true,
-            sortBy: "win_rate",
-            limit: 120,
-          }),
-        staleTime: 60_000,
-      })
-      .then((res) => {
-        if (alive && res?.items) setWinrateItems(res.items);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [queryClient, cachedBoard]);
+  const handleSearchChange = (next: string) => {
+    setSearch(next);
+    controllerRef.current?.scheduleSearch({
+      viewMode,
+      days,
+      scope,
+      mode,
+      includeExit,
+      search: next,
+    });
+  };
 
   const traderWinrateMap = useMemo(() => {
     const map = new Map<string, SeatLeaderboardItem>();
@@ -206,103 +173,26 @@ export function HotmoneyHoldingsPanel({
     <div className="flex min-h-0 flex-1 min-w-0 flex-col text-xs">
       <HotmoneyWorkbar
         {...nav}
+        primarySlot={desktopPrimarySlot}
+        rightSlot={desktopRightSlot}
         popoverLabel="口径/筛选"
         popoverOnDesktop
         activeFilterCount={secondaryActiveCount}
         popoverContent={
-          <div className="space-y-2.5 text-[11px]">
-            <div className="flex items-center justify-between gap-2 lg:hidden">
-              <span className="font-semibold text-ink2">排行视角</span>
-              <div className="flex items-center gap-1 rounded-subtle border border-hairline bg-subtle p-0.5">
-                {(["stocks", "traders"] as const).map((view) => (
-                  <button
-                    key={view}
-                    type="button"
-                    aria-pressed={viewMode === view}
-                    onClick={() => setViewMode(view)}
-                    className="rounded-subtle px-2 py-0.5 font-semibold aria-pressed:bg-panel aria-pressed:text-optic"
-                  >
-                    {view === "stocks" ? "个股持仓" : "游资组合"}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex items-center justify-between gap-2 lg:hidden">
-              <span className="font-semibold text-ink2">回溯窗口</span>
-              <div className="flex items-center rounded-subtle border border-hairline bg-subtle p-0.5">
-                {([10, 20, 30] as const).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    aria-pressed={days === d}
-                    onClick={() => setDays(d)}
-                    className="font-mono-num rounded-subtle px-2 py-0.5 aria-pressed:bg-panel aria-pressed:text-optic"
-                  >
-                    {d}日
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-1">
-              <span className="font-semibold text-ink2">持仓金额口径</span>
-              <div className="flex rounded-subtle border border-hairline bg-subtle p-0.5">
-                {(["calibrated", "raw_net"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMode(m)}
-                    aria-pressed={mode === m}
-                    className="flex-1 rounded-subtle px-2 py-1 hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-gold"
-                    title={m === "calibrated" ? "按建仓日后收盘涨跌幅估算现值" : "统计期内龙虎榜累计买入减卖出"}
-                  >
-                    {m === "calibrated" ? "估算现值" : "原始净额"}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-1">
-              <span className="font-semibold text-ink2">席位范围</span>
-              <div role="group" aria-label="席位范围" className="grid grid-cols-3 rounded-subtle border border-hairline bg-subtle p-0.5">
-                {(
-                  [
-                    ["hotmoney", "高可信游资"],
-                    ["hotmoney_inst", "游资与机构"],
-                    ["all_active", "全部活跃席位"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={scope === value}
-                    onClick={() => setScope(value)}
-                    className="rounded-subtle px-1 py-1 text-center hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-subtle border border-hairline bg-subtle px-2.5 py-1.5 text-ink1">
-              <span>含疑似离场仓位</span>
-              <input
-                type="checkbox"
-                checked={includeExit}
-                onChange={(e) => setIncludeExit(e.target.checked)}
-                className="accent-optic"
-              />
-            </label>
-            <div className="space-y-1 lg:hidden">
-              <span className="font-semibold text-ink2">搜股票 / 代码 / 游资</span>
-              <input
-                type="search"
-                aria-label="移动端搜股票、代码或游资"
-                placeholder="搜股票 / 代码 / 游资"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-7 w-full rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic"
-              />
-            </div>
-          </div>
+          <HoldingsWorkbarPopover
+            viewMode={viewMode}
+            days={days}
+            mode={mode}
+            scope={scope}
+            includeExit={includeExit}
+            search={search}
+            onChangeViewMode={setViewMode}
+            onChangeDays={setDays}
+            onChangeMode={setMode}
+            onChangeScope={setScope}
+            onChangeIncludeExit={setIncludeExit}
+            onChangeSearch={handleSearchChange}
+          />
         }
       >
         <div className="flex shrink-0 items-center gap-1">
@@ -336,14 +226,12 @@ export function HotmoneyHoldingsPanel({
           aria-label="搜股票、代码或游资"
           placeholder="搜股票 / 代码 / 游资"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-6 w-36 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic"
+          onChange={(e) => handleSearchChange(e.target.value)}
+          className="h-6 w-32 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic xl:w-36"
         />
       </HotmoneyWorkbar>
 
-      {/* Master-Detail Ranking Split */}
       <div className="grid min-h-0 flex-1 grid-cols-1 bg-panel lg:grid-cols-12 lg:overflow-hidden">
-        {/* Left 5 Cols: Ranking List */}
         <section className="flex max-h-[44dvh] min-h-0 min-w-0 flex-col border-hairline lg:col-span-5 lg:max-h-none lg:border-r">
           <PanelHeader
             title={viewMode === "stocks" ? "个股游资净持仓排名" : "游资活跃持仓市值榜"}
@@ -466,7 +354,6 @@ export function HotmoneyHoldingsPanel({
           </div>
         </section>
 
-        {/* Right 7 Cols: Detailed Holdings Breakdown */}
         <HotmoneyHoldingDetails
           viewMode={viewMode}
           activeStock={activeStock}
@@ -482,5 +369,31 @@ export function HotmoneyHoldingsPanel({
         />
       </div>
     </div>
+  );
+}
+
+function HoldingsWithWinrates(props: HotmoneyHoldingsPanelProps) {
+  const winrateQuery = useQuery({
+    queryKey: seatLeaderboardQueryKey(30, "trader", true, "win_rate", "", HOLDINGS_WINRATE_LIMIT),
+    queryFn: () =>
+      reviewApi.seatLeaderboard({
+        days: 30,
+        groupBy: "trader",
+        verifiedOnly: true,
+        sortBy: "win_rate",
+        limit: HOLDINGS_WINRATE_LIMIT,
+      }),
+    staleTime: 60_000,
+    retry: false,
+  });
+  return <HotmoneyHoldingsInner {...props} winrateItems={winrateQuery.data?.items ?? []} />;
+}
+
+export function HotmoneyHoldingsPanel(props: HotmoneyHoldingsPanelProps) {
+  const hasQueryClient = Boolean(useContext(QueryClientContext));
+  return hasQueryClient ? (
+    <HoldingsWithWinrates {...props} />
+  ) : (
+    <HotmoneyHoldingsInner {...props} winrateItems={[]} />
   );
 }

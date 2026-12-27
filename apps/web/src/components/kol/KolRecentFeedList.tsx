@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Flame, Search, Users, X } from "lucide-react";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { api } from "@/lib/api";
+import { isReadOnlySession } from "@/lib/authSession";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KolReviewItem } from "@/types/terminal";
@@ -31,6 +32,8 @@ export function KolRecentFeedList({
   onChangeSub,
   reviews,
   loading,
+  error = false,
+  onRetry,
   onSelectStock,
   onInspectStock,
   onInspectAuthor,
@@ -38,12 +41,15 @@ export function KolRecentFeedList({
 }: Partial<KolNav> & {
   reviews: KolReviewItem[];
   loading: boolean;
+  error?: boolean;
+  onRetry?: () => void;
   onSelectStock: (symbol: string) => void;
   onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onInspectAuthor?: (authorId: string) => void;
   onAskStock?: (symbol: string, stockName: string, review: string) => void;
 }) {
   const accessToken = useAuthStore((s) => s.accessToken);
+  const authUser = useAuthStore((s) => s.authUser);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
   const inspectStock = onInspectStock ?? openQuickView;
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
@@ -101,7 +107,7 @@ export function KolRecentFeedList({
   );
 
   const handleAddWatchlist = async (symbol: string, stockName: string) => {
-    if (!accessToken) {
+    if (isReadOnlySession(authUser, accessToken) || !accessToken) {
       useTerminalStore.getState().openGuestAuthGate("登录后可将点评标的加入自选股");
       return;
     }
@@ -217,7 +223,16 @@ export function KolRecentFeedList({
         />
       )}
 
-      {loading ? (
+      {error ? (
+        <div role="status" className="m-2.5 panel-card flex flex-col items-center gap-2 py-12 text-center text-xs text-ink2">
+          <p>实盘点评读取失败，请刷新重试。</p>
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="desk-button">
+              重试加载
+            </button>
+          )}
+        </div>
+      ) : loading ? (
         <div className="m-2.5 panel-card py-12 text-center text-xs text-ink2">
           正在按股票聚合最新真人实盘点评...
         </div>

@@ -91,13 +91,23 @@ export function seatBalance(stock: Pick<DragonTigerStockItem, "buy_seats" | "sel
   return { buy, sell, net: buy - sell, buyPct: total > 0 && Number.isFinite(total) ? (buy / total) * 100 : 0 };
 }
 
+export function seatLeaderboardQueryKey(
+  days: number,
+  groupBy: "trader" | "branch",
+  verifiedOnly: boolean,
+  sortBy: string,
+  search: string,
+  limit: number
+) {
+  return ["review", "seats", days, groupBy, verifiedOnly, sortBy, search, limit] as const;
+}
+
 export function hasCampSeat(stock: DragonTigerStockItem, camp: CampFilterKey): boolean {
+  if (!stock.has_seats) return false;
   const seats = [...stock.buy_seats, ...stock.sell_seats];
   if (camp === "QUANT") {
     return (
       stock.quant_seat_count > 0 ||
-      stock.structure_tag.includes("量化") ||
-      stock.structure_tag.includes("混居") ||
       seats.some((s) => s.role_type === "QUANT" || s.auth_grade === "MIXED_QUANT")
     );
   }
@@ -105,19 +115,15 @@ export function hasCampSeat(stock: DragonTigerStockItem, camp: CampFilterKey): b
     return seats.some((s) => s.role_type === "NORTH");
   }
   if (camp === "LASA") {
-    return stock.lasa_seat_count > 0 || stock.category === "lasa" || seats.some((s) => s.role_type === "LASA");
+    return stock.lasa_seat_count > 0 || seats.some((s) => s.role_type === "LASA");
   }
   if (camp === "INST") {
-    return (
-      seats.some((s) => s.role_type === "INST" && s.auth_grade === "HIGH") ||
-      (seats.length === 0 && stock.category === "inst")
-    );
+    return seats.some((s) => s.role_type === "INST" && s.auth_grade === "HIGH");
   }
   // HOT_HIGH
   return (
     stock.high_conf_hot_count > 0 ||
-    seats.some((s) => s.role_type === "HOT" && s.auth_grade === "HIGH") ||
-    (seats.length === 0 && stock.category === "hotmoney")
+    seats.some((s) => s.role_type === "HOT" && s.auth_grade === "HIGH")
   );
 }
 
@@ -129,6 +135,7 @@ export function isQuantMixedStock(stock: DragonTigerStockItem): boolean {
 }
 
 export function isRealMainStock(stock: DragonTigerStockItem): boolean {
+  if (!stock.has_seats) return false;
   if (isQuantMixedStock(stock)) return false;
   if (stock.category === "lasa" || stock.structure_tag.includes("拉萨")) return false;
   if (stock.category === "suspect" || stock.structure_tag.includes("套壳") || stock.structure_tag.includes("蹭席")) {
@@ -137,8 +144,6 @@ export function isRealMainStock(stock: DragonTigerStockItem): boolean {
   return (
     stock.high_conf_hot_count > 0 ||
     stock.inst_net_wan >= 1500 ||
-    stock.category === "hotmoney" ||
-    stock.category === "inst" ||
     hasCampSeat(stock, "INST") ||
     hasCampSeat(stock, "HOT_HIGH") ||
     hasCampSeat(stock, "NORTH")

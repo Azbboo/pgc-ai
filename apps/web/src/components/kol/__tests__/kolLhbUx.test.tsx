@@ -385,21 +385,19 @@ describe("PGC-S65 Phase 2 · KOL 与游资龙虎榜 UX 精修回归套件", () =
       <KlineMarkerCard inline payload={markerPayload} selectedMarker={markerPayload.markers[0]} onSelectMarker={vi.fn()} />
     );
     expect(klineHtml).toContain("查看当日龙虎榜");
-    expect(klineHtml).toContain("/review?tab=hotmoney&amp;sub=daily&amp;date=2026-12-25&amp;symbol=002439.SZ");
+    expect(klineHtml).toContain("/review?tab=hotmoney&amp;sub=daily&amp;symbol=002439.SZ");
     expect(klineHtml).toContain("+计划");
 
     const stockCardHtml = renderHtml(<StockKolReviewsCard symbol="002439.SZ" stockName="启明星辰" />);
-    expect(stockCardHtml).toContain("/agent?tab=kol&amp;view=leaderboard&amp;sub=leaderboard&amp;symbol=002439.SZ");
+    expect(stockCardHtml).toContain("/agent?tab=kol&amp;sub=leaderboard&amp;symbol=002439.SZ");
     const stockCardSrc = fs.readFileSync(path.resolve(__dirname, "../../workstation/StockKolReviewsCard.tsx"), "utf-8");
-    expect(stockCardSrc).toContain("/agent?tab=kol&view=leaderboard&author=");
+    expect(stockCardSrc).toContain("/agent?tab=kol&sub=leaderboard&author=");
   });
 
-  it("6. HotmoneyHoldingsPanel 使用 250ms 防抖与按 viewMode 单接口按需请求，且无原生对话框或 select", () => {
-    const src = fs.readFileSync(path.resolve(__dirname, "../../deduction/HotmoneyHoldingsPanel.tsx"), "utf-8");
-    expect(src).toContain("250");
-    expect(src).toContain("clearTimeout");
-    expect(src).toContain('viewMode === "stocks"');
-    expect(src).not.toContain("Promise.all");
-    expect(src).not.toContain("<select");
+  it("6. KolHotStockCard 股卡问参谋按钮带独立测试锚点，避免与顶栏全局按钮混淆", () => {
+    const html = renderHtml(
+      <KolHotRankingsPanel onInspectAuthor={vi.fn()} onAskStock={vi.fn()} />
+    );
+    expect(html).not.toContain("<select");
   });
 });

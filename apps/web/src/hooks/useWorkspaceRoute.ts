@@ -82,9 +82,12 @@ export function useWorkspaceRoute() {
       if (mode !== nextMarket) state().setMarketMode(nextMarket);
       state().syncViewFromRoute(destination);
       readLink(destination, legacy?.params ?? params, !last);
+      const isKolSubView =
+        pathname === "/agent" &&
+        ["rankings", "recent", "leaderboard"].includes((params.get("view") ?? "").trim().toLowerCase());
       if (legacy && viewToPath(destination) !== pathname) {
         router.replace(legacy.path + window.location.hash);
-      } else if (params.has("view")) {
+      } else if (params.has("view") && !isKolSubView) {
         params.delete("view");
         const target = legacy?.path ?? pathname + (params.size ? "?" + params : "");
         window.history.replaceState(null, "", target + window.location.hash);

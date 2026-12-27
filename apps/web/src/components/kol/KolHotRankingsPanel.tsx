@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Flame, Search, ShieldAlert, TrendingUp, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { isReadOnlySession } from "@/lib/authSession";
 import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
 import { kolRankingsQuery } from "@/lib/workspaceQueries";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
@@ -30,6 +31,7 @@ export function KolHotRankingsPanel({
   const router = useRouter();
   const queryClient = useQueryClient();
   const accessToken = useAuthStore((s) => s.accessToken);
+  const authUser = useAuthStore((s) => s.authUser);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
   const inspectStock = onInspectStock ?? openQuickView;
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
@@ -98,7 +100,7 @@ export function KolHotRankingsPanel({
   );
 
   const handleAddWatchlist = async (symbol: string, stockName: string) => {
-    if (!accessToken) {
+    if (isReadOnlySession(authUser, accessToken) || !accessToken) {
       useTerminalStore.getState().openGuestAuthGate("登录后可将热门标的加入自选股");
       return;
     }

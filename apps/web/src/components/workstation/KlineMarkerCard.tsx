@@ -43,6 +43,7 @@ export function KlineMarkerCard({
   const queryClient = useContext(QueryClientContext);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
+  const latestIso = useTerminalStore((s) => s.rollingDays.at(-1)?.iso ?? "");
   const hiddenPlan = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
 
   if (!payload || payload.markers.length === 0) return null;
@@ -193,30 +194,48 @@ export function KlineMarkerCard({
           )}
 
           {/* Cross-view trading loop footer */}
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[11px]">
-            <Link
-              href={`/review?tab=hotmoney&sub=daily&date=${encodeURIComponent(
-                selectedMarker.date
-              )}&symbol=${encodeURIComponent(payload.symbol)}`}
-              className="inline-flex items-center gap-1 font-semibold text-optic hover:underline"
-            >
-              查看当日龙虎榜
-              <ExternalLink className="h-3 w-3" />
-            </Link>
-            {!hiddenPlan && (
-              <button
-                type="button"
-                onClick={handleAddPlan}
-                className={`inline-flex items-center gap-0.5 rounded-subtle border px-2 py-0.5 font-semibold ${
-                  inPlan
-                    ? "border-gold/50 bg-gold/15 text-gold"
-                    : "border-hairline bg-subtle text-ink1 hover:border-optic hover:text-optic"
-                }`}
-              >
-                {inPlan ? "已在计划" : "+计划"}
-              </button>
-            )}
-          </div>
+          {(() => {
+            const hasLhb =
+              selectedMarker.kind === "lhb_buy" ||
+              selectedMarker.kind === "lhb_sell" ||
+              selectedMarker.seats.length > 0;
+            const isHistoricalDay = Boolean(
+              selectedMarker.date && (!latestIso || selectedMarker.date !== latestIso)
+            );
+            const lhbHref =
+              "/review?tab=hotmoney&sub=daily" +
+              (isHistoricalDay ? `&day=${encodeURIComponent(selectedMarker.date)}` : "") +
+              `&symbol=${encodeURIComponent(payload.symbol)}`;
+            if (!hasLhb && hiddenPlan) return null;
+            return (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[11px]">
+                {hasLhb ? (
+                  <Link
+                    href={lhbHref}
+                    className="inline-flex items-center gap-1 font-semibold text-optic hover:underline"
+                  >
+                    查看当日龙虎榜
+                    <ExternalLink className="h-3 w-3" />
+                  </Link>
+                ) : (
+                  <span />
+                )}
+                {!hiddenPlan && (
+                  <button
+                    type="button"
+                    onClick={handleAddPlan}
+                    className={`inline-flex items-center gap-0.5 rounded-subtle border px-2 py-0.5 font-semibold ${
+                      inPlan
+                        ? "border-gold/50 bg-gold/15 text-gold"
+                        : "border-hairline bg-subtle text-ink1 hover:border-optic hover:text-optic"
+                    }`}
+                  >
+                    {inPlan ? "已在计划" : "+计划"}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
     </>

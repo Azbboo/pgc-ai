@@ -12,6 +12,8 @@ export type HotmoneyNav = {
 };
 
 interface HotmoneyWorkbarProps extends HotmoneyNav {
+  /** Compact desktop-only primary review tab switcher (e.g. 简报 | 信号) so desktop never loses 1-click return */
+  primarySlot?: ReactNode;
   /** Primary inline controls shown on desktop (>= lg) */
   children?: ReactNode;
   /** Optional popover trigger & panel for secondary controls and/or mobile filters */
@@ -27,6 +29,7 @@ interface HotmoneyWorkbarProps extends HotmoneyNav {
 export function HotmoneyWorkbar({
   hotmoneySub,
   onChangeSub,
+  primarySlot,
   children,
   popoverLabel = "筛选",
   popoverContent,
@@ -61,6 +64,12 @@ export function HotmoneyWorkbar({
         aria-label="游资龙虎榜视图"
         className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b border-hairline bg-rail px-2.5 text-[11px] text-ink2 lg:gap-2 lg:px-3"
       >
+        {primarySlot && (
+          <>
+            <div className="hidden shrink-0 items-center gap-1 lg:flex">{primarySlot}</div>
+            <span className="hidden h-4 w-px shrink-0 bg-[var(--line-strong)] lg:inline-block" />
+          </>
+        )}
         {hotmoneyViews.map((tab) => (
           <button
             type="button"

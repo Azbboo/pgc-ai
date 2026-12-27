@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, ShieldCheck, Sparkles, Tag } from "lucide-react";
 import { InfoTip } from "@/components/shared/InfoTip";
@@ -12,14 +12,19 @@ import { reviewApi } from "@/lib/reviewApi";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
+import { seatLeaderboardQueryKey } from "./lhbHelpers";
 import { SeatLeaderboardDetail } from "./SeatLeaderboardDetail";
 import { SeatAliasAdminModal } from "./SeatAliasAdminModal";
 
 type SubView = "leaderboard" | "emerging";
 
+export const SEAT_BOARD_LIMIT = 60;
+
 export function SeatLeaderboardPanel({
   hotmoneySub = "seats",
   onChangeSub,
+  desktopPrimarySlot,
+  desktopRightSlot,
   tradeDate,
   historical = false,
   sopPicks = [],
@@ -27,6 +32,8 @@ export function SeatLeaderboardPanel({
   onSelectStock,
   onInspectStock,
 }: Partial<HotmoneyNav> & {
+  desktopPrimarySlot?: ReactNode;
+  desktopRightSlot?: ReactNode;
   tradeDate?: string;
   historical?: boolean;
   sopPicks?: string[];
@@ -56,8 +63,8 @@ export function SeatLeaderboardPanel({
   const [prefillPattern, setPrefillPattern] = useState("");
   const client = useQueryClient();
   const board = useQuery({
-    queryKey: ["review", "seats", days, groupBy, verifiedOnly, sortBy, search],
-    queryFn: () => reviewApi.seatLeaderboard({ days, groupBy, verifiedOnly, sortBy, search, limit: 60 }),
+    queryKey: seatLeaderboardQueryKey(days, groupBy, verifiedOnly, sortBy, search, SEAT_BOARD_LIMIT),
+    queryFn: () => reviewApi.seatLeaderboard({ days, groupBy, verifiedOnly, sortBy, search, limit: SEAT_BOARD_LIMIT }),
     enabled: subView === "leaderboard",
     staleTime: 30_000,
     retry: false,
@@ -172,6 +179,8 @@ export function SeatLeaderboardPanel({
         <HotmoneyWorkbar
           hotmoneySub={hotmoneySub}
           onChangeSub={onChangeSub}
+          primarySlot={desktopPrimarySlot}
+          rightSlot={desktopRightSlot}
           popoverLabel="筛选"
           activeFilterCount={activeFilterCount}
           popoverContent={
