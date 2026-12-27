@@ -24,18 +24,58 @@ interface Props {
   onAskDeepCheck: (question: string) => void;
 }
 
+interface TurnoverCand {
+  source: "intraday" | "day" | "backend";
+  date: string;
+  clock: string;
+  updatedAt: number;
+  amount: number;
+}
+
+function extractClock(raw?: string | null): string {
+  const m = String(raw || "").match(/\b(\d{2}:\d{2}(?::\d{2})?)\b/);
+  return m ? m[1] : "";
+}
+
 function extractChartTurnover(
   data: UniversalKlineResponse | undefined,
   expectedPeriod: "day" | "intraday",
-  symbol: string
-): { date: string; amount: number } | null {
+  symbol: string,
+  updatedAt: number
+): TurnoverCand | null {
   if (!data || data.period !== expectedPeriod) return null;
   if (data.symbol.toUpperCase() !== symbol.toUpperCase()) return null;
   const amount = observedAmount(data.quote);
   if (amount === undefined) return null;
-  const lastIso = data.bars?.length ? data.bars[data.bars.length - 1]?.iso : "";
-  const date = (data.latest_trade_date || lastIso || "").slice(0, 10);
-  return { date, amount };
+  const lastBar = data.bars?.length ? data.bars[data.bars.length - 1] : undefined;
+  const date = (data.latest_trade_date || lastBar?.iso || "").slice(0, 10);
+  const clock = extractClock(data.fetched_at) || extractClock(lastBar?.iso);
+  return { source: expectedPeriod, date, clock, updatedAt, amount };
+}
+
+function pickFreshestTurnover(cands: TurnoverCand[]): TurnoverCand | null {
+  if (cands.length === 0) return null;
+  const dated = cands.filter((c) => c.date.length === 10);
+  const pool =
+    dated.length > 0
+      ? (() => {
+          const maxDate = dated.reduce((m, c) => (c.date > m ? c.date : m), "");
+          return dated.filter((c) => c.date === maxDate);
+        })()
+      : cands;
+  if (pool.length === 1) return pool[0];
+  // Within the same trading day, prefer newer explicit clock when both carry one;
+  // otherwise cumulative daily turnover in A-shares is monotonically non-decreasing,
+  // preventing a stale 09:31 intraday quote from overwriting a fresher 11:00 day/backend quote.
+  return pool.reduce((best, cur) => {
+    if (best.clock && cur.clock && best.clock !== cur.clock) {
+      return cur.clock > best.clock ? cur : best;
+    }
+    if (cur.amount !== best.amount) {
+      return cur.amount > best.amount ? cur : best;
+    }
+    return cur.updatedAt > best.updatedAt ? cur : best;
+  });
 }
 
 export function StockRiskChecklistCard({
@@ -92,25 +132,43 @@ export function StockRiskChecklistCard({
 
   const dailyChartTurnoverYi = useMemo(() => {
     if (isHistorical) return undefined;
-    const backendDate = (matchedFundamentals?.latest_turnover_date || "").slice(0, 10);
-    const backendKnown =
-      typeof matchedFundamentals?.latest_turnover_yi === "number" &&
-      Number.isFinite(matchedFundamentals.latest_turnover_yi) &&
-      matchedFundamentals.latest_turnover_yi >= 0;
-    const intradayCand = extractChartTurnover(intradayChartCache.data, "intraday", symbol);
-    const dayCand = extractChartTurnover(dayChartCache.data, "day", symbol);
-    const bestChart =
-      intradayCand && dayCand
-        ? intradayCand.date >= dayCand.date
-          ? intradayCand
-          : dayCand
-        : (intradayCand ?? dayCand);
-    if (!bestChart) return undefined;
-    if (backendKnown && backendDate && (!bestChart.date || bestChart.date < backendDate)) {
-      return undefined;
+    const cands: TurnoverCand[] = [];
+    const intradayCand = extractChartTurnover(
+      intradayChartCache.data,
+      "intraday",
+      symbol,
+      intradayChartCache.dataUpdatedAt
+    );
+    const dayCand = extractChartTurnover(
+      dayChartCache.data,
+      "day",
+      symbol,
+      dayChartCache.dataUpdatedAt
+    );
+    if (intradayCand) cands.push(intradayCand);
+    if (dayCand) cands.push(dayCand);
+    const backendAmt = matchedFundamentals?.latest_turnover_yi;
+    if (typeof backendAmt === "number" && Number.isFinite(backendAmt) && backendAmt >= 0) {
+      cands.push({
+        source: "backend",
+        date: (matchedFundamentals?.latest_turnover_date || "").slice(0, 10),
+        clock: "",
+        updatedAt: fundamentalsQuery.dataUpdatedAt,
+        amount: backendAmt,
+      });
     }
-    return bestChart.amount;
-  }, [isHistorical, matchedFundamentals, intradayChartCache.data, dayChartCache.data, symbol]);
+    const winner = pickFreshestTurnover(cands);
+    return winner && winner.source !== "backend" ? winner.amount : undefined;
+  }, [
+    isHistorical,
+    matchedFundamentals,
+    fundamentalsQuery.dataUpdatedAt,
+    intradayChartCache.data,
+    intradayChartCache.dataUpdatedAt,
+    dayChartCache.data,
+    dayChartCache.dataUpdatedAt,
+    symbol,
+  ]);
 
   const effectiveAnomaly = useMemo(() => {
     if (!anomaly) return null;
@@ -239,12 +297,13 @@ export function StockRiskChecklistCard({
               <div className={styles.bars} aria-label="近 5 日主力净流微图">
                 {checklist.flowDays.map((day) => {
                   const val = day.main_net_yi;
-                  const muted = day.sanitized || val == null || !Number.isFinite(val);
+                  const hasMain = typeof val === "number" && Number.isFinite(val);
+                  const muted = !hasMain;
                   const pct = muted ? 35 : Math.max(18, Math.round((Math.abs(val) / maxFlowAbs) * 100));
                   const dir = muted ? "muted" : val >= 0 ? "pos" : "neg";
                   const tip = muted
                     ? `${day.trade_date} ${day.sanitized ? "异常流已净化置空" : "暂无主力数据"}`
-                    : `${day.trade_date} 主力 ${val >= 0 ? "+" : ""}${val.toFixed(2)}亿`;
+                    : `${day.trade_date} 主力 ${val >= 0 ? "+" : ""}${val.toFixed(2)}亿${day.sanitized ? "（同日融资/北向异常已净化）" : ""}`;
                   return (
                     <span key={day.trade_date} title={tip} className={styles.barCol}>
                       <span

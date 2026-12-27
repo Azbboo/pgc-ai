@@ -280,9 +280,9 @@ def get_stock_fundamentals_checklist(
             p_change_max=observed(fund_row.get("forecast_profit_max_pct")),
         )
 
-    # Classify ALL 30-day announcements on full untruncated title + summary BEFORE sorting or display slicing (P1-2)
-    scored_anns: list[tuple[int, str, str, str]] = []
-    seen_anns: set[tuple[str, str]] = set()
+    # Score EVERY 30-day announcement on full untruncated title + summary BEFORE deduplicating;
+    # on (date, normalized_title) collision keep the highest severity (and richer summary on tie) (P1-2).
+    best_by_key: dict[tuple[str, str], tuple[int, int, str, str, str]] = {}
     for item in [*(risk.get("recent_announcements") or []), *local_anns]:
         if not isinstance(item, dict):
             continue
@@ -293,13 +293,15 @@ def get_stock_fundamentals_checklist(
             continue
         if (as_of_d is not None and (not d_txt or d_txt > cutoff_iso)) or (d_txt and d_txt > cutoff_iso):
             continue
-        dedupe_key = (d_txt, full_title)
-        if dedupe_key in seen_anns:
-            continue
-        seen_anns.add(dedupe_key)
         sev, kw = _classify_ann(f"{full_title} {full_summary}")
-        scored_anns.append((sev, d_txt, full_title, _display_ann_title(full_title, sev, kw)))
+        norm_title = " ".join(full_title.split())
+        dedupe_key = (d_txt, norm_title)
+        cand = (sev, len(full_summary), d_txt, full_title, _display_ann_title(full_title, sev, kw))
+        prev = best_by_key.get(dedupe_key)
+        if prev is None or (cand[0], cand[1]) > (prev[0], prev[1]):
+            best_by_key[dedupe_key] = cand
 
+    scored_anns = [(sev, d_txt, full_title, disp) for sev, _, d_txt, full_title, disp in best_by_key.values()]
     scored_anns.sort(key=lambda x: (x[0], x[1]), reverse=True)
     display_anns = [fs.FundamentalsAnnouncement(date=d, title=disp) for _, d, _, disp in scored_anns[:10]]
 
