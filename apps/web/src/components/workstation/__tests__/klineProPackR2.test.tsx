@@ -228,4 +228,45 @@ describe("R2 P1-1, P1-2, P1-3 · 防 disposed 异常 / 移动端双轻点去重 
     expect(pocX).toBeGreaterThanOrEqual(334 + 2);
     expect(pocBot <= lastY - 11 || pocTop >= lastY + 11).toBe(true);
   });
+
+  it("R3 P1-3: 小数历史平移 39.494–83.494 与整数历史窗口 45–87 按原生可见右端价避让（22.40 / 21.60），零覆盖", () => {
+    vi.stubGlobal("window", { devicePixelRatio: 1 });
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "JetBrains Mono" }));
+    const bars = build90Bars();
+    expect(bars[84].c).toBe(22.4);
+    expect(bars[87].c).toBe(21.6);
+
+    const runCase = (vis: { from: number; to: number }, expectedNativePrice: number, withLastValueApi: boolean) => {
+      const pills: Array<{ x: number; y: number; w: number; h: number }> = [];
+      const ctx = new Proxy({
+        roundRect: vi.fn((x: number, y: number, w: number, h: number) => pills.push({ x, y, w, h })),
+        measureText: (t: string) => ({ width: t.length * 5.2 }),
+      }, { get: (o, k) => Reflect.get(o, k) ?? vi.fn() }) as unknown as CanvasRenderingContext2D;
+      const host = { clientWidth: 380, clientHeight: 390, dataset: {} as DOMStringMap } as unknown as HTMLDivElement;
+      const priceToY = (p: number) => 101.92 + (22.4 - p) * 18;
+      const candleMock = {
+        priceToCoordinate: priceToY,
+        ...(withLastValueApi ? { lastValueData: vi.fn(() => ({ noData: false, price: expectedNativePrice })) } : {}),
+      };
+      paintChartOverlay(
+        { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement,
+        candleMock as unknown as Parameters<typeof paintChartOverlay>[1],
+        host,
+        { priceScale: () => ({ width: () => 56 }), timeScale: () => ({ height: () => 26, getVisibleLogicalRange: () => vis }) } as unknown as Parameters<typeof paintChartOverlay>[3],
+        null, true, getThemeColors("midnight", "red-up"),
+        { showRiskSandbox: false, trigPrice: 0, stopPrice: 0, targetPrice: 0, showChip: true, chipBins: [], bars }
+      );
+      const axisPill = pills.find((r) => r.x >= 324 + 2)!;
+      expect(axisPill).toBeDefined();
+      expect(host.dataset.vpvrNativeAxisPrice).toBe(expectedNativePrice.toFixed(2));
+      const nativeY = priceToY(expectedNativePrice);
+      expect(axisPill.y + axisPill.h <= nativeY - 11 || axisPill.y >= nativeY + 11).toBe(true);
+    };
+
+    // Fractional historical pan 39.494..83.494 -> native axis label is bar 84 (22.40), NOT tail bar 89 (21.35)
+    runCase({ from: 39.494, to: 83.494 }, 22.4, false);
+    runCase({ from: 39.494, to: 83.494 }, 22.4, true);
+    // Integer historical window 45..87 -> native axis label is bar 87 (21.60)
+    runCase({ from: 45, to: 87 }, 21.6, false);
+  });
 });

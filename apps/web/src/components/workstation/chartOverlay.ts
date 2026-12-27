@@ -43,9 +43,23 @@ function roundedPill(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   else ctx.rect(x, y, w, h);
 }
 
+function resolveNativeAxisPrice(
+  candle: ISeriesApi<"Candlestick">, bars: readonly UniversalKlineBar[], vis: { from: number; to: number } | null
+): number | null {
+  const live = (candle as ISeriesApi<"Candlestick"> & { lastValueData?: (g: boolean) => { noData?: boolean; price?: number } }).lastValueData?.(false);
+  if (live && !live.noData && typeof live.price === "number" && Number.isFinite(live.price)) return live.price;
+  if (!bars.length) return null;
+  if (vis && Number.isFinite(vis.from) && Number.isFinite(vis.to)) {
+    const right = Math.ceil(Math.max(vis.from, vis.to));
+    return right < 0 ? null : Number.isFinite(bars[Math.min(bars.length - 1, right)]?.c) ? bars[Math.min(bars.length - 1, right)].c : null;
+  }
+  const tail = bars[bars.length - 1];
+  return tail && Number.isFinite(tail.c) ? tail.c : null;
+}
+
 function clearVpvrDataset(host: HTMLDivElement) {
   if (!host.dataset) return;
-  for (const k of ["vpvrPoc", "vpvrProfit", "vpvrAvgCost", "vpvrWeightMode", "vpvrRange", "vpvrRefPrice", "vpvrWindowMode", "vpvrPocTagX", "vpvrPocTagY", "vpvrPocTagH", "vpvrLastPriceY", "vpvrPlotW"] as const) delete host.dataset[k];
+  for (const k of ["vpvrPoc", "vpvrProfit", "vpvrAvgCost", "vpvrWeightMode", "vpvrRange", "vpvrRefPrice", "vpvrWindowMode", "vpvrPocTagX", "vpvrPocTagY", "vpvrPocTagH", "vpvrLastPriceY", "vpvrNativeAxisPrice", "vpvrPlotW"] as const) delete host.dataset[k];
 }
 
 function withClip(ctx: CanvasRenderingContext2D, plotW: number, maxY: number, fn: () => void) {
@@ -121,24 +135,16 @@ function paintVpvr(
 
   const yPoc = candle.priceToCoordinate(vpvr.pocPrice);
   withClip(ctx, plotW, maxY, () => {
-    const yVah = candle.priceToCoordinate(vpvr.vahPrice);
-    const yVal = candle.priceToCoordinate(vpvr.valPrice);
+    const [yVah, yVal] = [candle.priceToCoordinate(vpvr.vahPrice), candle.priceToCoordinate(vpvr.valPrice)];
     if (yVah !== null && yVal !== null) {
-      const vaTop = Math.max(4, Math.min(yVah, yVal));
-      const vaBot = Math.min(maxY - 2, Math.max(yVah, yVal));
-      if (vaBot > vaTop + 1) {
-        ctx.fillStyle = pal.goldRgba(pal.isLight ? 0.055 : 0.045);
-        ctx.fillRect(0, vaTop, plotW, vaBot - vaTop);
-      }
+      const [vaTop, vaBot] = [Math.max(4, Math.min(yVah, yVal)), Math.min(maxY - 2, Math.max(yVah, yVal))];
+      if (vaBot > vaTop + 1) { ctx.fillStyle = pal.goldRgba(pal.isLight ? 0.055 : 0.045); ctx.fillRect(0, vaTop, plotW, vaBot - vaTop); }
     }
-
     const maxBarW = Math.min(136, Math.max(48, Math.round(plotW * 0.24)));
     const peakW = Math.max(...vpvr.bins.map((b) => b.weight), 1e-9);
     for (const bin of vpvr.bins) {
       if (bin.weight <= 0) continue;
-      const yHigh = candle.priceToCoordinate(bin.high);
-      const yLow = candle.priceToCoordinate(bin.low);
-      const yMid = candle.priceToCoordinate(bin.mid);
+      const [yHigh, yLow, yMid] = [candle.priceToCoordinate(bin.high), candle.priceToCoordinate(bin.low), candle.priceToCoordinate(bin.mid)];
       if (yMid === null && (yHigh === null || yLow === null)) continue;
       const flat = vpvr.bins.length === 1 || yHigh === null || yLow === null || Math.abs(yLow - yHigh) < 1;
       const top = flat ? (yMid ?? yHigh ?? yLow ?? 0) - 4 : Math.min(yHigh!, yLow!);
@@ -147,41 +153,25 @@ function paintVpvr(
       const bw = Math.max(3, (bin.weight / peakW) * maxBarW);
       const isProfit = bin.mid <= vpvr.referencePrice;
       ctx.fillStyle = isProfit
-        ? pal.isLight
-          ? `rgba(217, 70, 56, ${bin.inValueArea ? 0.38 : 0.21})`
-          : `rgba(245, 110, 72, ${bin.inValueArea ? 0.42 : 0.23})`
+        ? pal.isLight ? `rgba(217, 70, 56, ${bin.inValueArea ? 0.38 : 0.21})` : `rgba(245, 110, 72, ${bin.inValueArea ? 0.42 : 0.23})`
         : bin.inValueArea
           ? pal.isLight ? "rgba(59, 106, 168, 0.36)" : "rgba(96, 165, 250, 0.36)"
           : pal.isLight ? "rgba(71, 85, 105, 0.20)" : "rgba(148, 163, 184, 0.21)";
       ctx.fillRect(plotW - bw, top, bw, barH);
       if (bin.isPoc) { ctx.fillStyle = pal.gold; ctx.fillRect(plotW - 2.5, top, 2.5, barH); }
     }
-
     if (yPoc !== null && yPoc >= 8 && yPoc <= maxY - 4) {
-      ctx.strokeStyle = pal.gold;
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([5, 3]);
-      ctx.beginPath();
-      ctx.moveTo(0, yPoc);
-      ctx.lineTo(plotW, yPoc);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.strokeStyle = pal.gold; ctx.lineWidth = 1.2; ctx.setLineDash([5, 3]);
+      ctx.beginPath(); ctx.moveTo(0, yPoc); ctx.lineTo(plotW, yPoc); ctx.stroke(); ctx.setLineDash([]);
     }
-
-    const profitTag = vpvr.isHistoricalWindow ? "区间获利" : "获利盘";
-    const summary = `${profitTag} ${vpvr.profitRatioPct.toFixed(1)}% · 均成本 ¥${vpvr.avgCost.toFixed(2)}` +
-      (vpvr.weightMode === "equal" ? " · 等权" : "");
+    const summary = `${vpvr.isHistoricalWindow ? "区间获利" : "获利盘"} ${vpvr.profitRatioPct.toFixed(1)}% · 均成本 ¥${vpvr.avgCost.toFixed(2)}${vpvr.weightMode === "equal" ? " · 等权" : ""}`;
     ctx.font = `600 11px ${mono}, monospace`;
     const pillW = Math.min(plotW - 12, Math.ceil(ctx.measureText(summary).width) + 20);
     const pillX = Math.max(6, plotW - pillW - 8);
-    const pillY = suppressCanvasRiskBand
-      ? Math.max(28, maxY - 25)
-      : plotW < 520 ? Math.max(24, (legendInset ?? 24) + 2) : 8;
+    const pillY = suppressCanvasRiskBand ? Math.max(28, maxY - 25) : plotW < 520 ? Math.max(24, (legendInset ?? 24) + 2) : 8;
     ctx.fillStyle = pal.pillBg; ctx.strokeStyle = pal.pillStroke; ctx.lineWidth = 1;
-    roundedPill(ctx, pillX, pillY, pillW, 20, 5);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = pal.gold;
-    ctx.beginPath(); ctx.arc(pillX + 8, pillY + 10, 2.5, 0, Math.PI * 2); ctx.fill();
+    roundedPill(ctx, pillX, pillY, pillW, 20, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = pal.gold; ctx.beginPath(); ctx.arc(pillX + 8, pillY + 10, 2.5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = pal.ink1; ctx.textAlign = "left";
     ctx.fillText(summary, pillX + 14, pillY + 14, pillW - 18);
   });
@@ -191,7 +181,8 @@ function paintVpvr(
     const [tagX, tagW, tagH, minY] = [plotW + 2, Math.max(22, axisW - 4), 17, 2];
     const maxTagY = Math.max(minY, maxY - tagH - 2);
     let tagY = Math.max(minY, Math.min(maxTagY, Math.round(yPoc - tagH / 2)));
-    const lastPriceY = bars[bars.length - 1] ? candle.priceToCoordinate(bars[bars.length - 1].c) : null;
+    const nativePrice = resolveNativeAxisPrice(candle, bars, vis ? { from: vis.from, to: vis.to } : null);
+    const lastPriceY = nativePrice !== null ? candle.priceToCoordinate(nativePrice) : null;
     if (lastPriceY !== null && Number.isFinite(lastPriceY)) {
       const [gTop, gBot] = [Math.floor(lastPriceY - 13), Math.ceil(lastPriceY + 13)];
       if (tagY < gBot && tagY + tagH > gTop) {
@@ -217,8 +208,9 @@ function paintVpvr(
     ctx.restore();
     if (host.dataset) {
       Object.assign(host.dataset, {
-        vpvrPocTagX: String(Math.round(tagX)), vpvrPocTagY: String(Math.round(tagY)),
-        vpvrPocTagH: String(tagH), vpvrLastPriceY: lastPriceY !== null && Number.isFinite(lastPriceY) ? String(Math.round(lastPriceY)) : "",
+        vpvrPocTagX: String(Math.round(tagX)), vpvrPocTagY: String(Math.round(tagY)), vpvrPocTagH: String(tagH),
+        vpvrNativeAxisPrice: nativePrice !== null ? nativePrice.toFixed(2) : "",
+        vpvrLastPriceY: lastPriceY !== null && Number.isFinite(lastPriceY) ? String(Math.round(lastPriceY)) : "",
       });
     }
   }
