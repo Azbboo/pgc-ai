@@ -8,7 +8,6 @@ from app.domains.market.industry_history import industries_at
 from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.helpers import _iso_from_compact
 from app.domains.review.seat_registry import (
-    aliases_for_day,
     list_seat_aliases,
     normalize_seat_pattern,
     review_day_cutoff,
@@ -33,10 +32,7 @@ def selected(rows: list[Row], day: str) -> list[Row]:
 def alias_window(db: DuckDBClient, days: list[str]) -> dict[str, list[Row]]:
     """Resolve each session from the same OLTP evidence, before filtering inactive rows."""
     configured = list_seat_aliases(db)
-    revisions = read_revisions(db)
-    if not revisions:
-        # Pre-journal snapshots must still suppress disabled, archived tags.
-        return {day: aliases_for_day(configured, day) for day in days}
+    revisions = read_revisions(db) or []
     return {day: identities_at(configured, revisions, str(review_day_cutoff(day))) for day in days}
 
 
