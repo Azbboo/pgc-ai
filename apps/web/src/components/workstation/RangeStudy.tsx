@@ -8,7 +8,6 @@ import { isLocalDay } from "@/lib/decisionSource";
 import { sanitizeAshareBars } from "@/lib/klineHelpers";
 import type { IChartApi } from "lightweight-charts";
 import { X } from "lucide-react";
-import { useStudy } from "@/hooks/useStudy";
 import { fmtPrice } from "@/lib/formatters";
 import type { UniversalKlineBar, UniversalKlineResponse } from "@/types/terminal";
 
@@ -161,32 +160,26 @@ export function RangeStudy({
   reset,
   close,
   update,
+  onAsk,
 }: {
   days: string[];
   data: UniversalKlineResponse;
   reset: () => void;
   close: () => void;
   update: (days: string[]) => void;
+  onAsk?: (question: string) => void;
 }) {
-  const study = useStudy();
   const { frames, message, excerpt } = inspectRange(data, days);
-  const adjustment = data.adj_applied ? "前复权" : "未复权";
   const submit = () => {
     if (!excerpt) return;
     markSelection(data.symbol, days);
     rememberReading();
-    study({
-      symbols: [data.symbol],
-      focus: data.symbol,
-      period: "日线",
-      adjustment,
-      fromDay: days[0],
-      toDay: days[1],
-      question: "比较这段时间内的价格、成交与公开消息，核查走强或走弱的依据及反证。",
-      source: "看盘选区 · " + data.name,
-      excerpt,
-      intent: "standard",
-    });
+    const prompt = `${excerpt} 请比较 ${days[0]} 至 ${days[1]} 期间的量价结构、资金承接与走强/走弱依据及反证。`.slice(
+      0,
+      400
+    );
+    onAsk?.(prompt);
+    close();
   };
   return (
     <div className="mx-2 mb-1 flex shrink-0 flex-wrap items-center gap-1 rounded-lg bg-optic/10 px-2 py-1 text-xs">
@@ -206,7 +199,7 @@ export function RangeStudy({
         重选
       </button>
       <button className="desk-button !text-optic disabled:opacity-40" disabled={!excerpt} onClick={submit}>
-        研究选区
+        问副驾驶
       </button>
       <button className="desk-button" aria-label="取消选区" onClick={close}>
         <X size={14} />

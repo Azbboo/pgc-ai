@@ -1,10 +1,9 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpenText, ChevronRight } from "lucide-react";
+import { BookOpenText } from "lucide-react";
 import type { ApiPlanReportRef } from "@pgc-ai/api-contract";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { request } from "@/lib/httpClient";
@@ -41,14 +40,6 @@ export function ReportText({ report: r }: { report: Report }) {
       <p className="text-ink1">{r.conclusion}</p>
       {r.caution && <p className="text-gold">反证　{r.caution}</p>}
       {r.gap && <p>缺口　{r.gap}</p>}
-      <Link
-        href={"/agent?mode=study&job=" + encodeURIComponent(r.key) + "&version=" + r.revision}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 text-optic"
-      >
-        在新窗口查看报告 <ChevronRight size={13} />
-      </Link>
     </div>
   );
 }

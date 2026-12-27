@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BadgeHelp } from "lucide-react";
 import { request } from "@/lib/httpClient";
 import { useAuthStore } from "@/stores/useTerminalStore";
-import { checkTime } from "@/components/research/notebookModel";
+import { checkTime } from "@/lib/noteHelpers";
 import type { Terms } from "./planModel";
 
 export type Countercheck = {

@@ -86,7 +86,7 @@ function Inventory({ sector, match }: { sector: Sector; match: PersonalMatch }) 
       {match.plans.map((plan) => (
         <div key={plan.id} className={styles.match}>
           <button onClick={() => select(follow(sector, plan))}>{plan.name}</button>
-          <Link href={"/trade?tab=plans&focusPlan=" + encodeURIComponent(plan.id)} title={plan.goal}>
+          <Link href={"/trade?tab=plan&focusPlan=" + encodeURIComponent(plan.id)} title={plan.goal}>
             <span className="truncate">{plan.source}</span> <ArrowUpRight size={12} />
           </Link>
         </div>

@@ -8,6 +8,7 @@ import { useState } from "react";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import { useSheetField } from "@/hooks/useSheetField";
 import type { AgentCatalystItem, AgentDailyBriefItem, AgentPickItem } from "@/types/tradingAgent";
+import { HistoricalReportCard } from "./HistoricalReportCard";
 import { formatBriefSlotLabel, formatIntelText, FormattedWarRoomText, shortCode } from "./warRoomFormat";
 
 type Props = {
@@ -16,6 +17,9 @@ type Props = {
   catalysts: AgentCatalystItem[];
   loading: boolean;
   failed: boolean;
+  reportJobId?: string | null;
+  reportRevision?: string | null;
+  onCloseReport?: () => void;
   onInspect: (symbol: string) => void;
   onAsk: (prompt: string) => void;
   onPicks: () => void;
@@ -47,6 +51,9 @@ export function AgentBriefsWorkspace({
   catalysts,
   loading,
   failed,
+  reportJobId,
+  reportRevision,
+  onCloseReport,
   onInspect,
   onAsk,
   onPicks,
@@ -60,21 +67,32 @@ export function AgentBriefsWorkspace({
     );
   const brief = timeline.find((item) => item.brief_id === selected) ?? timeline[0];
 
+  const reportBanner = reportJobId ? (
+    <HistoricalReportCard
+      jobId={reportJobId}
+      revision={reportRevision}
+      onClose={() => onCloseReport?.()}
+    />
+  ) : null;
+
   if (!brief)
     return (
-      <div role="status" className="grid flex-1 place-items-center bg-panel">
-        <EmptyState
-          title={loading ? "正在读取简报…" : failed ? "暂时无法读取简报" : "暂无盘前/盘后简报"}
-          action={loading ? undefined : (
-            <button
-              type="button"
-              className="desk-button"
-              onClick={() => onAsk("请总结今日盘面，注明数据日期、市场情绪、主线与风险。")}
-            >
-              <MessageSquare size={14} /> 去问参谋总结今日盘面
-            </button>
-          )}
-        />
+      <div className="flex min-h-0 flex-1 flex-col bg-panel">
+        {reportBanner}
+        <div role="status" className="grid flex-1 place-items-center bg-panel">
+          <EmptyState
+            title={loading ? "正在读取简报…" : failed ? "暂时无法读取简报" : "暂无盘前/盘后简报"}
+            action={loading ? undefined : (
+              <button
+                type="button"
+                className="desk-button"
+                onClick={() => onAsk("请总结今日盘面，注明数据日期、市场情绪、主线与风险。")}
+              >
+                <MessageSquare size={14} /> 去问参谋总结今日盘面
+              </button>
+            )}
+          />
+        </div>
       </div>
     );
 
@@ -103,7 +121,9 @@ export function AgentBriefsWorkspace({
     readable(brief.summary_md).slice(0, 580);
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 border-x border-b border-hairline bg-panel lg:grid-cols-12 lg:grid-rows-1 lg:overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {reportBanner}
+      <div className="grid min-h-0 flex-1 grid-cols-1 border-x border-b border-hairline bg-panel lg:grid-cols-12 lg:grid-rows-1 lg:overflow-hidden">
       <aside
         aria-label="简报目录"
         className={
@@ -204,6 +224,7 @@ export function AgentBriefsWorkspace({
           )}
         </div>
       </article>
+      </div>
     </div>
   );
 }

@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdvisorFallbackNotice } from "@/components/advisor/AdvisorFallbackNotice";
 import { heatTileColors, sankeyLabelColors } from "@/components/echelon/echelonPalette";
-import { HeatTileLabel } from "@/components/echelon/SectorTreemapChart";
 import { buildThemeQuadrantPalette } from "@/components/theme/themeQuadrantLayout";
 import { ScreenerQuadrantSvg } from "@/components/screener/ScreenerQuadrantSvg";
 import { buildScreenerQuadrantLayout, buildScreenerQuadrantPalette } from "@/components/screener/screenerQuadrantLayout";
@@ -166,29 +165,6 @@ describe("实盘图表焦点与文字", () => {
         const bg = tint ? normalizeCanvasColor(tint, "", stop) : stop;
         const fg = normalizeCanvasColor(ink, "", bg);
         expect(contrast(fg, bg), "分区 " + index).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
-  it.each(variants)("%s %s 热力图浮层保留分级圆点，文字在各档底色上清晰", (theme, scheme) => {
-    const pal = getThemeColors(theme, scheme);
-    for (const [pct, drvClass, tag, dot] of [
-      [10, "hard", "涨停领涨标", pal.up], [9.5, "hard", "涨停领涨标", pal.up],
-      [6, "hard", "主升强攻", pal.upLight], [5, "hard", "主升强攻", pal.upLight],
-      [1, "hard", "红盘跟涨", pal.gold], [0, "hard", "水下分歧", pal.down],
-      [-2, "hard", "水下分歧", pal.down], [-8, "hard", "水下分歧", pal.down],
-      [6, "meta", "玄学/热梗情绪", pal.purple], [-6, "meta", "玄学/热梗情绪", pal.purple],
-    ] as const) {
-      const html = renderToStaticMarkup(React.createElement(HeatTileLabel, { pct, pal, drvClass }));
-      expect(html).toContain(tag);
-      expect(html).toContain("background-color:" + dot);
-      const ink = html.match(/style="color:(#[\da-f]{6})"/)?.[1];
-      expect(ink).toBeDefined();
-      const tile = heatTileColors(pct, pal, drvClass);
-      // Solid tooltips and 95% panels over the tile or any adjacent backdrop.
-      for (const under of [pal.panelBg, tile.top, tile.bottom, "#000000", "#ffffff"]) {
-        const bg = mix(pal.panelBg, under, 0.95);
-        expect(contrast(ink!, bg), tag + " " + pct).toBeGreaterThanOrEqual(4.5);
       }
     }
   });

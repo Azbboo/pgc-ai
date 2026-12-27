@@ -208,10 +208,10 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                 </button>
               )}
               <Link className="desk-button bg-subtle" href={withFilters("/theme", { day: tradeDate })}>
-                板块热力图
+                市场全景
               </Link>
-              <Link className="desk-button replay-entry" href={withFilters("/replay", { day: tradeDate })}>
-                强弱回放
+              <Link className="desk-button bg-subtle" href="/trade?tab=plan">
+                今日预案
               </Link>
             </div>
           </section>

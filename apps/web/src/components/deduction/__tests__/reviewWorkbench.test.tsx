@@ -13,13 +13,20 @@ import { ReviewOverviewFlow } from "../ReviewOverviewFlow";
 import { SignalReview } from "../SignalReview";
 import { defaults, signalURL, type Settings } from "../signalModel";
 
-const { search, setFilters } = vi.hoisted(() => ({ search: new URLSearchParams(), setFilters: vi.fn() }));
+const { search, setFilters, replace } = vi.hoisted(() => ({
+  search: new URLSearchParams(),
+  setFilters: vi.fn(),
+  replace: vi.fn(),
+}));
 // Read the sheet's client snapshot on subsequent server renders, including named hook imports.
 vi.mock("react", async (load) => ({
   ...await load<typeof import("react")>(),
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => search }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace, push: vi.fn() }),
+  useSearchParams: () => search,
+}));
 vi.mock("@/components/theme/discoveryRoute", async (load) => ({
   ...await load<typeof import("@/components/theme/discoveryRoute")>(), setFilters,
 }));
@@ -165,7 +172,7 @@ describe("复盘工作台", () => {
     expect(html).toMatch(/首板曲线.*上证基准.*首板跟踪.*次日兑现.*温和放量.*波段跟踪/);
     expect(html).toMatch(/本窗口大肉领跑.*样本甲.*\+10.02%.*本窗口大面复盘.*样本乙.*盘中硬止损.*-6.80%/);
     expect(html).toMatch(/信号日明细.*已核验优先.*最新信号优先.*样本甲.*启动.*次日开盘.*次日最高.*次日收盘.*3日.*换手回升.*今日入选.*待核验/);
-    expect(html).toContain("/research?symbol=300664.SZ&amp;day=" + origin + "&amp;cutoff=1");
+    expect(html).toContain("/?symbol=300664.SZ");
     button("看走势").onClick();
     expect(actions.onSelectStock).toHaveBeenCalledWith(first.symbol, expect.objectContaining({
       day: origin, items: [first, second].map(({ symbol }) => expect.objectContaining({ symbol })),
@@ -243,24 +250,11 @@ describe("复盘工作台", () => {
     expect(html).not.toContain("账本与剪藏");
   });
 
-  it("剪藏独立显示，可直接返回复盘简报", () => {
+  it("旧书签 tab=clips 与 tab=ledger 不再渲染已删重壳，主视图保持纯三标签", () => {
     search.set("tab", "clips");
-    const { html, button } = render(<DeductionWorkspace />);
-    expect(html).not.toContain('role="tablist"');
-    expect(html).toMatch(/观点剪藏.* · 外部复盘拆解与作者追踪/);
-    expect(html).toContain('href="/trade"');
-    expect(html).toContain("登录使用我的剪报");
-    button("返回复盘简报").onClick();
-    expect(setFilters).toHaveBeenCalledWith({ tab: "overview", sub: null });
-  });
-
-  it("旧书签分流到账本和剪藏，原有计划及行为记录保留在折叠区", () => {
+    expect(render(<DeductionWorkspace />).html).toBe("");
     search.set("tab", "ledger");
-    const { html } = render(<DeductionWorkspace />);
-    expect(html).toContain("「账本与剪藏」已拆分为两个独立入口");
-    expect(html).toMatch(/href="\/trade".*前往我的交易账本.*href="\/review\?tab=clips".*打开观点剪藏/);
-    expect(html).toMatch(/<details[^>]*><summary.*查看旧版五格计划与行为记录（兼容入口）.*核心计划.*行为复盘.*<\/details>/);
-    expect(html).not.toContain('role="tablist"');
+    expect(render(<DeductionWorkspace />).html).toBe("");
   });
 
   it("总览只排前四个方向，可看图、加计划，点击推演才核对未复权价格", async () => {
@@ -315,8 +309,8 @@ describe("复盘工作台", () => {
     expect(view.html).toContain("width:50%;background:var(--up)");
     expect(view.html).toMatch(/<aside .*样本甲.*较同期可比.*\+3.00%.*换手达到留档条件.*板块强度回升/);
     expect(view.html).not.toContain("战术推演");
-    expect(view.html).toContain("/research?symbol=300664.SZ&amp;day=" + origin + "&amp;cutoff=1");
-    expect(view.html).toContain("/replay?focus=300664.SZ&amp;day=" + day + "&amp;cutoff=1");
+    expect(view.html).toContain("/?symbol=300664.SZ");
+    expect(view.html).not.toContain("/replay?");
     const preventDefault = vi.fn();
     view.button("样本甲300664首板跟踪+2.50%").onKeyDown({ key: "ArrowDown", preventDefault });
     expect(preventDefault).toHaveBeenCalledOnce();

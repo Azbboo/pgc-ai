@@ -30,10 +30,14 @@ class ReminderTime(DecisionTime):
 
 
 def plan(d: Desk, quote_day: str):
-    d.go("/research?symbol=" + PEER)
     write_note(d, quote_day=quote_day)
-    d.btn("制定预案").click()
-    expect(d.dialog.get_by_placeholder("为什么关注这只股票？")).to_have_value(THESIS)
+    d.go("/trade?tab=plan")
+    search = d.page.get_by_label("搜索股票加入今日预案")
+    search.fill(PEER[:6])
+    d.page.get_by_role("option").filter(has_text=PEER[:6]).first.click()
+    d.btn("升级正式预案").click()
+    d.dialog.get_by_placeholder("为什么关注这只股票？").fill(THESIS)
+    d.dialog.get_by_placeholder("写下可核实的反证或失效条件").fill("量价方向分歧")
     d.dialog.get_by_label("核验条件 1").fill("核对当日成交记录")
     d.dialog.get_by_placeholder("条件满足后如何处理？").fill("重新核对跟踪资料")
     for key, value in zip(
@@ -46,7 +50,7 @@ def plan(d: Desk, quote_day: str):
 
 
 def add_alert(d: Desk):
-    d.go("/trade?tab=plans")
+    d.go("/trade?tab=plan")
     d.btn("到价提醒").click()
     d.dialog.get_by_role("button", name="观察上沿").click()
     d.btn("确认添加提醒").click()
@@ -98,7 +102,7 @@ def triggered(d: Desk):
     assert count() == 0
     d.open()
     d.page.clock.set_fixed_time(datetime.fromisoformat(DAY + "T15:01:00").replace(tzinfo=CN))
-    d.go("/trade?tab=plans")
+    d.go("/trade?tab=plan")
     d.btn("消息中心").click()
     d.dialog.get_by_text("触发时情景", exact=False).first.click()
     d.btn("核验").click()
@@ -171,35 +175,6 @@ def decision_history(d: Desk):
     d.see("记账时的计划", log)
     jump("回到这笔成交")
     expect(note).to_have_value("核对后保留原始判断")
-    jump("决策记录")
-    d.click("记录趋势判断", log)
-    jump("查看个人档案")
-    d.see("已定位到这份档案")
-    d.see("量价方向分歧")
-    d.go("/research?symbol=" + PEER + "&cutoff=1&day=" + DAY)
-    d.btn("当时的决策").click()
-    d.see("记录趋势判断", log)
-    d.see("保存预案", log)
-    expect(log.get_by_text("核对后保留原始判断")).to_have_count(0)
-    expect(log.get_by_text("登记成交")).to_have_count(0)
-    chart = p.get_by_role("group", name=re.compile("星桥乙号历史日线"))
-    chart.click(position={"x": 190, "y": 110})
-    d.see("截至所选收盘日，还没有可核对的记录", log)
-    expect(log.get_by_text("保存预案")).to_have_count(0)
-    d.btn("回到截止日").click()
-    d.see("保存预案", log)
-    d.intact()
-    p.set_viewport_size({"width": 390, "height": 844})
-    d.go("/research?decisions=1&symbol=" + PEER)
-    d.click("逐笔复盘", log)
-    d.see("核对后保留原始判断", log)
-    d.intact()
-    log.get_by_role("button", name=re.compile("^预案")).click()
-    d.see("核验情景", log)
-    expect(log.get_by_text("登记成交")).to_have_count(0)
-    d.click("核验情景", log)
-    jump("查看当前计划")
-    d.see("已定位到 星桥乙号")
     d.intact()
 
 
@@ -212,7 +187,7 @@ def manual(d: Desk):
             d.page.get_by_role("tab", name=label).click()
 
     d.register()
-    d.go("/trade")
+    d.go("/trade?tab=fills")
     form = d.page.locator("#trade-composer")
     form.locator("input[type=search]").fill(STOCK[:6])
     form.get_by_role("option", name="星桥样本").first.click()

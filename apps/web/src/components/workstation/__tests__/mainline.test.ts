@@ -110,7 +110,7 @@ describe("主线联动", () => {
       const question = mainlineQuestion(f);
       expect(question).toContain(day);
       expect(question).not.toContain("持仓");
-      expect(new URL(lineResearch(f), "https://example.com").searchParams.get("sector")).toBe("IND:软件");
+      expect(new URL(lineResearch(f), "https://example.com").searchParams.get("symbol")).toBe(a);
       s.selectStock(b, false);
       expect(useTerminalStore.getState().mainline).toBeNull();
     } finally {

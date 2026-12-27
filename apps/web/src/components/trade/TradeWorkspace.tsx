@@ -6,7 +6,8 @@ import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useEffect, useRef, useState } from "react";
 import { EyeOff, LockKeyhole } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { sanitizeNextUrl } from "@/lib/authRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { useMobileWorkspace } from "@/hooks/useNarrowScreen";
 import { TradeFilters, TradeNavigation } from "./TradeNavigation";
@@ -20,7 +21,9 @@ import { EmptyJournal, JournalTotals } from "./JournalGlance";
 import { TradeComposer } from "./TradeComposer";
 import { DailyReview } from "./DailyReview";
 import { isDiaryDay } from "./dailyModel";
-import { FillsPanel, PlanList, PositionsPanel } from "./TradePanels";
+import { setFilters } from "@/components/theme/discoveryRoute";
+import { TodayPlanWorkspace } from "@/components/plan/TodayPlanWorkspace";
+import { FillsPanel, PositionsPanel } from "./TradePanels";
 import {
   tradeTime,
   collectPlans,
@@ -43,7 +46,10 @@ function JournalHome({
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const togglePrivacy = useTerminalStore((s) => s.togglePrivacyMode);
+  const pathname = usePathname() || "/trade";
+  const router = useRouter();
   const params = useSearchParams();
+  const fullSearch = params.toString();
   const requested = params.get("tab");
   const action = params.get("record");
   const today = tradeTime().slice(0, 10);
@@ -70,13 +76,48 @@ function JournalHome({
           : params.has("focusPlan")
             ? "cn-plan/" + params.get("focusPlan") + "/" + params.get("past")
             : "cn-trade";
-  const [account, setAccount] = useSheetField<Account>(scope + "/account", "actual");
+  const urlAccountParam = params.get("account") ?? params.get("mode");
+  const explicitAccount: Account | null =
+    urlAccountParam === "paper" || params.get("book") === "paper"
+      ? "paper"
+      : urlAccountParam === "actual" || params.has("book")
+        ? "actual"
+        : null;
+  const [savedAccount, setSavedAccount] = useSheetField<Account>(scope + "/account", explicitAccount ?? "actual");
+  const pendingAccountRef = useRef<{ fromSearch: string; account: Account } | null>(null);
+  const [, bumpAccountTick] = useState(0);
+  if (pendingAccountRef.current && pendingAccountRef.current.fromSearch !== fullSearch) {
+    pendingAccountRef.current = null;
+  }
+  const account: Account =
+    pendingAccountRef.current && pendingAccountRef.current.fromSearch === fullSearch
+      ? pendingAccountRef.current.account
+      : (explicitAccount ?? savedAccount);
+  useEffect(() => {
+    if (explicitAccount && !pendingAccountRef.current && explicitAccount !== savedAccount) {
+      setSavedAccount(explicitAccount);
+    }
+  }, [explicitAccount, savedAccount, setSavedAccount]);
   const [side, setSide] = useSheetField<Direction>([scope, selectedBook, account, "side"].join("/"), "buy");
-  const [savedTab, setSavedTab] = useSheetField<TradeTab>([scope, selectedBook, account, "tab"].join("/"), "positions");
+  const defaultTab: TradeTab = action
+    ? "fills"
+    : params.get("historyStock")
+      ? "history"
+      : params.get("focusStock")
+        ? "positions"
+        : "plan";
+  const [savedTab, setSavedTab] = useSheetField<TradeTab>([scope, selectedBook, account, "tab"].join("/"), defaultTab);
   // An explicit deep link must win even if this sheet previously switched to another section.
   const [linkedTab, setLinkedTab] = useState(() => initialTradeTab(requested));
+  useEffect(() => {
+    if (requested) setLinkedTab(initialTradeTab(requested));
+  }, [requested]);
   const tab = requested ? linkedTab : savedTab;
-  const setTab = requested ? setLinkedTab : setSavedTab;
+  const setTab = (next: TradeTab) => {
+    setLinkedTab(next);
+    setSavedTab(next);
+    setFilters({ tab: next });
+  };
   const [chosen, setSeed] = useSheetField<Stock | undefined>(
     [scope, selectedBook, account, "chosen"].join("/"),
     undefined
@@ -86,6 +127,13 @@ function JournalHome({
   const [collapsed, setCollapsed] = useSheetField([scope, selectedBook, account, "collapsed"].join("/"), false);
   const composerOpen = !hidden && (mobile ? editing : !collapsed);
   const [focus, setFocus] = useState(account === "actual" ? selectedFill : 0);
+  const lastSelectedFill = useRef(selectedFill);
+  useEffect(() => {
+    if (selectedFill !== lastSelectedFill.current) {
+      lastSelectedFill.current = selectedFill;
+      if (account === "actual" && selectedFill > 0) setFocus(selectedFill);
+    }
+  }, [account, selectedFill]);
   useEffect(() => {
     const key = window.location.hash.match(/^#fill-([1-9]\d{0,12})$/);
     if (requested === "fills" && !selectedFill && key) setFocus(Number(key[1]));
@@ -109,7 +157,22 @@ function JournalHome({
   );
   const selectAccount = (next: Account) => {
     if (pending || next === account) return;
-    setAccount(next);
+    setSavedAccount(next);
+    pendingAccountRef.current = { fromSearch: fullSearch, account: next };
+    bumpAccountTick((n) => n + 1);
+    const nextParams = new URLSearchParams(fullSearch);
+    nextParams.delete("account");
+    nextParams.delete("mode");
+    if (next === "paper") {
+      nextParams.set("book", "paper");
+    } else if (nextParams.get("book") === "paper") {
+      if (selectedBook && selectedBook !== "main") nextParams.set("book", selectedBook);
+      else nextParams.delete("book");
+    }
+    const nextQs = nextParams.toString();
+    if (nextQs !== fullSearch) {
+      router.replace(pathname + (nextQs ? "?" + nextQs : ""), { scroll: false });
+    }
     setFocus(0);
     setNotice("");
   };
@@ -200,7 +263,7 @@ function JournalHome({
           {params.has("version")
             ? "预案版本有变，请重新核对。"
             : "未能匹配唯一预案，请重新选择。"}{" "}
-          <button className="text-optic" onClick={() => open("plans")}>
+          <button className="text-optic" onClick={() => open("plan")}>
             查看预案
           </button>
         </p>
@@ -225,6 +288,10 @@ function JournalHome({
           <button className={"mt-4 " + css.secondary} onClick={togglePrivacy}>
             显示交易信息
           </button>
+        </div>
+      ) : tab === "plan" ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <TodayPlanWorkspace embedded />
         </div>
       ) : !data ? (
         <div className="m-auto text-ink2">{isError ? "请检查登录状态或稍后重试" : "正在读取个人账本…"}</div>
@@ -273,8 +340,6 @@ function JournalHome({
               <HistoryPanel journal={data} watch={watch} review={openReview} />
             ) : tab === "positions" ? (
               <PositionsPanel key={account} journal={data} selected={seed?.symbol} pick={record} watch={watch} />
-            ) : tab === "plans" ? (
-              <PlanList journal={data} plans={plans} pick={record} watch={watch} />
             ) : (
               <FillsPanel
                 key={account + book + tab + focus}
@@ -329,30 +394,66 @@ function JournalHome({
 
 function JournalScope(props: DeskProps) {
   const params = useSearchParams();
-  const [selectedBook, setBook] = useSheetField(
-    "cn-book/" + (params.has("book") ? params.toString() : ""),
-    initialBook(params.get("book"))
-  );
-  return <JournalHome {...props} selectedBook={selectedBook} setBook={setBook} />;
+  const fullSearch = params.toString();
+  const hasExplicitBook = params.has("book");
+  const urlBook = params.get("book");
+  const explicitBook = hasExplicitBook ? initialBook(urlBook) : null;
+  const [selectedBook, setSelectedBook] = useSheetField("cn-book", explicitBook ?? "main");
+  const pendingBookRef = useRef<{ fromSearch: string; fromUrl: string | null; book: string } | null>(null);
+  const [, bumpBookTick] = useState(0);
+
+  // Clear pending dropdown choice synchronously once URL changes (full search or book),
+  // so re-entering ?book=A after A -> B -> A without unmounting never resurrects B.
+  if (
+    pendingBookRef.current &&
+    (pendingBookRef.current.fromSearch !== fullSearch || pendingBookRef.current.fromUrl !== urlBook)
+  ) {
+    pendingBookRef.current = null;
+  }
+
+  const effectiveBook =
+    (pendingBookRef.current && pendingBookRef.current.fromSearch === fullSearch
+      ? pendingBookRef.current.book
+      : (explicitBook ?? selectedBook)) || "main";
+
+  useEffect(() => {
+    if (explicitBook && !pendingBookRef.current && explicitBook !== selectedBook) {
+      setSelectedBook(explicitBook);
+    }
+  }, [explicitBook, selectedBook, setSelectedBook]);
+
+  const handleBookChange = (id: string) => {
+    const normalized = initialBook(id);
+    setSelectedBook(normalized);
+    pendingBookRef.current = { fromSearch: fullSearch, fromUrl: urlBook, book: normalized };
+    bumpBookTick((n) => n + 1);
+    setFilters({ book: normalized === "main" ? null : normalized });
+  };
+  return <JournalHome {...props} selectedBook={effectiveBook} setBook={handleBookChange} />;
 }
 
 export function TradeWorkspace() {
   const userId = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
+  const pathname = usePathname() || "/trade";
   const params = useSearchParams();
-  if (!token || !userId)
+  if (!token || !userId) {
+    const qs = params.toString();
+    const rawNext = pathname + (qs ? "?" + qs : "");
+    const safeNext = sanitizeNextUrl(rawNext);
     return (
       <section className="m-auto max-w-sm rounded-card border border-line-strong bg-panel p-8 text-center text-sm">
         <LockKeyhole className="mx-auto mb-3 text-ink2" size={26} />
-        <h1 className="mb-2 font-semibold">我的交易</h1>
-        <p className="mb-5 text-xs text-ink2">登录后可管理预案、记成交和复盘。</p>
+        <h1 className="mb-2 font-semibold">计划与账本</h1>
+        <p className="mb-5 text-xs text-ink2">登录后可管理今日预案、记成交和复盘。</p>
         <Link
           className="inline-flex items-center rounded-subtle bg-optic px-4 py-2 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
-          href="/login?next=/trade"
+          href={"/login?" + new URLSearchParams({ next: safeNext })}
         >
           登录查看
         </Link>
       </section>
     );
-  return <JournalScope key={userId + ":" + params.toString()} userId={userId} token={token} />;
+  }
+  return <JournalScope key={userId} userId={userId} token={token} />;
 }

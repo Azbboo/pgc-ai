@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, read) => read());
   route.search = "symbol=" + first.symbol;
   client = new QueryClient();
-  useTerminalStore.setState({ ...useTerminalStore.getInitialState(), activeView: "plan" });
+  useTerminalStore.setState({ ...useTerminalStore.getInitialState(), activeView: "trade" });
   useAuthStore.getState().setAuth({ user_id: "sample", username: "sample", role: "trader", display_name: "样本" }, "local");
   client.setQueryData(todayPlanQuery("sample", "local").queryKey, {
     trade_date: "2026-12-04", auction_phase: "FROZEN_0925", auction_phase_label: "竞价核对",
@@ -94,14 +94,14 @@ function render(node: React.ReactNode) {
 }
 
 describe("今日预案作战台", () => {
-  it("早盘竞价幕内高亮 /plan，交易档案仍属盘后", () => {
-    expect(resolveCnAct(pathToView("/plan"))).toEqual({ act: "auction" });
-    expect(resolveCnAct("trade")).toEqual({ act: "review" });
+  it("早盘幕内高亮 /trade?tab=plan，持仓与账本归属盘后", () => {
+    expect(resolveCnAct(pathToView("/trade"), "tab=plan")).toEqual({ act: "auction" });
+    expect(resolveCnAct("trade", "tab=positions")).toEqual({ act: "review" });
     const { html } = render(<WorkspaceTabs>{(controls) =>
       <FlightDeckBar controls={controls} date={{day:null,index:0,endReview:vi.fn()}} onOpenQuickFill={vi.fn()}/>
     }</WorkspaceTabs>);
-    expect(html).toMatch(/08:45.*早盘竞价/);
-    expect(html).toMatch(/data-act="auction".*<a(?=[^>]*aria-current="page")(?=[^>]*href="\/plan")[^>]*>今日预案/);
+    expect(html).toMatch(/08:45.*早盘/);
+    expect(html).toMatch(/data-act="auction".*<a(?=[^>]*aria-current="page")(?=[^>]*href="\/trade\?tab=plan")[^>]*>今日预案/);
   });
   it("主从详情、来源、尾段和缺价", () => {
     const { html } = render(<TodayPlanWorkspace/>);
@@ -109,7 +109,7 @@ describe("今日预案作战台", () => {
     expect(html).toContain("竞价核对");
     expect(html).toMatch(/预案列表.*个股详情.*<h2>样本一/);
     for (const item of ["09:25竞价", "尾段抢筹", "竞 +2.35%", "竞后 +2.00%", "竞后 —", "AI精选",
-      "K 线与战术带", "09:25 竞价轨迹", "龙虎与情报", "研究与档案"]) expect(html).toContain(item);
+      "K 线与战术带", "09:25 竞价轨迹", "龙虎与情报", "便签与档案"]) expect(html).toContain(item);
     useAuthStore.getState().clearAuth();
     const guest = render(<TodayPlanWorkspace/>).html;
     expect(guest).toContain("登录个人账户");

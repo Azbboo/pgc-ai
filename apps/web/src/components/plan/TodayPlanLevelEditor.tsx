@@ -1,3 +1,5 @@
+import { PlanReminder } from "@/components/alerts/PlanReminder";
+import type { Plan } from "@/components/trade/journal";
 import { PlanButton } from "@/components/trade/PlanDialog";
 import { resultLabel } from "@/components/trade/planModel";
 import { asPlan, initialLevels, type Item, type Levels, type Save } from "./model";
@@ -7,10 +9,10 @@ const fields = [
   ["low", "观察下沿"], ["high", "观察上沿"], ["stop", "防守止损"], ["target", "目标价"], ["planned_pct", "仓位%"],
 ] as const;
 
-export function TodayPlanLevelEditor({ row, draft, edit, save, busy }: {
-  row: Item; draft: Levels | null; edit: (draft: Levels | null) => void; save: Save; busy: boolean;
+export function TodayPlanLevelEditor({ row, activePlan, draft, edit, save, busy }: {
+  row: Item; activePlan?: Plan; draft: Levels | null; edit: (draft: Levels | null) => void; save: Save; busy: boolean;
 }) {
-  const plan = asPlan(row);
+  const plan = activePlan ?? asPlan(row);
   const pick_id = row.ai_pick_id;
   if (plan.book) {
     const { terms, checks } = plan.book;
@@ -24,6 +26,7 @@ export function TodayPlanLevelEditor({ row, draft, edit, save, busy }: {
           <p>核验　{main.conditions.map((c, i) =>
             c + "（" + (review?.results[i] ? resultLabel[review.results[i]] : "待核验") + "）").join(" · ")}</p>
         </div>
+        <PlanReminder plan={plan} />
         <PlanButton plan={plan} intent="check">逐项核验</PlanButton>
         <PlanButton plan={plan} intent="archive">归档预案</PlanButton>
       </div>

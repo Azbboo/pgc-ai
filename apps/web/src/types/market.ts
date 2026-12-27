@@ -116,8 +116,8 @@ export interface KlineMarkerItem {
   short_label: string;
   title: string;
   detail: string;
-  pct_chg: number;
-  close: number;
+  pct_chg: number | null;
+  close: number | null;
   top_seat: string;
   auth_label: string;
   auth_grade: string;

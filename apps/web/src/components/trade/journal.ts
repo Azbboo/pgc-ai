@@ -1,24 +1,25 @@
 import type { OmitApiFields } from "@/lib/contractFields";
+import { isLocalDay } from "@/lib/decisionSource";
 import type { components } from "@pgc-ai/api-contract";
 import type { PlanRecord, Quoted } from "./planModel";
-import { parseReplay } from "@/components/replay/model";
 
 type Schema = components["schemas"];
 
 export type Account = "actual" | "paper";
 const tradeTabs = [
-  "positions", "fills", "plans", "review", "mistakes", "success", "risk", "history", "reports",
+  "plan", "positions", "fills", "review", "mistakes", "success", "risk", "history", "reports",
 ] as const;
 export type TradeTab = (typeof tradeTabs)[number];
-export type LedgerSection = "positions" | "fills" | "plans" | "insights";
+export type LedgerSection = "plan" | "positions" | "fills" | "insights";
 
 export function initialTradeTab(requested: string | null): TradeTab {
+  if (!requested || requested === "plan" || requested === "plans") return "plan";
   if (requested === "insights") return "review";
-  return tradeTabs.find((key) => key === requested) ?? "positions";
+  return tradeTabs.find((key) => key === requested) ?? "plan";
 }
 
 export function ledgerSection(tab: TradeTab): LedgerSection {
-  if (tab === "positions" || tab === "plans") return tab;
+  if (tab === "plan" || tab === "positions") return tab;
   return tab === "fills" || tab === "mistakes" || tab === "success" ? "fills" : "insights";
 }
 
@@ -207,9 +208,10 @@ export function reviewed(fill: Fill) {
 
 // The journal stores Shanghai wall time. Send only the instrument and session, never the fill.
 export function tradeReplayHref({ symbol, at }: Pick<Fill, "symbol" | "at">) {
-  if (!symbol || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(at)) return null;
-  const query = new URLSearchParams({ focus: symbol, day: at.slice(0, 10) });
-  return parseReplay(query) ? "/replay?" + query : null;
+  if (!symbol || !/^\d{6}\.(?:SH|SZ|BJ)$/.test(symbol)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(at)) return null;
+  if (!isLocalDay(at.slice(0, 10))) return null;
+  return "/?" + new URLSearchParams({ symbol });
 }
 
 export function tradeTime(date = new Date()) {

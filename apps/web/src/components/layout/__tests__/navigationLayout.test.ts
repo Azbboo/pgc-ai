@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CN_FLIGHT_ACTS, TOOLBOX_GROUPS } from "../flightDeckModel";
+import { CN_ACT_DESTINATIONS, CN_FLIGHT_ACTS } from "../flightDeckModel";
 
 const memoryStorage = new Map<string, string>();
 if (typeof globalThis.localStorage === "undefined") {
@@ -36,7 +36,7 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     useAuthStore.getState().clearAuth();
   });
 
-  it("defines 4 unique CN_FLIGHT_ACTS and exposes all 12 A-share routes across deck and mobile nav", () => {
+  it("defines 4 unique CN_FLIGHT_ACTS and exposes all 6 core A-share workbenches across deck and mobile nav", () => {
     expect(CN_FLIGHT_ACTS.map((item) => item.id)).toEqual([
       "auction",
       "watch",
@@ -51,18 +51,21 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
 
     const mobileRail = readSrc("components/layout/PrimaryNavRail.tsx");
     const mobileBar = readSrc("components/layout/MobileNavBar.tsx");
-    const toolboxHrefs = TOOLBOX_GROUPS.flatMap((g) => g.items.map((i) => i.href));
+    const actHrefs = Object.values(CN_ACT_DESTINATIONS).flatMap((list) => list.map(([, , href]) => href));
     const reachableText = [
       ...CN_FLIGHT_ACTS.map((x) => x.href),
-      ...toolboxHrefs,
+      ...actHrefs,
       mobileRail,
       mobileBar,
     ].join("\n");
     for (const path of [
-      "/", "/plan", "/theme", "/echelon", "/atlas", "/screener",
-      "/agent", "/intel", "/review", "/trade", "/research", "/replay", "/account",
+      "/", "/theme", "/theme?panel=echelon", "/theme?panel=atlas", "/screener",
+      "/agent", "/review", "/trade", "/trade?tab=plan", "/account",
     ]) {
       expect(reachableText, `${path} must stay reachable`).toContain(path);
+    }
+    for (const retired of ['"/plan"', '"/echelon"', '"/atlas"', '"/intel"', '"/research"', '"/replay"']) {
+      expect(reachableText, `${retired} must not appear in primary navigation`).not.toContain(retired);
     }
   });
 
@@ -73,7 +76,7 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     expect(shell).not.toMatch(/ClassicWorkbar|ClassicNavRail|<PrimaryNavRail|data-nav-mode|navMode/);
     expect(shell).toContain("<QuickFillDrawer");
     expect(readSrc("components/layout/WorkspaceTabs.tsx")).toContain("items.length > 1");
-    expect(readSrc("components/layout/PrimaryNavRail.tsx")).toContain('href: "/echelon"');
+    expect(readSrc("components/layout/PrimaryNavRail.tsx")).toContain('href: "/theme?panel=echelon"');
     expect(readSrc("components/layout/PrimaryNavRail.tsx").split("\n").length).toBeLessThan(260);
     expect(readSrc("app/workspace.css")).not.toMatch(/主视图导航栏|pgc-classic-rail|pgc-tab-tools|data-nav-mode/);
     expect(readSrc("components/layout/FlightDeckBar.tsx")).toContain("useQuoteClock()");

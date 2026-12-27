@@ -1,6 +1,4 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { jobs } from "@/components/research/tasks/model";
-import type { library } from "@/components/research/library/client";
 import type { lab } from "@/components/screener/studyModel";
 import type { Journal } from "@/components/trade/journal";
 import type { Capital, Summary } from "@/components/trade/capital";
@@ -110,29 +108,8 @@ describe("@pgc-ai/api-contract generated types & manifest", () => {
 });
 
 describe("workspace response contracts", () => {
-  it("keeps research and strategy clients assignable to their endpoint responses", () => {
+  it("keeps strategy lab clients assignable to their endpoint responses", () => {
     type Payload<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>;
-    expectTypeOf<Payload<typeof jobs.list>>().toMatchTypeOf<
-      paths["/api/v1/user/research/jobs"]["get"]["response"]
-    >();
-    expectTypeOf<Payload<typeof jobs.detail>>().toMatchTypeOf<
-      paths["/api/v1/user/research/jobs/{key}"]["get"]["response"]
-    >();
-    expectTypeOf<Payload<typeof jobs.estimate>>().toMatchTypeOf<
-      paths["/api/v1/user/research/jobs/estimate"]["post"]["response"]
-    >();
-    expectTypeOf<Payload<typeof jobs.report>>().toMatchTypeOf<
-      paths["/api/v1/user/research/jobs/{key}/reports"]["get"]["response"]
-    >();
-    expectTypeOf<Payload<typeof library.open>>().toMatchTypeOf<
-      paths["/api/v1/user/research/materials/{key}"]["get"]["response"]
-    >();
-    expectTypeOf<Payload<typeof library.memory>>().toMatchTypeOf<
-      paths["/api/v1/user/research/memory"]["get"]["response"]
-    >();
-    expectTypeOf<Payload<typeof library.viewMethod>>().toMatchTypeOf<
-      paths["/api/v1/user/research/methods/{key}"]["get"]["response"]
-    >();
     expectTypeOf<Payload<typeof lab.run>>().toMatchTypeOf<
       paths["/api/v1/strategy/lab/run"]["post"]["response"]
     >();

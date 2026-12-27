@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { trackingHref, predatesDecision } from "@/components/research/notebookModel";
+import { noteWatchHref, predatesDecision } from "@/lib/noteHelpers";
 import { useTrackingAlerts } from "@/hooks/useTrackingAlerts";
 
 export function TrackingUpdates({ close }: { close: () => void }) {
@@ -35,7 +35,7 @@ export function TrackingUpdates({ close }: { close: () => void }) {
         {visible.map((note) => (
           <Link
             key={note.id}
-            href={trackingHref(note)}
+            href={noteWatchHref(note)}
             onClick={() => {
               mark.mutate([note]);
               close();

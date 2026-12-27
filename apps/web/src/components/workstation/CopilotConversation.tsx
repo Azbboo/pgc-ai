@@ -1,11 +1,6 @@
 "use client";
 
 import { composing } from "@/lib/composition";
-import { canReference } from "@/lib/researchSource";
-
-import { useQueryClient } from "@tanstack/react-query";
-
-import { useStudy, onChart } from "@/hooks/useStudy";
 import { useCopilotDrafts } from "@/stores/copilotDrafts";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -16,7 +11,6 @@ import {
   ChevronDown,
   FileText,
   Lightbulb,
-  Radar,
   Radio,
   RotateCcw,
   Square,
@@ -27,7 +21,6 @@ import type { AgentChatMessage,SentinelPushItem } from "@/types/terminal";
 import { FormattedAgentText, Reply } from "./CopilotReply";
 import { useReferencePrice } from "./useChartQuote";
 import styles from "./CopilotConversation.module.css";
-import { RelatedStudies } from "./RelatedStudies";
 import { CopilotStart, FollowUpPrompts } from "./CopilotStart";
 
 interface ConversationProps {
@@ -137,35 +130,6 @@ function StockConversation({
   const draft = useCopilotDrafts((s) => s.bySymbol[symbol] ?? "");
   const input = useComposerInput(draft, active);
   const setDraft = (value: string) => useCopilotDrafts.getState().set(symbol, value);
-  const study = useStudy();
-  const client = useQueryClient();
-  const start = () => {
-    const turns = messages.filter(
-      (m) => m.symbol === symbol && m.content.trim() && (m.role === "user" || canReference(m))
-    );
-    const question =
-      draft.trim() || turns.findLast((m) => m.role === "user")?.content || "核查近期行情、行业表现和风险。";
-    const excerpt = turns
-      .slice(-4)
-      .map(
-        (m) =>
-          (m.role === "user" ? "我" : sourceLabel(m.engineMode) + "（待核验）") +
-          " · " +
-          m.ts +
-          "　" +
-          m.content
-      )
-      .join("\n");
-    study({
-      symbols: [symbol],
-      focus: symbol,
-      question,
-      source: "看盘副驾驶 · " + name,
-      locked: true,
-      excerpt,
-      ...onChart(symbol, client),
-    });
-  };
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const last = messages.at(-1);
@@ -188,7 +152,6 @@ function StockConversation({
       data-research-symbols={symbol}
       className={active ? `${styles.conversation} flex min-h-0 flex-1 flex-col` : "hidden"}
     >
-      {active && <RelatedStudies symbol={symbol} />}
       {bulletin && <Bulletin key={bulletin.id} item={bulletin} source={sourceLabel(bulletin.engineMode)} />}
       {active && isEmpty && (
         <CopilotStart key={symbol} name={name} symbol={symbol} onAsk={submit} disabled={busy} />
@@ -251,18 +214,6 @@ function StockConversation({
           <div className={styles.tools}>
             <span className="truncate text-ink1">{name}</span>
             {name !== symbol.split(".")[0] && <span className="font-mono-num">{symbol.split(".")[0]}</span>}
-            <button
-              type="button"
-              title="保存至研究档案"
-              disabled={busy}
-              className="shrink-0 text-optic"
-              onClick={() => {
-                useTerminalStore.getState().selectStock(symbol, false);
-                useTerminalStore.getState().setActiveView("research");
-              }}
-            >
-              存档
-            </button>
             <button
               type="button"
               disabled={busy}
@@ -330,16 +281,6 @@ function StockConversation({
                 onReview();
               }}>
               <FileText size={13} />盘后复盘
-            </button>
-            <button
-              type="button"
-              onClick={start}
-              title="带入问题与最近对话"
-              aria-label="深研"
-              disabled={busy}
-            >
-              <Radar size={13} />
-              深研
             </button>
             {draft.length >= 360 && (
               <span className="font-mono-num ml-auto text-[11px] text-ink2">{draft.length}/400</span>

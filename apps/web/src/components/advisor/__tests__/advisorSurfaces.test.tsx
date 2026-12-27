@@ -1,15 +1,12 @@
 import { state, stock, user, view } from "./advisorFixtures";
-import React from "react";
 import { expect, it, vi } from "vitest";
 import { useAuthStore } from "@/stores/useTerminalStore";
-import { useResearchDrafts } from "@/stores/researchDrafts";
-import { draftKey } from "@/components/research/notebookModel";
 import { WarRoomConclusionPane } from "@/components/agent/WarRoomConclusionPane";
 import type { AgentPickItem } from "@/types/tradingAgent";
 import { Reply } from "@/components/workstation/CopilotReply";
 import { streamDiagnosis } from "@/components/workstation/copilotStream";
 
-it("副驾驶增量、最终回答、复制与存入草稿保留证券简称并清除技术用语", () => {
+it("副驾驶增量、最终回答与复制保留证券简称并清除技术用语", () => {
   const names = "建筑工程、工程机械、海油工程（600583）、通信工程、生物工程";
   const msg = {
     id: "engineering",
@@ -27,16 +24,9 @@ it("副驾驶增量、最终回答、复制与存入草稿保留证券简称并�
   const delta = render(true);
   const final = render(false);
   final.click("复制");
-  const archive = vi
-    .mocked(React.createElement)
-    .mock.calls.find(([, , ...children]) => children.includes("存入研究档案"));
-  const link = archive?.[1] as { onClick: () => void };
-  link.onClick();
-  const evidence = useResearchDrafts.getState().bySymbol[draftKey(msg.symbol, "general")].evidence;
   expect(writeText).toHaveBeenCalledTimes(1);
   const copied = writeText.mock.calls[0][0] as string;
-  expect(evidence).toContain(copied);
-  for (const value of [delta.html, final.html, copied, evidence]) {
+  for (const value of [delta.html, final.html, copied]) {
     const text = value.replace(/<[^>]+>/g, "");
     expect(text).toContain(names);
     const other = text.replace(names, "").replace("海油工程", "");

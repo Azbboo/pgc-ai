@@ -62,7 +62,7 @@ export function DailyReviewBriefing({ data, historical, onSelectDate, actions, m
           <button type="button" disabled={!text || actions.hidden} onClick={copy}>
             <Copy size={14} />一键复制简报
           </button>
-          <Link href="/plan" className={css.link}>前往今日预案 →</Link>
+          <Link href="/trade?tab=plan" className={css.link}>前往今日预案 →</Link>
         </div>
       </header>
       <Heading index="01" title="市场情绪与量能总判" />

@@ -163,7 +163,7 @@ export function StockKolReviewsCard({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Link
-            href="/intel?tab=kol"
+            href="/agent?tab=kol"
             className="rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink2 hover:border-optic hover:text-optic"
           >
             胜率榜 →

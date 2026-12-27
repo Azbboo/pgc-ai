@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import Link from "next/link";
 import { useNotebook } from "@/hooks/useNotebook";
-import { filterNotes, periods } from "@/components/research/notebookModel";
+import { filterNotes, periods } from "@/lib/noteHelpers";
 import { ArrowUpRight, ChevronDown, ClipboardCheck, ShieldCheck } from "lucide-react";
 import {
   amount,
@@ -255,18 +255,13 @@ export function RiskPanel({ journal, watch, review }: Props) {
                   })}
                   <Link
                     className="inline-flex items-center gap-1 text-optic"
-                    href={
-                      "/research?tab=" +
-                      (notes.length || book.isError ? "tasks" : "compose") +
-                      "&symbol=" +
-                      encodeURIComponent(c.symbol)
-                    }
+                    href={"/?symbol=" + encodeURIComponent(c.symbol)}
                   >
                     {book.isError
-                      ? "核验暂缺，前往研究页重试"
+                      ? "便签读取异常，前往看盘重试"
                       : notes.length
-                        ? "查看全部跟踪记录"
-                        : "记录持仓判断"}
+                        ? "去实盘看盘查看便签"
+                        : "去实盘看盘记便签"}
                     <ArrowUpRight size={13} />
                   </Link>
                 </>

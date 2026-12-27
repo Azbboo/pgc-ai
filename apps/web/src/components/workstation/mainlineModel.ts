@@ -120,16 +120,7 @@ export function mainlineQuestion(f: MainlineFocus) {
 }
 
 export function lineResearch(f: MainlineFocus) {
-  const params = new URLSearchParams({
-    source: "theme",
-    day: f.day,
-    observed: f.day,
-    symbol: f.symbol,
-    sector: f.code,
-    level: f.level,
-    reason: f.name + " · " + f.phase + " · 红盘 " + fmtPct(f.red, 1, false),
-  });
-  return "/research?" + params;
+  return "/?" + new URLSearchParams({ symbol: f.symbol });
 }
 
 export function positionLink(symbol: string, book?: string) {

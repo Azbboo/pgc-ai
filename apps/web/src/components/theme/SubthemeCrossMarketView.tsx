@@ -58,8 +58,8 @@ export function SubthemeToggle({ active, onChange }: { active: boolean; onChange
   );
 }
 
-export function SubthemeCrossMarketView({ day, selectedSubtheme, mobileDetail }: {
-  day: string; selectedSubtheme: string; mobileDetail: boolean;
+export function SubthemeCrossMarketView({ day, selectedSubtheme, mobileDetail, embedded = false }: {
+  day: string; selectedSubtheme: string; mobileDetail: boolean; embedded?: boolean;
 }) {
   const [stage, setStage] = useState("");
   const [search, setSearch] = useState("");
@@ -79,16 +79,24 @@ export function SubthemeCrossMarketView({ day, selectedSubtheme, mobileDetail }:
   return (
     <div
       data-preview-day={day || undefined}
-      className="relative flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app text-xs text-ink1 md:h-[calc(100dvh-44px)] lg:h-full"
+      className={
+        embedded
+          ? "relative flex h-full min-h-0 flex-col overflow-hidden bg-app text-xs text-ink1"
+          : "relative flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app text-xs text-ink1 md:h-[calc(100dvh-44px)] lg:h-full"
+      }
     >
       <FetchingBar active={query.isFetching} />
       <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
         <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-          <button type="button" aria-label="板块榜单" className="desk-button shrink-0"
-            onClick={() => setFilters({ panel: "list", subtheme: null, sector: null })}>
-            <List size={15} /><span className="hidden sm:inline">板块榜单</span>
-          </button>
-          <SubthemeToggle active />
+          {!embedded && (
+            <>
+              <button type="button" aria-label="板块榜单" className="desk-button shrink-0"
+                onClick={() => setFilters({ panel: "list", subtheme: null, sector: null })}>
+                <List size={15} /><span className="hidden sm:inline">板块榜单</span>
+              </button>
+              <SubthemeToggle active />
+            </>
+          )}
           <DiscoveryDay day={day} asOf={data?.trade_date ?? undefined} change={(day) => setFilters({ day })} />
           <button type="button" className="desk-button shrink-0" aria-label="刷新题材数据" disabled={query.isFetching} onClick={refresh}>
             <RefreshCw size={14} className={query.isFetching ? "animate-spin" : ""} />

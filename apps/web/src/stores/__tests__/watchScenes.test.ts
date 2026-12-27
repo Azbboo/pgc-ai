@@ -99,13 +99,13 @@ describe("working views", () => {
     read().setKlinePeriod("day");
     read().syncViewFromRoute("watch");
     expect(read()).toMatchObject({ activeSymbol: a, klinePeriod: "month", parkedWatch: null });
-    read().setActiveView("research");
+    read().setActiveView("agent");
     read().openFullWatch(b);
     expect(read()).toMatchObject({
       activeSymbol: b,
       klinePeriod: "month",
       activeView: "watch",
-      previousView: "research",
+      previousView: "agent",
     });
   });
 

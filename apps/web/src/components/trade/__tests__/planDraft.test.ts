@@ -120,7 +120,7 @@ describe("尾盘草稿和次日准备", () => {
     const list = personalBrief(undefined, [base, original], []);
     expect(list[0]).toMatchObject({
       date: "2026-12-11",
-      link: "/trade?tab=plans&focusPlan=book%3Akey",
+      link: "/trade?tab=plan&symbol=600410.SH",
       priority: 0,
     });
     expect(list[1].date).toEqual("2026-12-11");

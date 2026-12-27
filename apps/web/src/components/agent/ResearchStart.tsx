@@ -60,9 +60,9 @@ export function ResearchStart({
             </button>
           </>
         )}
-        <Link className="desk-button bg-subtle" href={"/research?symbol=" + encodeURIComponent(symbol)}>
+        <Link className="desk-button bg-subtle" href={"/?symbol=" + encodeURIComponent(symbol)}>
           <FilePenLine size={14} />
-          写笔记
+          看盘记笔记
         </Link>
       </header>
       <CopilotStart

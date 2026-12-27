@@ -72,7 +72,7 @@ function PointRow({ point: p, fill, review }: { point: Point; fill?: Fill; revie
   const job =
     p.job_id &&
     p.revision &&
-    new URLSearchParams({ mode: "study", job: p.job_id, version: String(p.revision) });
+    new URLSearchParams({ tab: "briefs", job_id: p.job_id, revision: String(p.revision) });
   const isFill = p.kind === "fill";
   return (
     <li className={css.row} data-linked={!!p.linked}>
@@ -247,8 +247,8 @@ export function CycleView({ children, ...props }: Props & { children: ReactNode 
           </button>
         </div>
         {journal.account === "actual" && (
-          <Link className={css.link} href={"/research?symbol=" + rows[0].symbol + "&decisions=1"}>
-            决策记录
+          <Link className={css.link} href={"/?symbol=" + encodeURIComponent(rows[0].symbol)}>
+            实盘看图
             <ArrowUpRight size={14} />
           </Link>
         )}

@@ -13,12 +13,12 @@ def bookmarks(d: Desk):
     p.get_by_placeholder("输入用户名").fill("journey_admin")
     p.get_by_placeholder("输入密码").fill(d.admin)
     d.btn("登录").click()
-    p.wait_for_url(d.web + "/intel?symbol=" + STOCK)
+    p.wait_for_url(d.web + "/agent?tab=feed&symbol=" + STOCK)
     expect(p.get_by_role("tab", name="催化快讯")).to_have_attribute("aria-selected", "true")
-    assert urlsplit(p.url).path == "/intel"
-    assert parse_qs(urlsplit(p.url).query) == {"symbol": [STOCK]}
+    assert urlsplit(p.url).path == "/agent"
+    assert parse_qs(urlsplit(p.url).query) == {"tab": ["feed"], "symbol": [STOCK]}
     d.go("/agent?mode=kol")
-    p.wait_for_url(d.web + "/intel?tab=kol")
+    p.wait_for_url(d.web + "/agent?tab=kol")
     expect(p.get_by_role("tab", name="选手热议")).to_have_attribute("aria-selected", "true")
 
     prior = "2026-12-03"

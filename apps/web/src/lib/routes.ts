@@ -2,47 +2,29 @@ import type { MarketMode, WorkstationView } from "@/types/core";
 
 export const VIEW_TO_PATH: Record<WorkstationView, string> = {
   watch: "/",
-  plan: "/plan",
-  trade: "/trade",
-  research: "/research",
-  agent: "/agent",
-  intel: "/intel",
-  screener: "/screener",
   theme: "/theme",
-  echelon: "/echelon",
+  screener: "/screener",
+  agent: "/agent",
   review: "/review",
-  replay: "/replay",
-  atlas: "/atlas",
+  trade: "/trade",
 };
 
 export const PATH_TO_VIEW: Record<string, WorkstationView> = {
   "/": "watch",
-  "/plan": "plan",
-  "/trade": "trade",
-  "/research": "research",
-  "/agent": "agent",
-  "/intel": "intel",
-  "/screener": "screener",
   "/theme": "theme",
-  "/echelon": "echelon",
+  "/screener": "screener",
+  "/agent": "agent",
   "/review": "review",
-  "/replay": "replay",
-  "/atlas": "atlas",
+  "/trade": "trade",
 };
 
 export const VIEW_LABELS: Record<WorkstationView, string> = {
   watch: "实盘看盘",
-  plan: "今日预案",
-  trade: "我的交易",
-  research: "个股研究",
-  agent: "AI 精选",
-  intel: "市场情报",
+  theme: "市场全景",
   screener: "选股策略",
-  theme: "市场主线",
-  echelon: "连板梯队",
+  agent: "AI 情报室",
   review: "盘后复盘",
-  replay: "强弱回放",
-  atlas: "产业全景",
+  trade: "计划与账本",
 };
 
 export function pathToView(pathname: string | null | undefined): WorkstationView {

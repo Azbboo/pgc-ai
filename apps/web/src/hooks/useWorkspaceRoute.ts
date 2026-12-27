@@ -13,7 +13,7 @@ const state = useTerminalStore.getState;
 
 /** Only explicit links carry an instrument. Returning to a sheet already restored its own selections. */
 function readLink(view: WorkstationView, params: URLSearchParams, initial: boolean) {
-  if (view === "watch" || (initial && view !== "replay")) {
+  if (view === "watch" || initial) {
     const stock = stockFromLink(params);
     if (stock) {
       state().selectStock(stock, false);

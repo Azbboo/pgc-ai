@@ -23,20 +23,24 @@ type Input = {
 export function marketDate({ view, search, days, calendar, overview }: Input) {
   const latest = Math.max(0, days.length - 1);
   const params = new URLSearchParams(search);
+  const panel = params.get("panel");
+  const tab = params.get("tab");
+  const isThemeCalendar =
+    view === "theme" &&
+    (panel === "echelon" || panel === "atlas" || tab === "echelon" || tab === "atlas");
   const queryBound =
-    view === "theme" ||
+    (view === "theme" && !isThemeCalendar) ||
     (view === "screener" && params.get("mode") !== "evolution") ||
-    (view === "review" && params.has("day")) ||
-    (view === "research" && params.has("cutoff"));
-  const useCalendar = view === "review" || view === "atlas" || view === "echelon";
+    (view === "review" && params.has("day"));
+  const useCalendar = view === "review" || isThemeCalendar;
   const date = queryBound
-    ? ((view === "research" ? researchCursor(params) : null) ?? params.get("day"))
+    ? params.get("day")
     : view === "watch"
       ? overview
       : useCalendar && calendar < latest
         ? days[calendar]?.iso
         : null;
-  const missingDate = queryBound && (view === "research" || view === "review") && !date;
+  const missingDate = queryBound && view === "review" && !date;
   // An explicit URL cutoff stays frozen even when the selected day is the latest.
   const day = missingDate ? "日期待核" : date || null;
   const index = day ? days.findIndex((row) => row.iso === day) : latest;

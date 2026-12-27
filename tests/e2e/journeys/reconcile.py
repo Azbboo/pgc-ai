@@ -34,7 +34,7 @@ def statement(d: Desk):
         d.intact()
         assert d.dialog.evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
 
-    d.go("/trade")
+    d.go("/trade?tab=positions")
     open_record()
     d.dialog.get_by_role("combobox").first.fill("600410")
     d.dialog.get_by_role("option", name=re.compile("星桥样本")).first.click()
@@ -61,12 +61,13 @@ def statement(d: Desk):
     d.see("27.60")
     d.see("期间未记录成交")
     d.btn("能力画像").click()
-    d.see("还没有完整买卖")
+    d.see("所选时段暂无完整买卖")
     d.btn("模拟组合").click()
+    p.get_by_role("tab", name="持仓").click()
     d.see("暂无持仓记录")
     expect(p.get_by_text("期初带入", exact=False)).to_have_count(0)
     d.btn("真实记录").click()
-    d.click("持仓")
+    p.get_by_role("tab", name="持仓").click()
     open_record()
     d.btn("撤销", d.dialog).click()
     d.see("本次撤销")
@@ -75,7 +76,7 @@ def statement(d: Desk):
     old = p
     d.open()
     p = d.page
-    d.go("/trade")
+    d.go("/trade?tab=positions")
     open_record()
     d.btn("撤销", d.dialog).click()
     d.btn("确认撤销", d.dialog).click()

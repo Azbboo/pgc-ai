@@ -66,10 +66,10 @@ it("独立连接只走会话凭据，回放不断线、不积压，频道和标�
   expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "channel", channel: "CN_A" }));
   expect(state().items).toEqual([item]);
   expect(state().floatingQueue).toEqual([]);
-  useTerminalStore.setState({ activeView: "replay" });
+  useTerminalStore.setState({ activeView: "theme" });
   ws.frame({ type: "barrage_new", channel: "ALL", item: { ...item, channel: "ALL", message_id: "2" } });
   expect(state().items).toHaveLength(2);
-  expect(state().floatingQueue).toEqual([]);
+  expect(state().floatingQueue).toHaveLength(1);
   state().setSymbolFilter(item.mentions[0]);
   expect(barrageApi.getRecent).toHaveBeenLastCalledWith(expect.objectContaining({ symbol: item.symbol }));
   useTerminalStore.setState({ marketMode: "US" });

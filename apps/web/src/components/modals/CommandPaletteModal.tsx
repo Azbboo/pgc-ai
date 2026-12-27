@@ -27,7 +27,6 @@ export function CommandPaletteModal() {
   const client = useQueryClient();
   const open = useTerminalStore((s) => s.commandPaletteOpen);
   const setOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
-  const research = useTerminalStore((s) => s.activeView === "research");
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const loadIntoQuad = useTerminalStore((s) => s.loadIntoQuad);
@@ -172,8 +171,8 @@ export function CommandPaletteModal() {
     if (!row) return;
     if (row.kind === "stock" && intent) return stockIntent(intent, row.hit.symbol);
     setOpen(false);
-    if (row.kind === "stock") selectStock(row.hit.symbol, !research);
-    else if (row.kind === "recent") selectStock(row.symbol, !research);
+    if (row.kind === "stock") selectStock(row.hit.symbol, true);
+    else if (row.kind === "recent") selectStock(row.symbol, true);
     else row.cmd.run();
   };
 
@@ -240,7 +239,7 @@ export function CommandPaletteModal() {
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="代码、简称、拼音或指令，如 研究 600519、市场情报"
+              placeholder="代码、简称、拼音或指令，如 600519、市场全景、催化快讯"
               className="w-full bg-transparent text-sm text-ink1 outline-none placeholder:text-ink2/65"
             />
             {query && (

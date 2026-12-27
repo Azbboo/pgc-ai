@@ -55,13 +55,10 @@ describe("Unified Trading & Intel Agent frontend routing, SSE & quadrant redesig
     useAuthStore.getState().clearAuth();
   });
 
-  it("maps /agent and /intel to separate workspaces", () => {
+  it("maps /agent to the unified AI 情报室 workspace", () => {
     expect(pathToView("/agent")).toBe("agent");
-    expect(pathToView("/intel")).toBe("intel");
-    expect(viewToPath("intel")).toBe("/intel");
-    expect(VIEW_LABELS.intel).toBe("市场情报");
     expect(viewToPath("agent")).toBe("/agent");
-    expect(VIEW_LABELS.agent).toBe("AI 精选");
+    expect(VIEW_LABELS.agent).toBe("AI 情报室");
   });
 
   it("keeps user-facing A-share War Room & KOL UI free of vendor/dev jargon", () => {

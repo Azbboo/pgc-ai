@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { pathToView, VIEW_TO_PATH } from "@/lib/routes";
 import { marketDate } from "@/lib/marketDate";
 import {
-  CN_FLIGHT_ACTS, TOOLBOX_GROUPS, cnFlightPhase, historicalStamp, resolveCnAct, toolHref,
+  CN_ACT_DESTINATIONS,
+  CN_FLIGHT_ACTS,
+  cnFlightPhase,
+  historicalStamp,
+  resolveCnAct,
+  resolveCnDestination,
 } from "../flightDeckModel";
 
 const at = (time: string) => cnFlightPhase(new Date("2026-11-23T" + time + ":00+08:00"));
@@ -53,51 +58,49 @@ describe("北京时间交易日节拍", () => {
   });
 });
 
-describe("时间轨路由", () => {
-  it("四幕链接与原有地址均可直接进入", () => {
-    expect(CN_FLIGHT_ACTS.map((a) => [a.id, a.time, a.href])).toEqual([
-      ["auction", "08:45", "/screener?mode=auction"], ["watch", "09:30", "/"],
-      ["research", "策略", "/screener"], ["review", "15:00", "/review"],
+describe("时间轨路由与 6 大核心工作台映射", () => {
+  it("四幕与 6 大核心工作台精确对齐", () => {
+    expect(CN_FLIGHT_ACTS.map((a) => [a.id, a.time, a.label, a.href])).toEqual([
+      ["auction", "08:45", "早盘", "/trade?tab=plan"],
+      ["watch", "09:30", "盘中", "/"],
+      ["research", "策略", "选股与 AI", "/screener?mode=radar"],
+      ["review", "15:00", "盘后", "/review"],
     ]);
     const views = Object.entries(VIEW_TO_PATH);
     expect(Object.fromEntries(views.map(([, path]) => [path, resolveCnAct(pathToView(path)).act]))).toEqual({
-      "/": "watch", "/theme": "watch", "/echelon": "watch", "/atlas": "watch", "/replay": "watch",
-      "/trade": "review", "/review": "review", "/research": "research", "/agent": "research", "/intel": "research",
-      "/screener": "research", "/plan": "auction",
+      "/": "watch",
+      "/theme": "watch",
+      "/screener": "research",
+      "/agent": "research",
+      "/review": "review",
+      "/trade": "auction",
     });
-    expect(resolveCnAct(pathToView("/intel"), "mode=brief")).toEqual({ act: "research" });
+    expect(resolveCnAct("trade", "tab=plan")).toEqual({ act: "auction" });
+    expect(resolveCnAct("trade", "tab=plans")).toEqual({ act: "auction" });
+    expect(resolveCnAct("trade", "tab=positions")).toEqual({ act: "review" });
+    expect(resolveCnAct("trade", "tab=fills")).toEqual({ act: "review" });
     expect(resolveCnAct("screener", "?day=2026-11-23&mode=auction")).toEqual({ act: "auction" });
     expect(resolveCnAct("screener", "mode=radar")).toEqual({ act: "research" });
     expect(resolveCnAct("screener", "mode=evolution")).toEqual({ act: "research" });
-    expect(CN_FLIGHT_ACTS[2]).toMatchObject({ label: "选股策略", shortLabel: "策略", keyHint: "3" });
-    for (const search of ["", "tab=mine", "tab=tasks"]) {
-      expect(resolveCnAct("research", search)).toEqual({ act: "research", specialistLabel: "个股研究" });
-    }
-    expect(TOOLBOX_GROUPS.find((g) => g.title === "个人投研库")?.items)
-      .toContainEqual({ label: "个股研究", href: "/research" });
-  });
-  it("观点剪藏归入个人投研库，旧账本地址仍属复盘", () => {
-    expect(TOOLBOX_GROUPS.find((g) => g.title === "个人投研库")?.items)
-      .toContainEqual({ label: "观点剪藏", href: "/review?tab=clips" });
-    expect(resolveCnAct("review", "?tab=clips")).toEqual({ act: "review", specialistLabel: "观点剪藏" });
-    expect(resolveCnAct("review", "?tab=ledger")).toEqual({ act: "review" });
-  });
-  it("专项页面有明确归属，遮挡时回放链接不传股票", () => {
-    expect(resolveCnAct("echelon")).toEqual({ act: "watch" });
-    const entries = TOOLBOX_GROUPS.flatMap((group) => group.items);
-    expect(entries.map(({ href }) => href)).toEqual([
-      "/atlas", "/replay", "/agent?mode=study", "/agent?mode=library",
-      "/agent?mode=methods", "/agent?mode=memory", "/research", "/research?tab=circle", "/review?tab=clips",
+    expect(resolveCnAct("agent", "tab=briefs")).toEqual({ act: "auction" });
+    expect(resolveCnAct("agent", "tab=feed")).toEqual({ act: "research" });
+    expect(resolveCnAct("agent", "tab=kol")).toEqual({ act: "research" });
+    expect(resolveCnDestination("review", "review", "tab=hotmoney")).toBe("hotmoney");
+    expect(resolveCnDestination("trade", "review", "tab=positions")).toBe("positions");
+    expect(CN_ACT_DESTINATIONS.auction.map(([, , href]) => href)).toEqual([
+      "/trade?tab=plan", "/screener?mode=auction", "/agent?tab=briefs",
     ]);
-    for (const [index, item] of entries.entries()) {
-      const [path, search] = item.href.split("?");
-      expect(resolveCnAct(pathToView(path), search)).toEqual({
-        act: index < 2 ? "watch" : path === "/review" ? "review" : "research", specialistLabel: item.label,
-      });
-    }
-    expect(toolHref("/replay", "600410.SH")).toBe("/replay?focus=600410.SH");
-    expect(toolHref("/replay", null)).toBe("/replay");
+    expect(CN_ACT_DESTINATIONS.watch.map(([, , href]) => href)).toEqual([
+      "/", "/?panel=overview", "/theme",
+    ]);
+    expect(CN_ACT_DESTINATIONS.research.map(([, , href]) => href)).toEqual([
+      "/screener?mode=radar", "/screener?mode=evolution", "/agent?tab=picks",
+    ]);
+    expect(CN_ACT_DESTINATIONS.review.map(([, , href]) => href)).toEqual([
+      "/review", "/review?tab=hotmoney", "/trade?tab=positions",
+    ]);
   });
+
   it("链接、日历与总览均进入回溯态，缺失或无效的日期不会当作今日", () => {
     const input = { days: [{ iso: "2026-11-20" }, { iso: "2026-11-23" }], calendar: 0, overview: null, search: "" };
     const stamp = (patch: Partial<Parameters<typeof marketDate>[0]>) =>
@@ -106,7 +109,7 @@ describe("时间轨路由", () => {
     expect(stamp({ view: "review" })).toBe("11-20");
     expect(stamp({ overview: "2026-11-20" })).toBe("11-20");
     expect(stamp({ view: "theme", search: "day=2026-11-23" })).toBe("11-23");
-    expect(stamp({ view: "research", search: "cutoff=1" })).toBe("待核");
+    expect(stamp({ view: "theme", search: "panel=echelon" })).toBe("11-20");
     expect(stamp({ view: "theme", search: "day=2026-02-30" })).toBe("待核");
   });
 });

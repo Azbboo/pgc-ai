@@ -15,9 +15,9 @@ type Report = { data: HotmoneyReviewPayload; current: boolean };
 
 export function ReviewDestinations({ day }: { day: string }) {
   const [open, setOpen] = useState(false);
+  const openDrillModal = useTerminalStore((s) => s.openDrillModal);
   const actions = [
-    ["强弱回放", day ? "/replay?day=" + day + "&cutoff=1" : "/replay"],
-    ["研究核验", "/research?tab=tasks"],
+    ["今日预案", "/trade?tab=plan"],
     ["个人复盘", "/trade?tab=review" + (day ? "&day=" + day : "")],
     ["交易错题", "/trade?tab=mistakes"],
   ];
@@ -30,6 +30,10 @@ export function ReviewDestinations({ day }: { day: string }) {
             <ArrowUpRight size={12} />
           </Link>
         ))}
+        <button type="button" onClick={() => openDrillModal({ mode: "random" })}>
+          K 线练盘
+          <ArrowUpRight size={12} />
+        </button>
       </nav>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Trigger aria-label="其他复盘入口" className={css.more}>
@@ -50,6 +54,16 @@ export function ReviewDestinations({ day }: { day: string }) {
                 <ArrowUpRight size={14} />
               </Link>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                openDrillModal({ mode: "random" });
+              }}
+            >
+              K 线盲测练盘
+              <ArrowUpRight size={14} />
+            </button>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

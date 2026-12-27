@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { History } from "lucide-react";
-import { replayHref } from "@/components/replay/model";
 import { fmtPct, safeDiv } from "@/lib/formatters";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
 
@@ -52,20 +51,14 @@ export function IndustrySample({
               </span>
             </div>
             {row.leaders[0] && (
-              <Link
+              <button
+                type="button"
                 className="inline-flex items-center gap-1 py-1 text-[11px] text-optic hover:underline"
-                href={
-                  replayHref(
-                    row.leaders.map((s) => s.symbol),
-                    day,
-                    row.leaders[0].symbol,
-                    1
-                  ) + "&cutoff=1"
-                }
+                onClick={() => useTerminalStore.getState().openDrillModal({ symbol: row.leaders[0].symbol, mode: "target" })}
               >
                 <History size={13} />
-                回放前 {row.leaders.length} 只
-              </Link>
+                K 线练盘
+              </button>
             )}
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs sm:col-span-3">
               {row.leaders.slice(0, 3).map((s) => (

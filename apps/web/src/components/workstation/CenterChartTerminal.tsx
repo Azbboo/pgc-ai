@@ -392,6 +392,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
           update={setDays}
           close={() => setDays(null)}
           reset={() => setDays([])}
+          onAsk={onAskAgent}
         />
       )}
       {!minute && (

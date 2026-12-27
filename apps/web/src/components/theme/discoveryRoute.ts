@@ -1,5 +1,5 @@
 import { isSubthemeCode } from "@/lib/crossMarketApi";
-import { discoveryFilters, sectorMinute } from "@/lib/decisionSource";
+import { sectorMinute } from "@/lib/decisionSource";
 import type { SectorLevelKey, SectorResonanceSortKey, SectorTrack } from "@/lib/sectorResonanceApi";
 import type { StrategyArenaSelectionId } from "@/types/terminal";
 import type { ThemeHorizonKey } from "./HorizonTabs";
@@ -34,29 +34,19 @@ export function setFilters(patch: Patch) {
 }
 
 export function researchHref(
-  source: "theme" | "screener",
+  _source: "theme" | "screener",
   symbol: string,
-  day: string,
-  reason: string,
-  sector?: string,
-  level?: string,
-  params?: Params
+  _day?: string,
+  _reason?: string,
+  _sector?: string,
+  _level?: string,
+  _params?: Params
 ) {
-  const observed = params && !params.get("day") ? day : undefined;
-  return withFilters("/research", {
-    symbol,
-    day,
-    observed,
-    source,
-    sector,
-    level,
-    ...discoveryFilters(source, params),
-    reason: Array.from(reason.trim()).slice(0, 160).join(""),
-  });
+  return withFilters("/", { symbol });
 }
 
-export function replayStock(symbol: string, day: string) {
-  return withFilters("/replay", { focus: symbol, day });
+export function replayStock(symbol: string, _day?: string) {
+  return withFilters("/", { symbol });
 }
 
 export function stripSectorPrefix(code: string): string {
@@ -67,7 +57,10 @@ export function readTheme(params: Params) {
   const jump = params.get("sector") || params.get("name") || "";
   const subtheme = params.get("subtheme")?.trim();
   const sector = params.get("sector");
-  const showSubtheme = params.get("panel") === "subtheme" || isSubthemeCode(subtheme) || isSubthemeCode(sector);
+  const panel = params.get("panel");
+  const tab = params.get("tab");
+  const isSpecialPanel = panel === "echelon" || panel === "atlas" || tab === "echelon" || tab === "atlas";
+  const showSubtheme = !isSpecialPanel && (panel === "subtheme" || isSubthemeCode(subtheme) || isSubthemeCode(sector));
   const code = subtheme || (isSubthemeCode(sector) ? sector!.trim() : "");
   const selectedSubtheme = showSubtheme && code ? (isSubthemeCode(code) ? code : "SUB:" + code).toUpperCase() : "";
   const keyword = (params.get("q") ?? (params.get("sector") ? "" : jump)).trim().slice(0, 64);
@@ -89,8 +82,8 @@ export function readTheme(params: Params) {
     horizon: option<ThemeHorizonKey>(params.get("horizon"), ["5", "10", "60", "intraday"], "20"),
     showSubtheme,
     selectedSubtheme,
-    showMap: !showSubtheme && (params.get("panel") === "map" || (!params.get("panel") && !jump)),
-    mobileDetail: showSubtheme ? !!selectedSubtheme : params.get("panel") === "detail" || (!params.get("panel") && !!jump),
+    showMap: !showSubtheme && !isSpecialPanel && (panel === "map" || (!panel && !jump)),
+    mobileDetail: showSubtheme ? !!selectedSubtheme : panel === "detail" || (!panel && !!jump),
     day: params.get("day") || "",
   };
 }

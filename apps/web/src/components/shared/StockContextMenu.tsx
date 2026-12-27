@@ -107,7 +107,7 @@ export function StockContextMenu() {
       },
     ],
     ["进入实盘看盘", ArrowUpRight, () => stockIntent("view", symbol)],
-    ["打开个股研究", BookOpen, () => stockIntent("research", symbol)],
+    ["个股情报与便签", BookOpen, () => stockIntent("research", symbol)],
     ["设为对比股", Columns2, () => stockIntent("compare", symbol)],
     ["加入四股同看", Grid2x2, () => store().loadIntoQuad(symbol, undefined, true)],
     ["用此股练盘", History, () => store().openDrillModal({ symbol, mode: "target" })],

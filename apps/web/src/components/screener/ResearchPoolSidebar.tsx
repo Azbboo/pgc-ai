@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ClipboardList, FolderPlus, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, ClipboardList, FolderPlus, RefreshCw } from "lucide-react";
 import { usePlans } from "@/components/trade/usePlans";
 import { activePoolItem } from "@/lib/researchPoolLevels";
 import { safeNum } from "@/lib/formatters";
@@ -68,6 +69,13 @@ export function ResearchPoolSidebar({
           <div className="flex items-center gap-1.5 text-xs font-bold text-ink1">
             <ClipboardList className="h-3.5 w-3.5 text-optic" />
             <span>待买预案</span>
+            <Link
+              href="/trade?tab=plan"
+              className="ml-1 inline-flex items-center gap-0.5 text-[11px] font-medium text-optic hover:underline"
+            >
+              打开完整预案作战台
+              <ArrowUpRight size={11} />
+            </Link>
           </div>
           <div className="font-mono-num tabular-nums mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-ink2">
             <span>活跃 {active.length} 只</span>

@@ -4,10 +4,11 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Ellipsis, X, type LucideIcon } from "lucide-react";
 import { IntentLink } from "./IntentLink";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import { toolHref } from "./flightDeckModel";
 
 type MobileTab = { id: string; Icon: LucideIcon; href: string; shortLabel: string };
-type MoreLink = { label: string; href: string; Icon?: LucideIcon };
+export type MoreLink =
+  | { label: string; href: string; Icon?: LucideIcon; highlight?: boolean; action?: undefined }
+  | { label: string; action: () => void; Icon?: LucideIcon; highlight?: boolean; href?: undefined };
 
 type MobileNavProps = {
   items: readonly MobileTab[];
@@ -16,7 +17,6 @@ type MobileNavProps = {
 };
 
 export function MobileNavBar({ items, active, more }: MobileNavProps) {
-  const symbol = useTerminalStore((s) => s.hideSymbols ? null : s.activeSymbol);
   const openSettings = useTerminalStore((s) => s.setSettingsModalOpen);
   const secondaryActive = !items.some((item) => item.id === active);
 
@@ -61,19 +61,28 @@ export function MobileNavBar({ items, active, more }: MobileNavProps) {
               </Dialog.Close>
             </div>
             <div className="grid grid-cols-2 gap-2 text-sm">
-              {[...more, { label: "个人中心", href: "/account" }].map(({ label, href, Icon }) => (
-                <Dialog.Close key={href} asChild>
-                  <IntentLink
-                    href={toolHref(href, symbol)}
-                    className={`flex items-center gap-2 rounded-lg p-3 ${
-                      Icon && href === "/replay" ? "col-span-2 bg-[var(--control-selected)] text-optic" : "bg-subtle"
-                    }`}
-                  >
-                    {Icon && <Icon size={16} aria-hidden />}
-                    {label}
-                  </IntentLink>
-                </Dialog.Close>
-              ))}
+              {more.map((item) => {
+                const { label, Icon, highlight } = item;
+                const cls = `flex items-center gap-2 rounded-lg p-3 ${
+                  highlight ? "col-span-2 bg-[var(--control-selected)] text-optic" : "bg-subtle"
+                }`;
+                if (item.action) {
+                  return (
+                    <Dialog.Close key={label} onClick={item.action} className={cls}>
+                      {Icon && <Icon size={16} aria-hidden />}
+                      {label}
+                    </Dialog.Close>
+                  );
+                }
+                return (
+                  <Dialog.Close key={item.href} asChild>
+                    <IntentLink href={item.href} className={cls}>
+                      {Icon && <Icon size={16} aria-hidden />}
+                      {label}
+                    </IntentLink>
+                  </Dialog.Close>
+                );
+              })}
               <Dialog.Close onClick={() => openSettings(true)} className="rounded-lg bg-subtle p-3 text-left">
                 偏好设置
               </Dialog.Close>

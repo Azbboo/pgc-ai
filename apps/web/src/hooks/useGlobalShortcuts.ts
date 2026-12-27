@@ -9,16 +9,12 @@ import { useBarrageStore } from "@/stores/useBarrageStore";
 import type { WorkstationView } from "@/types/terminal";
 
 const CN_VIEW_KEYS: Record<string, WorkstationView> = {
-  "0": "intel",
   "1": "watch",
   "2": "theme",
   "3": "screener",
   "4": "agent",
   "5": "trade",
   "6": "review",
-  "7": "echelon",
-  "8": "atlas",
-  "9": "replay",
 };
 
 /**
@@ -65,7 +61,6 @@ export function useGlobalShortcuts() {
 
       // A dialog owns its keyboard events, including Escape and form shortcuts.
       if (target?.closest('[role="dialog"]') && !store.commandPaletteOpen) return;
-      if (store.activeView === "replay" && !store.guestAuthGate && !store.settingsModalOpen) return;
       // ⌘K / Ctrl+K works even from inside inputs
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();

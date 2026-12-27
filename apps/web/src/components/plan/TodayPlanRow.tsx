@@ -5,8 +5,8 @@ import { AuctionTailBadge } from "@/components/screener/AuctionTailBadge";
 import { code, number, pct, seal, tone, type Item, type Save } from "./model";
 import css from "./Plan.module.css";
 
-export function TodayPlanRow({ row, selected, select, save, busy }: {
-  row: Item; selected: boolean; select: (s: string) => void; save: Save; busy: boolean;
+export function TodayPlanRow({ row, selected, select, save, busy, lockRemove = false }: {
+  row: Item; selected: boolean; select: (s: string) => void; save: Save; busy: boolean; lockRemove?: boolean;
 }) {
   const { symbol, low, high, stop, tier } = row;
   const [confirmed, setConfirmed] = useState<NonNullable<Item["formal_revisions"]>>([]);
@@ -44,8 +44,8 @@ export function TodayPlanRow({ row, selected, select, save, busy }: {
           <button disabled={busy || !row.ai_pick_id} onClick={() => decision("confirm")}>保留</button>
           <button disabled={busy || !row.ai_pick_id} onClick={() => decision("dismiss")}>忽略</button>
         </> : tier === "formal" ? (
-          <Dialog.Root onOpenChange={(open) => { if (open) setConfirmed(row.formal_revisions ?? []); }}>
-            <Dialog.Trigger disabled={busy} aria-label={"移出" + row.name}>移出</Dialog.Trigger>
+          <Dialog.Root onOpenChange={(open) => { if (open && !lockRemove) setConfirmed(row.formal_revisions ?? []); }}>
+            <Dialog.Trigger disabled={busy || lockRemove} aria-label={"移出" + row.name}>移出</Dialog.Trigger>
             <Dialog.Portal>
               <Dialog.Overlay className={css.scrim} />
               <Dialog.Content className={css.modal}>
@@ -55,17 +55,17 @@ export function TodayPlanRow({ row, selected, select, save, busy }: {
                 </Dialog.Description>
                 <footer>
                   <Dialog.Close>取消</Dialog.Close>
-                  <Dialog.Close onClick={() => save({ kind: "remove", symbol })}>仅移出观察</Dialog.Close>
-                  <Dialog.Close className={css.primary} disabled={busy || !confirmed.length}
-                    onClick={() => save({ kind: "remove", symbol, archive: confirmed })}>
+                  <Dialog.Close disabled={busy || lockRemove} onClick={() => { if (!lockRemove) void save({ kind: "remove", symbol }); }}>仅移出观察</Dialog.Close>
+                  <Dialog.Close className={css.primary} disabled={busy || lockRemove || !confirmed.length}
+                    onClick={() => { if (!lockRemove) void save({ kind: "remove", symbol, archive: confirmed }); }}>
                     移出并归档
                   </Dialog.Close>
                 </footer>
               </Dialog.Content>
             </Dialog.Portal>
           </Dialog.Root>
-        ) : <button disabled={busy} aria-label={"移出" + row.name}
-          onClick={() => save({ kind: "remove", symbol })}>移出</button>}
+        ) : <button disabled={busy || lockRemove} aria-label={"移出" + row.name}
+          onClick={() => { if (!lockRemove) void save({ kind: "remove", symbol }); }}>移出</button>}
       </div>
     </li>
   );

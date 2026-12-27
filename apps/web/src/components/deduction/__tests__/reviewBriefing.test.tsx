@@ -14,7 +14,10 @@ import { DeductionWorkspace } from "../DeductionWorkspace";
 import { api } from "@/lib/api";
 import { ReviewOverviewFlow } from "../ReviewOverviewFlow";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("react", async (load) => ({
   ...await load<typeof import("react")>(),
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
@@ -131,11 +134,11 @@ describe("每日盘后实战简报", () => {
 
   it("优先读今日预案，缺记录时回退编辑中标的，无席位不画资金条", () => {
     useTerminalStore.setState({ sopPicks: [stock.symbol] });
-    expect(render().html).toContain('/plan?symbol=600001.SH');
+    expect(render().html).toContain('/trade?tab=plan&amp;symbol=600001.SH');
     client.setQueryData([...todayPlanQuery("test", "test").queryKey], { items: [{ symbol: "600002.SH" }] });
     const { html } = render(false, { ...data, capital_camps: undefined });
-    expect(html).toMatch(/席位尚未归档.*17:15.*plan\?symbol=600002.SH.*已在预案/);
-    expect(html).not.toMatch(/data-camp=|plan\?symbol=600001.SH/);
+    expect(html).toMatch(/席位尚未归档.*17:15.*trade\?tab=plan&amp;symbol=600002.SH.*已在预案/);
+    expect(html).not.toMatch(/data-camp=|symbol=600001.SH/);
   });
 
   it("展示名单外的第七只风险股在高亮、主线、预案、旧风向标均不可操作", () => {

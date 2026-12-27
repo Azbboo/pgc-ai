@@ -282,7 +282,7 @@ export function WarRoomConclusionPane({
               <div className="flex shrink-0 items-center gap-1.5">
                 {effectivePick.atlas_track_key && (
                   <Link
-                    href={`/atlas?track=${encodeURIComponent(effectivePick.atlas_track_key)}${
+                    href={`/theme?panel=atlas&track=${encodeURIComponent(effectivePick.atlas_track_key)}${
                       effectivePick.atlas_part_id ? `&part=${encodeURIComponent(effectivePick.atlas_part_id)}` : ""
                     }`}
                     className="inline-flex items-center gap-1 rounded-subtle border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"

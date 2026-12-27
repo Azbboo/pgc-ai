@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { useQueryClient } from "@tanstack/react-query";
 import { publicConfigQuery } from "@/hooks/usePublicConfig";
+import { sanitizeNextUrl } from "@/lib/authRedirect";
 import { silentRefreshAccessToken } from "@/lib/httpClient";
 import { hasSessionHint, useAuthStore } from "@/stores/useAuthStore";
 
@@ -49,7 +50,7 @@ export function PrivateWorkspaceGate({ children }: { children: ReactNode }) {
           return;
         }
         setAllowGuest(false);
-        const next = window.location.pathname + window.location.search + window.location.hash;
+        const next = sanitizeNextUrl(window.location.pathname + window.location.search + window.location.hash);
         router.replace("/login?" + new URLSearchParams({ next }));
       } catch {
         if (active) {

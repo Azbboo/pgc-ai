@@ -69,18 +69,10 @@ export function discoveryFilters(source: string, params?: Params) {
 
 export function reportStockHref(
   symbol: string,
-  day: string | null,
-  report: { key: string; revision: number }
+  _day: string | null,
+  _report: { key: string; revision: number }
 ) {
-  const query = new URLSearchParams({ symbol });
-  if (day) {
-    query.set("day", day);
-    query.set("cutoff", "1");
-    query.set("source", "study");
-    query.set("job", report.key);
-    query.set("version", String(report.revision));
-  }
-  return "/research?" + query;
+  return "/?" + new URLSearchParams({ symbol });
 }
 
 export function decisionSource(params: Params, current: string) {
@@ -145,32 +137,14 @@ export function decisionSource(params: Params, current: string) {
 }
 
 /** Latest prices can be viewed alongside a dated selection, while back still opens its original day. */
-export function latestResearch(params: Params, symbol: string) {
-  const { selection, sourceDay } = decisionSource(params, symbol);
-  const query = new URLSearchParams({ symbol });
-  if (sourceDay && params.get("source") === "study") {
-    for (const key of ["day", "source", "job", "version"]) query.set(key, params.get(key)!);
-  } else if (selection) {
-    for (const key of [
-      "day",
-      "source",
-      "reason",
-      "level",
-      "sector",
-      "peers",
-      ...Object.keys(selection.filters ?? {}),
-    ]) {
-      const v = params.get(key);
-      if (v) query.set(key, v.slice(0, 160));
-    }
-  }
-  return "/research?" + query;
+export function latestResearch(_params: Params, symbol: string) {
+  return "/?" + new URLSearchParams({ symbol });
 }
 
 export function selectionHref(ref: SavedSelection, symbol: string) {
   const { day, source, sector, level, filters } = ref;
   if (source !== "theme" && source !== "screener") {
-    return "/research?" + new URLSearchParams({ symbol, day, cutoff: "1" });
+    return "/?" + new URLSearchParams({ symbol });
   }
   const params = new URLSearchParams({ day, ...discoveryFilters(source, new URLSearchParams(filters)) });
   if (sector && level) {

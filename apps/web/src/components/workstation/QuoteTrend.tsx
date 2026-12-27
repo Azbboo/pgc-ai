@@ -13,8 +13,12 @@ import {
 } from "react";
 import { request } from "@/lib/httpClient";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type { ReplayWindow } from "@/components/replay/model";
 import styles from "./QuoteList.module.css";
+
+interface ReplaySparkWindow {
+  dates: string[];
+  stocks: Array<{ symbol: string; bars: Array<{ close?: number | null } | null> }>;
+}
 
 const Groups = createContext<Map<string, string> | null>(null);
 
@@ -72,7 +76,7 @@ function PriceCurve({ symbol, batch }: { symbol: string; batch: string }) {
     queryFn: ({ signal }) => {
       const q = new URLSearchParams({ symbols: batch, days: "20" });
       if (asOf) q.set("as_of", asOf);
-      return request<ReplayWindow>("/market/replay?" + q, { signal });
+      return request<ReplaySparkWindow>("/market/replay?" + q, { signal });
     },
     enabled: visible && Boolean(asOf),
     staleTime: 300000,

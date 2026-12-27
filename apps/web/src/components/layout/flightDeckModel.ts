@@ -1,65 +1,78 @@
 import { isLocalDay } from "@/lib/decisionSource";
 import { cnSession } from "@/lib/domesticSession";
-import { VIEW_LABELS, viewToPath } from "@/lib/routes";
 import type { WorkstationView } from "@/types/terminal";
 
 export const CN_FLIGHT_ACTS = [
-  { id: "auction", time: "08:45", label: "早盘竞价", shortLabel: "竞价", href: "/screener?mode=auction", keyHint: "1" },
-  { id: "watch", time: "09:30", label: "盘中看盘", shortLabel: "看盘", href: "/", keyHint: "2" },
-  { id: "research", time: "策略", label: "选股策略", shortLabel: "策略", href: "/screener", keyHint: "3" },
-  { id: "review", time: "15:00", label: "盘后复盘", shortLabel: "复盘", href: "/review", keyHint: "4" },
+  { id: "auction", time: "08:45", label: "早盘", shortLabel: "早盘", href: "/trade?tab=plan", keyHint: "1" },
+  { id: "watch", time: "09:30", label: "盘中", shortLabel: "盘中", href: "/", keyHint: "2" },
+  { id: "research", time: "策略", label: "选股与 AI", shortLabel: "选股", href: "/screener?mode=radar", keyHint: "3" },
+  { id: "review", time: "15:00", label: "盘后", shortLabel: "盘后", href: "/review", keyHint: "4" },
 ] as const;
 
 export type CnAct = (typeof CN_FLIGHT_ACTS)[number]["id"];
-export type CnLocation = { act: CnAct; specialistLabel?: string };
+export type CnLocation = { act: CnAct };
 
-const personal = [
-  { mode: "study", label: "研究任务" },
-  { mode: "library", label: "资料库" },
-  { mode: "methods", label: "个人方法" },
-  { mode: "memory", label: "记忆与纪律" },
-];
-const clips = { label: "观点剪藏", href: "/review?tab=clips" };
-const circle = { label: "圈内分享", href: "/research?tab=circle" };
-
-export const PERSONAL_RESEARCH_LINKS = [
-  ...personal.map(({ mode, label }) => ({ label, href: "/agent?mode=" + mode })),
-  { label: "个股研究", href: "/research" }, circle, clips,
-];
-
-export const TOOLBOX_GROUPS = [
-  {
-    title: "盘面切片",
-    items: (["atlas", "replay"] as const).map((id) => ({
-      label: VIEW_LABELS[id], href: viewToPath(id),
-    })),
-  },
-  {
-    title: "个人投研库",
-    items: PERSONAL_RESEARCH_LINKS,
-  },
-];
-
-export function toolHref(path: string, symbol: string | null) {
-  return path === "/replay" && symbol ? path + "?focus=" + encodeURIComponent(symbol) : path;
-}
+export const CN_ACT_DESTINATIONS: Record<CnAct, ReadonlyArray<readonly [string, string, string]>> = {
+  auction: [
+    ["plan", "今日预案", "/trade?tab=plan"],
+    ["auction", "09:25 竞价", "/screener?mode=auction"],
+    ["briefs", "每日简报", "/agent?tab=briefs"],
+  ],
+  watch: [
+    ["watch", "实盘看盘", "/"],
+    ["overview", "今日总览", "/?panel=overview"],
+    ["theme", "市场全景", "/theme"],
+  ],
+  research: [
+    ["radar", "选股雷达", "/screener?mode=radar"],
+    ["evolution", "策略进化", "/screener?mode=evolution"],
+    ["agent", "AI 情报室", "/agent?tab=picks"],
+  ],
+  review: [
+    ["review", "盘后复盘", "/review"],
+    ["hotmoney", "游资龙虎榜", "/review?tab=hotmoney"],
+    ["positions", "持仓与账本", "/trade?tab=positions"],
+  ],
+};
 
 export function resolveCnAct(view: WorkstationView, search = ""): CnLocation {
-  if (view === "plan") return { act: "auction" };
   const params = new URLSearchParams(search);
-  if (view === "screener" && params.get("mode") === "auction") return { act: "auction" };
-  if (view === "review" && params.get("tab") === "clips") return { act: "review", specialistLabel: clips.label };
-  if (view === "review" || view === "trade") return { act: "review" };
-  if (view === "atlas" || view === "replay")
-    return { act: "watch", specialistLabel: VIEW_LABELS[view] };
-  if (view === "research")
-    return { act: "research", specialistLabel: params.get("tab") === "circle" ? circle.label : "个股研究" };
-  if (view === "screener" || view === "intel") return { act: "research" };
-  if (view === "agent") {
-    const specialist = personal.find((item) => item.mode === params.get("mode"));
-    return specialist ? { act: "research", specialistLabel: specialist.label } : { act: "research" };
+  if (view === "trade") {
+    const tab = (params.get("tab") ?? "").toLowerCase();
+    const isLedgerLink =
+      Boolean(params.get("record") || params.get("focusStock") || params.get("historyStock") || params.get("fill")) ||
+      (tab !== "" && tab !== "plan" && tab !== "plans");
+    return { act: isLedgerLink ? "review" : "auction" };
   }
+  if (view === "screener") {
+    return { act: params.get("mode") === "auction" ? "auction" : "research" };
+  }
+  if (view === "agent") {
+    const tab = (params.get("tab") ?? "").toLowerCase();
+    const mode = (params.get("mode") ?? "").toLowerCase();
+    if (tab === "briefs" || mode === "brief" || mode === "briefs") return { act: "auction" };
+    return { act: "research" };
+  }
+  if (view === "review") return { act: "review" };
   return { act: "watch" };
+}
+
+export function resolveCnDestination(view: WorkstationView, act: CnAct, search = ""): string {
+  const params = new URLSearchParams(search);
+  if (act === "auction") {
+    if (view === "trade") return "plan";
+    if (view === "screener") return "auction";
+    if (view === "agent") return "briefs";
+  }
+  if (act === "research") {
+    if (view === "agent") return "agent";
+    return params.get("mode") === "evolution" ? "evolution" : "radar";
+  }
+  if (act === "review") {
+    if (view === "trade") return "positions";
+    return params.get("tab") === "hotmoney" ? "hotmoney" : "review";
+  }
+  return view;
 }
 
 // An unresolved cutoff is still historical. Never show a live clock until it is cleared.

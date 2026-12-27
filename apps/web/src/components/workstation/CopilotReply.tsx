@@ -6,12 +6,9 @@ import { AdvisorActionCards } from "@/components/advisor/AdvisorActionCards";
 import { AdvisorDebateCards } from "@/components/advisor/AdvisorDebateCards";
 import { AdvisorDegradedBanner } from "@/components/advisor/AdvisorDegradedBanner";
 import { displayModelLabel, readable } from "@/components/advisor/advisorTypes";
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { BookMarked, Check, Copy } from "lucide-react";
-import { draftKey } from "@/components/research/notebookModel";
+import { Check, Copy } from "lucide-react";
 import { CopilotSpark, PulseOrb } from "@/components/shared/CopilotPulse";
-import { useResearchDrafts } from "@/stores/researchDrafts";
 import { copyTextSafe, fmtPrice } from "@/lib/formatters";
 import { AdvisorFallbackNotice } from "@/components/advisor/AdvisorFallbackNotice";
 import { canReference } from "@/lib/researchSource";
@@ -47,35 +44,6 @@ export function FormattedAgentText({ text }: { text: string }) {
         );
       })}
     </div>
-  );
-}
-
-function ArchiveReply({ msg }: { msg: AgentChatMessage & { symbol: string } }) {
-  const href = "/research?" + new URLSearchParams({ symbol: msg.symbol, cycle: "general", tab: "compose" });
-  return (
-    <Link
-      href={href}
-      prefetch={false}
-      className="ml-auto inline-flex items-center gap-1 hover:text-optic"
-      title="引用到综合研究草稿，核对后保存"
-      onClick={(event) => {
-        const drafts = useResearchDrafts.getState();
-        const key = draftKey(msg.symbol, "general");
-        const previous = drafts.bySymbol[key]?.evidence || "";
-        const excerpt = "副驾驶观点 · " + msg.ts + "（待核验）\n" + readable(msg.content);
-        if (previous.includes(excerpt)) return;
-        const evidence = [previous, excerpt].filter(Boolean).join("\n");
-        if (evidence.length > 2000) {
-          event.preventDefault();
-          useTerminalStore.getState().pushToast({ title: "引用超过 2000 字，请复制后摘录重点", tone: "warn" });
-          return;
-        }
-        drafts.update(key, { evidence });
-      }}
-    >
-      <BookMarked size={13} />
-      存入研究档案
-    </Link>
   );
 }
 
@@ -187,12 +155,11 @@ export function Reply({
           <footer className="mt-2 flex flex-wrap items-center gap-x-2 text-[11px] text-ink2">
             <span>{source}</span>
             {msg.modelLabel && <span className="max-w-full truncate">{displayModelLabel(msg.modelLabel)}</span>}
-            {ready && msg.symbol && canReference(msg) && <ArchiveReply msg={{ ...msg, symbol: msg.symbol }} />}
             <button
               type="button"
               onClick={handleCopy}
               title="复制回答"
-              className="flex items-center gap-1 rounded px-1 py-1 hover:bg-subtle hover:text-ink1"
+              className="ml-auto flex items-center gap-1 rounded px-1 py-1 hover:bg-subtle hover:text-ink1"
             >
               {copied ? <Check size={13} className="text-statusSuccess" /> : <Copy size={13} />}
               {copied ? "已复制" : "复制"}
