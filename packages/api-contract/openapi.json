@@ -5312,6 +5312,57 @@
         "title": "AuctionRunRequest",
         "type": "object"
       },
+      "AuctionTickPoint": {
+        "properties": {
+          "auc_amt_wan": {
+            "default": 0.0,
+            "title": "Auc Amt Wan",
+            "type": "number"
+          },
+          "auc_pct_chg": {
+            "default": 0.0,
+            "title": "Auc Pct Chg",
+            "type": "number"
+          },
+          "auc_to_pre_vol_pct": {
+            "default": 0.0,
+            "title": "Auc To Pre Vol Pct",
+            "type": "number"
+          },
+          "m_price": {
+            "default": 0.0,
+            "title": "M Price",
+            "type": "number"
+          },
+          "price": {
+            "default": 0.0,
+            "title": "Price",
+            "type": "number"
+          },
+          "time": {
+            "default": "",
+            "title": "Time",
+            "type": "string"
+          },
+          "um_side": {
+            "default": "",
+            "title": "Um Side",
+            "type": "string"
+          },
+          "unmatched_vol": {
+            "default": 0,
+            "title": "Unmatched Vol",
+            "type": "integer"
+          },
+          "vol": {
+            "default": 0,
+            "title": "Vol",
+            "type": "integer"
+          }
+        },
+        "title": "AuctionTickPoint",
+        "type": "object"
+      },
       "AuditLogsListResponse": {
         "properties": {
           "items": {
@@ -6270,6 +6321,174 @@
           "seq"
         ],
         "title": "CancelPosting",
+        "type": "object"
+      },
+      "CapitalFlow5dSummary": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/CapitalFlowDayPoint"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "main_net_5d_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net 5D Yi"
+          },
+          "margin_net_5d_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Net 5D Yi"
+          },
+          "northbound_chg_5d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Northbound Chg 5D"
+          },
+          "sanitized_days": {
+            "default": 0,
+            "title": "Sanitized Days",
+            "type": "integer"
+          },
+          "trade_date_latest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date Latest"
+          }
+        },
+        "title": "CapitalFlow5dSummary",
+        "type": "object"
+      },
+      "CapitalFlowDayPoint": {
+        "properties": {
+          "large_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Large Net Yi"
+          },
+          "main_net_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Pct"
+          },
+          "main_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Yi"
+          },
+          "margin_balance_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Balance Yi"
+          },
+          "margin_net_buy_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Net Buy Yi"
+          },
+          "northbound_hold_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Northbound Hold Yi"
+          },
+          "northbound_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Northbound Net Yi"
+          },
+          "sanitized": {
+            "default": false,
+            "title": "Sanitized",
+            "type": "boolean"
+          },
+          "super_large_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Super Large Net Yi"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date"
+        ],
+        "title": "CapitalFlowDayPoint",
         "type": "object"
       },
       "CaseEntry": {
@@ -7590,6 +7809,83 @@
           "latest"
         ],
         "title": "CheckedRule",
+        "type": "object"
+      },
+      "ChipHoldersSummary": {
+        "properties": {
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "disclosure_days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disclosure Days Left"
+          },
+          "holder_num": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Num"
+          },
+          "holder_num_chg_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Num Chg Pct"
+          },
+          "next_disclosure_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Disclosure Date"
+          },
+          "report_period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Period"
+          },
+          "source": {
+            "default": "fundamental_snapshot",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "title": "ChipHoldersSummary",
         "type": "object"
       },
       "ClientErrorItem": {
@@ -11501,6 +11797,67 @@
         "title": "FormalPlanRef",
         "type": "object"
       },
+      "FundamentalsAnnouncement": {
+        "properties": {
+          "date": {
+            "default": "",
+            "title": "Date",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "FundamentalsAnnouncement",
+        "type": "object"
+      },
+      "FundamentalsForecast": {
+        "properties": {
+          "ann_date": {
+            "default": "",
+            "title": "Ann Date",
+            "type": "string"
+          },
+          "p_change_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Change Max"
+          },
+          "p_change_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Change Min"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "FundamentalsForecast",
+        "type": "object"
+      },
       "Group": {
         "properties": {
           "code": {
@@ -12091,6 +12448,32 @@
           }
         },
         "title": "IntelRefreshRequest",
+        "type": "object"
+      },
+      "IntradayFlowPoint": {
+        "properties": {
+          "main_net_wan": {
+            "default": 0.0,
+            "title": "Main Net Wan",
+            "type": "number"
+          },
+          "price": {
+            "default": 0.0,
+            "title": "Price",
+            "type": "number"
+          },
+          "super_net_wan": {
+            "default": 0.0,
+            "title": "Super Net Wan",
+            "type": "number"
+          },
+          "time": {
+            "default": "",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "title": "IntradayFlowPoint",
         "type": "object"
       },
       "IntradayFreshnessStatus": {
@@ -23176,6 +23559,45 @@
         "title": "RiskBookView",
         "type": "object"
       },
+      "RiskCheckItem": {
+        "properties": {
+          "detail_text": {
+            "title": "Detail Text",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "warn",
+              "danger",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value_text": {
+            "title": "Value Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "status",
+          "value_text",
+          "detail_text"
+        ],
+        "title": "RiskCheckItem",
+        "type": "object"
+      },
       "RoleAnalysis": {
         "properties": {
           "checks": {
@@ -26391,6 +26813,208 @@
           "charged"
         ],
         "title": "StatementEntry",
+        "type": "object"
+      },
+      "StockFundamentalsResponse": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "auction_ticks": {
+            "items": {
+              "$ref": "#/components/schemas/AuctionTickPoint"
+            },
+            "title": "Auction Ticks",
+            "type": "array"
+          },
+          "capital_flow_5d": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapitalFlow5dSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chip_holders": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChipHoldersSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "down_limit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Down Limit Price"
+          },
+          "flow_5m": {
+            "items": {
+              "$ref": "#/components/schemas/IntradayFlowPoint"
+            },
+            "title": "Flow 5M",
+            "type": "array"
+          },
+          "is_st": {
+            "default": false,
+            "title": "Is St",
+            "type": "boolean"
+          },
+          "is_suspended": {
+            "default": false,
+            "title": "Is Suspended",
+            "type": "boolean"
+          },
+          "latest_forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FundamentalsForecast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_turnover_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Turnover Yi"
+          },
+          "net_profit_yoy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Profit Yoy"
+          },
+          "pb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pb"
+          },
+          "pe_ttm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe Ttm"
+          },
+          "recent_announcements": {
+            "items": {
+              "$ref": "#/components/schemas/FundamentalsAnnouncement"
+            },
+            "title": "Recent Announcements",
+            "type": "array"
+          },
+          "rev_yoy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rev Yoy"
+          },
+          "risk_alerts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risk Alerts",
+            "type": "array"
+          },
+          "risk_items": {
+            "items": {
+              "$ref": "#/components/schemas/RiskCheckItem"
+            },
+            "title": "Risk Items",
+            "type": "array"
+          },
+          "roe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roe"
+          },
+          "source": {
+            "default": "offline",
+            "title": "Source",
+            "type": "string"
+          },
+          "suspend_reason": {
+            "default": "",
+            "title": "Suspend Reason",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "up_limit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Up Limit Price"
+          }
+        },
+        "required": [
+          "symbol",
+          "trade_date"
+        ],
+        "title": "StockFundamentalsResponse",
         "type": "object"
       },
       "StockObservation": {
@@ -42021,7 +42645,7 @@
     },
     "/api/v1/market/fundamentals/{symbol}": {
       "get": {
-        "description": "Return ST/suspend/pricelimit risk flags, core financial metrics, 5m main fund flow, and 09:15-09:25 auction ticks.",
+        "description": "Return ST/suspend/pricelimit risk flags, core financial metrics, chip holders, 5d flow & deterministic checklist.",
         "operationId": "market_stock_fundamentals_api_v1_market_fundamentals__symbol__get",
         "parameters": [
           {
@@ -42048,6 +42672,23 @@
               ],
               "title": "Trade Date"
             }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
           }
         ],
         "responses": {
@@ -42055,9 +42696,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Market Stock Fundamentals Api V1 Market Fundamentals  Symbol  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StockFundamentalsResponse"
                 }
               }
             },

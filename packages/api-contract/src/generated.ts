@@ -822,6 +822,17 @@ export interface components {
       samples?: number;
       trade_date?: string | null;
     };
+    AuctionTickPoint: {
+      auc_amt_wan?: number;
+      auc_pct_chg?: number;
+      auc_to_pre_vol_pct?: number;
+      m_price?: number;
+      price?: number;
+      time?: string;
+      um_side?: string;
+      unmatched_vol?: number;
+      vol?: number;
+    };
     AuditLogsListResponse: {
       items: Record<string, unknown>[];
       limit: number;
@@ -974,6 +985,26 @@ export interface components {
     CancelPosting: {
       category: "cancel";
       seq: number;
+    };
+    CapitalFlow5dSummary: {
+      days?: components["schemas"]["CapitalFlowDayPoint"][];
+      main_net_5d_yi?: number | null;
+      margin_net_5d_yi?: number | null;
+      northbound_chg_5d?: number | null;
+      sanitized_days?: number;
+      trade_date_latest?: string | null;
+    };
+    CapitalFlowDayPoint: {
+      large_net_yi?: number | null;
+      main_net_pct?: number | null;
+      main_net_yi?: number | null;
+      margin_balance_yi?: number | null;
+      margin_net_buy_yi?: number | null;
+      northbound_hold_yi?: number | null;
+      northbound_net_yi?: number | null;
+      sanitized?: boolean;
+      super_large_net_yi?: number | null;
+      trade_date: string;
     };
     CaseEntry: {
       digest: string;
@@ -1172,6 +1203,15 @@ export interface components {
       symbol: string;
       threshold: number;
       underlying_symbol?: string | null;
+    };
+    ChipHoldersSummary: {
+      as_of_date?: string | null;
+      disclosure_days_left?: number | null;
+      holder_num?: number | null;
+      holder_num_chg_pct?: number | null;
+      next_disclosure_date?: string | null;
+      report_period?: string | null;
+      source?: string;
     };
     ClientErrorItem: {
       app_version: string;
@@ -1789,6 +1829,17 @@ export interface components {
       plan_id: string;
       revision: number;
     };
+    FundamentalsAnnouncement: {
+      date?: string;
+      title: string;
+    };
+    FundamentalsForecast: {
+      ann_date?: string;
+      p_change_max?: number | null;
+      p_change_min?: number | null;
+      summary?: string;
+      type?: string;
+    };
     Group: {
       code: string;
       day: string;
@@ -1879,6 +1930,12 @@ export interface components {
     IntelRefreshRequest: {
       mode?: "intraday" | "postmarket" | "all";
       trade_date?: string | null;
+    };
+    IntradayFlowPoint: {
+      main_net_wan?: number;
+      price?: number;
+      super_net_wan?: number;
+      time?: string;
     };
     IntradayFreshnessStatus: {
       is_trading_session: boolean;
@@ -3553,6 +3610,13 @@ export interface components {
       updated_at: string;
       user_id: string;
     };
+    RiskCheckItem: {
+      detail_text: string;
+      key: string;
+      label: string;
+      status: "pass" | "warn" | "danger" | "unknown";
+      value_text: string;
+    };
     RoleAnalysis: {
       checks: string[];
       facts: string[];
@@ -4028,6 +4092,31 @@ export interface components {
       task: string | null;
       title: string;
       when: string;
+    };
+    StockFundamentalsResponse: {
+      as_of?: string | null;
+      auction_ticks?: components["schemas"]["AuctionTickPoint"][];
+      capital_flow_5d?: components["schemas"]["CapitalFlow5dSummary"] | null;
+      chip_holders?: components["schemas"]["ChipHoldersSummary"] | null;
+      down_limit_price?: number | null;
+      flow_5m?: components["schemas"]["IntradayFlowPoint"][];
+      is_st?: boolean;
+      is_suspended?: boolean;
+      latest_forecast?: components["schemas"]["FundamentalsForecast"] | null;
+      latest_turnover_yi?: number | null;
+      net_profit_yoy?: number | null;
+      pb?: number | null;
+      pe_ttm?: number | null;
+      recent_announcements?: components["schemas"]["FundamentalsAnnouncement"][];
+      rev_yoy?: number | null;
+      risk_alerts?: string[];
+      risk_items?: components["schemas"]["RiskCheckItem"][];
+      roe?: number | null;
+      source?: string;
+      suspend_reason?: string;
+      symbol: string;
+      trade_date: string;
+      up_limit_price?: number | null;
     };
     StockObservation: {
       [key: string]: unknown;
@@ -6034,7 +6123,7 @@ export interface paths {
   "/api/v1/market/fundamentals/{symbol}": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["StockFundamentalsResponse"];
     };
   };
   "/api/v1/market/index-history": {
@@ -7379,6 +7468,7 @@ export type ApiAuctionExpectation = components["schemas"]["AuctionExpectation"];
 export type ApiAuctionJudgeRequest = components["schemas"]["AuctionJudgeRequest"];
 export type ApiAuctionJudgeResponse = components["schemas"]["AuctionJudgeResponse"];
 export type ApiAuctionRunRequest = components["schemas"]["AuctionRunRequest"];
+export type ApiAuctionTickPoint = components["schemas"]["AuctionTickPoint"];
 export type ApiAuditLogsListResponse = components["schemas"]["AuditLogsListResponse"];
 export type ApiAuthMeResponse = components["schemas"]["AuthMeResponse"];
 export type ApiAuthTokenResponse = components["schemas"]["AuthTokenResponse"];
@@ -7402,6 +7492,8 @@ export type ApiBookChange = components["schemas"]["BookChange"];
 export type ApiBriefingPicks = components["schemas"]["BriefingPicks"];
 export type ApiBulletin = components["schemas"]["Bulletin"];
 export type ApiCancelPosting = components["schemas"]["CancelPosting"];
+export type ApiCapitalFlow5dSummary = components["schemas"]["CapitalFlow5dSummary"];
+export type ApiCapitalFlowDayPoint = components["schemas"]["CapitalFlowDayPoint"];
 export type ApiCaseEntry = components["schemas"]["CaseEntry"];
 export type ApiCashPosting = components["schemas"]["CashPosting"];
 export type ApiCatalyst = components["schemas"]["Catalyst"];
@@ -7421,6 +7513,7 @@ export type ApiCheckHistory = components["schemas"]["CheckHistory"];
 export type ApiCheckResult = components["schemas"]["CheckResult"];
 export type ApiCheckTerms = components["schemas"]["CheckTerms"];
 export type ApiCheckedRule = components["schemas"]["CheckedRule"];
+export type ApiChipHoldersSummary = components["schemas"]["ChipHoldersSummary"];
 export type ApiClientErrorItem = components["schemas"]["ClientErrorItem"];
 export type ApiClientErrorListResponse = components["schemas"]["ClientErrorListResponse"];
 export type ApiClientErrorReportRequest = components["schemas"]["ClientErrorReportRequest"];
@@ -7494,6 +7587,8 @@ export type ApiForceLogoutRequest = components["schemas"]["ForceLogoutRequest"];
 export type ApiForceLogoutResponse = components["schemas"]["ForceLogoutResponse"];
 export type ApiForecast = components["schemas"]["Forecast"];
 export type ApiFormalPlanRef = components["schemas"]["FormalPlanRef"];
+export type ApiFundamentalsAnnouncement = components["schemas"]["FundamentalsAnnouncement"];
+export type ApiFundamentalsForecast = components["schemas"]["FundamentalsForecast"];
 export type ApiGroup = components["schemas"]["Group"];
 export type ApiHTTPValidationError = components["schemas"]["HTTPValidationError"];
 export type ApiHealthResponse = components["schemas"]["HealthResponse"];
@@ -7506,6 +7601,7 @@ export type ApiImportRequest = components["schemas"]["ImportRequest"];
 export type ApiImportSource = components["schemas"]["ImportSource"];
 export type ApiImportTotals = components["schemas"]["ImportTotals"];
 export type ApiIntelRefreshRequest = components["schemas"]["IntelRefreshRequest"];
+export type ApiIntradayFlowPoint = components["schemas"]["IntradayFlowPoint"];
 export type ApiIntradayFreshnessStatus = components["schemas"]["IntradayFreshnessStatus"];
 export type ApiIntradayTimelineMeta = components["schemas"]["IntradayTimelineMeta"];
 export type ApiIntradayTrace = components["schemas"]["IntradayTrace"];
@@ -7695,6 +7791,7 @@ export type ApiRevision = components["schemas"]["Revision"];
 export type ApiRevisionReceipt = components["schemas"]["RevisionReceipt"];
 export type ApiRiskBookPayload = components["schemas"]["RiskBookPayload"];
 export type ApiRiskBookView = components["schemas"]["RiskBookView"];
+export type ApiRiskCheckItem = components["schemas"]["RiskCheckItem"];
 export type ApiRoleAnalysis = components["schemas"]["RoleAnalysis"];
 export type ApiRollingDayPulse = components["schemas"]["RollingDayPulse"];
 export type ApiRoundResult = components["schemas"]["RoundResult"];
@@ -7748,6 +7845,7 @@ export type ApiStart = components["schemas"]["Start"];
 export type ApiStartAssessment = components["schemas"]["StartAssessment"];
 export type ApiStatement = components["schemas"]["Statement"];
 export type ApiStatementEntry = components["schemas"]["StatementEntry"];
+export type ApiStockFundamentalsResponse = components["schemas"]["StockFundamentalsResponse"];
 export type ApiStockObservation = components["schemas"]["StockObservation"];
 export type ApiStrategyArenaResponse = components["schemas"]["StrategyArenaResponse"];
 export type ApiStrategyClusterItem = components["schemas"]["StrategyClusterItem"];

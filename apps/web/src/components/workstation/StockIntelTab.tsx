@@ -8,6 +8,7 @@ import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { reviewApi } from "@/lib/reviewApi";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { StockIntelSeats } from "./StockIntelSeats";
+import { StockRiskChecklistCard } from "./StockRiskChecklistCard";
 import { StockKolReviewsCard } from "@/components/workstation/StockKolReviewsCard";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 function crowdingBadgeCls(tone: string) {
@@ -181,6 +182,13 @@ export function StockIntelTab({
           刷新未完成，暂时保留上一次的结果
         </p>
       )}
+      <StockRiskChecklistCard
+        key={`risk-${activeSymbol}`}
+        symbol={activeSymbol}
+        stockName={dossier.name}
+        anomaly={dossier.anomaly}
+        onAskDeepCheck={onAskIntelDiagnose}
+      />
       {/* Latest Intelligence Agent Verdict & Evidence Card */}
       {agentVerdict?.has_verdict && agentVerdict.pick && (
         <div className="space-y-2 bg-optic/5 px-4 py-3">

@@ -10,12 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
-from app.connectors.meoz_flagship import (
-    fetch_auction_tick_evolution,
-    fetch_intraday_5m_fund_flow,
-    fetch_minute_emotion_curve,
-    fetch_stock_risk_and_fundamentals,
-)
+from app.connectors.meoz_flagship import fetch_minute_emotion_curve
 from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
@@ -24,8 +19,9 @@ from app.domains.market.chan_service import get_chan_overlay
 from app.domains.market.directory_service import (
     get_latest_real_trade_date,
     get_stock_directory_count,
-    normalize_symbol,
 )
+from app.domains.market.fundamentals_checklist import get_stock_fundamentals_checklist
+from app.domains.market.fundamentals_schemas import StockFundamentalsResponse
 from app.domains.market.replay import ReplayQuery, ReplayWindow, replay_window
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
@@ -147,24 +143,22 @@ def market_chan(
     return get_chan_overlay(db, symbol, period, range, adjust, as_of)
 
 
-@router.get("/fundamentals/{symbol}")
+@router.get("/fundamentals/{symbol}", response_model=StockFundamentalsResponse)
 def market_stock_fundamentals(
     symbol: str,
     trade_date: str | None = Query(default=None),
+    as_of: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
-) -> dict[str, Any]:
-    """Return ST/suspend/pricelimit risk flags, core financial metrics, 5m main fund flow, and 09:15-09:25 auction ticks."""
-    sym = normalize_symbol(symbol)
-    td = trade_date or get_latest_real_trade_date(settings, db=db)
-    risk = fetch_stock_risk_and_fundamentals(sym, td, settings=settings)
-    flow_5m = fetch_intraday_5m_fund_flow(sym, td, settings=settings)
-    auction_ticks = fetch_auction_tick_evolution(sym, td, settings=settings)
-    return {
-        **risk,
-        "flow_5m": flow_5m,
-        "auction_ticks": auction_ticks,
-    }
+) -> StockFundamentalsResponse:
+    """Return ST/suspend/pricelimit risk flags, core financial metrics, chip holders, 5d flow & deterministic checklist."""
+    return get_stock_fundamentals_checklist(
+        db,
+        symbol,
+        trade_date=trade_date,
+        as_of=as_of,
+        settings=settings,
+    )
 
 
 @router.get("/emotion-minute")
