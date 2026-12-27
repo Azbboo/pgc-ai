@@ -166,7 +166,7 @@ def stages(d: Desk):
             d.btn("结束回看并返回最新交易日").click()
             expect(day).to_have_text(DAY)
             expect(page.get_by_text("我的待办")).to_have_count(1)
-        page.get_by_role("link", name="盘后复盘", exact=True).click()
+        page.get_by_role("link", name="盘后", exact=True).click()
         panel = page.locator("main")
         d.see("涨停 / 跌停", panel)
         d.see(DAY, panel)

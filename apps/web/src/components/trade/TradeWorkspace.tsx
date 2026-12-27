@@ -6,7 +6,7 @@ import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useEffect, useRef, useState } from "react";
 import { EyeOff, LockKeyhole } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { sanitizeNextUrl } from "@/lib/authRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { useMobileWorkspace } from "@/hooks/useNarrowScreen";
@@ -46,7 +46,10 @@ function JournalHome({
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const togglePrivacy = useTerminalStore((s) => s.togglePrivacyMode);
+  const pathname = usePathname() || "/trade";
+  const router = useRouter();
   const params = useSearchParams();
+  const fullSearch = params.toString();
   const requested = params.get("tab");
   const action = params.get("record");
   const today = tradeTime().slice(0, 10);
@@ -80,15 +83,14 @@ function JournalHome({
       : urlAccountParam === "actual" || params.has("book")
         ? "actual"
         : null;
-  const accountUrlSig = [params.get("account") ?? "", params.get("mode") ?? "", params.has("book") ? params.get("book") ?? "" : ""].join("|");
   const [savedAccount, setSavedAccount] = useSheetField<Account>(scope + "/account", explicitAccount ?? "actual");
-  const pendingAccountRef = useRef<{ fromSig: string; account: Account } | null>(null);
+  const pendingAccountRef = useRef<{ fromSearch: string; account: Account } | null>(null);
   const [, bumpAccountTick] = useState(0);
-  if (pendingAccountRef.current && pendingAccountRef.current.fromSig !== accountUrlSig) {
+  if (pendingAccountRef.current && pendingAccountRef.current.fromSearch !== fullSearch) {
     pendingAccountRef.current = null;
   }
   const account: Account =
-    pendingAccountRef.current && pendingAccountRef.current.fromSig === accountUrlSig
+    pendingAccountRef.current && pendingAccountRef.current.fromSearch === fullSearch
       ? pendingAccountRef.current.account
       : (explicitAccount ?? savedAccount);
   useEffect(() => {
@@ -156,12 +158,20 @@ function JournalHome({
   const selectAccount = (next: Account) => {
     if (pending || next === account) return;
     setSavedAccount(next);
-    pendingAccountRef.current = { fromSig: accountUrlSig, account: next };
+    pendingAccountRef.current = { fromSearch: fullSearch, account: next };
     bumpAccountTick((n) => n + 1);
-    if (next === "paper" && params.has("book")) {
-      setFilters({ book: null, account: null, mode: null });
-    } else if (urlAccountParam) {
-      setFilters({ account: next === "actual" ? null : next, mode: null });
+    const nextParams = new URLSearchParams(fullSearch);
+    nextParams.delete("account");
+    nextParams.delete("mode");
+    if (next === "paper") {
+      nextParams.set("book", "paper");
+    } else if (nextParams.get("book") === "paper") {
+      if (selectedBook && selectedBook !== "main") nextParams.set("book", selectedBook);
+      else nextParams.delete("book");
+    }
+    const nextQs = nextParams.toString();
+    if (nextQs !== fullSearch) {
+      router.replace(pathname + (nextQs ? "?" + nextQs : ""), { scroll: false });
     }
     setFocus(0);
     setNotice("");
@@ -384,21 +394,25 @@ function JournalHome({
 
 function JournalScope(props: DeskProps) {
   const params = useSearchParams();
+  const fullSearch = params.toString();
   const hasExplicitBook = params.has("book");
   const urlBook = params.get("book");
   const explicitBook = hasExplicitBook ? initialBook(urlBook) : null;
   const [selectedBook, setSelectedBook] = useSheetField("cn-book", explicitBook ?? "main");
-  const pendingBookRef = useRef<{ fromUrl: string | null; book: string } | null>(null);
+  const pendingBookRef = useRef<{ fromSearch: string; fromUrl: string | null; book: string } | null>(null);
   const [, bumpBookTick] = useState(0);
 
-  // Clear pending dropdown choice synchronously once URL actually leaves the origin value,
+  // Clear pending dropdown choice synchronously once URL changes (full search or book),
   // so re-entering ?book=A after A -> B -> A without unmounting never resurrects B.
-  if (pendingBookRef.current && pendingBookRef.current.fromUrl !== urlBook) {
+  if (
+    pendingBookRef.current &&
+    (pendingBookRef.current.fromSearch !== fullSearch || pendingBookRef.current.fromUrl !== urlBook)
+  ) {
     pendingBookRef.current = null;
   }
 
   const effectiveBook =
-    (pendingBookRef.current && pendingBookRef.current.fromUrl === urlBook
+    (pendingBookRef.current && pendingBookRef.current.fromSearch === fullSearch
       ? pendingBookRef.current.book
       : (explicitBook ?? selectedBook)) || "main";
 
@@ -411,7 +425,7 @@ function JournalScope(props: DeskProps) {
   const handleBookChange = (id: string) => {
     const normalized = initialBook(id);
     setSelectedBook(normalized);
-    pendingBookRef.current = { fromUrl: urlBook, book: normalized };
+    pendingBookRef.current = { fromSearch: fullSearch, fromUrl: urlBook, book: normalized };
     bumpBookTick((n) => n + 1);
     setFilters({ book: normalized === "main" ? null : normalized });
   };

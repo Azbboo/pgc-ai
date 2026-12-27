@@ -265,7 +265,7 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   };
 
   const save: Save = async (change) => {
-    if (writing.current || isError) return false;
+    if (writing.current || isError || (focusBlocked && change.kind === "remove")) return false;
     const state = useTerminalStore.getState();
     writing.current = true;
     setBusy(true);
@@ -352,7 +352,8 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
       )}
       <div className={css.body}>
         {(!small || !showDetail) && <TodayPlanListPane rows={rows} filter={filter} setFilter={setFilter}
-          order={order} setOrder={setOrder} save={save} busy={busy} selected={current?.symbol} select={select} />}
+          order={order} setOrder={setOrder} save={save} busy={busy} lockRemove={focusBlocked}
+          selected={current?.symbol} select={select} />}
         {showDetail && (focusPending
           ? <div className={css.empty} role="status">正在定位指定预案…</div>
           : focusError

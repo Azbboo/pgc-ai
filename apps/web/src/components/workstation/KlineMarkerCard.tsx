@@ -93,10 +93,16 @@ export function KlineMarkerCard({
                 <span className="font-mono-num font-bold text-ink1">{selectedMarker.date}</span>
                 <span
                   className={`font-mono-num font-bold ${
-                    selectedMarker.pct_chg >= 0 ? "text-up" : "text-down"
+                    selectedMarker.pct_chg == null || !Number.isFinite(selectedMarker.pct_chg)
+                      ? "text-ink2"
+                      : selectedMarker.pct_chg >= 0
+                        ? "text-up"
+                        : "text-down"
                   }`}
                 >
-                  {fmtPct(selectedMarker.pct_chg)}
+                  {selectedMarker.pct_chg != null && Number.isFinite(selectedMarker.pct_chg)
+                    ? fmtPct(selectedMarker.pct_chg)
+                    : "—"}
                 </span>
               </div>
               <div className="mt-1 font-semibold text-ink1">{selectedMarker.title}</div>

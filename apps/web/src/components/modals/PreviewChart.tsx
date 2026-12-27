@@ -96,7 +96,12 @@ export function PreviewChart({
     refetchOnWindowFocus: false,
   });
   const rawPayload = showEvents && events.data?.symbol.toUpperCase() === symbol ? events.data : null;
-  const payload = rawPayload && asOfDay ? historicalMarkers(rawPayload, asOfDay, data?.bars) : rawPayload;
+  const payload =
+    rawPayload && asOfDay
+      ? data?.bars?.length
+        ? historicalMarkers(rawPayload, asOfDay, data.bars)
+        : null
+      : rawPayload;
   const measured = poolLevels(pool);
   const prices = !asOfDay && !hidden && !!data && !data.adj_applied && basis === "none" && (custom || measured);
   const buy = !prices ? 0 : custom ? entry : (measured?.trig ?? 0);
@@ -210,7 +215,7 @@ export function PreviewChart({
           />
         )}
       </div>
-      {showEvents && (
+      {showEvents && payload && (
         <KlineMarkerCard
           inline
           payload={payload}

@@ -75,21 +75,29 @@ function aggregateByBucket(days: Bar[], bucketOf: (iso: string) => string | numb
   return result;
 }
 
+function barUnadjustedPct(bar: Bar): number {
+  if (Number.isFinite(bar.pctChg) && (bar.pctChg !== 0 || bar.prev <= 0 || bar.c === bar.prev)) {
+    return roundTo(bar.pctChg, 2);
+  }
+  if (bar.prev > 0) return roundTo(((bar.c - bar.prev) / bar.prev) * 100, 2);
+  return 0;
+}
+
 function rewriteHistoricalMarkerDetail(
   detail: string,
-  oldClose: number,
-  rawClose: number | null
+  rawClose: number | null,
+  rawPct: number | null
 ): string {
-  const replacement = rawClose != null ? rawClose.toFixed(2) : "—";
+  const priceStr = rawClose != null ? rawClose.toFixed(2) : "—";
+  // Strictly prefix-anchored price rewrite with negative lookahead excluding percentages (%).
   let next = detail
-    .replace(/封死涨停\s+\d+(?:\.\d+)?/g, `封死涨停 ${replacement}`)
-    .replace(/收(\s*)\d+(?:\.\d+)?/g, `收$1${replacement}`);
-  if (oldClose > 0) {
-    const oldStr = oldClose.toFixed(2);
-    if (oldStr !== replacement && next.includes(oldStr)) {
-      const escaped = oldStr.replace(".", "\\.");
-      next = next.replace(new RegExp(`(?<![\\d.])${escaped}(?![\\d.])`, "g"), replacement);
-    }
+    .replace(/(封死涨停\s+)[¥￥]?\d+(?:\.\d+)?(?!\s*%)/g, `$1${priceStr}`)
+    .replace(/((?:收|收盘价?|价位?|报)\s*)[¥￥]?\d+(?:\.\d+)?(?!\s*%)/g, `$1${priceStr}`);
+  if (rawPct != null && Number.isFinite(rawPct)) {
+    const pctStr = `${rawPct >= 0 ? "+" : ""}${rawPct.toFixed(2)}%`;
+    next = next.replace(/\(\s*[+-]?\d+(?:\.\d+)?%\s*\)/g, `(${pctStr})`);
+  } else {
+    next = next.replace(/\(\s*[+-]?\d+(?:\.\d+)?%\s*\)/g, "(—)");
   }
   return next;
 }
@@ -99,21 +107,22 @@ export function historicalMarkers(
   day: string,
   unadjustedBars?: Bar[]
 ): KlineMarkersPayload {
-  const barByDate = unadjustedBars
-    ? new Map(unadjustedBars.filter((b) => b.iso <= day).map((b) => [b.iso, b]))
-    : null;
+  const barByDate = new Map(
+    (unadjustedBars ?? []).filter((b) => b.iso <= day).map((b) => [b.iso, b])
+  );
+  // In historical cutoff mode, ALWAYS sanitize/override marker prices even if unadjustedBars is empty,
+  // so stale qfq split-adjusted prices can never pass through.
   const markers = payload.markers
     .filter((m) => m.date <= day)
     .map((m) => {
-      if (!barByDate) return m;
       const bar = barByDate.get(m.date);
       const rawClose = bar ? roundTo(bar.c, 2) : null;
-      const rawPct = bar ? roundTo(bar.pctChg, 2) : m.pct_chg;
+      const rawPct = bar ? barUnadjustedPct(bar) : null;
       return {
         ...m,
-        close: rawClose ?? 0,
+        close: rawClose,
         pct_chg: rawPct,
-        detail: rewriteHistoricalMarkerDetail(m.detail, m.close, rawClose),
+        detail: rewriteHistoricalMarkerDetail(m.detail, rawClose, rawPct),
       };
     });
 
@@ -128,12 +137,14 @@ export function historicalMarkers(
     if (isZb) zb_count += 1;
     if (m.kind === "lhb_buy" || m.kind === "lhb_sell") {
       lhb_count += 1;
+      // Backend tags "真席买" iff a HIGH-grade HOT/INST buy seat existed prior to seats[:8] truncation.
       const hasHighBuy =
-        m.seats.length > 0
+        m.short_label.includes("真席买") ||
+        (m.seats.length > 0
           ? m.seats.some(
               (s) => s.side === "BUY" && s.auth_grade === "HIGH" && (s.role_type === "HOT" || s.role_type === "INST")
             )
-          : m.auth_grade === "HIGH" && m.kind === "lhb_buy";
+          : m.auth_grade === "HIGH" && m.kind === "lhb_buy");
       if (hasHighBuy) high_conf_lhb_count += 1;
     }
   }
