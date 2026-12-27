@@ -1,7 +1,7 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Crown, KeyRound, LogOut, MonitorSmartphone, RefreshCw, ShieldBan, SlidersHorizontal, X } from "lucide-react";
 import {
@@ -41,12 +41,20 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
   const [editRole, setEditRole] = useState<"trader" | "admin">("trader");
   const [isTest, setIsTest] = useState(false);
   const [editNote, setEditNote] = useState("");
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadDetail = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || !mountedRef.current) return;
     setLoading(true);
     try {
       const res = await adminApi.getUserDetail(userId);
+      if (!mountedRef.current) return;
       setDetail(res);
       setEditDisplayName(res.display_name || "");
       setEditEmail(res.email || "");
@@ -55,13 +63,14 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
       setIsTest(Boolean(res.is_test));
       setEditNote(res.admin_note || "");
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "加载用户详情失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [pushToast, userId]);
 
@@ -92,17 +101,19 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
         admin_note: editNote,
         is_test: isTest === Boolean(detail.is_test) ? undefined : isTest,
       });
+      if (!mountedRef.current) return;
       pushToast({ title: `已更新 ${detail.username} 资料`, tone: "success" });
       await loadDetail();
-      onChanged();
+      if (mountedRef.current) onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "保存资料失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setSavingPatch(false);
+      if (mountedRef.current) setSavingPatch(false);
     }
   };
 
@@ -111,17 +122,19 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
     setKickingSid(sid);
     try {
       await adminApi.kickSession(detail.user_id, sid);
+      if (!mountedRef.current) return;
       pushToast({ title: "已踢出该设备会话", tone: "info" });
       await loadDetail();
-      onChanged();
+      if (mountedRef.current) onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "踢出设备失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setKickingSid(null);
+      if (mountedRef.current) setKickingSid(null);
     }
   };
 

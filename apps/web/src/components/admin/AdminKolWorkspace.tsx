@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KolAdminPanel } from "@/components/kol/KolAdminPanel";
 import { kolApi } from "@/lib/kolApi";
@@ -10,6 +11,13 @@ export function AdminKolWorkspace() {
   const token = useAuthStore((s) => s.accessToken);
   const allowed = user?.role === "admin" && !!token;
   const client = useQueryClient();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const authors = useQuery({
     queryKey: ["admin", "kol", user?.user_id],
     queryFn: () => kolApi.listAuthors(false, token, false),
@@ -28,6 +36,7 @@ export function AdminKolWorkspace() {
         key={user.user_id}
         authors={authors.data?.authors ?? []}
         onChanged={() => {
+          if (!mountedRef.current) return;
           void authors.refetch();
           void client.invalidateQueries({ queryKey: ["intel", "kol"] });
         }}

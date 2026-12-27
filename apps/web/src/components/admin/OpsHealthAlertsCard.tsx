@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, RefreshCw, Save, Send } from "lucide-react";
 import type { ApiOpsAlertConfigView, ApiOpsAlertOverviewResponse } from "@pgc-ai/api-contract";
@@ -68,6 +68,13 @@ export function OpsAlertForm({ config, onSaved, onTested }: {
   const [url, setUrl] = useState("");
   const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const enabled = draft.enabled ?? config.enabled;
   const provider = draft.provider ?? config.provider;
   const configured = config.webhook_configured;
@@ -91,15 +98,18 @@ export function OpsAlertForm({ config, onSaved, onTested }: {
         stale_threshold_minutes: Number(draft.stale_threshold_minutes ?? config.stale_threshold_minutes),
         ...(clear ? { clear_webhook: true } : address ? { webhook_url: address } : {}),
       });
+      if (!mountedRef.current) return;
       await onSaved(next);
+      if (!mountedRef.current) return;
       setUrl("");
       setClear(false);
       setDraft({});
       toast({ title: clear ? "已清除推送地址" : "通知设置已保存", tone: "success" });
     } catch {
+      if (!mountedRef.current) return;
       toast({ title: "保存失败，请检查推送地址和预警范围后重试", tone: "warn" });
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   }
 
@@ -108,6 +118,7 @@ export function OpsAlertForm({ config, onSaved, onTested }: {
     setBusy("test");
     try {
       const result = await adminApi.testOpsAlerts();
+      if (!mountedRef.current) return;
       if (result.ok) {
         toast({ title: "测试通知已发送", tone: "success" });
         onTested();
@@ -115,9 +126,10 @@ export function OpsAlertForm({ config, onSaved, onTested }: {
         toast({ title: "测试通知发送失败，请检查通知渠道与地址", tone: "warn" });
       }
     } catch {
+      if (!mountedRef.current) return;
       toast({ title: "测试通知发送失败，请稍后重试", tone: "warn" });
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   }
 
@@ -182,6 +194,13 @@ export function OpsAlertForm({ config, onSaved, onTested }: {
 export function OpsHealthAlertsCard() {
   const generation = useAuthStore((s) => s.generation);
   const client = useQueryClient();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const queryKey = ["ops-alerts", generation];
   const { data, isError, isFetching, refetch } = useQuery({
     queryKey, queryFn: adminApi.getOpsAlerts, refetchInterval: 60_000, gcTime: 0,
@@ -189,7 +208,9 @@ export function OpsHealthAlertsCard() {
   async function saved(next: ApiOpsAlertOverviewResponse) {
     // An older in-flight poll must not overwrite the acknowledged settings.
     await client.cancelQueries({ queryKey });
-    if (useAuthStore.getState().generation === generation) client.setQueryData(queryKey, next);
+    if (mountedRef.current && useAuthStore.getState().generation === generation) {
+      client.setQueryData(queryKey, next);
+    }
   }
   return (
     <section aria-label="系统健康与巡检通知" className="panel-card space-y-3 p-4 text-xs text-ink1">
@@ -203,7 +224,7 @@ export function OpsHealthAlertsCard() {
       {!data && !isError && <p role="status" className="text-ink2">正在读取巡检信息…</p>}
       {data && <>
         <HealthStrip {...data} />
-        <OpsAlertForm key={generation} config={data.config} onSaved={saved} onTested={() => void refetch()} />
+        <OpsAlertForm key={generation} config={data.config} onSaved={saved} onTested={() => { if (mountedRef.current) void refetch(); }} />
       </>}
     </section>
   );

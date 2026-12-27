@@ -1,7 +1,7 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Filter, FlaskConical, RefreshCw, Search } from "lucide-react";
 import { StrategyEvolutionLabSection } from "@/components/screener/StrategyEvolutionLabSection";
 import { StrategyReviewDialog, type ReviewTarget } from "@/components/screener/StrategyReviewDialog";
@@ -24,15 +24,26 @@ export function OpsStrategyGovCard() {
   const [notice, setNotice] = useState("");
   const [remote, setRemote] = useState(false);
   const [polish, setPolish] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const load = useCallback(async () => {
+    if (!mountedRef.current) return;
     setLoading(true);
     setError("");
     try {
-      setData(await adminApi.getStrategyEvolution());
+      const next = await adminApi.getStrategyEvolution();
+      if (!mountedRef.current) return;
+      setData(next);
     } catch {
+      if (!mountedRef.current) return;
       setError("策略记录暂不可用，请刷新重试");
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
@@ -49,13 +60,15 @@ export function OpsStrategyGovCard() {
         hydrate_remote: remote,
         polish_with_llm: polish,
       });
+      if (!mountedRef.current) return;
       setData(result.evolution);
       setRefresh((n) => n + 1);
       setNotice(result.queued ? "" : result.outcome_note || "请核对验证结果。");
     } catch (e) {
+      if (!mountedRef.current) return;
       toast({ title: "验证未完成", description: e instanceof Error ? e.message : undefined, tone: "warn" });
     } finally {
-      setRunning(false);
+      if (mountedRef.current) setRunning(false);
     }
   }
 
@@ -115,7 +128,7 @@ export function OpsStrategyGovCard() {
           {notice}
         </div>
       )}
-      <CommandLog strategy refresh={refresh} onSettled={() => void load()} />
+      <CommandLog strategy refresh={refresh} onSettled={() => { if (mountedRef.current) void load(); }} />
       {error && (
         <p role="alert" className="text-gold">
           {error}

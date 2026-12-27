@@ -30,6 +30,7 @@ import { useWorkspaceRoute } from "@/hooks/useWorkspaceRoute";
 import { ApiError } from "@/lib/httpClient";
 import { VIEW_LABELS } from "@/lib/routes";
 import {
+  applyRestoredAuth,
   hasSessionHint,
   performLocalLogout,
   setSessionHint,
@@ -195,16 +196,22 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
       return;
     }
     let active = true;
+    const capturedGen = useAuthStore.getState().generation;
     api
       .refreshSession()
       .then((res) => {
         if (active && res.access_token) {
-          setAuth(res.user, res.access_token);
+          applyRestoredAuth(res.user, res.access_token, capturedGen);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (active) {
-          setSessionHint(false);
+          if (
+            !(err instanceof ApiError && err.status === 409) &&
+            capturedGen === useAuthStore.getState().generation
+          ) {
+            setSessionHint(false);
+          }
           setResearchPool([]);
         }
       })

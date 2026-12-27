@@ -1,4 +1,10 @@
-import { setSessionHint, useAuthStore } from "@/stores/useAuthStore";
+import {
+  applyRestoredAuth,
+  invalidateRestoredAuth,
+  isPeerAuthCompatible,
+  setSessionHint,
+  useAuthStore,
+} from "@/stores/useAuthStore";
 import type { AuthUser } from "@/types/core";
 
 export const API_BASE =
@@ -61,6 +67,8 @@ const AUTH_NO_REFRESH_PATHS = new Set([
   "/auth/logout",
   "/auth/public-config",
 ]);
+
+const AUTH_RESTORE_PATHS = new Set(["/auth/refresh", "/auth/me"]);
 
 export function requestOwner() {
   const { authUser, generation } = useAuthStore.getState();
@@ -223,7 +231,9 @@ async function refreshFor(owner: Owner): Promise<string | null> {
       handleSessionExpired();
       return null;
     }
-    useAuthStore.getState().setAuth(data.user, data.access_token);
+    if (!applyRestoredAuth(data.user, data.access_token, owner.generation)) {
+      return null;
+    }
     return data.access_token;
   } catch {
     if (owner.generation === useAuthStore.getState().generation) handleSessionExpired();
@@ -270,9 +280,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     cache: "no-store",
   });
 
-  if (owner.user) requireRequestOwner(owner);
+  const cleanPath = path.split("?")[0];
+  const isAuthRestore = AUTH_RESTORE_PATHS.has(cleanPath);
+
+  if (owner.user || isAuthRestore) requireRequestOwner(owner);
   if (res.status === 401 && !skipAuthRefresh) {
-    const cleanPath = path.split("?")[0];
     const read = ["GET", "HEAD"].includes((rest.method ?? "GET").toUpperCase());
     if (!AUTH_NO_REFRESH_PATHS.has(cleanPath) && (owner.user || read)) {
       const freshToken = await silentRefreshAccessToken(owner);
@@ -304,6 +316,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw await parseErrorResponse(res, owner, effectiveToken);
   }
   const data = await res.json();
-  if (owner.user) requireRequestOwner(owner);
+  if (owner.user || isAuthRestore) requireRequestOwner(owner);
+  if (isAuthRestore) {
+    const restoredUser = (data as { user?: AuthUser } | null | undefined)?.user;
+    if (restoredUser && !isPeerAuthCompatible(restoredUser)) {
+      invalidateRestoredAuth();
+      throw new ApiError("账户已切换，本次操作已停止，请核对当前账户。", 409);
+    }
+  }
   return data as T;
 }

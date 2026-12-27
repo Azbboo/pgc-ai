@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquareText, Play, RefreshCw, Zap } from "lucide-react";
 import type { ApiBarrageMuteItem, ApiBarrageSettingsResponse } from "@pgc-ai/api-contract";
 import { localTime } from "@/components/barrage/BarrageParts";
@@ -22,6 +22,13 @@ export function BarrageSettings() {
   const [testing, setTesting] = useState(false);
   const [version, setVersion] = useState(0);
   const toast = useTerminalStore((s) => s.pushToast);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const disabled = busy || testing || error || !settings;
   const cannotTest = disabled || !settings?.enabled || !settings.strategy_signals_enabled;
 
@@ -47,6 +54,7 @@ export function BarrageSettings() {
     setBusy(true);
     try {
       const result = await barrageApi.setSettings({ [key]: !settings[key] });
+      if (!mountedRef.current) return;
       // The other switch may have changed while this request was in flight.
       setSettings((prev) => prev ? { ...prev, [key]: result[key] } : result);
       useBarrageStore.getState().setConfig(key === "enabled"
@@ -54,9 +62,10 @@ export function BarrageSettings() {
         : { strategySignalsEnabled: result.strategy_signals_enabled });
       toast({ title: label + (result[key] ? "已开启" : "已暂停"), tone: "success" });
     } catch {
+      if (!mountedRef.current) return;
       toast({ title: "弹幕设置未保存，请稍后再试", tone: "warn" });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
@@ -65,11 +74,13 @@ export function BarrageSettings() {
     setTesting(true);
     try {
       const item = await barrageApi.testStrategySignal();
+      if (!mountedRef.current) return;
       toast({ title: "已试播实盘出股：" + (item.symbol_name || item.symbol), tone: "success" });
     } catch (err) {
+      if (!mountedRef.current) return;
       toast({ title: err instanceof ApiError ? err.message : "试播失败，请稍后再试", tone: "warn" });
     } finally {
-      setTesting(false);
+      if (mountedRef.current) setTesting(false);
     }
   }
 
@@ -78,12 +89,14 @@ export function BarrageSettings() {
     setBusy(true);
     try {
       await barrageApi.unmute(id);
+      if (!mountedRef.current) return;
       setMutes((rows) => rows.filter((row) => row.user_id !== id));
       toast({ title: "已解除禁言", tone: "success" });
     } catch {
+      if (!mountedRef.current) return;
       toast({ title: "解除禁言失败，请刷新名单", tone: "warn" });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 

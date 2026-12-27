@@ -1,7 +1,7 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gift, RefreshCw } from "lucide-react";
 import type { ApiTrialPolicy, ApiTrialStatus } from "@pgc-ai/api-contract";
@@ -22,6 +22,13 @@ export function TrialControl() {
   const [draft, setDraft] = useState<ApiTrialPolicy>();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const policy = data.data;
   const days = draft?.days ?? policy?.days ?? 7;
   const enabled = draft?.enabled ?? policy?.enabled ?? false;
@@ -40,14 +47,16 @@ export function TrialControl() {
         method: "PUT",
         body: JSON.stringify(draft),
       });
+      if (!mountedRef.current) return;
       cache.setQueryData(key, result);
       setDraft(undefined);
       setMessage(result.enabled ? "已开启注册赠送" : "已关闭注册赠送");
     } catch (err) {
+      if (!mountedRef.current) return;
       setMessage(err instanceof Error ? err.message : "未保存，请刷新后重试");
       void data.refetch();
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   }
 

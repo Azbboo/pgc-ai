@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiQualityHistory, ApiQualityReport } from "@pgc-ai/api-contract";
 import { adminRequest } from "@/lib/adminApi";
@@ -21,6 +21,13 @@ export function useInspections() {
   const toast = useTerminalStore((s) => s.pushToast);
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const [run, setRun] = useState("");
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const key = ["quality", owner];
   const history = useQuery({
     queryKey: [...key, "history"],
@@ -33,6 +40,7 @@ export function useInspections() {
         const row = await post<Case>("/cases/" + cmd.row.case_id + "/recheck", {
           revision: cmd.row.revision,
         });
+        if (!mountedRef.current) return null;
         return {
           item: await fetchReport(row.last_run),
           note: row.state === "resolved" ? "本次检查通过，已记录恢复" : "复查已保存，仍需跟踪",
@@ -40,6 +48,7 @@ export function useInspections() {
       }
       const item =
         cmd.kind === "track" && report.data?.run_id ? report.data : await post<ApiQualityReport>("/runs");
+      if (!mountedRef.current) return null;
       if (cmd.kind === "track") {
         const current = item.checks.find((x) => x.key === cmd.key);
         if (!current || !needsAttention(current)) return { item, note: "本次检查已无该异常，报告已保存" };
@@ -48,14 +57,22 @@ export function useInspections() {
       }
       return { item, note: "检查报告已保存" };
     },
-    onSuccess: ({ item, note }) => {
+    onSuccess: (payload) => {
+      if (!mountedRef.current || !payload) return;
+      const { item, note } = payload;
       if (item.run_id) client.setQueryData([...key, "report", item.run_id], item);
       client.setQueryData([...key, "report", ""], item);
       setRun("");
       toast({ title: note, tone: "success" });
     },
-    onError: (e) => toast({ title: "操作未完成", description: e.message, tone: "warn" }),
-    onSettled: () => history.refetch().then(() => undefined),
+    onError: (e) => {
+      if (!mountedRef.current) return;
+      toast({ title: "操作未完成", description: e.message, tone: "warn" });
+    },
+    onSettled: () => {
+      if (!mountedRef.current) return;
+      return history.refetch().then(() => undefined);
+    },
   });
   return { history, report, run, setRun, request };
 }

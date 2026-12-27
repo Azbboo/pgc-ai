@@ -9,7 +9,14 @@ import { Activity, ArrowRight, Moon, Sun } from "lucide-react";
 import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
 import { TerminalPreviewSlices } from "@/components/showcase/TerminalPreviewSlices";
 import { api } from "@/lib/api";
-import { hasSessionHint, setSessionHint, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { ApiError } from "@/lib/httpClient";
+import {
+  applyRestoredAuth,
+  hasSessionHint,
+  setSessionHint,
+  useAuthStore,
+  useTerminalStore,
+} from "@/stores/useTerminalStore";
 import { AnimatedMetricValue, ScrollProgressBeam } from "./AboutMotionPrimitives";
 import { AboutSections } from "./AboutSections";
 import { EmotionMoodPlayground, type MoodStageKey } from "./EmotionMoodPlayground";
@@ -51,7 +58,6 @@ export function AboutLandingPage() {
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
-  const setAuth = useAuthStore((s) => s.setAuth);
 
   const [latest, setLatest] = useState<string | null>(null);
   const [activeMood, setActiveMood] = useState<MoodStageKey>("start");
@@ -60,20 +66,27 @@ export function AboutLandingPage() {
   useEffect(() => {
     if (accessToken || !hasSessionHint()) return;
     let alive = true;
+    const capturedGen = useAuthStore.getState().generation;
     api
       .refreshSession()
       .then((res) => {
         if (alive && res.access_token) {
-          setAuth(res.user, res.access_token);
+          applyRestoredAuth(res.user, res.access_token, capturedGen);
         }
       })
-      .catch(() => {
-        if (alive) setSessionHint(false);
+      .catch((err) => {
+        if (
+          alive &&
+          !(err instanceof ApiError && err.status === 409) &&
+          capturedGen === useAuthStore.getState().generation
+        ) {
+          setSessionHint(false);
+        }
       });
     return () => {
       alive = false;
     };
-  }, [accessToken, setAuth]);
+  }, [accessToken]);
 
   useEffect(() => {
     setLatest(null);

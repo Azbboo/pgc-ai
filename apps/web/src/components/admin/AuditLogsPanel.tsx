@@ -3,7 +3,7 @@
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download, Eye, RefreshCw, Search } from "lucide-react";
+import { Download, Eye, RefreshCw, Search, X } from "lucide-react";
 import {
   CATEGORY_LABELS,
   fmtDateTime,
@@ -245,11 +245,32 @@ export function AuditLogsPanel() {
           value={actor}
           onChange={(e) => {
             setActor(e.target.value);
+            if (actorUserId) setActorUserId("");
             setOffset(0);
           }}
           placeholder="操作人用户名或标识"
           className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
         />
+
+        {actorUserId && (
+          <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-optic/40 bg-optic/10 px-2.5 py-1 text-optic">
+              <span>操作人 ID：</span>
+              <span className="font-mono-num font-semibold">{actorUserId}</span>
+              <button
+                type="button"
+                aria-label="清除操作人ID筛选"
+                onClick={() => {
+                  setActorUserId("");
+                  setOffset(0);
+                }}
+                className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-optic/20"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          </div>
+        )}
 
         <input
           value={targetUserId}

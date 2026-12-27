@@ -13,11 +13,24 @@ import {
   type QuickViewQueueContext,
 } from "./slices/navigationSlice";
 import { createWorkstationSlice, type WorkstationSlice } from "./slices/workstationSlice";
-import { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore } from "./useAuthStore";
+import {
+  applyRestoredAuth,
+  hasSessionHint,
+  PGC_SESSION_HINT_KEY,
+  setSessionHint,
+  useAuthStore,
+} from "./useAuthStore";
 import { useRealtimeTickStore, type TickFlashInfo } from "./useRealtimeTickStore";
 
 export type { QuickViewQueueContext, TickFlashInfo };
-export { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore, useRealtimeTickStore };
+export {
+  applyRestoredAuth,
+  hasSessionHint,
+  PGC_SESSION_HINT_KEY,
+  setSessionHint,
+  useAuthStore,
+  useRealtimeTickStore,
+};
 
 export type TerminalStore = NavigationSlice & LayoutSlice & WorkstationSlice;
 

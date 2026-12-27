@@ -20,6 +20,13 @@ export interface AuthSyncPayload {
   ts: number;
 }
 
+interface PeerAuthIdentity {
+  uid: string;
+  role: string;
+}
+
+let peerAuthIdentity: PeerAuthIdentity | null = null;
+
 export function hasSessionHint(): boolean {
   try {
     if (typeof localStorage === "undefined") return false;
@@ -33,27 +40,11 @@ export function setSessionHint(active: boolean): void {
   try {
     if (typeof localStorage === "undefined") return;
     if (active) {
-      localStorage.setItem(PGC_SESSION_HINT_KEY, "1");
-    } else {
+      if (localStorage.getItem(PGC_SESSION_HINT_KEY) !== "1") {
+        localStorage.setItem(PGC_SESSION_HINT_KEY, "1");
+      }
+    } else if (localStorage.getItem(PGC_SESSION_HINT_KEY) !== null) {
       localStorage.removeItem(PGC_SESSION_HINT_KEY);
-    }
-  } catch {
-    // ignore storage access errors in restricted environments
-  }
-}
-
-function writeAuthSyncMarker(user: AuthUser | null, active: boolean): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    if (active && user) {
-      const payload: AuthSyncPayload = {
-        uid: user.user_id,
-        role: user.role,
-        ts: Date.now(),
-      };
-      localStorage.setItem(PGC_AUTH_SYNC_KEY, JSON.stringify(payload));
-    } else {
-      localStorage.removeItem(PGC_AUTH_SYNC_KEY);
     }
   } catch {
     // ignore storage access errors in restricted environments
@@ -75,7 +66,30 @@ function parseAuthSyncMarker(raw: string | null): AuthSyncPayload | null {
   }
 }
 
-function invalidateLocalAuthMemory(): void {
+function writeAuthSyncMarker(user: AuthUser | null, active: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (active && user) {
+      const existing = parseAuthSyncMarker(localStorage.getItem(PGC_AUTH_SYNC_KEY));
+      if (existing && existing.uid === user.user_id && existing.role === user.role) {
+        return;
+      }
+      const payload: AuthSyncPayload = {
+        uid: user.user_id,
+        role: user.role,
+        ts: Date.now(),
+      };
+      localStorage.setItem(PGC_AUTH_SYNC_KEY, JSON.stringify(payload));
+    } else if (localStorage.getItem(PGC_AUTH_SYNC_KEY) !== null) {
+      localStorage.removeItem(PGC_AUTH_SYNC_KEY);
+    }
+  } catch {
+    // ignore storage access errors in restricted environments
+  }
+}
+
+function invalidateLocalAuthMemory(nextPeer: PeerAuthIdentity | null = null): void {
+  peerAuthIdentity = nextPeer;
   useAuthStore.setState((prev) => ({
     authUser: null,
     accessToken: null,
@@ -83,11 +97,42 @@ function invalidateLocalAuthMemory(): void {
   }));
 }
 
+export function isPeerAuthCompatible(user: Pick<AuthUser, "user_id" | "role"> | null | undefined): boolean {
+  if (!peerAuthIdentity) return true;
+  if (!user) return false;
+  return user.user_id === peerAuthIdentity.uid && user.role === peerAuthIdentity.role;
+}
+
+export function invalidateRestoredAuth(): void {
+  invalidateLocalAuthMemory(peerAuthIdentity);
+}
+
+/**
+ * Commit an asynchronously hydrated session only if auth generation did not advance
+ * and the restored user does not conflict with a cross-tab identity switch/downgrade.
+ */
+export function applyRestoredAuth(
+  user: AuthUser | null | undefined,
+  token: string | null | undefined,
+  capturedGeneration: number
+): boolean {
+  const current = useAuthStore.getState();
+  if (!user?.user_id || !token) return false;
+  if (capturedGeneration !== current.generation) return false;
+  if (!isPeerAuthCompatible(user)) {
+    invalidateLocalAuthMemory(peerAuthIdentity);
+    return false;
+  }
+  current.setAuth(user, token);
+  return true;
+}
+
 /**
  * Reconcile this tab's in-memory auth state when another tab logs out, clears storage,
  * or switches to a different user/role. Never writes back to localStorage to avoid loops.
- * Unconditionally bumps `generation` even during initial hydration (`authUser === null`)
- * so any in-flight `/auth/refresh` response from before the cross-tab change is discarded.
+ * - Logout / storage clear unconditionally bumps `generation` even during initial hydration.
+ * - Cross-tab authenticated sync during initial hydration records `peerAuthIdentity`
+ *   without falsely kicking same-user same-role tabs, while rejecting mismatched stale responses.
  */
 export function reconcileAuthFromStorageEvent(
   event: Pick<StorageEvent, "key" | "newValue">
@@ -98,20 +143,25 @@ export function reconcileAuthFromStorageEvent(
   const current = useAuthStore.getState();
 
   if (key === null) {
-    invalidateLocalAuthMemory();
+    invalidateLocalAuthMemory(null);
     return;
   }
   if (key === PGC_SESSION_HINT_KEY) {
-    if (newValue !== "1") invalidateLocalAuthMemory();
+    if (newValue !== "1") invalidateLocalAuthMemory(null);
     return;
   }
   const next = parseAuthSyncMarker(newValue);
   if (!next || !next.uid) {
-    invalidateLocalAuthMemory();
+    invalidateLocalAuthMemory(null);
     return;
   }
-  if (!current.authUser || next.uid !== current.authUser.user_id || next.role !== current.authUser.role) {
-    invalidateLocalAuthMemory();
+  const nextPeer: PeerAuthIdentity = { uid: next.uid, role: next.role ?? "" };
+  if (!current.authUser) {
+    peerAuthIdentity = nextPeer;
+    return;
+  }
+  if (next.uid !== current.authUser.user_id || next.role !== current.authUser.role) {
+    invalidateLocalAuthMemory(nextPeer);
   }
 }
 
@@ -138,6 +188,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
   generation: 0,
   accessToken: null,
   setAuth: (user, token) => {
+    peerAuthIdentity = null;
     const active = Boolean(user && token);
     setSessionHint(active);
     writeAuthSyncMarker(user, active);
@@ -150,6 +201,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
     }));
   },
   clearAuth: () => {
+    peerAuthIdentity = null;
     setSessionHint(false);
     writeAuthSyncMarker(null, false);
     set((prev) => ({ authUser: null, accessToken: null, generation: prev.generation + 1 }));

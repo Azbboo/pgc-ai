@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Save, Waypoints } from "lucide-react";
 import * as Dialog from "@/components/shared/ControlledDialog";
@@ -41,6 +41,13 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
   const [loadingLatest, setLoadingLatest] = useState(false);
   const [checking, setChecking] = useState("");
   const [tests, setTests] = useState<Record<string, TestResult | undefined>>({});
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const base = draft ?? editing?.base ?? deleting?.base;
   const conflict = rejected || hasConflict(base, query.data);
   const hub = base ?? query.data;
@@ -57,6 +64,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
   }, [client]);
 
   function handleProbeConflict(message: string) {
+    if (!mountedRef.current) return;
     setTests({});
     if (draft) setRejected(true);
     pushToast({ title: message, tone: "danger" });
@@ -71,6 +79,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
       return;
     }
     const result = await checkConnection(profile, hub?.version);
+    if (!mountedRef.current) return;
     if (result.conflict) handleProbeConflict(result.text);
     else setTests((prev) => ({ ...prev, [profile.id]: result }));
     setChecking("");
@@ -81,6 +90,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
     setLoadingLatest(true);
     try {
       const refreshed = await query.refetch();
+      if (!mountedRef.current) return;
       if (!refreshed.isSuccess || !hasConflict(base, refreshed.data)) {
         pushToast({ title: "暂未取得最新配置，已保留当前草稿，请稍后重试", tone: "danger" });
         return;
@@ -89,7 +99,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
       setTests({});
       setRejected(false);
     } finally {
-      setLoadingLatest(false);
+      if (mountedRef.current) setLoadingLatest(false);
     }
   }
 
@@ -98,7 +108,9 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
     setSaving(true);
     try {
       const saved = await updateLlmHub(savePayload(draft));
+      if (!mountedRef.current) return;
       await client.cancelQueries({ queryKey: key });
+      if (!mountedRef.current) return;
       client.setQueryData(key, saved);
       setTests({});
       setDraft(undefined);
@@ -108,6 +120,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
       announceModelChange();
       pushToast({ title: "研究模型与路由已保存", tone: "success" });
     } catch (error) {
+      if (!mountedRef.current) return;
       if (error instanceof ApiError && error.status === 409) {
         setRejected(true);
         pushToast({ title: conflictMessage, tone: "danger" });
@@ -116,7 +129,7 @@ function ModelEditor({ owner, generation }: { owner?: string; generation: number
       }
       pushToast({ title: "未能保存，请核对服务地址与场景设置后重试", tone: "danger" });
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   }
 

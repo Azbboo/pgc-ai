@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Plus, RefreshCw, Send, ShieldCheck, Trash2, Trophy } from "lucide-react";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
@@ -42,6 +42,13 @@ export function KolAdminPanel({
   const [syncing, setSyncing] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
   const [confirmDeleteAuthor, setConfirmDeleteAuthor] = useState<KolAuthorItem | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   if (authUser?.role !== "admin" || !accessToken) {
     return (
@@ -71,15 +78,17 @@ export function KolAdminPanel({
         bio: bio.trim(),
         is_active: true,
       });
+      if (!mountedRef.current) return;
       setName("");
       setHandleValue("");
       setBio("");
       pushToast({ title: `已添加选手「${cleanName}」`, tone: "success" });
       onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({ title: err instanceof Error ? err.message : "添加失败", tone: "danger" });
     } finally {
-      setSavingAuthor(false);
+      if (mountedRef.current) setSavingAuthor(false);
     }
   };
 
@@ -87,9 +96,11 @@ export function KolAdminPanel({
     const nextTier: "S" | "A" | "B" = a.tier === "S" ? "A" : a.tier === "A" ? "B" : "S";
     try {
       await kolApi.updateAuthor(accessToken, a.author_id, { tier: nextTier });
+      if (!mountedRef.current) return;
       pushToast({ title: `${a.display_name} 已调整为 ${nextTier} 级`, tone: "success" });
       onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({ title: err instanceof Error ? err.message : "调整失败", tone: "danger" });
     }
   };
@@ -97,9 +108,11 @@ export function KolAdminPanel({
   const handleToggleActive = async (a: KolAuthorItem) => {
     try {
       await kolApi.updateAuthor(accessToken, a.author_id, { is_active: !a.is_active });
+      if (!mountedRef.current) return;
       pushToast({ title: `${a.display_name} 已${a.is_active ? "停用" : "启用"}`, tone: "success" });
       onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({ title: err instanceof Error ? err.message : "状态更新失败", tone: "danger" });
     }
   };
@@ -108,10 +121,12 @@ export function KolAdminPanel({
     if (!confirmDeleteAuthor) return;
     try {
       await kolApi.deleteAuthor(accessToken, confirmDeleteAuthor.author_id);
+      if (!mountedRef.current) return;
       pushToast({ title: `已移除「${confirmDeleteAuthor.display_name}」`, tone: "success" });
       setConfirmDeleteAuthor(null);
       onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({ title: err instanceof Error ? err.message : "删除失败", tone: "danger" });
     }
   };
@@ -130,6 +145,7 @@ export function KolAdminPanel({
         raw_text: clipText.trim(),
         source_url: clipUrl.trim(),
       });
+      if (!mountedRef.current) return;
       setClipTitle("");
       setClipText("");
       setClipUrl("");
@@ -139,9 +155,10 @@ export function KolAdminPanel({
       });
       onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({ title: err instanceof Error ? err.message : "入库失败", tone: "danger" });
     } finally {
-      setPublishing(false);
+      if (mountedRef.current) setPublishing(false);
     }
   };
 
@@ -150,12 +167,14 @@ export function KolAdminPanel({
     setSyncing(true);
     try {
       await kolApi.triggerSync(accessToken, 25);
+      if (!mountedRef.current) return;
       pushToast({ title: "已下发全网公开点评同步任务", tone: "success" });
       onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({ title: err instanceof Error ? err.message : "同步触发失败", tone: "danger" });
     } finally {
-      setSyncing(false);
+      if (mountedRef.current) setSyncing(false);
     }
   };
 
@@ -164,12 +183,14 @@ export function KolAdminPanel({
     setBackfilling(true);
     try {
       await kolApi.triggerBackfill(accessToken, 30);
+      if (!mountedRef.current) return;
       pushToast({ title: "已触发盘后 30 日胜率记分卡回填", tone: "success" });
       onChanged();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({ title: err instanceof Error ? err.message : "回填失败", tone: "danger" });
     } finally {
-      setBackfilling(false);
+      if (mountedRef.current) setBackfilling(false);
     }
   };
 

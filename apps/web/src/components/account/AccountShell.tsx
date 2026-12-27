@@ -30,7 +30,7 @@ import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import { accountApi } from "@/lib/accountApi";
 import { api } from "@/lib/api";
-import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { applyRestoredAuth, performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { MembershipTab, PLAN_LABELS } from "./MembershipTab";
 import { NotificationsTab } from "./NotificationsTab";
 import { QuotaUsageTab } from "./QuotaUsageTab";
@@ -105,13 +105,17 @@ export function AccountShell() {
     }
     let alive = true;
     setHydrating(true);
+    const capturedGen = useAuthStore.getState().generation;
     api
       .refreshSession()
       .then((res) => {
         if (!alive || loggingOutRef.current) return;
         if (res.access_token && res.user) {
-          hasHydratedRef.current = true;
-          setAuth(res.user, res.access_token);
+          if (applyRestoredAuth(res.user, res.access_token, capturedGen)) {
+            hasHydratedRef.current = true;
+          } else {
+            router.replace("/login?next=/account");
+          }
         } else {
           router.replace("/login?next=/account");
         }
