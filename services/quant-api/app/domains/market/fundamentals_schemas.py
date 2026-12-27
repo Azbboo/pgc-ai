@@ -105,3 +105,4 @@ class StockFundamentalsResponse(BaseModel):
     capital_flow_5d: CapitalFlow5dSummary | None = None
     risk_items: list[RiskCheckItem] = Field(default_factory=list)
     latest_turnover_yi: FiniteFloat | None = None
+    latest_turnover_date: str | None = None

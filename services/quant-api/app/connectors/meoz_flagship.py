@@ -484,15 +484,15 @@ def fetch_stock_risk_and_fundamentals(
     )
     if ann_rows:
         anns = []
-        for a in ann_rows[-5:]:
+        for a in ann_rows:
             title = str(a.get("title") or a.get("ann_title") or "").strip()
             if not title:
                 continue
-            anns.append({"date": _iso_td(a.get("ann_date") or a.get("tradedate")), "title": title[:140]})
-            if any(k in title for k in ("减持", "解禁", "立案", "问询函", "风险提示", "退市")):
+            summary = str(a.get("summary") or a.get("content") or "").strip()
+            anns.append({"date": _iso_td(a.get("ann_date") or a.get("tradedate")), "title": title, "summary": summary})
+            if any(k in f"{title} {summary}" for k in ("减持", "解禁", "立案", "处罚", "问询", "风险提示", "退市")):
                 result["risk_alerts"].append(f"公告排雷：{title[:60]}")
         result["recent_announcements"] = anns
-
     result["feed_status"] = {"st": st_ok, "suspend": susp_ok, "indicator": ind_ok, "forecast": fc_ok, "announcements": ann_ok}
     rt.set_json(cache_key, result, ttl_seconds=4 * 3600.0)
     return result

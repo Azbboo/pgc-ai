@@ -24,6 +24,20 @@ interface Props {
   onAskDeepCheck: (question: string) => void;
 }
 
+function extractChartTurnover(
+  data: UniversalKlineResponse | undefined,
+  expectedPeriod: "day" | "intraday",
+  symbol: string
+): { date: string; amount: number } | null {
+  if (!data || data.period !== expectedPeriod) return null;
+  if (data.symbol.toUpperCase() !== symbol.toUpperCase()) return null;
+  const amount = observedAmount(data.quote);
+  if (amount === undefined) return null;
+  const lastIso = data.bars?.length ? data.bars[data.bars.length - 1]?.iso : "";
+  const date = (data.latest_trade_date || lastIso || "").slice(0, 10);
+  return { date, amount };
+}
+
 export function StockRiskChecklistCard({
   symbol,
   stockName,
@@ -32,7 +46,6 @@ export function StockRiskChecklistCard({
   onAskDeepCheck,
 }: Props) {
   const privacyBlocked = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
-  const period = useTerminalStore((s) => s.klinePeriod);
   const range = useTerminalStore((s) => s.klineRange);
   const adjust = useTerminalStore((s) => s.klineAdjustMode);
   const accessToken = useAuthStore((s) => (privacyBlocked ? null : s.accessToken));
@@ -43,8 +56,12 @@ export function StockRiskChecklistCard({
   const [collapsed, setCollapsed] = useState(false);
   const [annExpanded, setAnnExpanded] = useState(false);
 
-  const chartCache = useQuery<UniversalKlineResponse>({
+  const dayChartCache = useQuery<UniversalKlineResponse>({
     queryKey: chartQuoteKey(owner, symbol, "day", range, adjust),
+    queryFn: skipToken,
+  });
+  const intradayChartCache = useQuery<UniversalKlineResponse>({
+    queryKey: chartQuoteKey(owner, symbol, "intraday", range, adjust),
     queryFn: skipToken,
   });
 
@@ -73,13 +90,27 @@ export function StockRiskChecklistCard({
     fundamentalsQuery.error instanceof ApiError &&
     fundamentalsQuery.error.status === 401;
 
-  const dailyChartTurnoverYi =
-    !isHistorical &&
-    period === "day" &&
-    chartCache.data?.period === "day" &&
-    chartCache.data.symbol.toUpperCase() === symbol.toUpperCase()
-      ? observedAmount(chartCache.data.quote)
-      : undefined;
+  const dailyChartTurnoverYi = useMemo(() => {
+    if (isHistorical) return undefined;
+    const backendDate = (matchedFundamentals?.latest_turnover_date || "").slice(0, 10);
+    const backendKnown =
+      typeof matchedFundamentals?.latest_turnover_yi === "number" &&
+      Number.isFinite(matchedFundamentals.latest_turnover_yi) &&
+      matchedFundamentals.latest_turnover_yi >= 0;
+    const intradayCand = extractChartTurnover(intradayChartCache.data, "intraday", symbol);
+    const dayCand = extractChartTurnover(dayChartCache.data, "day", symbol);
+    const bestChart =
+      intradayCand && dayCand
+        ? intradayCand.date >= dayCand.date
+          ? intradayCand
+          : dayCand
+        : (intradayCand ?? dayCand);
+    if (!bestChart) return undefined;
+    if (backendKnown && backendDate && (!bestChart.date || bestChart.date < backendDate)) {
+      return undefined;
+    }
+    return bestChart.amount;
+  }, [isHistorical, matchedFundamentals, intradayChartCache.data, dayChartCache.data, symbol]);
 
   const effectiveAnomaly = useMemo(() => {
     if (!anomaly) return null;

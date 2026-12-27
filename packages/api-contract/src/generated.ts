@@ -4103,6 +4103,7 @@ export interface components {
       is_st?: boolean;
       is_suspended?: boolean;
       latest_forecast?: components["schemas"]["FundamentalsForecast"] | null;
+      latest_turnover_date?: string | null;
       latest_turnover_yi?: number | null;
       net_profit_yoy?: number | null;
       pb?: number | null;

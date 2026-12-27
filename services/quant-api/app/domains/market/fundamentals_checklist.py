@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import date, datetime
 from typing import Any
@@ -17,7 +16,7 @@ from app.domains.market import sessions
 from app.domains.market.directory_service import get_latest_real_trade_date
 from app.domains.market.fundamentals_queries import (
     query_capital_flow_5d,
-    query_latest_turnover_yi,
+    query_latest_turnover,
     query_local_announcements,
     safe_one,
 )
@@ -104,8 +103,21 @@ def _item(key: str, label: str, status: fs.RiskItemStatus, value: str, detail: s
     return fs.RiskCheckItem(key=key, label=label, status=status, value_text=value, detail_text=detail)
 
 
-def _ann_severity(title: str) -> int:
-    return 2 if any(k in title for k in _DANGER_ANN) else (1 if any(k in title for k in _WARN_ANN) else 0)
+def _classify_ann(text: str) -> tuple[int, str]:
+    for kw in _DANGER_ANN:
+        if kw in text:
+            return 2, kw
+    for kw in _WARN_ANN:
+        if kw in text:
+            return 1, kw
+    return 0, ""
+
+
+def _display_ann_title(title: str, sev: int, kw: str) -> str:
+    short = title[:140]
+    if sev > 0 and kw and kw not in short:
+        return f"{title[:130]}…({kw})"
+    return short
 
 
 def _build_backend_risk_items(
@@ -115,8 +127,7 @@ def _build_backend_risk_items(
     suspend_reason: str,
     st_verified: bool,
     forecast: fs.FundamentalsForecast | None,
-    all_announcements: list[fs.FundamentalsAnnouncement],
-    fund_ann_tags: list[str],
+    scored_announcements: list[tuple[int, str, str, str]],
     ann_verified: bool,
     chip: fs.ChipHoldersSummary | None,
     flow: fs.CapitalFlow5dSummary | None,
@@ -145,14 +156,12 @@ def _build_backend_risk_items(
     else:
         fc_item = _item("earnings_forecast", "业绩预告", "unknown", "暂无", "近期暂无业绩预告披露")
 
-    d_anns = [a for a in all_announcements if _ann_severity(a.title) == 2]
-    w_anns = [a for a in all_announcements if _ann_severity(a.title) == 1]
-    d_tags = [t for t in fund_ann_tags if _ann_severity(t) == 2]
-    w_tags = [t for t in fund_ann_tags if _ann_severity(t) == 1]
-    if d_anns or d_tags:
-        ann_item = _item("announcements_30d", "近 30 日排雷公告", "danger", f"{max(len(d_anns), len(d_tags))} 条高危", f"涉及减持/解禁/立案/处罚：{(d_anns[0].title[:40] if d_anns else d_tags[0])}")
-    elif w_anns or w_tags:
-        ann_item = _item("announcements_30d", "近 30 日排雷公告", "warn", f"{max(len(w_anns), len(w_tags))} 条留意", f"涉及问询/关注提示：{(w_anns[0].title[:40] if w_anns else w_tags[0])}")
+    d_anns = [a for a in scored_announcements if a[0] == 2]
+    w_anns = [a for a in scored_announcements if a[0] == 1]
+    if d_anns:
+        ann_item = _item("announcements_30d", "近 30 日排雷公告", "danger", f"{len(d_anns)} 条高危", f"涉及减持/解禁/立案/处罚：{d_anns[0][2][:40]}")
+    elif w_anns:
+        ann_item = _item("announcements_30d", "近 30 日排雷公告", "warn", f"{len(w_anns)} 条留意", f"涉及问询/关注提示：{w_anns[0][2][:40]}")
     else:
         ann_item = _item(
             "announcements_30d",
@@ -220,9 +229,9 @@ def get_stock_fundamentals_checklist(
         cutoff, ref_day = (_parse_iso_date(td_iso, "交易日期") or today_cn), today_cn
     cutoff_iso = cutoff.isoformat()
     cutoff_ts = (
-        datetime(cutoff.year, cutoff.month, cutoff.day, 23, 59, 59)
+        datetime(cutoff.year, cutoff.month, cutoff.day, 23, 59, 59, 999999, tzinfo=sessions.CN)
         if (as_of_d is not None or td_d is not None)
-        else now_cn.replace(tzinfo=None)
+        else now_cn
     )
 
     if is_historical:
@@ -246,13 +255,13 @@ def get_stock_fundamentals_checklist(
         db,
         "SELECT CAST(as_of_date AS VARCHAR) AS as_of_date, report_period, roe_pct, rev_yoy_pct, net_profit_yoy_pct, "
         "forecast_type, forecast_profit_min_pct, forecast_profit_max_pct, CAST(next_disclosure_date AS VARCHAR) AS next_disclosure_date, "
-        "holder_num, holder_num_chg_pct, is_st_official, is_suspended, major_risk_flag, risk_tags_json "
+        "holder_num, holder_num_chg_pct, is_st_official, is_suspended "
         "FROM stock_fundamental_risk WHERE UPPER(symbol)=? AND as_of_date<=? ORDER BY as_of_date DESC LIMIT 1",
         [sym, cutoff_iso],
     )
     cap_flow = query_capital_flow_5d(db, sym, cutoff_iso)
-    turnover_yi = query_latest_turnover_yi(db, sym, cutoff_iso)
-    local_anns, local_ann_cov = query_local_announcements(db, sym, cutoff, cutoff_ts)
+    turnover_yi, turnover_date = query_latest_turnover(db, sym, cutoff_iso)
+    local_anns, local_ann_verified = query_local_announcements(db, sym, cutoff, cutoff_ts)
     chip = _build_chip_holders(fund_row, ref_day)
     is_st = bool(risk.get("is_st")) or bool((fund_row or {}).get("is_st_official"))
     is_susp = bool(risk.get("is_suspended")) or bool((fund_row or {}).get("is_suspended"))
@@ -271,28 +280,35 @@ def get_stock_fundamentals_checklist(
             p_change_max=observed(fund_row.get("forecast_profit_max_pct")),
         )
 
-    all_anns, seen_anns = [], set()
+    # Classify ALL 30-day announcements on full untruncated title + summary BEFORE sorting or display slicing (P1-2)
+    scored_anns: list[tuple[int, str, str, str]] = []
+    seen_anns: set[tuple[str, str]] = set()
     for item in [*(risk.get("recent_announcements") or []), *local_anns]:
-        if isinstance(item, dict):
-            d_txt, title = str(item.get("date") or "")[:10], str(item.get("title") or "").strip()[:140]
-            if title and not ((as_of_d is not None and (not d_txt or d_txt > cutoff_iso)) or (d_txt and d_txt > cutoff_iso)) and (d_txt, title) not in seen_anns:
-                seen_anns.add((d_txt, title))
-                all_anns.append(fs.FundamentalsAnnouncement(date=d_txt, title=title))
-    all_anns.sort(key=lambda x: (_ann_severity(x.title), x.date), reverse=True)
-    display_anns = all_anns[:10]
+        if not isinstance(item, dict):
+            continue
+        d_txt = str(item.get("date") or "")[:10]
+        full_title = str(item.get("title") or "").strip()
+        full_summary = str(item.get("summary") or "").strip()
+        if not full_title:
+            continue
+        if (as_of_d is not None and (not d_txt or d_txt > cutoff_iso)) or (d_txt and d_txt > cutoff_iso):
+            continue
+        dedupe_key = (d_txt, full_title)
+        if dedupe_key in seen_anns:
+            continue
+        seen_anns.add(dedupe_key)
+        sev, kw = _classify_ann(f"{full_title} {full_summary}")
+        scored_anns.append((sev, d_txt, full_title, _display_ann_title(full_title, sev, kw)))
 
-    try:
-        parsed_tags = json.loads(str((fund_row or {}).get("risk_tags_json") or "[]"))
-        fund_ann_tags = [str(t) for t in parsed_tags if isinstance(t, str) and "公告" in t] if isinstance(parsed_tags, list) else []
-    except Exception:
-        fund_ann_tags = []
+    scored_anns.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    display_anns = [fs.FundamentalsAnnouncement(date=d, title=disp) for _, d, _, disp in scored_anns[:10]]
 
     alerts = [str(a) for a in (risk.get("risk_alerts") or []) if isinstance(a, str) and (as_of_d is None or not a.startswith(("公告排雷：", "业绩预警：")))]
     if is_st and not any("ST" in a for a in alerts):
         alerts.append("风险警示(ST/*ST)标的，注意退市与涨跌幅约束")
     if is_susp and not any("停牌" in a for a in alerts):
         alerts.append(f"停牌提示：{susp_reason or '停牌中'}")
-    alerts.extend(f"公告排雷：{a.title[:60]}" for a in all_anns if _ann_severity(a.title) == 2 and f"公告排雷：{a.title[:60]}" not in alerts)
+    alerts.extend(f"公告排雷：{disp[:60]}" for sev, _, _, disp in scored_anns if sev == 2 and f"公告排雷：{disp[:60]}" not in alerts)
 
     roe = observed(risk.get("roe"), (fund_row or {}).get("roe_pct"))
     rev_yoy = observed(risk.get("rev_yoy"), (fund_row or {}).get("rev_yoy_pct"))
@@ -300,14 +316,8 @@ def get_stock_fundamentals_checklist(
     base_src = str(risk.get("source") or "offline")
     source = "fundamental_snapshot" if (fund_row is not None and base_src == "offline") else (f"{base_src}+snapshot" if fund_row is not None else base_src)
     feed_status = risk.get("feed_status") if isinstance(risk.get("feed_status"), dict) else {}
-    live_st_ok = bool(feed_status.get("st")) and bool(feed_status.get("suspend"))
-    live_ann_ok = bool(feed_status.get("announcements"))
-    fund_has_core = fund_row is not None and (
-        any(observed(fund_row.get(k)) is not None for k in ("roe_pct", "rev_yoy_pct", "net_profit_yoy_pct"))
-        or bool(str(fund_row.get("forecast_type") or "").strip())
-    )
-    st_verified = live_st_ok or (fund_has_core and fund_row.get("is_st_official") is not None and fund_row.get("is_suspended") is not None)
-    ann_verified = live_ann_ok or local_ann_cov
+    st_verified = (not is_historical) and bool(feed_status.get("st")) and bool(feed_status.get("suspend"))
+    ann_verified = ((not is_historical) and bool(feed_status.get("announcements"))) or local_ann_verified
 
     risk_items = _build_backend_risk_items(
         is_st=is_st,
@@ -315,8 +325,7 @@ def get_stock_fundamentals_checklist(
         suspend_reason=susp_reason,
         st_verified=st_verified,
         forecast=forecast,
-        all_announcements=all_anns,
-        fund_ann_tags=fund_ann_tags,
+        scored_announcements=scored_anns,
         ann_verified=ann_verified,
         chip=chip,
         flow=cap_flow,
@@ -345,4 +354,5 @@ def get_stock_fundamentals_checklist(
         capital_flow_5d=cap_flow,
         risk_items=risk_items,
         latest_turnover_yi=turnover_yi,
+        latest_turnover_date=turnover_date,
     )

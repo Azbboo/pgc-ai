@@ -26893,6 +26893,17 @@
               }
             ]
           },
+          "latest_turnover_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Turnover Date"
+          },
           "latest_turnover_yi": {
             "anyOf": [
               {

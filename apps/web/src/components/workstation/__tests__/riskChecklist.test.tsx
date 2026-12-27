@@ -136,6 +136,7 @@ function makeFundamentals(overrides: Partial<StockFundamentalsResponse> = {}): S
       { key: "disclosure_window", label: "财报披露窗口", status: "pass", value_text: "剩 28 天", detail_text: "距披露较远" },
     ],
     latest_turnover_yi: 31.5,
+    latest_turnover_date: "2026-12-18",
     ...overrides,
   };
 }
@@ -194,25 +195,68 @@ describe("buildPreTradeRiskChecklist", () => {
 });
 
 describe("StockRiskChecklistCard historical, weekly, 401, demo & lock-handoff guards", () => {
-  it("ignores weekly chart aggregated volume and uses daily backend turnover (P1-7)", () => {
+  it("ignores weekly chart aggregated volume and enforces date-aware turnover across day and intraday (P1-7)", () => {
     deskState.klinePeriod = "week";
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(chartQuoteKey("u-test", "600519.SH", "week", "1y", "qfq"), {
       symbol: "600519.SH",
       period: "week",
+      latest_trade_date: "2026-12-18",
       quote: { turnoverYi: 4.0, turnoverKnown: true },
     });
     qc.setQueryData(
       fundamentalsQueryKey("600519.SH", null, "u-test"),
-      makeFundamentals({ latest_turnover_yi: 0.8 })
+      makeFundamentals({ latest_turnover_yi: 0.8, latest_turnover_date: "2026-12-18" })
     );
-    const html = renderToStaticMarkup(
+    const htmlWeek = renderToStaticMarkup(
       <QueryClientProvider client={qc}>
         <StockRiskChecklistCard symbol="600519.SH" stockName="贵州茅台" anomaly={SAFE_ANOMALY} onAskDeepCheck={() => {}} />
       </QueryClientProvider>
     );
-    expect(html).toContain('data-risk-key="intraday_liquidity" data-risk-status="danger"');
-    expect(html).toContain("0.80亿");
+    expect(htmlWeek).toContain('data-risk-key="intraday_liquidity" data-risk-status="danger"');
+    expect(htmlWeek).toContain("0.80亿");
+
+    // Stale day chart (12-17: 6.0亿) MUST NOT overwrite newer backend (12-18: 0.0亿)
+    deskState.klinePeriod = "day";
+    const qcStale = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qcStale.setQueryData(chartQuoteKey("u-test", "600519.SH", "day", "1y", "qfq"), {
+      symbol: "600519.SH",
+      period: "day",
+      latest_trade_date: "2026-12-17",
+      quote: { turnoverYi: 6.0, turnoverKnown: true },
+    });
+    qcStale.setQueryData(
+      fundamentalsQueryKey("600519.SH", null, "u-test"),
+      makeFundamentals({ latest_turnover_yi: 0, latest_turnover_date: "2026-12-18" })
+    );
+    const htmlStale = renderToStaticMarkup(
+      <QueryClientProvider client={qcStale}>
+        <StockRiskChecklistCard symbol="600519.SH" stockName="贵州茅台" anomaly={SAFE_ANOMALY} onAskDeepCheck={() => {}} />
+      </QueryClientProvider>
+    );
+    expect(htmlStale).toContain('data-risk-key="intraday_liquidity" data-risk-status="danger"');
+    expect(htmlStale).toContain("0.00亿");
+
+    // Switching to intraday when day/intraday cache has newer 12-18 (0.0亿) MUST NOT fall back to older 12-17 (6.0亿)
+    deskState.klinePeriod = "intraday";
+    const qcIntra = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qcIntra.setQueryData(chartQuoteKey("u-test", "600519.SH", "day", "1y", "qfq"), {
+      symbol: "600519.SH",
+      period: "day",
+      latest_trade_date: "2026-12-18",
+      quote: { turnoverYi: 0, turnoverKnown: true },
+    });
+    qcIntra.setQueryData(
+      fundamentalsQueryKey("600519.SH", null, "u-test"),
+      makeFundamentals({ latest_turnover_yi: 6.0, latest_turnover_date: "2026-12-17" })
+    );
+    const htmlIntra = renderToStaticMarkup(
+      <QueryClientProvider client={qcIntra}>
+        <StockRiskChecklistCard symbol="600519.SH" stockName="贵州茅台" anomaly={SAFE_ANOMALY} onAskDeepCheck={() => {}} />
+      </QueryClientProvider>
+    );
+    expect(htmlIntra).toContain('data-risk-key="intraday_liquidity" data-risk-status="danger"');
+    expect(htmlIntra).toContain("0.00亿");
   });
 
   it("isolates historical asOfDay from live chart turnover and mismatched-date live anomaly (P0-3)", () => {
