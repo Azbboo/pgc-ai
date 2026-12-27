@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Activity, AlertTriangle, Bot, Database, RefreshCw, ShieldCheck, UserPlus, Users } from "lucide-react";
 import {
   fmtDateTime,
@@ -14,30 +15,59 @@ import { adminApi } from "@/lib/adminApi";
 import { safeNum } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 
+const VALID_OVERVIEW_DAYS = new Set([7, 14, 30]);
+
+function parseOverviewDays(raw: string | null | undefined): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && VALID_OVERVIEW_DAYS.has(n) ? n : 14;
+}
+
 export function OverviewPanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const [days, setDays] = useState<number>(14);
+  const searchParams = useSearchParams();
+  const urlDays = searchParams?.get("days");
+  const [days, setDays] = useState<number>(() => parseOverviewDays(urlDays));
   const [data, setData] = useState<AdminOverviewTyped | null>(null);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (urlDays != null) setDays(parseOverviewDays(urlDays));
+  }, [urlDays]);
 
   const loadOverview = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.getOverview(days);
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setData(res);
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载运营总览失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [days, pushToast]);
 
   useEffect(() => {
     void loadOverview();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadOverview]);
 
   const health = data?.system_health;

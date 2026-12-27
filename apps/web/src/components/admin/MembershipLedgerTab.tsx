@@ -1,7 +1,8 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { fmtDateTime, fmtSafeInt, labelOf, PLAN_LABELS } from "@/components/admin/adminHelpers";
 import type { AdminMembershipLedgerRecord } from "@/components/admin/adminTypes";
@@ -27,17 +28,38 @@ const labels: Record<string, string> = {
 
 export function MembershipLedgerTab() {
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const searchParams = useSearchParams();
+  const urlUserId = searchParams?.get("user_id")?.trim() ?? "";
+  const urlSource = searchParams?.get("source")?.trim() ?? "";
+  const urlAction = searchParams?.get("action")?.trim() ?? "";
 
-  const [userId, setUserId] = useState("");
-  const [source, setSource] = useState("");
-  const [action, setAction] = useState("");
+  const [userId, setUserId] = useState(urlUserId);
+  const [source, setSource] = useState(urlSource);
+  const [action, setAction] = useState(urlAction);
   const [offset, setOffset] = useState(0);
 
   const [items, setItems] = useState<AdminMembershipLedgerRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (urlUserId) setUserId(urlUserId);
+    if (urlSource) setSource(urlSource);
+    if (urlAction) setAction(urlAction);
+  }, [urlAction, urlSource, urlUserId]);
 
   const loadLedger = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.listLedger({
@@ -47,21 +69,26 @@ export function MembershipLedgerTab() {
         limit: LEDGER_LIMIT,
         offset,
       });
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setItems(res.items ?? res.ledger ?? []);
       setTotal(res.total ?? 0);
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载会员变动台账失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [action, offset, pushToast, source, userId]);
 
   useEffect(() => {
     void loadLedger();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadLedger]);
 
   return (

@@ -1,7 +1,8 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Archive, Megaphone, Pencil, Plus, RefreshCw, Search, Send, Trash2 } from "lucide-react";
 import type { ApiAdminAnnouncementItem } from "@pgc-ai/api-contract";
@@ -22,10 +23,11 @@ const ANN_LIMIT = 30;
 
 export function AnnouncementsPanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const searchParams = useSearchParams();
 
-  const [status, setStatus] = useState("");
-  const [kind, setKind] = useState("");
-  const [q, setQ] = useState("");
+  const [status, setStatus] = useState(() => searchParams?.get("status")?.trim() ?? "");
+  const [kind, setKind] = useState(() => searchParams?.get("kind")?.trim() ?? "");
+  const [q, setQ] = useState(() => searchParams?.get("q")?.trim() ?? "");
   const [offset, setOffset] = useState(0);
 
   const [items, setItems] = useState<ApiAdminAnnouncementItem[]>([]);
@@ -36,8 +38,19 @@ export function AnnouncementsPanel() {
   const [editing, setEditing] = useState<ApiAdminAnnouncementItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ApiAdminAnnouncementItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
 
   const loadAnnouncements = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.listAnnouncements({
@@ -47,21 +60,26 @@ export function AnnouncementsPanel() {
         limit: ANN_LIMIT,
         offset,
       });
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setItems(res.items ?? res.announcements ?? []);
       setTotal(res.total ?? 0);
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载系统公告失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [kind, offset, pushToast, q, status]);
 
   useEffect(() => {
     void loadAnnouncements();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadAnnouncements]);
 
   const handleToggleStatus = async (item: ApiAdminAnnouncementItem) => {

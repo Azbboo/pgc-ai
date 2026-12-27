@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { AdminOpsOverviewTyped } from "./adminTypes";
 import { OpsConfigAndSyncCard } from "./OpsConfigAndSyncCard";
@@ -12,19 +12,37 @@ export function OpsPanel({ section = "access" }: { section?: "access" | "sync" |
   const [overview, setOverview] = useState<AdminOpsOverviewTyped | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
+
   const load = useCallback(async () => {
+    const seq = ++seqRef.current;
     setError(false);
     setLoading(true);
     try {
-      setOverview(await adminApi.getOpsOverview());
+      const res = await adminApi.getOpsOverview();
+      if (!mountedRef.current || seq !== seqRef.current) return;
+      setOverview(res);
     } catch {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setError(true);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
     void load();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [load]);
   return (
     <div className="space-y-3">

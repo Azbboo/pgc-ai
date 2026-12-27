@@ -1,7 +1,8 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Bot, Coins, Cpu, Flame, RefreshCw, ShieldAlert } from "lucide-react";
 import type {
   ApiAdminAiUsageResponse,
@@ -33,16 +34,42 @@ function fmtTokens(val: unknown): string {
   return String(Math.round(n));
 }
 
+const VALID_USAGE_DAYS = new Set([7, 14, 30]);
+
+function parseUsageDays(raw: string | null | undefined): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && VALID_USAGE_DAYS.has(n) ? n : 14;
+}
+
 export function AiUsagePanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const searchParams = useSearchParams();
+  const urlDays = searchParams?.get("days");
+  const urlAgentRole = searchParams?.get("agent_role")?.trim() ?? "";
 
-  const [days, setDays] = useState(14);
-  const [agentRole, setAgentRole] = useState("");
+  const [days, setDays] = useState(() => parseUsageDays(urlDays));
+  const [agentRole, setAgentRole] = useState(urlAgentRole);
   const [data, setData] = useState<ApiAdminAiUsageResponse | null>(null);
   const [policy, setPolicy] = useState<ApiAiMeteringPolicyResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (urlDays != null) setDays(parseUsageDays(urlDays));
+    if (urlAgentRole) setAgentRole(urlAgentRole);
+  }, [urlAgentRole, urlDays]);
 
   const loadUsage = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const [res, pol] = await Promise.all([
@@ -53,21 +80,26 @@ export function AiUsagePanel() {
         }),
         adminApi.getAiMeteringPolicy(),
       ]);
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setData(res);
       setPolicy(pol);
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载智能用量监控失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [agentRole, days, pushToast]);
 
   useEffect(() => {
     void loadUsage();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadUsage]);
 
   const totalCalls = safeNum(data?.total_calls, 0);

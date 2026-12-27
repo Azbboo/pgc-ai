@@ -1,7 +1,8 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Download, Eye, RefreshCw, Search } from "lucide-react";
 import {
   CATEGORY_LABELS,
@@ -22,13 +23,21 @@ const LOG_LIMIT = 40;
 
 export function AuditLogsPanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const searchParams = useSearchParams();
+  const urlCategory = searchParams?.get("category")?.trim() ?? "";
+  const urlAction = searchParams?.get("action")?.trim() ?? "";
+  const urlActor = searchParams?.get("actor")?.trim() ?? "";
+  const urlTargetUserId =
+    searchParams?.get("target_user_id")?.trim() || searchParams?.get("user_id")?.trim() || "";
+  const urlOutcome = searchParams?.get("outcome")?.trim() ?? "";
+  const urlQ = searchParams?.get("q")?.trim() ?? "";
 
-  const [category, setCategory] = useState("");
-  const [action, setAction] = useState("");
-  const [actor, setActor] = useState("");
-  const [targetUserId, setTargetUserId] = useState("");
-  const [outcome, setOutcome] = useState("");
-  const [q, setQ] = useState("");
+  const [category, setCategory] = useState(urlCategory);
+  const [action, setAction] = useState(urlAction);
+  const [actor, setActor] = useState(urlActor);
+  const [targetUserId, setTargetUserId] = useState(urlTargetUserId);
+  const [outcome, setOutcome] = useState(urlOutcome);
+  const [q, setQ] = useState(urlQ);
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
   const [offset, setOffset] = useState(0);
@@ -38,6 +47,25 @@ export function AuditLogsPanel() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [inspectLog, setInspectLog] = useState<AdminAuditLogRecord | null>(null);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (urlCategory) setCategory(urlCategory);
+    if (urlAction) setAction(urlAction);
+    if (urlActor) setActor(urlActor);
+    if (urlTargetUserId) setTargetUserId(urlTargetUserId);
+    if (urlOutcome) setOutcome(urlOutcome);
+    if (urlQ) setQ(urlQ);
+  }, [urlAction, urlActor, urlCategory, urlOutcome, urlQ, urlTargetUserId]);
 
   const buildFilterParams = useCallback(
     () => ({
@@ -54,6 +82,7 @@ export function AuditLogsPanel() {
   );
 
   const loadLogs = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.listLogs({
@@ -61,21 +90,26 @@ export function AuditLogsPanel() {
         limit: LOG_LIMIT,
         offset,
       });
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setItems(res.items ?? res.logs ?? []);
       setTotal(res.total ?? 0);
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载审计日志失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [buildFilterParams, offset, pushToast]);
 
   useEffect(() => {
     void loadLogs();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadLogs]);
 
   const handleExportCsv = async () => {
@@ -85,16 +119,18 @@ export function AuditLogsPanel() {
         ...buildFilterParams(),
         limit: 5000,
       });
+      if (!mountedRef.current) return;
       triggerBlobDownload(blob, filename);
       pushToast({ title: `已导出审计日志：${filename}`, tone: "success" });
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "导出 CSV 失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setExporting(false);
+      if (mountedRef.current) setExporting(false);
     }
   };
 

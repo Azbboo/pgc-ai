@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
 
 import pytest
@@ -10,6 +11,18 @@ from helpers.contract_helpers import (
     assert_contract_paths_present,
     load_fixture,
 )
+
+
+def _load_dialog_audit():
+    audit_path = REPO_ROOT / "tests" / "e2e" / "helpers" / "dialog_audit.py"
+    spec = importlib.util.spec_from_file_location("e2e_dialog_audit", audit_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.find_native_dialog_calls
+
+
+find_native_dialog_calls = _load_dialog_audit()
 
 WEB_SRC = REPO_ROOT / "apps" / "web" / "src"
 API_ROUTES = REPO_ROOT / "services" / "quant-api" / "app" / "routes"
@@ -99,15 +112,12 @@ def test_t1_51_admin_layout_and_seven_modules_exist_without_market_strip() -> No
 @pytest.mark.feature("F-A3-07")
 def test_t1_52_frontend_zero_native_dialogs_and_new_files_under_500_lines() -> None:
     """No alert/confirm/prompt calls in apps/web/src and ADR-003 frontend files remain < 500 lines."""
-    dialog_re = re.compile(r"\b(?:window\.)?(?:alert|confirm|prompt)\s*\(")
     for ts_file in WEB_SRC.rglob("*.ts*"):
         if "__tests__" in ts_file.parts:
             continue
         text = ts_file.read_text(encoding="utf-8")
-        # Ignore block and line comments without stripping https:// URL literals
-        cleaned = re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL)
-        cleaned = re.sub(r"(^|[^\S\r\n])//.*$", "", cleaned, flags=re.MULTILINE)
-        assert not dialog_re.search(cleaned), f"Native browser dialog found in {ts_file}"
+        hits = find_native_dialog_calls(text)
+        assert not hits, f"Native browser dialog found in {ts_file}: {hits}"
 
     for rel in ("app/account", "app/admin", "components/account", "components/admin"):
         folder = WEB_SRC / rel

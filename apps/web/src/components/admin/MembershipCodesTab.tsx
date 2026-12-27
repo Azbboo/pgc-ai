@@ -1,7 +1,8 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Ban, Plus, RefreshCw } from "lucide-react";
 import type { ApiAdminCodeItem } from "@pgc-ai/api-contract";
@@ -22,11 +23,12 @@ const CODE_LIMIT = 30;
 
 export function MembershipCodesTab() {
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const searchParams = useSearchParams();
 
-  const [codeType, setCodeType] = useState("");
-  const [status, setStatus] = useState("");
-  const [batchNo, setBatchNo] = useState("");
-  const [q, setQ] = useState("");
+  const [codeType, setCodeType] = useState(() => searchParams?.get("code_type")?.trim() ?? "");
+  const [status, setStatus] = useState(() => searchParams?.get("status")?.trim() ?? "");
+  const [batchNo, setBatchNo] = useState(() => searchParams?.get("batch_no")?.trim() ?? "");
+  const [q, setQ] = useState(() => searchParams?.get("q")?.trim() ?? "");
   const [offset, setOffset] = useState(0);
 
   const [items, setItems] = useState<ApiAdminCodeItem[]>([]);
@@ -37,8 +39,19 @@ export function MembershipCodesTab() {
   const [createdResult, setCreatedResult] = useState<AdminBatchCodeCreateTyped | null>(null);
   const [voidTarget, setVoidTarget] = useState<ApiAdminCodeItem | null>(null);
   const [voiding, setVoiding] = useState(false);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
 
   const loadCodes = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.listCodes({
@@ -49,21 +62,26 @@ export function MembershipCodesTab() {
         limit: CODE_LIMIT,
         offset,
       });
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setItems(res.items ?? res.codes ?? []);
       setTotal(res.total ?? 0);
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载卡密列表失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [batchNo, codeType, offset, pushToast, q, status]);
 
   useEffect(() => {
     void loadCodes();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadCodes]);
 
   const handleConfirmVoid = async () => {

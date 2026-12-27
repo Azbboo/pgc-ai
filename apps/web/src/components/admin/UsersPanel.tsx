@@ -1,7 +1,8 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { RefreshCw, Search, UserPlus } from "lucide-react";
 import type { ApiAdminUserSummary } from "@pgc-ai/api-contract";
 import {
@@ -21,12 +22,13 @@ const PAGE_LIMIT = 25;
 
 export function UsersPanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const searchParams = useSearchParams();
 
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [planCode, setPlanCode] = useState("");
-  const [activity, setActivity] = useState("");
-  const [role, setRole] = useState("");
+  const [q, setQ] = useState(() => searchParams?.get("q")?.trim() ?? "");
+  const [status, setStatus] = useState(() => searchParams?.get("status")?.trim() ?? "");
+  const [planCode, setPlanCode] = useState(() => searchParams?.get("plan_code")?.trim() ?? "");
+  const [activity, setActivity] = useState(() => searchParams?.get("activity")?.trim() ?? "");
+  const [role, setRole] = useState(() => searchParams?.get("role")?.trim() ?? "");
   const [offset, setOffset] = useState(0);
 
   const [items, setItems] = useState<ApiAdminUserSummary[]>([]);
@@ -34,8 +36,19 @@ export function UsersPanel() {
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
 
   const loadUsers = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.listUsers({
@@ -47,21 +60,26 @@ export function UsersPanel() {
         limit: PAGE_LIMIT,
         offset,
       });
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setItems(res.items ?? res.users ?? []);
       setTotal(res.total ?? 0);
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载用户列表失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [activity, offset, planCode, pushToast, q, role, status]);
 
   useEffect(() => {
     void loadUsers();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadUsers]);
 
   const handleFilterChange = (setter: (v: string) => void, val: string) => {

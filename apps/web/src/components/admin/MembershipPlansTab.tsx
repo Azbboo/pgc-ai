@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Save } from "lucide-react";
 import type { ApiAdminPlanItem } from "@pgc-ai/api-contract";
 import {
@@ -36,16 +36,20 @@ const FEATURE_ORDER = [
   "ashare_basic",
   "public_review",
   "advanced_screener",
-  "us_options_basic",
-  "us_options_full",
   "priority_compute",
 ];
+
+function isRetiredUsFeatureKey(key: string): boolean {
+  return key.startsWith("us_options_");
+}
 
 function toDraft(item: ApiAdminPlanItem): EditablePlanDraft {
   const quotas: Record<string, string> = {};
   for (const k of new Set([...QUOTA_ORDER, ...Object.keys(item.quotas ?? {})])) {
     quotas[k] = String(item.quotas?.[k] ?? 0);
   }
+  // Preserve any legacy backend boolean keys (e.g. us_options_*) in state so PUT remains backward-compatible,
+  // while hiding retired US options toggles from the A-share commercial UI.
   const features: Record<string, boolean> = {};
   for (const k of new Set([...FEATURE_ORDER, ...Object.keys(item.features ?? {})])) {
     features[k] = Boolean(item.features?.[k]);
@@ -67,27 +71,43 @@ export function MembershipPlansTab() {
   const [loading, setLoading] = useState(true);
   const [savingCode, setSavingCode] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
 
   const loadPlans = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.listPlans();
+      if (!mountedRef.current || seq !== seqRef.current) return;
       const sorted = [...(res.items ?? res.plans ?? [])].sort((a, b) => a.tier_rank - b.tier_rank);
       setDrafts(sorted.map(toDraft));
       setValidationErrors({});
     } catch (err) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       pushToast({
         title: "加载套餐配置失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [pushToast]);
 
   useEffect(() => {
     void loadPlans();
+    return () => {
+      seqRef.current += 1;
+    };
   }, [loadPlans]);
 
   const updateDraft = (planCode: string, updater: (d: EditablePlanDraft) => EditablePlanDraft) => {
@@ -254,24 +274,26 @@ export function MembershipPlansTab() {
                   <div className="space-y-1.5">
                     <div className="text-[11px] font-semibold text-ink2">功能开关</div>
                     <div className="grid grid-cols-2 gap-1.5">
-                      {Object.keys(plan.features).map((fk) => (
-                        <label
-                          key={fk}
-                          className="flex items-center gap-1.5 rounded border border-hairline bg-subtle/50 px-2 py-1 text-[11px] text-ink1"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={Boolean(plan.features[fk])}
-                            onChange={(e) =>
-                              updateDraft(plan.plan_code, (d) => ({
-                                ...d,
-                                features: { ...d.features, [fk]: e.target.checked },
-                              }))
-                            }
-                          />
-                          <span className="truncate">{FEATURE_KEY_LABELS[fk] || fk}</span>
-                        </label>
-                      ))}
+                      {Object.keys(plan.features)
+                        .filter((fk) => !isRetiredUsFeatureKey(fk))
+                        .map((fk) => (
+                          <label
+                            key={fk}
+                            className="flex items-center gap-1.5 rounded border border-hairline bg-subtle/50 px-2 py-1 text-[11px] text-ink1"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(plan.features[fk])}
+                              onChange={(e) =>
+                                updateDraft(plan.plan_code, (d) => ({
+                                  ...d,
+                                  features: { ...d.features, [fk]: e.target.checked },
+                                }))
+                              }
+                            />
+                            <span className="truncate">{FEATURE_KEY_LABELS[fk] || fk}</span>
+                          </label>
+                        ))}
                     </div>
                   </div>
                 </div>

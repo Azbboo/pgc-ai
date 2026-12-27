@@ -2,12 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useAuthStore } from "@/stores/useAuthStore";
+import { subscribeCrossTabAuthSync, useAuthStore } from "@/stores/useAuthStore";
 
 export function clearQueriesOnUserChange(client: QueryClient) {
-  return useAuthStore.subscribe((next, previous) => {
-    if (next.authUser?.user_id !== previous.authUser?.user_id) client.clear();
+  const unsubscribeAuth = useAuthStore.subscribe((next, previous) => {
+    const userChanged = next.authUser?.user_id !== previous.authUser?.user_id;
+    const roleChanged = next.authUser?.role !== previous.authUser?.role;
+    if (userChanged || roleChanged) client.clear();
   });
+  const unsubscribeStorage = subscribeCrossTabAuthSync();
+  return () => {
+    unsubscribeAuth();
+    unsubscribeStorage();
+  };
 }
 
 /**

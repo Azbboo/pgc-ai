@@ -76,6 +76,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       setAuthReady(true);
       return;
     }
+    setAuthReady(false);
     void refreshAdminSession().finally(() => {
       if (active) setAuthReady(true);
     });
@@ -87,7 +88,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const isAuthenticated = Boolean(accessToken && authUser);
   const isAdminAuthorized = Boolean(authReady && isAuthenticated && authUser?.role === "admin");
 
-  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone />;
+  // Enforce RBAC guard unconditionally BEFORE hideIdentity privacy cover so guests / non-admins always redirect
   if (!authReady || !isAdminAuthorized) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-app px-4 text-ink1">
@@ -132,6 +133,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </div>
     );
   }
+
+  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone />;
 
   return (
     <div className={css.workspace}>
