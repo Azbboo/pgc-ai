@@ -41,9 +41,11 @@ function crossGradeCls(grade: string) {
 export function StockIntelTab({
   onAskIntelDiagnose,
   symbol,
+  asOfDay,
 }: {
   onAskIntelDiagnose: (question: string) => void;
   symbol?: string;
+  asOfDay?: string;
 }) {
   const activeSymbol = useTerminalStore((s) => symbol ?? s.activeSymbol);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch);
@@ -183,10 +185,11 @@ export function StockIntelTab({
         </p>
       )}
       <StockRiskChecklistCard
-        key={`risk-${activeSymbol}`}
+        key={`risk-${activeSymbol}-${asOfDay ?? "live"}`}
         symbol={activeSymbol}
         stockName={dossier.name}
         anomaly={dossier.anomaly}
+        asOfDay={asOfDay}
         onAskDeepCheck={onAskIntelDiagnose}
       />
       {/* Latest Intelligence Agent Verdict & Evidence Card */}

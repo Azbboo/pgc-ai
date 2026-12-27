@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { isReadOnlySession } from "@/lib/authSession";
 import {
   fetchStockFundamentals,
   fundamentalsQueryKey,
@@ -35,13 +36,15 @@ export function StockRiskChecklistCard({
   const range = useTerminalStore((s) => s.klineRange);
   const adjust = useTerminalStore((s) => s.klineAdjustMode);
   const accessToken = useAuthStore((s) => (privacyBlocked ? null : s.accessToken));
-  const owner = useAuthStore((s) => (privacyBlocked ? null : (s.authUser?.user_id ?? null)));
+  const authUser = useAuthStore((s) => (privacyBlocked ? null : s.authUser));
+  const owner = authUser?.user_id ?? null;
+  const isHistorical = Boolean(asOfDay?.trim());
 
   const [collapsed, setCollapsed] = useState(false);
   const [annExpanded, setAnnExpanded] = useState(false);
 
   const chartCache = useQuery<UniversalKlineResponse>({
-    queryKey: chartQuoteKey(owner, symbol, period, range, adjust),
+    queryKey: chartQuoteKey(owner, symbol, "day", range, adjust),
     queryFn: skipToken,
   });
 
@@ -70,19 +73,29 @@ export function StockRiskChecklistCard({
     fundamentalsQuery.error instanceof ApiError &&
     fundamentalsQuery.error.status === 401;
 
-  const chartTurnoverYi =
-    chartCache.data?.symbol.toUpperCase() === symbol.toUpperCase()
+  const dailyChartTurnoverYi =
+    !isHistorical &&
+    period === "day" &&
+    chartCache.data?.period === "day" &&
+    chartCache.data.symbol.toUpperCase() === symbol.toUpperCase()
       ? observedAmount(chartCache.data.quote)
-      : null;
+      : undefined;
+
+  const effectiveAnomaly = useMemo(() => {
+    if (!anomaly) return null;
+    if (!isHistorical) return anomaly;
+    const anomDay = anomaly.trade_date?.slice(0, 10) ?? "";
+    return anomDay && anomDay === asOfDay?.trim() ? anomaly : null;
+  }, [anomaly, isHistorical, asOfDay]);
 
   const checklist = useMemo(
     () =>
       buildPreTradeRiskChecklist(
         matchedFundamentals,
-        { turnoverYi: chartTurnoverYi },
-        anomaly ?? null
+        { turnoverYi: dailyChartTurnoverYi },
+        effectiveAnomaly
       ),
-    [matchedFundamentals, chartTurnoverYi, anomaly]
+    [matchedFundamentals, dailyChartTurnoverYi, effectiveAnomaly]
   );
 
   const maxFlowAbs = useMemo(() => {
@@ -92,11 +105,12 @@ export function StockRiskChecklistCard({
     return vals.length > 0 ? Math.max(...vals) : 1;
   }, [checklist.flowDays]);
 
-  const askDisabled = privacyBlocked || !accessToken;
+  const readOnly = isReadOnlySession(authUser, accessToken);
+  const askDisabled = privacyBlocked || readOnly || isAuthLocked;
   const askTitle = privacyBlocked
     ? "隐私模式下已禁用发送，避免泄露标的信息"
-    : !accessToken
-      ? "登录后可带入副驾驶深度排雷"
+    : readOnly || isAuthLocked
+      ? "登录个人账户后可带入副驾驶深度排雷"
       : "将本次体检红/黄灯摘要带入右侧副驾驶深度排雷";
 
   const handleAskDeepCheck = () => {

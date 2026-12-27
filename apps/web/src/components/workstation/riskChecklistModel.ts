@@ -33,8 +33,8 @@ export interface PreTradeRiskChecklist {
 const DANGER_ANN_RE = /减持|解禁|立案|处罚|退市|违规|冻结|违约|诉讼/;
 const WARN_ANN_RE = /问询|关注函|警示函|风险提示|异常波动|监管函/;
 
-function posFinite(v: unknown): number | null {
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+function nonNegFinite(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 }
 
 function numFinite(v: unknown): number | null {
@@ -85,7 +85,7 @@ function buildLiquidityItem(
   fundamentals?: StockFundamentalsResponse | null,
   quote?: LiquidityInput | null
 ): PreTradeRiskItem {
-  const amt = posFinite(quote?.turnoverYi) ?? posFinite(fundamentals?.latest_turnover_yi);
+  const amt = nonNegFinite(quote?.turnoverYi) ?? nonNegFinite(fundamentals?.latest_turnover_yi);
   if (amt === null) {
     return unknownItem("intraday_liquidity", "日内流动性", "暂无当日或近期成交额数据");
   }
