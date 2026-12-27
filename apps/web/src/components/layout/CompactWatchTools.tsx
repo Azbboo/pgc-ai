@@ -9,6 +9,7 @@ import { LayoutPresets } from "./LayoutPresets";
 
 export function CompactWatchTools() {
   const [open, setOpen] = useState(false);
+  const hideSymbols = useTerminalStore((s) => s.hideSymbols);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger className="desk-button pgc-watch-more" aria-label="更多看盘工具">
@@ -25,13 +26,15 @@ export function CompactWatchTools() {
           </header>
           <Dialog.Description className="sr-only">开启盲测练盘，或调整看盘布局。</Dialog.Description>
           <div className="grid grid-cols-2 gap-2">
-            <Dialog.Close
-              className="desk-button"
-              onClick={() => useTerminalStore.getState().openDrillModal({ mode: "random" })}
-            >
-              <History size={15} />
-              K 线盲测练盘
-            </Dialog.Close>
+            {!hideSymbols && (
+              <Dialog.Close
+                className="desk-button"
+                onClick={() => useTerminalStore.getState().openDrillModal({ mode: "random" })}
+              >
+                <History size={15} />
+                K 线盲测练盘
+              </Dialog.Close>
+            )}
             <LayoutPresets onApply={() => setOpen(false)} />
             <ResearchShortcuts onSelect={() => setOpen(false)} />
           </div>

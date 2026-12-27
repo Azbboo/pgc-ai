@@ -96,7 +96,7 @@ export function PreviewChart({
     refetchOnWindowFocus: false,
   });
   const rawPayload = showEvents && events.data?.symbol.toUpperCase() === symbol ? events.data : null;
-  const payload = rawPayload && asOfDay ? historicalMarkers(rawPayload, asOfDay) : rawPayload;
+  const payload = rawPayload && asOfDay ? historicalMarkers(rawPayload, asOfDay, data?.bars) : rawPayload;
   const measured = poolLevels(pool);
   const prices = !asOfDay && !hidden && !!data && !data.adj_applied && basis === "none" && (custom || measured);
   const buy = !prices ? 0 : custom ? entry : (measured?.trig ?? 0);

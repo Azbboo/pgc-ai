@@ -62,12 +62,12 @@ export function TodayPlanDetailPane({
     ? {
         ...row,
         formal_plan_id: activePlan.id,
-        low: activePlan.low ?? row.low,
-        high: activePlan.high ?? row.high,
-        stop: activePlan.stop ?? row.stop,
-        target: activePlan.target ?? row.target,
-        note: activePlan.goal || row.note,
-        book: (activePlan.book ?? row.book) as Item["book"],
+        low: activePlan.low ?? null,
+        high: activePlan.high ?? null,
+        stop: activePlan.stop ?? null,
+        target: activePlan.target ?? null,
+        note: activePlan.goal ?? "",
+        book: (activePlan.book ?? null) as Item["book"],
       }
     : row;
   const [draft, edit] = useState<Levels | null>(null);

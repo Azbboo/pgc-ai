@@ -160,7 +160,7 @@ def stages(d: Desk):
             expect(header.locator("time").first).to_have_attribute("datetime", PRIOR)
             d.btn("查看星桥材料当日成分").click()
             d.btn("查看星桥样本 " + PRIOR + " 走势").click()
-            d.see("截至 " + PRIOR, d.dialog)
+            d.see("历史参照 · " + PRIOR, d.dialog)
             page.keyboard.press("Escape")
             d.dialog.wait_for(state="hidden")
             d.btn("结束回看并返回最新交易日").click()

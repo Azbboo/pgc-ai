@@ -75,18 +75,66 @@ function aggregateByBucket(days: Bar[], bucketOf: (iso: string) => string | numb
   return result;
 }
 
-export function historicalMarkers(payload: KlineMarkersPayload, day: string): KlineMarkersPayload {
-  const markers = payload.markers.filter((m) => m.date <= day);
+function rewriteHistoricalMarkerDetail(
+  detail: string,
+  oldClose: number,
+  rawClose: number | null
+): string {
+  const replacement = rawClose != null ? rawClose.toFixed(2) : "—";
+  let next = detail
+    .replace(/封死涨停\s+\d+(?:\.\d+)?/g, `封死涨停 ${replacement}`)
+    .replace(/收(\s*)\d+(?:\.\d+)?/g, `收$1${replacement}`);
+  if (oldClose > 0) {
+    const oldStr = oldClose.toFixed(2);
+    if (oldStr !== replacement && next.includes(oldStr)) {
+      const escaped = oldStr.replace(".", "\\.");
+      next = next.replace(new RegExp(`(?<![\\d.])${escaped}(?![\\d.])`, "g"), replacement);
+    }
+  }
+  return next;
+}
+
+export function historicalMarkers(
+  payload: KlineMarkersPayload,
+  day: string,
+  unadjustedBars?: Bar[]
+): KlineMarkersPayload {
+  const barByDate = unadjustedBars
+    ? new Map(unadjustedBars.filter((b) => b.iso <= day).map((b) => [b.iso, b]))
+    : null;
+  const markers = payload.markers
+    .filter((m) => m.date <= day)
+    .map((m) => {
+      if (!barByDate) return m;
+      const bar = barByDate.get(m.date);
+      const rawClose = bar ? roundTo(bar.c, 2) : null;
+      const rawPct = bar ? roundTo(bar.pctChg, 2) : m.pct_chg;
+      return {
+        ...m,
+        close: rawClose ?? 0,
+        pct_chg: rawPct,
+        detail: rewriteHistoricalMarkerDetail(m.detail, m.close, rawClose),
+      };
+    });
+
   let zt_count = 0;
   let zb_count = 0;
   let lhb_count = 0;
   let high_conf_lhb_count = 0;
   for (const m of markers) {
-    if (m.kind === "zt") zt_count += 1;
-    else if (m.kind === "zb") zb_count += 1;
-    else if (m.kind === "lhb_buy" || m.kind === "lhb_sell") {
+    const isZt = m.kind === "zt" || m.short_label.startsWith("板·") || m.detail.includes("涨停上榜");
+    const isZb = m.kind === "zb" || m.short_label.startsWith("炸·") || m.detail.includes("炸板上榜");
+    if (isZt) zt_count += 1;
+    if (isZb) zb_count += 1;
+    if (m.kind === "lhb_buy" || m.kind === "lhb_sell") {
       lhb_count += 1;
-      if (m.auth_grade === "HIGH") high_conf_lhb_count += 1;
+      const hasHighBuy =
+        m.seats.length > 0
+          ? m.seats.some(
+              (s) => s.side === "BUY" && s.auth_grade === "HIGH" && (s.role_type === "HOT" || s.role_type === "INST")
+            )
+          : m.auth_grade === "HIGH" && m.kind === "lhb_buy";
+      if (hasHighBuy) high_conf_lhb_count += 1;
     }
   }
   return {

@@ -61,7 +61,7 @@ def statement(d: Desk):
     d.see("27.60")
     d.see("期间未记录成交")
     d.btn("能力画像").click()
-    d.see("还没有完整买卖")
+    d.see("所选时段暂无完整买卖")
     d.btn("模拟组合").click()
     p.get_by_role("tab", name="持仓").click()
     d.see("暂无持仓记录")

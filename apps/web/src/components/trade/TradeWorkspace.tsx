@@ -73,7 +73,29 @@ function JournalHome({
           : params.has("focusPlan")
             ? "cn-plan/" + params.get("focusPlan") + "/" + params.get("past")
             : "cn-trade";
-  const [account, setAccount] = useSheetField<Account>(scope + "/account", "actual");
+  const urlAccountParam = params.get("account") ?? params.get("mode");
+  const explicitAccount: Account | null =
+    urlAccountParam === "paper" || params.get("book") === "paper"
+      ? "paper"
+      : urlAccountParam === "actual" || params.has("book")
+        ? "actual"
+        : null;
+  const accountUrlSig = [params.get("account") ?? "", params.get("mode") ?? "", params.has("book") ? params.get("book") ?? "" : ""].join("|");
+  const [savedAccount, setSavedAccount] = useSheetField<Account>(scope + "/account", explicitAccount ?? "actual");
+  const pendingAccountRef = useRef<{ fromSig: string; account: Account } | null>(null);
+  const [, bumpAccountTick] = useState(0);
+  if (pendingAccountRef.current && pendingAccountRef.current.fromSig !== accountUrlSig) {
+    pendingAccountRef.current = null;
+  }
+  const account: Account =
+    pendingAccountRef.current && pendingAccountRef.current.fromSig === accountUrlSig
+      ? pendingAccountRef.current.account
+      : (explicitAccount ?? savedAccount);
+  useEffect(() => {
+    if (explicitAccount && !pendingAccountRef.current && explicitAccount !== savedAccount) {
+      setSavedAccount(explicitAccount);
+    }
+  }, [explicitAccount, savedAccount, setSavedAccount]);
   const [side, setSide] = useSheetField<Direction>([scope, selectedBook, account, "side"].join("/"), "buy");
   const defaultTab: TradeTab = action
     ? "fills"
@@ -133,7 +155,14 @@ function JournalHome({
   );
   const selectAccount = (next: Account) => {
     if (pending || next === account) return;
-    setAccount(next);
+    setSavedAccount(next);
+    pendingAccountRef.current = { fromSig: accountUrlSig, account: next };
+    bumpAccountTick((n) => n + 1);
+    if (next === "paper" && params.has("book")) {
+      setFilters({ book: null, account: null, mode: null });
+    } else if (urlAccountParam) {
+      setFilters({ account: next === "actual" ? null : next, mode: null });
+    }
     setFocus(0);
     setNotice("");
   };
@@ -359,23 +388,31 @@ function JournalScope(props: DeskProps) {
   const urlBook = params.get("book");
   const explicitBook = hasExplicitBook ? initialBook(urlBook) : null;
   const [selectedBook, setSelectedBook] = useSheetField("cn-book", explicitBook ?? "main");
-  const [override, setOverride] = useState<{ forUrl: string | null; book: string } | null>(null);
+  const pendingBookRef = useRef<{ fromUrl: string | null; book: string } | null>(null);
+  const [, bumpBookTick] = useState(0);
 
-  // Explicit URL deep link (?book=<32-hex> or ?book=main) always takes immediate precedence
-  // over locally persisted memory, unless the user explicitly changed the selector on this exact URL.
+  // Clear pending dropdown choice synchronously once URL actually leaves the origin value,
+  // so re-entering ?book=A after A -> B -> A without unmounting never resurrects B.
+  if (pendingBookRef.current && pendingBookRef.current.fromUrl !== urlBook) {
+    pendingBookRef.current = null;
+  }
+
   const effectiveBook =
-    (override && override.forUrl === urlBook ? override.book : (explicitBook ?? selectedBook)) || "main";
+    (pendingBookRef.current && pendingBookRef.current.fromUrl === urlBook
+      ? pendingBookRef.current.book
+      : (explicitBook ?? selectedBook)) || "main";
 
   useEffect(() => {
-    if (explicitBook && !(override && override.forUrl === urlBook) && explicitBook !== selectedBook) {
+    if (explicitBook && !pendingBookRef.current && explicitBook !== selectedBook) {
       setSelectedBook(explicitBook);
     }
-  }, [explicitBook, override, urlBook, selectedBook, setSelectedBook]);
+  }, [explicitBook, selectedBook, setSelectedBook]);
 
   const handleBookChange = (id: string) => {
     const normalized = initialBook(id);
     setSelectedBook(normalized);
-    setOverride({ forUrl: urlBook, book: normalized });
+    pendingBookRef.current = { fromUrl: urlBook, book: normalized };
+    bumpBookTick((n) => n + 1);
     setFilters({ book: normalized === "main" ? null : normalized });
   };
   return <JournalHome {...props} selectedBook={effectiveBook} setBook={handleBookChange} />;

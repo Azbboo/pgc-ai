@@ -116,23 +116,35 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
     return activePlans.data.find((p) => matchesPlanId(p, activeFocus));
   }, [activeFocus, activePlans.data]);
 
+  const directDeskFocusMatch = useMemo(() => {
+    if (!activeFocus || !data?.items) return undefined;
+    return data.items.find(
+      (r) =>
+        (r.formal_plan_id &&
+          (r.formal_plan_id === activeFocus ||
+            "book:" + r.formal_plan_id === activeFocus ||
+            r.formal_plan_id === "book:" + activeFocus)) ||
+        r.book?.plan_id === activeFocus
+    );
+  }, [activeFocus, data?.items]);
+
   const focusedRow = useMemo(() => {
     if (!activeFocus || !data?.items) return undefined;
-    // Match exact formal plan ID first; never silently fall back to another plan on the same symbol
-    // unless matchedFormalPlan resolved the exact formal plan ID.
     if (matchedFormalPlan) {
       return (
         data.items.find((r) => r.symbol.toUpperCase() === matchedFormalPlan.symbol.toUpperCase()) ??
         syntheticRowFromPlan(matchedFormalPlan)
       );
     }
-    const direct = data.items.find(
-      (r) =>
-        (r.formal_plan_id && (r.formal_plan_id === activeFocus || "book:" + r.formal_plan_id === activeFocus)) ||
-        r.symbol.toUpperCase() === activeFocus.toUpperCase()
-    );
-    return direct;
-  }, [activeFocus, data?.items, matchedFormalPlan]);
+    return directDeskFocusMatch;
+  }, [activeFocus, data?.items, matchedFormalPlan, directDeskFocusMatch]);
+
+  const focusPending = Boolean(activeFocus && !matchedFormalPlan && !directDeskFocusMatch && activePlans.isPending);
+  const focusError = Boolean(activeFocus && !matchedFormalPlan && !directDeskFocusMatch && activePlans.isError);
+  const focusMissing = Boolean(
+    activeFocus && !matchedFormalPlan && !directDeskFocusMatch && !activePlans.isPending && !activePlans.isError
+  );
+  const focusBlocked = focusPending || focusError || focusMissing;
 
   useEffect(() => {
     if (!activeFocus) return;
@@ -164,10 +176,11 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   useEffect(() => observeDeskClock(day, refresh), [day, refresh]);
 
   const rows = visibleRows(data?.items ?? [], filter, order);
-  const current =
-    (choice ? rows.find((r) => r.symbol === choice) : undefined) ??
-    (activeFocus ? focusedRow : undefined) ??
-    rows[0];
+  const current = focusBlocked
+    ? undefined
+    : (choice ? rows.find((r) => r.symbol === choice) : undefined) ??
+      (activeFocus ? focusedRow : undefined) ??
+      rows[0];
 
   const symbolPlans = useMemo(() => {
     if (!current || !activePlans.data) return [];
@@ -219,6 +232,20 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
       }
     },
     [router]
+  );
+
+  const selectFormalPlan = useCallback(
+    (planId: string) => {
+      setSelectedPlanId(planId);
+      if (typeof window === "undefined") return;
+      if (window.location.pathname !== "/trade" && window.location.pathname !== "/plan") return;
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("focusPlan") || activeFocus) {
+        url.searchParams.set("focusPlan", planId);
+        router.replace(url.pathname + url.search + url.hash, { scroll: false });
+      }
+    },
+    [activeFocus, router]
   );
 
   const select = (symbol: string) => {
@@ -276,24 +303,37 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   };
   if (!data || isError) return <div className={css.empty}>{isError
     ? <button onClick={refresh}>未能读取今日预案，点击重试</button> : "正在核对今日预案…"}</div>;
-  const focusResolved = !activeFocus || Boolean(focusedRow || matchedFormalPlan || !activePlans.isPending);
-  const focusName = matchedFormalPlan?.name ?? focusedRow?.name ?? null;
-  const showDetail = !small || (detail && current);
+  const bannerPlan = activePlan ?? matchedFormalPlan;
+  const focusName = bannerPlan?.name ?? focusedRow?.name ?? null;
+  const showDetail = !small || (detail && (current || focusBlocked));
   return (
     <div className={(embedded ? "h-full " : "pgc-workspace-frame panel-card ") + css.desk}>
       {(!small || !showDetail) && <TodayPlanToolbar data={data} save={save} busy={busy}
         refresh={refresh} refreshing={isFetching}/>}
-      {activeFocus && focusResolved && (
+      {activeFocus && !focusPending && (
         <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-optic/[.08] px-3 py-1.5 text-xs">
           <span>
-            {focusName ? "已定位到 " + focusName : "原预案已变动或归档"}
+            {focusError
+              ? "未能核对指定预案，请重试"
+              : focusName
+                ? "已定位到 " + focusName
+                : "未找到指定预案（可能已归档或删除）"}
           </span>
-          {matchedFormalPlan && (
-            <PlanButton plan={matchedFormalPlan} className="text-optic hover:underline">
+          {bannerPlan && !focusBlocked && (
+            <PlanButton plan={bannerPlan} className="text-optic hover:underline">
               编辑此预案
             </PlanButton>
           )}
-          {!focusName && (
+          {focusError && (
+            <button
+              type="button"
+              className="text-optic hover:underline"
+              onClick={() => void activePlans.refetch()}
+            >
+              重新核对
+            </button>
+          )}
+          {focusMissing && (
             <Link
               href={"/trade?tab=plan&past=1&focusPlan=" + encodeURIComponent(activeFocus)}
               className="text-optic hover:underline"
@@ -313,21 +353,42 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
       <div className={css.body}>
         {(!small || !showDetail) && <TodayPlanListPane rows={rows} filter={filter} setFilter={setFilter}
           order={order} setOrder={setOrder} save={save} busy={busy} selected={current?.symbol} select={select} />}
-        {showDetail && (current
-          ? <TodayPlanDetailPane
-              key={current.symbol + ":" + (activePlan?.id ?? "")}
-              row={current}
-              day={data.trade_date}
-              tab={tab}
-              setTab={setTab}
-              save={save}
-              busy={busy}
-              activePlan={activePlan}
-              symbolPlans={symbolPlans}
-              onSelectPlan={setSelectedPlanId}
-              back={() => show(false)}
-            />
-          : <EmptyState icon={<ListChecks size={16} />} title="暂无个股预案" />)}
+        {showDetail && (focusPending
+          ? <div className={css.empty} role="status">正在定位指定预案…</div>
+          : focusError
+            ? <div className={css.empty} role="alert">
+                <button type="button" onClick={() => void activePlans.refetch()}>未能核对指定预案，点击重试</button>
+              </div>
+            : focusMissing
+              ? <div className={css.empty} role="status">
+                  <p>未找到指定预案（可能已归档或删除）</p>
+                  <div className="mt-2 flex items-center justify-center gap-3 text-xs">
+                    <Link
+                      href={"/trade?tab=plan&past=1&focusPlan=" + encodeURIComponent(activeFocus!)}
+                      className="text-optic hover:underline"
+                    >
+                      前往历史归档查看
+                    </Link>
+                    <button type="button" className="text-optic hover:underline" onClick={dismissFocus}>
+                      查看全部预案
+                    </button>
+                  </div>
+                </div>
+              : current
+                ? <TodayPlanDetailPane
+                    key={current.symbol + ":" + (activePlan?.id ?? "")}
+                    row={current}
+                    day={data.trade_date}
+                    tab={tab}
+                    setTab={setTab}
+                    save={save}
+                    busy={busy}
+                    activePlan={activePlan}
+                    symbolPlans={symbolPlans}
+                    onSelectPlan={selectFormalPlan}
+                    back={() => show(false)}
+                  />
+                : <EmptyState icon={<ListChecks size={16} />} title="暂无个股预案" />)}
       </div>
     </div>
   );
