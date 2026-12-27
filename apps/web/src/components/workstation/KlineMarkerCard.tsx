@@ -1,7 +1,11 @@
 "use client";
 
-import { Dna, ShieldCheck, Users, X } from "lucide-react";
+import { useContext } from "react";
+import Link from "next/link";
+import { QueryClientContext } from "@tanstack/react-query";
+import { Dna, ExternalLink, ShieldCheck, Users, X } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
+import { updateStockList } from "@/lib/stockLists";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { KlineMarkerItem, KlineMarkersPayload } from "@/types/terminal";
 
@@ -21,7 +25,7 @@ function markerChipTone(kind: KlineMarkerItem["kind"]): string {
 
 /**
  * Compact DNA Marker Strip + Clickable Dragon-Tiger Postcard on top of the K-Line chart:
- * - Zero visual clutter when idle: shows 1-line summary + recent 5 DNA date pills
+ * - Zero visual clutter when idle: shows 1-line summary + recent DNA date pills
  * - Clicking any pill (or clicking a marked candle) pops the exact day's LHB seat breakdown
  * - Clicking any famous trader name inside the postcard opens their full Seat Dossier Drawer!
  */
@@ -36,18 +40,30 @@ export function KlineMarkerCard({
   selectedMarker: KlineMarkerItem | null;
   onSelectMarker: (m: KlineMarkerItem | null) => void;
 }) {
+  const queryClient = useContext(QueryClientContext);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
+  const sopPicks = useTerminalStore((s) => s.sopPicks);
+  const hiddenPlan = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
 
   if (!payload || payload.markers.length === 0) return null;
 
   const recent = payload.markers.slice(-6).reverse();
+  const inPlan = sopPicks.includes(payload.symbol.toUpperCase());
+
+  const handleAddPlan = () => {
+    void updateStockList("plan", payload.symbol, payload.name, queryClient ?? undefined, false, "K线足迹");
+  };
 
   return (
     <>
       {/* Slim DNA Ribbon anchored cleanly at top-left of chart */}
-      <div className={inline
-        ? "flex h-9 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-hairline bg-panel px-3 text-[11px] [scrollbar-width:thin]"
-        : "pointer-events-auto absolute left-2.5 top-2 z-20 flex max-w-[calc(100%-86px)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg border border-hairline bg-panel/90 px-2 py-1 text-[11px] shadow-md backdrop-blur-sm"}>
+      <div
+        className={
+          inline
+            ? "flex h-9 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-hairline bg-panel px-3 text-[11px] [scrollbar-width:thin]"
+            : "pointer-events-auto absolute left-2.5 top-2 z-20 flex max-w-[calc(100%-86px)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg border border-hairline bg-panel/90 px-2 py-1 text-[11px] shadow-md backdrop-blur-sm"
+        }
+      >
         <span className="flex items-center gap-1 font-bold text-ink1">
           <Dna className="h-3 w-3 text-gold" />
           游资基因
@@ -153,8 +169,8 @@ export function KlineMarkerCard({
                             s.auth_grade === "HIGH"
                               ? "bg-optic/15 text-optic"
                               : s.auth_grade === "LASA"
-                              ? "bg-down/15 text-down"
-                              : "bg-gold/15 text-gold"
+                                ? "bg-down/15 text-down"
+                                : "bg-gold/15 text-gold"
                           }`}
                         >
                           {s.auth_grade === "HIGH" && <ShieldCheck className="h-2.5 w-2.5" />}
@@ -175,6 +191,32 @@ export function KlineMarkerCard({
               </div>
             </div>
           )}
+
+          {/* Cross-view trading loop footer */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[11px]">
+            <Link
+              href={`/review?tab=hotmoney&sub=daily&date=${encodeURIComponent(
+                selectedMarker.date
+              )}&symbol=${encodeURIComponent(payload.symbol)}`}
+              className="inline-flex items-center gap-1 font-semibold text-optic hover:underline"
+            >
+              查看当日龙虎榜
+              <ExternalLink className="h-3 w-3" />
+            </Link>
+            {!hiddenPlan && (
+              <button
+                type="button"
+                onClick={handleAddPlan}
+                className={`inline-flex items-center gap-0.5 rounded-subtle border px-2 py-0.5 font-semibold ${
+                  inPlan
+                    ? "border-gold/50 bg-gold/15 text-gold"
+                    : "border-hairline bg-subtle text-ink1 hover:border-optic hover:text-optic"
+                }`}
+              >
+                {inPlan ? "已在计划" : "+计划"}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </>

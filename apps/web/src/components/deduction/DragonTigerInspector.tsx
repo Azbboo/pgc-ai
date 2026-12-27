@@ -1,7 +1,17 @@
 import { AlertTriangle } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import type { DragonTigerSeatRow, DragonTigerStockItem } from "@/types/terminal";
-import { direction, fmtWan, gradeTone, netYi, seatBalance, structureEdge, turnover } from "./lhbHelpers";
+import {
+  direction,
+  fmtWan,
+  formatSeatAuthReason,
+  gradeTone,
+  isSameSeatLabel,
+  netYi,
+  seatBalance,
+  structureEdge,
+  turnover,
+} from "./lhbHelpers";
 
 const roles = { HOT: "游资", INST: "机构", QUANT: "量化", LASA: "拉萨天团", NORTH: "北向", NORMAL: "席位" };
 
@@ -24,25 +34,41 @@ function SeatAudit({ seats, buy, openSeatDossier }: Pick<InspectorProps, "openSe
         {buy ? "买入前五" : "卖出前五"}
       </h4>
       <ol className="divide-y divide-hairline">
-        {seats.slice(0, 5).map((seat, index) => (
-          <li key={index} className="px-3 py-2 text-[11px]">
-            <div className="flex items-center gap-1.5">
-              <span className="rounded-subtle bg-subtle px-1 text-ink2">{roles[seat.role_type]}</span>
-              <span className={`truncate font-medium ${gradeTone[seat.auth_grade]}`}>{seat.auth_label}</span>
-              <b className={`font-mono-num ml-auto shrink-0 text-xs ${tone}`}>
-                {fmtWan(buy ? seat.buy_wan : -seat.sell_wan)}
-              </b>
-            </div>
-            <button type="button" title={seat.seat_name}
-              onClick={() => openSeatDossier(seat.trader_name || seat.seat_name)}
-              className="mt-1 block w-full truncate text-left text-ink1 hover:text-optic hover:underline">
-              {seat.trader_name && <strong>{seat.trader_name} · </strong>}{seat.seat_name}
-            </button>
-            {seat.auth_grade !== "NORMAL" && seat.auth_reason && (
-              <p className="mt-0.5 truncate text-ink2" title={seat.auth_reason}>{seat.auth_reason}</p>
-            )}
-          </li>
-        ))}
+        {seats.slice(0, 5).map((seat, index) => {
+          const duplicateLabel = isSameSeatLabel(seat.trader_name, seat.seat_name);
+          const displayReason = formatSeatAuthReason(seat, buy);
+          return (
+            <li key={index} className="px-3 py-2 text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-subtle bg-subtle px-1 text-ink2">{roles[seat.role_type]}</span>
+                <span className={`truncate font-medium ${gradeTone[seat.auth_grade]}`}>{seat.auth_label}</span>
+                <b className={`font-mono-num ml-auto shrink-0 text-xs ${tone}`}>
+                  {fmtWan(buy ? seat.buy_wan : -seat.sell_wan)}
+                </b>
+              </div>
+              <button
+                type="button"
+                title={seat.seat_name}
+                onClick={() => openSeatDossier(seat.trader_name || seat.seat_name)}
+                className="mt-1 block w-full truncate text-left text-ink1 hover:text-optic hover:underline"
+              >
+                {seat.trader_name && !duplicateLabel ? (
+                  <>
+                    <strong>{seat.trader_name} · </strong>
+                    {seat.seat_name}
+                  </>
+                ) : (
+                  <strong>{seat.seat_name || seat.trader_name}</strong>
+                )}
+              </button>
+              {seat.auth_grade !== "NORMAL" && displayReason && (
+                <p className="mt-0.5 line-clamp-2 leading-relaxed text-ink2" title={displayReason}>
+                  {displayReason}
+                </p>
+              )}
+            </li>
+          );
+        })}
       </ol>
       {!seats.length && <p className="p-3 text-ink2">暂无席位明细</p>}
     </section>

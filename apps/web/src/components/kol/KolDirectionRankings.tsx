@@ -31,16 +31,17 @@ export function StanceDistributionBar({ counts }: { counts: KolStanceCounts }) {
 }
 
 export function KolDirectionRankings({
-  loading, filteredDirections, selectedDirection, setSelectedDirection, inspectStock,
+  loading, filteredDirections, selectedDirection, setSelectedDirection, inspectStock, className = "",
 }: {
   loading: boolean;
   filteredDirections: KolHotDirectionItem[];
   selectedDirection: string | null;
   setSelectedDirection: Dispatch<SetStateAction<string | null>>;
   inspectStock: (symbol: string, ctx?: QuickViewQueueContext) => void;
+  className?: string;
 }) {
   return (
-    <div className="panel-card flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
+    <div className={`panel-card flex min-h-0 flex-1 flex-col gap-2 p-3 lg:col-span-5 ${className}`}>
       <div className="flex items-center justify-between border-b border-hairline pb-2">
         <div className="flex items-center gap-1.5 font-bold text-ink1">
           <Flame className="h-4 w-4 text-up" />

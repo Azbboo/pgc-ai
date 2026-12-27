@@ -30,7 +30,13 @@ function CapitalStrip({ data }: { data: CapitalCampsSection }) {
 export function BriefingCapitalCamps({ data, actions, day, historical }: Props) {
   const max = Math.max(0, ...(data?.camps ?? []).map((c) => Math.abs(c.net_yi ?? 0)));
   const ready = data && data.data_date === day;
-  const href = "/review?tab=hotmoney&sub=lhb" + (historical ? "&day=" + day : "");
+  const dayQuery = historical ? "&day=" + day : "";
+  const href = "/review?tab=hotmoney&sub=lhb" + dayQuery;
+  const campHref = (campKey: string) =>
+    `/review?tab=hotmoney&sub=daily&camp=${encodeURIComponent(campKey)}${dayQuery}`;
+  const flagHref = (flag: "three_day_add" | "resonance") =>
+    `/review?tab=hotmoney&sub=daily&flag=${flag}${dayQuery}`;
+
   return (
     <section className="panel-card" aria-label="五大资金阵营">
       <div className={css.campHeader}>
@@ -48,8 +54,19 @@ export function BriefingCapitalCamps({ data, actions, day, historical }: Props) 
             {data.camps.map((c) => (
               <article key={c.camp_key} title={c.note} data-camp={c.camp_key}>
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <b>{c.camp_label}</b>
-                  <span className="text-ink2">{c.stock_count} 股</span>
+                  <Link
+                    href={campHref(c.camp_key)}
+                    className="font-bold text-ink1 hover:text-optic hover:underline"
+                    title={`在当日龙虎榜按「${c.camp_label}」阵营筛选`}
+                  >
+                    {c.camp_label}
+                  </Link>
+                  <Link
+                    href={campHref(c.camp_key)}
+                    className="text-ink2 hover:text-optic hover:underline"
+                  >
+                    {c.stock_count} 股 →
+                  </Link>
                 </div>
                 <strong className={"font-mono-num " + direction(c.net_yi)}>{metric(c.net_yi)}</strong>
                 <div className={css.bar} aria-hidden>
@@ -67,26 +84,38 @@ export function BriefingCapitalCamps({ data, actions, day, historical }: Props) 
             ))}
           </div>
           <div className={css.highlights}>
-            {(["multi_day_accumulations", "resonance_locks"] as const).map((key) => (
-              <section key={key}>
-                <h3>{key === "multi_day_accumulations" ? "3 日连续加仓" : "机构 + 游资共振锁仓"}
-                  <small>{key === "multi_day_accumulations" ? "近3个龙虎榜日至少2日净买" : "同日净买，持仓待验证"}</small>
-                </h3>
-                {!data[key].length && <p className={css.empty}>当日暂无符合条件的标的</p>}
-                {data[key].map((s) => (
-                  <div key={s.symbol} className={css.highlight}>
-                    <div>
-                      <StockName stock={s} actions={actions} />
-                      {"days_count" in s
-                        ? <span>{s.days_count} 天 · {s.camp_tags.join(" / ")} <b className="text-up">{metric(s.cum_net_yi)}</b></span>
-                        : <span>机构 <b className="text-up">{metric(s.inst_net_yi)}</b> 游资 <b className="text-up">{metric(s.hot_net_yi)}</b></span>}
-                      <p className="text-ink2">{s.evidence}</p>
+            {(["multi_day_accumulations", "resonance_locks"] as const).map((key) => {
+              const flagKey = key === "multi_day_accumulations" ? "three_day_add" : "resonance";
+              return (
+                <section key={key}>
+                  <h3>
+                    <Link href={flagHref(flagKey)} className="hover:underline">
+                      {key === "multi_day_accumulations" ? "3 日连续加仓" : "机构 + 游资共振锁仓"}
+                    </Link>
+                    <small>
+                      {key === "multi_day_accumulations" ? "近3个龙虎榜日至少2日净买" : "同日净买，持仓待验证"}
+                      {" · "}
+                      <Link href={flagHref(flagKey)} className="font-semibold text-optic hover:underline">
+                        龙虎榜筛选 →
+                      </Link>
+                    </small>
+                  </h3>
+                  {!data[key].length && <p className={css.empty}>当日暂无符合条件的标的</p>}
+                  {data[key].map((s) => (
+                    <div key={s.symbol} className={css.highlight}>
+                      <div>
+                        <StockName stock={s} actions={actions} />
+                        {"days_count" in s
+                          ? <span>{s.days_count} 天 · {s.camp_tags.join(" / ")} <b className="text-up">{metric(s.cum_net_yi)}</b></span>
+                          : <span>机构 <b className="text-up">{metric(s.inst_net_yi)}</b> 游资 <b className="text-up">{metric(s.hot_net_yi)}</b></span>}
+                        <p className="text-ink2">{s.evidence}</p>
+                      </div>
+                      <BriefingStockActions stock={s} actions={actions} />
                     </div>
-                    <BriefingStockActions stock={s} actions={actions} />
-                  </div>
-                ))}
-              </section>
-            ))}
+                  ))}
+                </section>
+              );
+            })}
           </div>
         </>
       )}

@@ -1,152 +1,426 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, LoaderCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Crosshair, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useRankingTactical } from "@/components/workstation/useRankingTactical";
 import { fmtPct } from "@/lib/formatters";
 import { validTicker } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import type { CapitalCampsSection } from "@/types/review";
 import type { DragonTigerSection } from "@/types/terminal";
+import { DragonTigerDeepLinkBar, DragonTigerFilterPopover } from "./DragonTigerFilterPopover";
 import { DragonTigerInspector } from "./DragonTigerInspector";
 import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
 import {
-  boardRows, direction, fmtWan, gradeTone, keySeats, netYi, structureEdge, turnover,
-  type BoardFilter, type SortField,
+  boardRows,
+  buildFlagSets,
+  DEFAULT_DOSSIER_WINDOW_DAYS,
+  direction,
+  fmtWan,
+  gradeTone,
+  keySeats,
+  matchesBoardCategory,
+  netYi,
+  structureEdge,
+  turnover,
+  type BoardCategory,
+  type BoardFilter,
+  type CampFilterKey,
+  type LhbFlagKey,
+  type SortField,
 } from "./lhbHelpers";
 
 interface DragonTigerPanelProps extends HotmoneyNav {
   data: DragonTigerSection;
+  capitalCamps?: CapitalCampsSection;
   historical: boolean;
   sopPicks: string[];
+  initialCamp?: CampFilterKey | null;
+  initialFlag?: LhbFlagKey | null;
+  initialSymbol?: string | null;
+  dossierWindowDays?: number;
+  desktopRightSlot?: ReactNode;
+  onClearUrlFilter?: (keys: Array<"camp" | "flag" | "symbol">) => void;
   onSelectStock: (symbol: string) => void;
   onAddToPlan: (symbol: string, name: string) => void;
 }
 
-const initial: BoardFilter = { trader: "", query: "", category: "all", sort: "lhb_net_yi", ascending: false };
+const initial: BoardFilter = {
+  trader: "",
+  query: "",
+  category: "all",
+  sort: "lhb_net_yi",
+  ascending: false,
+  realMainOnly: false,
+  camp: null,
+  flag: null,
+};
 const fields: [SortField, string][] = [["pct_chg", "涨跌幅"], ["lhb_net_yi", "榜净额"], ["turnover_rate", "换手率"]];
-const columns = "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_53px_64px_48px] items-center gap-1 text-right sm:grid-cols-[minmax(0,1fr)_70px_80px_64px]";
+const columns =
+  "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_53px_64px_48px] items-center gap-1 text-right sm:grid-cols-[minmax(0,1fr)_70px_80px_64px]";
+
+function matchSymbol(rowSymbol: string, rowCode: string, target: string): boolean {
+  const clean = target.trim().toUpperCase();
+  if (!clean) return false;
+  return rowSymbol.toUpperCase() === clean || rowCode.toUpperCase() === clean || rowSymbol.toUpperCase().startsWith(clean + ".");
+}
 
 export function DragonTigerPanel({
-  data, historical, sopPicks, onSelectStock, onAddToPlan, ...nav
+  data,
+  capitalCamps,
+  historical,
+  sopPicks,
+  initialCamp = null,
+  initialFlag = null,
+  initialSymbol = null,
+  dossierWindowDays = DEFAULT_DOSSIER_WINDOW_DAYS,
+  desktopRightSlot,
+  onClearUrlFilter,
+  onSelectStock,
+  onAddToPlan,
+  ...nav
 }: DragonTigerPanelProps) {
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
   const { onTactical, pendingSymbol } = useRankingTactical(data.data_date, historical, "review");
-  const [filter, setFilter] = useState(initial);
-  const filteredStocks = useMemo(() => boardRows(data, filter), [data, filter]);
-  const [selected, setSelected] = useState(filteredStocks[0]?.symbol);
+
+  const [filter, setFilter] = useState<BoardFilter>(() => ({
+    ...initial,
+    camp: initialCamp,
+    flag: initialFlag,
+  }));
+  const [focusSymbol, setFocusSymbol] = useState<string>(initialSymbol ?? "");
+
+  useEffect(() => {
+    setFilter((prev) => ({ ...prev, camp: initialCamp, flag: initialFlag }));
+  }, [initialCamp, initialFlag]);
+
+  useEffect(() => {
+    setFocusSymbol(initialSymbol ?? "");
+  }, [initialSymbol]);
+
+  const flagSets = useMemo(() => buildFlagSets(capitalCamps), [capitalCamps]);
+  const filteredStocks = useMemo(() => boardRows(data, filter, flagSets), [data, filter, flagSets]);
+
+  const matchedInitial = useMemo(
+    () => (focusSymbol ? filteredStocks.find((s) => matchSymbol(s.symbol, s.code, focusSymbol)) : undefined),
+    [filteredStocks, focusSymbol]
+  );
+
+  const [selected, setSelected] = useState<string | undefined>(() => matchedInitial?.symbol ?? filteredStocks[0]?.symbol);
+  useEffect(() => {
+    if (matchedInitial) setSelected(matchedInitial.symbol);
+  }, [matchedInitial]);
+
   const current = filteredStocks.find((s) => s.symbol === selected) ?? filteredStocks[0];
   if (current && current.symbol !== selected) setSelected(current.symbol);
+
   const dossier = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     dossier.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [filter.trader]);
-  const stats = data.summary_stats;
-  const categories = [
-    ["all", "全部", data.listed_stocks.length], ["hotmoney", "高可信游资", stats.hotmoney_buy_stocks],
-    ["inst", "机构合力", stats.inst_buy_stocks], ["suspect", "疑似假席", stats.suspect_warn_stocks],
-    ["lasa", "散户扎堆", stats.lasa_warn_stocks],
-  ] as const;
-  const toggle = (trader: string) => setFilter({ ...filter, trader: filter.trader === trader ? "" : trader });
+
+  const categories = useMemo<readonly [BoardCategory, string, number][]>(() => {
+    const rows = data.listed_stocks;
+    const countOf = (cat: BoardCategory) => rows.filter((st) => matchesBoardCategory(st, cat)).length;
+    return [
+      ["all", "全部", rows.length],
+      ["hotmoney", "高可信游资", countOf("hotmoney")],
+      ["inst", "机构合力", countOf("inst")],
+      ["quant", "量化/混居", countOf("quant")],
+      ["suspect", "疑似假席", countOf("suspect")],
+      ["lasa", "散户扎堆", countOf("lasa")],
+    ] as const;
+  }, [data.listed_stocks]);
+
+  const highConfTradersCount = useMemo(
+    () => data.active_traders.filter((tr) => tr.auth_grade === "HIGH").length,
+    [data.active_traders]
+  );
+
+  const toggle = (trader: string) => setFilter((prev) => ({ ...prev, trader: prev.trader === trader ? "" : trader }));
+
+  const resetAllFilters = () => {
+    setFilter(initial);
+    setFocusSymbol("");
+    onClearUrlFilter?.(["camp", "flag", "symbol"]);
+  };
+
+  const activeFilterCount =
+    (filter.category !== "all" ? 1 : 0) +
+    (filter.realMainOnly ? 1 : 0) +
+    (filter.query.trim() ? 1 : 0) +
+    (filter.camp ? 1 : 0) +
+    (filter.flag ? 1 : 0);
+
+  const realMainToggle = (
+    <button
+      type="button"
+      aria-pressed={Boolean(filter.realMainOnly)}
+      onClick={() => setFilter((prev) => ({ ...prev, realMainOnly: !prev.realMainOnly }))}
+      title="仅看真主力（屏蔽量化·拉萨与疑似蹭席）"
+      className={`inline-flex shrink-0 items-center gap-1 rounded-subtle border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+        filter.realMainOnly
+          ? "border-optic/60 bg-optic/15 text-optic"
+          : "border-hairline bg-subtle text-ink2 hover:text-ink1"
+      }`}
+    >
+      <ShieldCheck className="h-3 w-3" />
+      <span>仅看真主力</span>
+    </button>
+  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-app text-xs">
-      <HotmoneyWorkbar {...nav}>
+      <HotmoneyWorkbar
+        {...nav}
+        popoverLabel="筛选"
+        activeFilterCount={activeFilterCount}
+        rightSlot={desktopRightSlot}
+        popoverContent={
+          <DragonTigerFilterPopover
+            categories={categories}
+            filter={filter}
+            activeFilterCount={activeFilterCount}
+            realMainToggle={realMainToggle}
+            onSelectCategory={(category) => setFilter((prev) => ({ ...prev, category }))}
+            onChangeQuery={(query) => setFilter((prev) => ({ ...prev, query }))}
+            onResetAll={resetAllFilters}
+          />
+        }
+      >
         {categories.map(([category, label, count]) => (
-          <button key={category} aria-pressed={filter.category === category}
-            onClick={() => setFilter({ ...filter, category })}
-            className="shrink-0 rounded-subtle px-2 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
+          <button
+            key={category}
+            type="button"
+            aria-pressed={filter.category === category}
+            onClick={() => setFilter((prev) => ({ ...prev, category }))}
+            className="shrink-0 rounded-subtle px-1.5 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic"
+          >
             {label} <span className="font-mono-num">{count}</span>
           </button>
         ))}
-        <input type="search" value={filter.query} placeholder="搜索代码/名称/题材" aria-label="搜索代码/名称/题材"
-          onChange={(e) => setFilter({ ...filter, query: e.target.value })}
-          className="h-6 w-40 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic" />
-        <span className="font-mono-num hidden xl:inline">高可信 {stats.high_conf_traders_count}/{stats.active_traders_count} 路</span>
+        {realMainToggle}
+        <input
+          type="search"
+          value={filter.query}
+          placeholder="搜索代码/名称/题材"
+          aria-label="搜索代码/名称/题材"
+          onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
+          className="h-6 w-36 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic"
+        />
+        <span className="font-mono-num hidden 2xl:inline">
+          高可信 {highConfTradersCount}/{data.active_traders.length} 路
+        </span>
       </HotmoneyWorkbar>
-      <div role="group" aria-label="活跃游资" className="flex h-[34px] shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-hairline bg-rail/60 px-3 text-[11px]">
-        <button aria-pressed={!filter.trader} onClick={() => toggle("")}
-          className="shrink-0 text-ink2 hover:text-ink1 aria-pressed:text-optic">全部席位</button>
+
+      <DragonTigerDeepLinkBar
+        camp={filter.camp}
+        flag={filter.flag}
+        focusSymbol={focusSymbol}
+        onClearCamp={() => {
+          setFilter((prev) => ({ ...prev, camp: null }));
+          onClearUrlFilter?.(["camp"]);
+        }}
+        onClearFlag={() => {
+          setFilter((prev) => ({ ...prev, flag: null }));
+          onClearUrlFilter?.(["flag"]);
+        }}
+        onClearSymbol={() => {
+          setFocusSymbol("");
+          onClearUrlFilter?.(["symbol"]);
+        }}
+        onResetAll={resetAllFilters}
+      />
+
+      <div
+        role="group"
+        aria-label="活跃游资"
+        className="flex h-[32px] shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-hairline bg-rail/60 px-3 text-[11px]"
+      >
+        <button
+          type="button"
+          aria-pressed={!filter.trader}
+          onClick={() => toggle("")}
+          className="shrink-0 text-ink2 hover:text-ink1 aria-pressed:text-optic"
+        >
+          全部席位
+        </button>
         {data.active_traders.map((tr) => (
           <div key={tr.name} className="flex shrink-0 items-center gap-1 border-l border-hairline pl-2">
-            <button aria-pressed={filter.trader === tr.name} title={tr.auth_label + " · " + tr.action_tag}
+            <button
+              type="button"
+              aria-pressed={filter.trader === tr.name}
+              title={tr.auth_label + " · " + tr.action_tag}
               onClick={() => toggle(tr.name)}
-              className="flex items-center gap-1.5 rounded-subtle px-1 py-1 text-ink1 hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:text-optic">
+              className="flex items-center gap-1.5 rounded-subtle px-1 py-1 text-ink1 hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:text-optic"
+            >
               <span aria-label={tr.auth_label} className={`size-1.5 rounded-full bg-current ${gradeTone[tr.auth_grade]}`} />
               {tr.name}
               <b className={`font-mono-num ${direction(tr.net_buy_wan)}`}>{fmtWan(tr.net_buy_wan)}</b>
             </button>
             {filter.trader === tr.name && (
-              <button ref={dossier} className="text-optic hover:underline" onClick={() => openSeatDossier(tr.name)}>查12日战绩 ↗</button>
+              <button
+                type="button"
+                ref={dossier}
+                className="text-optic hover:underline"
+                onClick={() => openSeatDossier(tr.name)}
+              >
+                查{dossierWindowDays}日战绩 ↗
+              </button>
             )}
           </div>
         ))}
       </div>
+
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(380px,0.95fr)] lg:overflow-hidden">
-        <section aria-label="上榜个股" className="max-h-[42dvh] min-w-0 overflow-y-auto border-hairline bg-panel lg:max-h-none lg:border-r">
+        <section
+          aria-label="上榜个股"
+          className="max-h-[44dvh] min-w-0 overflow-y-auto border-hairline bg-panel lg:max-h-none lg:border-r"
+        >
           <div className="sticky top-0 z-10 flex h-8 items-center gap-1 border-b border-hairline bg-rail px-2 text-[11px] text-ink2">
             <div className={columns}>
-              <span className="truncate text-left">上榜 <b className="font-mono-num">{filteredStocks.length}</b> 只</span>
+              <span className="truncate text-left">
+                上榜 <b className="font-mono-num">{filteredStocks.length}</b> 只
+              </span>
               {fields.map(([sort, label]) => (
-                <button key={sort} aria-pressed={filter.sort === sort}
+                <button
+                  type="button"
+                  key={sort}
+                  aria-pressed={filter.sort === sort}
                   className="text-right hover:text-ink1 aria-pressed:text-optic"
-                  onClick={() => setFilter({ ...filter, sort, ascending: filter.sort === sort && !filter.ascending })}>
-                  {label}{filter.sort === sort && (filter.ascending ? "↑" : "↓")}
+                  onClick={() =>
+                    setFilter((prev) => ({
+                      ...prev,
+                      sort,
+                      ascending: prev.sort === sort && !prev.ascending,
+                    }))
+                  }
+                >
+                  {label}
+                  {filter.sort === sort && (filter.ascending ? "↑" : "↓")}
                 </button>
               ))}
             </div>
             <span className="w-16 text-right sm:w-24">操作</span>
           </div>
           <ul className="divide-y divide-hairline">
-            {filteredStocks.map((st) => (
-              <li key={st.symbol} onContextMenu={(e) => {
-                e.preventDefault();
-                openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: st.symbol, name: st.name });
-              }} className={`flex items-center gap-1 border-l-2 pl-1.5 pr-2 ${structureEdge[st.structure_tone]} ${current === st ? "bg-optic/10" : "hover:bg-subtle"}`}>
-                <button className={`${columns} py-2 text-[11px] text-ink1 sm:text-xs`}
-                  aria-pressed={current === st} onClick={() => setSelected(st.symbol)}>
-                  <span className="min-w-0 text-left">
-                    <span className="flex flex-wrap items-baseline gap-x-1.5">
-                      <b className="truncate">{st.name}</b>
-                      <span className="font-mono-num text-[10px] text-ink2">{st.code}</span>
-                      <span className="truncate text-[10px] text-ink2">{st.industry}</span>
+            {filteredStocks.map((st) => {
+              const symKey = st.symbol.toUpperCase();
+              const isThreeDay = flagSets.threeDayAdd.has(symKey);
+              const isResonance = flagSets.resonance.has(symKey);
+              const isFocused = Boolean(focusSymbol && matchSymbol(st.symbol, st.code, focusSymbol));
+              return (
+                <li
+                  key={st.symbol}
+                  data-highlighted-symbol={isFocused ? "true" : undefined}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: st.symbol, name: st.name });
+                  }}
+                  className={`flex items-center gap-1 border-l-2 pl-1.5 pr-2 ${structureEdge[st.structure_tone]} ${
+                    current === st ? "bg-optic/10" : "hover:bg-subtle"
+                  } ${isFocused ? "ring-1 ring-inset ring-gold/60" : ""}`}
+                >
+                  <button
+                    type="button"
+                    className={`${columns} py-2 text-[11px] text-ink1 sm:text-xs`}
+                    aria-pressed={current === st}
+                    onClick={() => setSelected(st.symbol)}
+                  >
+                    <span className="min-w-0 text-left">
+                      <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                        <b className="truncate">{st.name}</b>
+                        <span className="font-mono-num text-[10px] text-ink2">{st.code}</span>
+                        <span className="truncate text-[10px] text-ink2">{st.industry}</span>
+                        {isThreeDay && (
+                          <span className="rounded-subtle border border-gold/50 bg-gold/15 px-1 text-[10px] font-semibold text-gold">
+                            3日连加
+                          </span>
+                        )}
+                        {isResonance && (
+                          <span className="rounded-subtle border border-up/50 bg-up/15 px-1 text-[10px] font-semibold text-up">
+                            共振锁仓
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px]">
+                        <span className="shrink-0 font-medium" title={st.structure_tag}>
+                          {st.structure_tag}
+                        </span>
+                        {keySeats(st).map((tag, i) => (
+                          <span
+                            key={i}
+                            className={`border-l border-hairline pl-1 text-ink2 sm:truncate ${
+                              i ? "hidden sm:inline" : ""
+                            }`}
+                            title={tag}
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </span>
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1 text-[10px]">
-                      <span className="max-w-full shrink-0 truncate font-medium" title={st.structure_tag}>{st.structure_tag}</span>
-                      {keySeats(st).map((tag, i) => (
-                        <span key={i} className={`truncate border-l border-hairline pl-1 text-ink2 ${i ? "hidden sm:block" : ""}`} title={tag}>{tag}</span>
-                      ))}
-                    </span>
-                  </span>
-                  <b className={`font-mono-num ${direction(st.pct_chg)}`}>{fmtPct(st.pct_chg)}</b>
-                  <b className={`font-mono-num ${direction(st.lhb_net_yi)}`}>{netYi(st.lhb_net_yi)}</b>
-                  <span className="font-mono-num text-ink2">{turnover(st.turnover_rate)}</span>
-                </button>
-                <div className="flex w-16 flex-wrap items-center justify-end gap-x-1 text-[11px] text-optic sm:w-24">
-                  <button data-preview-symbol={st.symbol} data-stock-name={st.name} onClick={() => onSelectStock(st.symbol)}
-                    className="py-1 hover:underline">看图</button>
-                  {onTactical && validTicker(st.symbol, "CN_A") && (
-                    <button aria-label="战术推演" title="核对当日不复权价格后推演" disabled={pendingSymbol === st.symbol}
-                      onClick={() => onTactical(st.symbol)} className="rounded-subtle p-1 hover:bg-optic/10">
-                      {pendingSymbol === st.symbol ? <LoaderCircle size={14} className="motion-safe:animate-spin" /> : <Crosshair size={14} />}
-                    </button>
-                  )}
-                  <button className="py-1 hover:underline" onClick={() => onAddToPlan(st.symbol, st.name)}>
-                    {sopPicks.includes(st.symbol) ? "已加" : "+计划"}
+                    <b className={`font-mono-num ${direction(st.pct_chg)}`}>{fmtPct(st.pct_chg)}</b>
+                    <b className={`font-mono-num ${direction(st.lhb_net_yi)}`}>{netYi(st.lhb_net_yi)}</b>
+                    <span className="font-mono-num text-ink2">{turnover(st.turnover_rate)}</span>
                   </button>
-                </div>
-              </li>
-            ))}
+                  <div className="flex w-16 flex-wrap items-center justify-end gap-x-1 text-[11px] text-optic sm:w-24">
+                    <button
+                      type="button"
+                      data-preview-symbol={st.symbol}
+                      data-stock-name={st.name}
+                      onClick={() => onSelectStock(st.symbol)}
+                      className="py-1 hover:underline"
+                    >
+                      看图
+                    </button>
+                    {onTactical && validTicker(st.symbol, "CN_A") && (
+                      <button
+                        type="button"
+                        aria-label="战术推演"
+                        title="核对当日不复权价格后推演"
+                        disabled={pendingSymbol === st.symbol}
+                        onClick={() => onTactical(st.symbol)}
+                        className="rounded-subtle p-1 hover:bg-optic/10"
+                      >
+                        {pendingSymbol === st.symbol ? (
+                          <LoaderCircle size={14} className="motion-safe:animate-spin" />
+                        ) : (
+                          <Crosshair size={14} />
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="py-1 hover:underline"
+                      onClick={() => onAddToPlan(st.symbol, st.name)}
+                    >
+                      {sopPicks.includes(st.symbol) ? "已加" : "+计划"}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {!current && (
-            <div className="py-8 text-center text-ink2">暂无符合条件的个股
-              <button className="ml-2 text-optic" onClick={() => setFilter(initial)}>清除筛选</button>
+            <div className="py-8 text-center text-ink2">
+              暂无符合条件的个股
+              <button type="button" className="ml-2 font-semibold text-optic hover:underline" onClick={resetAllFilters}>
+                清除筛选
+              </button>
             </div>
           )}
         </section>
         {current && (
-          <DragonTigerInspector key={current.symbol} stock={current} inPlan={sopPicks.includes(current.symbol)}
-            onSelectStock={onSelectStock} onAddToPlan={onAddToPlan} openSeatDossier={openSeatDossier} />
+          <DragonTigerInspector
+            key={current.symbol}
+            stock={current}
+            inPlan={sopPicks.includes(current.symbol)}
+            onSelectStock={onSelectStock}
+            onAddToPlan={onAddToPlan}
+            openSeatDossier={openSeatDossier}
+          />
         )}
       </div>
     </div>

@@ -7,13 +7,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { option, setFilters } from "@/components/theme/discoveryRoute";
 import { isLocalDay } from "@/lib/decisionSource";
 import { legacyReviewRedirectUrl } from "@/lib/legacyRoute";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Activity, ClipboardList, TrendingUp } from "lucide-react";
 import { PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
+import { validTicker } from "@/lib/routes";
 import { blockedSymbols, reviewHidden } from "./reviewGuards";
 import { ReviewDestinations, ReviewExport } from "./ReviewActions";
 import css from "./ReviewActions.module.css";
@@ -24,10 +25,11 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { cycleQuery } from "@/lib/workspaceQueries";
 import { FetchingBar } from "@/components/shared/FetchingBar";
 import { SeatLeaderboardPanel } from "./SeatLeaderboardPanel";
-import { HotmoneyWorkbar, hotmoneyViews, type HotmoneyNav } from "./HotmoneyWorkbar";
+import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
 import { DragonTigerPanel } from "./DragonTigerPanel";
 import { HotmoneyHoldingsPanel } from "./HotmoneyHoldingsPanel";
 import { ReviewOverviewFlow } from "./ReviewOverviewFlow";
+import { normalizeCampParam, normalizeFlagParam, normalizeHotmoneySub } from "./lhbHelpers";
 
 const SignalReview = dynamic(() => import("./SignalReview").then((m) => m.SignalReview));
 const primaryTabs = ["overview", "signals", "hotmoney"] as const;
@@ -50,19 +52,44 @@ export function DeductionWorkspace() {
 
   const router = useRouter();
   const params = useSearchParams();
-  const overrideIso = params.get("day");
+  const overrideIso = params.get("day") ?? params.get("date");
   const [savedTab, saveTab] = useSheetField<ReviewPrimaryTab>("review/active", "overview");
   const tab = params.get("tab");
   const legacyRedirect = legacyReviewRedirectUrl(params);
   useEffect(() => {
     if (legacyRedirect) router.replace(legacyRedirect, { scroll: false });
   }, [legacyRedirect, router]);
+
   const primaryTab = option(tab, primaryTabs, option(savedTab, primaryTabs, "overview"));
-  const hotmoneySub = option(params.get("sub"), hotmoneyViews, "lhb");
-  const setHotmoneySub = (sub: HotmoneyNav["hotmoneySub"]) => setFilters({ tab: "hotmoney", sub });
-  const setPrimaryTab = (tab: ReviewPrimaryTab) => {
-    saveTab(tab);
-    setFilters({ tab, sub: tab === "hotmoney" ? hotmoneySub : null });
+  const hotmoneySub = normalizeHotmoneySub(params.get("sub"));
+  const urlCamp = normalizeCampParam(params.get("camp"));
+  const urlFlag = normalizeFlagParam(params.get("flag"));
+  const urlSymbol = (params.get("symbol") ?? "").trim().toUpperCase() || null;
+
+  // Handle cross-view deduction deep link (/review?tab=deduction&symbol=...)
+  const lastDeductionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (tab !== "deduction" || !urlSymbol || hidden || !validTicker(urlSymbol, "CN_A")) return;
+    if (lastDeductionRef.current === urlSymbol) return;
+    lastDeductionRef.current = urlSymbol;
+    openQuickView(urlSymbol, { title: "热议标的复盘推演", items: [] });
+  }, [tab, urlSymbol, hidden, openQuickView]);
+
+  const setHotmoneySub = (sub: HotmoneyNav["hotmoneySub"]) => {
+    const clearDeep =
+      sub !== "lhb" && (params.has("camp") || params.has("flag") || params.has("symbol"))
+        ? { camp: null, flag: null, symbol: null }
+        : {};
+    setFilters({ tab: "hotmoney", sub, ...clearDeep });
+  };
+
+  const setPrimaryTab = (nextTab: ReviewPrimaryTab) => {
+    saveTab(nextTab);
+    setFilters({
+      tab: nextTab,
+      sub: nextTab === "hotmoney" ? hotmoneySub : null,
+      ...(nextTab !== "hotmoney" ? { camp: null, flag: null } : {}),
+    });
   };
 
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
@@ -82,7 +109,6 @@ export function DeductionWorkspace() {
     });
 
   const needsReview = !legacyRedirect && primaryTab !== "signals";
-  // Share the dated report with the market cycle and agent evidence panels.
   const review = useQuery({
     ...cycleQuery(tradeDate),
     enabled: needsReview && !!tradeDate,
@@ -101,10 +127,10 @@ export function DeductionWorkspace() {
   const handleSelectDateFromCycle = (iso: string) => {
     const idx = rollingDays.findIndex((d) => d.iso === iso);
     if (idx >= 0) {
-      setFilters({ day: null, cutoff: null });
+      setFilters({ day: null, date: null, cutoff: null });
       setDayIdx(idx);
     } else {
-      setFilters({ day: iso });
+      setFilters({ day: iso, date: null });
     }
   };
 
@@ -148,7 +174,8 @@ export function DeductionWorkspace() {
 
   const maxBoard =
     panoramic?.emotion_header.pulse_metrics.max_board ?? (tradeDate === storeDate ? curDay?.ceil : 0) ?? 0;
-  const lhbCount = panoramic?.dragon_tiger.summary_stats.total_stocks ?? 0;
+  const lhbCount =
+    panoramic?.dragon_tiger.listed_stocks?.length ?? panoramic?.dragon_tiger.summary_stats?.total_stocks ?? 0;
 
   const topTabs: UnderlineTabItem<ReviewPrimaryTab>[] = [
     {
@@ -172,39 +199,47 @@ export function DeductionWorkspace() {
     },
   ];
 
+  const dateControl =
+    overrideIso !== null || params.get("cutoff") === "1" ? (
+      <button className="desk-button !text-gold" onClick={() => setFilters({ day: null, date: null, cutoff: null })}>
+        {badDate ? "日期无效" : tradeDate} · 返回日历
+      </button>
+    ) : (
+      <TradingCalendarPicker align="right" />
+    );
+
+  const compactMobileHotmoney = primaryTab === "hotmoney" && hotmoneySub !== "lhb";
   const cover = <p className="p-4 text-sm text-ink2">已开启隐私保护，复盘内容已隐藏。</p>;
   if (legacyRedirect) return null;
 
   return (
     <div className="pgc-workspace-frame relative flex min-h-full min-h-0 w-full flex-col bg-app lg:h-full lg:overflow-hidden">
       <FetchingBar active={needsReview && loading} />
-      <UnderlineTabs
-        ariaLabel="盘后复盘主视图"
-        items={topTabs}
-        activeKey={primaryTab}
-        onChange={setPrimaryTab}
-        className={"pgc-workspace-bar " + css.toolbar}
-        rightSlot={
-          <div className={css.tools}>
-            <ReviewDestinations day={tradeDate} />
-            {overrideIso !== null || params.get("cutoff") === "1" ? (
-              <button className="desk-button !text-gold" onClick={() => setFilters({ day: null, cutoff: null })}>
-                {badDate ? "日期无效" : tradeDate} · 返回日历
-              </button>
-            ) : (
-              <TradingCalendarPicker align="right" />
-            )}
-            {loading && (
-              <span aria-live="polite" className="sr-only">
-                正在更新 {tradeDate}
-              </span>
-            )}
-            {!hidden && primaryTab !== "signals" && !changing && panoramic && (
-              <ReviewExport key={tradeDate} data={panoramic} current={!cutoff} />
-            )}
-          </div>
-        }
-      />
+      <div className={primaryTab === "hotmoney" ? "lg:hidden" : ""}>
+        <UnderlineTabs
+          ariaLabel="盘后复盘主视图"
+          items={topTabs}
+          activeKey={primaryTab}
+          onChange={setPrimaryTab}
+          className={`pgc-workspace-bar ${css.toolbar}`}
+          rightSlot={
+            compactMobileHotmoney ? undefined : (
+              <div className={css.tools}>
+                <ReviewDestinations day={tradeDate} />
+                {dateControl}
+                {loading && (
+                  <span aria-live="polite" className="sr-only">
+                    正在更新 {tradeDate}
+                  </span>
+                )}
+                {!hidden && primaryTab !== "signals" && !changing && panoramic && (
+                  <ReviewExport key={tradeDate} data={panoramic} current={!cutoff} />
+                )}
+              </div>
+            )
+          }
+        />
+      </div>
 
       {hidden && primaryTab !== "overview" && cover}
       {!hidden && primaryTab === "signals" && (
@@ -258,30 +293,48 @@ export function DeductionWorkspace() {
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           {hotmoneySub === "lhb" && !panoramic && (
-            <HotmoneyWorkbar hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub} />
+            <HotmoneyWorkbar hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub} rightSlot={dateControl} />
           )}
           {hotmoneySub === "seats" ? (
             <>
-              <HotmoneyWorkbar hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub} />
-              {cutoff && (
-                <p className="bg-rail px-3 py-1 text-xs text-ink1">
-                  席位榜与档案按最近交易日统计，不随回看日期变动。
-                </p>
-              )}
-              <SeatLeaderboardPanel onInspectStock={preview} onSelectStock={openFullWatch} />
+              <SeatLeaderboardPanel
+                hotmoneySub={hotmoneySub}
+                onChangeSub={setHotmoneySub}
+                tradeDate={tradeDate}
+                historical={Boolean(cutoff)}
+                sopPicks={sopPicks}
+                onInspectStock={preview}
+                onSelectStock={openFullWatch}
+                onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}
+              />
             </>
           ) : hotmoneySub === "holdings" ? (
             <HotmoneyHoldingsPanel
-              hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub}
+              hotmoneySub={hotmoneySub}
+              onChangeSub={setHotmoneySub}
+              tradeDate={tradeDate}
+              historical={Boolean(cutoff)}
               sopPicks={sopPicks}
               onSelectStock={(sym, queueCtx) => openQuickView(sym, queueCtx)}
               onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}
             />
           ) : panoramic ? (
             <DragonTigerPanel
-              key={panoramic.trade_date} hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub}
+              key={panoramic.trade_date}
+              hotmoneySub={hotmoneySub}
+              onChangeSub={setHotmoneySub}
               historical={!!cutoff || panoramic.dragon_tiger.data_date !== tradeDate}
               data={panoramic.dragon_tiger}
+              capitalCamps={panoramic.capital_camps}
+              initialCamp={urlCamp}
+              initialFlag={urlFlag}
+              initialSymbol={urlSymbol}
+              desktopRightSlot={dateControl}
+              onClearUrlFilter={(keys) => {
+                const patch: Record<string, null> = {};
+                for (const k of keys) patch[k] = null;
+                setFilters(patch);
+              }}
               sopPicks={sopPicks}
               onSelectStock={preview}
               onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}

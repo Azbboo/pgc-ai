@@ -1,33 +1,48 @@
 "use client";
 
-import { InfoTip } from "@/components/shared/InfoTip";
-
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, ShieldCheck, Sparkles, Tag } from "lucide-react";
+import { InfoTip } from "@/components/shared/InfoTip";
 import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
+import { useRankingTactical } from "@/components/workstation/useRankingTactical";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { reviewApi } from "@/lib/reviewApi";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
+import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
 import { SeatLeaderboardDetail } from "./SeatLeaderboardDetail";
 import { SeatAliasAdminModal } from "./SeatAliasAdminModal";
 
 type SubView = "leaderboard" | "emerging";
 
 export function SeatLeaderboardPanel({
+  hotmoneySub = "seats",
+  onChangeSub,
+  tradeDate,
+  historical = false,
+  sopPicks = [],
+  onAddToPlan,
   onSelectStock,
   onInspectStock,
-}: {
+}: Partial<HotmoneyNav> & {
+  tradeDate?: string;
+  historical?: boolean;
+  sopPicks?: string[];
+  onAddToPlan?: (symbol: string, name: string) => void;
   onSelectStock: (symbol: string) => void;
   onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
 }) {
   const authUser = useAuthStore((s) => s.authUser);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
+  const rollingDays = useTerminalStore((s) => s.rollingDays);
+  const dayIdx = useTerminalStore((s) => s.dayIdx);
   const inspectStock = onInspectStock ?? openQuickView;
   const isAdmin = authUser?.role === "admin";
+  const activeDay = tradeDate || rollingDays[dayIdx]?.iso || rollingDays.at(-1)?.iso || "";
+  const { onTactical, pendingSymbol } = useRankingTactical(activeDay, historical, "review", "席位推演");
 
   const [subView, setSubView] = useState<SubView>("leaderboard");
   const [days, setDays] = useState<10 | 30 | 60>(30);
@@ -60,93 +75,164 @@ export function SeatLeaderboardPanel({
   const active = subView === "leaderboard" ? board : newcomers;
   const loading = active.isLoading;
 
+  const activeFilterCount =
+    (days !== 30 ? 1 : 0) +
+    (groupBy !== "trader" ? 1 : 0) +
+    (!verifiedOnly ? 1 : 0) +
+    (subView === "emerging" ? 1 : 0);
+
+  const windowControls = (
+    <div className="flex shrink-0 items-center rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
+      {([10, 30, 60] as const).map((d) => (
+        <button
+          key={d}
+          type="button"
+          aria-pressed={days === d}
+          onClick={() => setDays(d)}
+          className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
+            days === d ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
+          }`}
+        >
+          {d}日
+        </button>
+      ))}
+    </div>
+  );
+
+  const groupControls = (
+    <div className="flex shrink-0 items-center rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
+      <button
+        type="button"
+        aria-pressed={groupBy === "trader"}
+        onClick={() => setGroupBy("trader")}
+        className={`rounded-subtle px-2 py-0.5 font-semibold ${
+          groupBy === "trader" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
+        }`}
+      >
+        游资归并
+      </button>
+      <button
+        type="button"
+        aria-pressed={groupBy === "branch"}
+        onClick={() => setGroupBy("branch")}
+        className={`rounded-subtle px-2 py-0.5 font-semibold ${
+          groupBy === "branch" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
+        }`}
+      >
+        单营业部
+      </button>
+    </div>
+  );
+
+  const verifiedToggle = (
+    <label className="flex shrink-0 cursor-pointer items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink1">
+      <input
+        type="checkbox"
+        checked={verifiedOnly}
+        onChange={(e) => setVerifiedOnly(e.target.checked)}
+        className="accent-optic"
+      />
+      仅真席
+    </label>
+  );
+
+  const emergingButton = (
+    <button
+      type="button"
+      aria-pressed={subView === "emerging"}
+      onClick={() => setSubView(subView === "emerging" ? "leaderboard" : "emerging")}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-subtle border px-2 py-0.5 text-[11px] font-semibold ${
+        subView === "emerging"
+          ? "border-optic/60 bg-optic/15 text-optic"
+          : "border-hairline bg-subtle text-ink1 hover:border-optic"
+      }`}
+    >
+      <Sparkles className="h-3 w-3" />
+      {subView === "emerging" ? "返回胜率排名" : "新晋席位"}
+    </button>
+  );
+
+  const dictButton = (
+    <button
+      type="button"
+      onClick={() => {
+        setPrefillPattern("");
+        setAliasOpen(true);
+      }}
+      className="inline-flex shrink-0 items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-0.5 text-[11px] font-semibold text-ink1 hover:border-optic"
+    >
+      <ShieldCheck className="h-3 w-3 text-gold" />
+      {isAdmin ? "席位打标管理" : "席位词典"}
+    </button>
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs lg:overflow-hidden">
-      {/* Toolbar */}
-      <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" aria-pressed={subView === "emerging"} className="desk-button"
-            onClick={() => setSubView(subView === "emerging" ? "leaderboard" : "emerging")}>
-            <Sparkles size={13} />
-            {subView === "emerging" ? "返回胜率排名" : "查看新晋席位"}
-          </button>
+    <div className="flex min-h-0 flex-1 flex-col text-xs lg:overflow-hidden">
+      {onChangeSub && (
+        <HotmoneyWorkbar
+          hotmoneySub={hotmoneySub}
+          onChangeSub={onChangeSub}
+          popoverLabel="筛选"
+          activeFilterCount={activeFilterCount}
+          popoverContent={
+            <div className="space-y-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink2">统计窗口</span>
+                {windowControls}
+              </div>
+              {subView === "leaderboard" && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-ink2">聚合维度</span>
+                    {groupControls}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-ink2">验真口径</span>
+                    {verifiedToggle}
+                  </div>
+                </>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
+                {emergingButton}
+                {dictButton}
+              </div>
+              <div className="font-mono-num text-[10px] text-ink2">
+                最新样本 {active.data ? active.data.actual_days + " 日" : "—"}
+              </div>
+            </div>
+          }
+        >
+          {windowControls}
+          {subView === "leaderboard" && (
+            <>
+              {groupControls}
+              {verifiedToggle}
+            </>
+          )}
+          {emergingButton}
           {subView === "emerging" && (
             <InfoTip label="新晋席位口径" content={`近 ${days} 日龙虎榜中买额靠前、尚未归属具体游资的活跃营业部。`} />
           )}
-          <span className="font-mono-num text-[11px] text-ink2">
-            最新样本 {active.data ? active.data.actual_days + " 日" : "—"}
+          <span className="font-mono-num ml-auto hidden text-[11px] text-ink2 xl:inline">
+            样本 {active.data ? active.data.actual_days + " 日" : "—"}
           </span>
-        </div>
+          {dictButton}
+        </HotmoneyWorkbar>
+      )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
-            {([10, 30, 60] as const).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDays(d)}
-                className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
-                  days === d ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                {d}日
-              </button>
-            ))}
-          </div>
-
-          {subView === "leaderboard" && (
-            <>
-              <div className="flex items-center rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setGroupBy("trader")}
-                  className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
-                    groupBy === "trader" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  游资归并
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGroupBy("branch")}
-                  className={`font-mono-num rounded-subtle px-2 py-0.5 font-semibold ${
-                    groupBy === "branch" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  单营业部
-                </button>
-              </div>
-              <label className="flex cursor-pointer items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1">
-                <input
-                  type="checkbox"
-                  checked={verifiedOnly}
-                  onChange={(e) => setVerifiedOnly(e.target.checked)}
-                  className="accent-optic"
-                />
-                仅真席
-              </label>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setPrefillPattern("");
-              setAliasOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink1 hover:border-optic"
-          >
-            <ShieldCheck className="h-3 w-3 text-gold" />
-            {isAdmin ? "席位打标管理" : "查看席位词典"}
-          </button>
-        </div>
-      </div>
+      {historical && (
+        <p className="shrink-0 border-b border-hairline bg-rail px-3 py-1 text-[11px] text-ink2">
+          席位榜与档案按最近交易日统计，不随回看日期变动。
+        </p>
+      )}
 
       {/* Main Content */}
       {active.isError ? (
-        <button className="desk-button" onClick={() => void active.refetch()}>席位数据暂时无法读取，点击重试</button>
+        <button className="desk-button m-3" onClick={() => void active.refetch()}>
+          席位数据暂时无法读取，点击重试
+        </button>
       ) : subView === "emerging" ? (
-        <div className="panel-card min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-panel p-3">
           {emerging.length === 0 ? (
             <div className="py-12 text-center text-ink2">{loading ? "正在查找新晋席位…" : "近期暂无未打标活跃席位"}</div>
           ) : (
@@ -220,9 +306,9 @@ export function SeatLeaderboardPanel({
           )}
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden lg:grid-cols-12">
+        <div className="grid min-h-0 flex-1 grid-cols-1 bg-panel lg:grid-cols-12 lg:overflow-hidden">
           {/* Left: Ranked seats */}
-          <div className="panel-card flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
+          <div className="flex min-h-0 flex-col gap-2 border-hairline p-2.5 lg:col-span-5 lg:border-r">
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-ink2" />
@@ -233,8 +319,17 @@ export function SeatLeaderboardPanel({
                   className="w-full rounded-subtle border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
                 />
               </div>
-              <PrecisionSelect aria-label="席位胜率榜排序" value={sortBy} onChange={setSortBy}
-                options={[["win_rate", "按次日胜率"], ["avg_pct", "按次日均益"], ["buy_yi", "按买入总额"], ["appearances", "按上榜次数"]]} />
+              <PrecisionSelect
+                aria-label="席位胜率榜排序"
+                value={sortBy}
+                onChange={setSortBy}
+                options={[
+                  ["win_rate", "按次日胜率"],
+                  ["avg_pct", "按次日均益"],
+                  ["buy_yi", "按买入总额"],
+                  ["appearances", "按上榜次数"],
+                ]}
+              />
             </div>
 
             {loading ? (
@@ -244,14 +339,14 @@ export function SeatLeaderboardPanel({
             ) : (
               <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 max-lg:max-h-[40dvh]">
                 {items.map((it) => {
-                  const active = it.key === selectedKey;
+                  const activeItem = it.key === selectedKey;
                   return (
                     <button
                       key={it.key}
                       type="button"
                       onClick={() => setSelectedKey(it.key)}
                       className={`w-full rounded-subtle border p-2 text-left transition-colors ${
-                        active
+                        activeItem
                           ? "border-optic/60 bg-optic/10"
                           : "border-hairline/80 bg-subtle/40 hover:bg-subtle"
                       }`}
@@ -300,8 +395,17 @@ export function SeatLeaderboardPanel({
             )}
           </div>
 
-          <SeatLeaderboardDetail selectedKey={selectedKey} days={days} verifiedOnly={verifiedOnly}
-            inspectStock={inspectStock} onSelectStock={onSelectStock} />
+          <SeatLeaderboardDetail
+            selectedKey={selectedKey}
+            days={days}
+            verifiedOnly={verifiedOnly}
+            sopPicks={sopPicks}
+            inspectStock={inspectStock}
+            onSelectStock={onSelectStock}
+            onAddToPlan={onAddToPlan}
+            onTactical={onTactical}
+            pendingSymbol={pendingSymbol}
+          />
         </div>
       )}
 

@@ -89,7 +89,7 @@ describe("龙虎榜工作台", () => {
       expect(view).toMatch(/<nav .*h-9.*当日龙虎榜.*游资持仓榜.*席位胜率榜.*<\/nav>/);
       expect(view).not.toContain("panel-card");
     }
-    expect(holdings).toMatch(/个股持仓.*游资组合.*估算现值.*原始净额/);
+    expect(holdings).toMatch(/个股持仓.*游资组合.*口径\/筛选/);
     expect(html).toMatch(/<aside .*样本甲.*甲股判断/);
     expect(html).toContain('data-preview-symbol="600410.SH" data-stock-name="样本甲"');
     action("席位胜率榜")();
@@ -102,7 +102,7 @@ describe("龙虎榜工作台", () => {
     const view = board(["样本席"]);
     expect(view.html).not.toContain("样本甲");
     expect(view.html).toMatch(/<aside .*样本乙.*乙股判断.*谨慎核对.*示例营业部.*示例卖方/);
-    view.action("查12日战绩")();
+    view.action("查30日战绩")();
     view.action("示例营业部")();
     view.action("示例卖方")();
     expect(dossier.mock.calls).toEqual([["样本席"], ["样本席"], ["示例卖方"]]);
@@ -110,7 +110,7 @@ describe("龙虎榜工作台", () => {
     for (const clear of ["全部席位", "样本席"]) {
       const reset = board(["样本席", clear]);
       expect(reset.html).toContain("样本甲");
-      expect(reset.html).not.toContain("查12日战绩");
+      expect(reset.html).not.toContain("查30日战绩");
       reset.restore();
     }
   });

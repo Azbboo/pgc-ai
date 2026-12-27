@@ -181,7 +181,7 @@ export function SeatDossierModal() {
               <div className="space-y-3 py-2">
                 <PanelCardSkeleton
                   cards={3}
-                  label={`正在回溯「${trader}」近 12 个交易日真实龙虎席位与次日溢价`}
+                  label={`正在回溯「${trader}」近 ${windowDays} 个交易日真实龙虎席位与次日溢价`}
                 />
                 <TableRowsSkeleton rows={5} cols={4} compact />
               </div>

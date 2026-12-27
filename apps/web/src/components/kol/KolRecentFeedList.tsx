@@ -1,21 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  CandlestickChart,
-  ExternalLink,
-  Flame,
-  MessageSquare,
-  MessageSquareQuote,
-  Search,
-  Star,
-  Users,
-  X,
-} from "lucide-react";
+import { Flame, Search, Users, X } from "lucide-react";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { api } from "@/lib/api";
-import { fmtPct } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KolReviewItem } from "@/types/terminal";
@@ -27,8 +15,8 @@ import {
   type KolFeedSortMode,
   type KolFeedStanceFilter,
 } from "./kolFeedHelpers";
-
-import { reliabilityStyle, safeHttpUrl, stanceBadge } from "./kolPresentation";
+import { KolRecentStockDetail } from "./KolRecentStockDetail";
+import { KolWorkbar, type KolNav } from "./KolWorkbar";
 
 const STANCE_FILTERS: Array<{ id: KolFeedStanceFilter; label: string }> = [
   { id: "ALL", label: "全部" },
@@ -39,13 +27,15 @@ const STANCE_FILTERS: Array<{ id: KolFeedStanceFilter; label: string }> = [
 ];
 
 export function KolRecentFeedList({
+  subMode = "recent",
+  onChangeSub,
   reviews,
   loading,
   onSelectStock,
   onInspectStock,
   onInspectAuthor,
   onAskStock,
-}: {
+}: Partial<KolNav> & {
   reviews: KolReviewItem[];
   loading: boolean;
   onSelectStock: (symbol: string) => void;
@@ -112,7 +102,7 @@ export function KolRecentFeedList({
 
   const handleAddWatchlist = async (symbol: string, stockName: string) => {
     if (!accessToken) {
-      pushToast({ title: "请先登录后再加入自选股", tone: "info" });
+      useTerminalStore.getState().openGuestAuthGate("登录后可将点评标的加入自选股");
       return;
     }
     if (watchSet.has(symbol.toUpperCase())) {
@@ -131,79 +121,116 @@ export function KolRecentFeedList({
     }
   };
 
-  if (loading) {
-    return (
-      <div className="panel-card py-12 text-center text-xs text-ink2">
-        正在按股票聚合最新真人实盘点评...
-      </div>
-    );
-  }
+  const stanceTabs = (
+    <div className="flex items-center gap-0.5 rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
+      {STANCE_FILTERS.map((f) => (
+        <button
+          key={f.id}
+          type="button"
+          onClick={() => setStance(f.id)}
+          className={`rounded-subtle px-2 py-0.5 font-semibold transition-colors ${
+            stance === f.id ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
+          }`}
+        >
+          {f.label}
+        </button>
+      ))}
+    </div>
+  );
 
-  if (allGroups.length === 0) {
-    return (
-      <div className="panel-card py-12 text-center text-xs text-ink2">
-        暂未收录真人公开个股点评，请稍后刷新。
-      </div>
-    );
-  }
+  const searchInput = (
+    <div className="relative w-full lg:w-44">
+      <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-ink2" />
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="搜股票 / 代码 / 选手"
+        className="h-6 w-full rounded-subtle border border-hairline bg-subtle pl-7 pr-6 text-[11px] text-ink1 outline-none focus:border-optic"
+      />
+      {search && (
+        <button
+          type="button"
+          onClick={() => setSearch("")}
+          aria-label="清空搜索"
+          className="absolute right-1.5 top-1 text-ink2 hover:text-ink1"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+
+  const activeFilterCount = (stance !== "ALL" ? 1 : 0) + (sortBy !== "latest" ? 1 : 0) + (search.trim() ? 1 : 0);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {/* Compact Toolbar */}
-      <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-subtle border border-hairline bg-subtle p-0.5 text-[11px]">
-            {STANCE_FILTERS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setStance(f.id)}
-                className={`rounded-subtle px-2 py-0.5 font-semibold transition-colors ${
-                  stance === f.id ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {onChangeSub && (
+        <KolWorkbar
+          subMode={subMode}
+          onChangeSub={onChangeSub}
+          activeFilterCount={activeFilterCount}
+          desktopControls={
+            <>
+              <div className="flex items-center gap-1.5">
+                {stanceTabs}
+                <PrecisionSelect<KolFeedSortMode>
+                  aria-label="实盘点评排序"
+                  value={sortBy}
+                  onChange={setSortBy}
+                  options={[
+                    ["latest", "按最新点评"],
+                    ["most_discussed", "按最多人谈"],
+                    ["bull_consensus", "按看多共识"],
+                  ]}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono-num hidden text-[11px] text-ink2 xl:inline">
+                  共 {visibleGroups.length} 股 · {totalHumanReviews} 条点评
+                </span>
+                {searchInput}
+              </div>
+            </>
+          }
+          mobileFilterPanel={
+            <div className="space-y-2.5 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink2">立场</span>
+                {stanceTabs}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink2">排序</span>
+                <PrecisionSelect<KolFeedSortMode>
+                  aria-label="实盘点评排序"
+                  value={sortBy}
+                  onChange={setSortBy}
+                  options={[
+                    ["latest", "按最新点评"],
+                    ["most_discussed", "按最多人谈"],
+                    ["bull_consensus", "按看多共识"],
+                  ]}
+                />
+              </div>
+              {searchInput}
+            </div>
+          }
+        />
+      )}
 
-          <PrecisionSelect<KolFeedSortMode> aria-label="实盘点评排序" value={sortBy} onChange={setSortBy}
-            options={[["latest", "按最新点评"], ["most_discussed", "按最多人谈"], ["bull_consensus", "按看多共识"]]} />
+      {loading ? (
+        <div className="m-2.5 panel-card py-12 text-center text-xs text-ink2">
+          正在按股票聚合最新真人实盘点评...
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-num text-[11px] text-ink2">
-            共 {visibleGroups.length} 只股 · {totalHumanReviews} 条真人点评
-          </span>
-          <div className="relative w-52">
-            <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-ink2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜股票 / 代码 / 选手"
-              className="w-full rounded-subtle border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 outline-none focus:border-optic"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label="清空搜索"
-                className="absolute right-1.5 top-1.5 text-ink2 hover:text-ink1"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
+      ) : allGroups.length === 0 ? (
+        <div className="m-2.5 panel-card py-12 text-center text-xs text-ink2">
+          暂未收录真人公开个股点评，请稍后刷新。
         </div>
-      </div>
-
-      {/* Left-Stock Right-Reviews Master-Detail Split */}
-      {visibleGroups.length === 0 ? (
-        <div className="panel-card py-12 text-center text-xs text-ink2">
+      ) : visibleGroups.length === 0 ? (
+        <div className="m-2.5 panel-card py-12 text-center text-xs text-ink2">
           暂无符合筛选条件的个股点评
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-12">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden p-2.5 lg:grid-cols-12">
           {/* Left 5 Cols: Grouped Stock List */}
           <section className="panel-card flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
             <div className="flex shrink-0 items-center justify-between border-b border-hairline pb-2">
@@ -211,7 +238,7 @@ export function KolRecentFeedList({
               <span className="text-[11px] text-ink2">点选左侧查看同股全部观点</span>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1 max-lg:max-h-[40dvh]">
               {visibleGroups.map((g) => {
                 const active = activeGroup?.symbol === g.symbol;
                 return (
@@ -256,7 +283,7 @@ export function KolRecentFeedList({
                       </span>
                       <span className="truncate">
                         {g.uniqueAuthors.slice(0, 3).join("、")}
-                        {g.uniqueAuthors.length > 3 ? ` 等` : ""}
+                        {g.uniqueAuthors.length > 3 ? " 等" : ""}
                       </span>
                     </div>
                   </button>
@@ -265,208 +292,17 @@ export function KolRecentFeedList({
             </div>
           </section>
 
-          {/* Right 7 Cols: All Human Reviews for Selected Stock */}
-          <section className="panel-card flex min-h-0 flex-col overflow-hidden p-3 lg:col-span-7">
-            {activeGroup && (
-              <>
-                <div className="shrink-0 space-y-2 border-b border-hairline pb-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
-                        onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
-                        title="个股走势与情报"
-                        className="text-base font-bold text-ink1 hover:text-optic hover:underline"
-                      >
-                        {activeGroup.stockName}
-                      </button>
-                      <span className="font-mono-num text-xs text-ink2">{activeGroup.symbol}</span>
-                      <span className="font-mono-num rounded-subtle bg-subtle px-2 py-0.5 text-[11px] text-ink1">
-                        {activeGroup.uniqueAuthors.length} 位真人选手 · {activeGroup.reviews.length} 条点评
-                      </span>
-                      {activeGroup.hasHotRankBadge && (
-                        <span
-                          title={activeGroup.hotRankNote || "命中实时人气热榜"}
-                          className="inline-flex items-center gap-1 rounded-subtle border border-up/45 bg-up/15 px-2 py-0.5 text-[11px] font-semibold text-up"
-                        >
-                          <Flame className="h-3 w-3" />
-                          人气上榜
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
-                        onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
-                        className="inline-flex items-center gap-1 rounded-subtle border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
-                        title="原地查看个股K线、筹码与情报"
-                      >
-                        <CandlestickChart className="h-3.5 w-3.5" />
-                        个股详情
-                      </button>
-                      <FollowToggleButton
-                        targetType="STOCK"
-                        targetKey={activeGroup.symbol}
-                        targetName={activeGroup.stockName}
-                        size="xs"
-                      />
-                      <button
-                        type="button"
-                        data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
-                        onClick={() => onSelectStock(activeGroup.symbol)}
-                        className="hidden items-center gap-1 rounded-subtle border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink2 hover:border-optic hover:text-ink1 xl:inline-flex"
-                        title="跳转全屏实盘看盘"
-                      >
-                        看K线
-                      </button>
-                      <button
-                        type="button"
-                        disabled={addingSymbol === activeGroup.symbol}
-                        onClick={() =>
-                          void handleAddWatchlist(activeGroup.symbol, activeGroup.stockName)
-                        }
-                        className={`inline-flex items-center gap-1 rounded-subtle border px-2.5 py-1 text-[11px] font-semibold ${
-                          watchSet.has(activeGroup.symbol)
-                            ? "border-gold/50 bg-gold/15 text-gold"
-                            : "border-hairline bg-subtle text-ink1 hover:border-gold"
-                        }`}
-                      >
-                        <Star className="h-3.5 w-3.5 text-gold" />
-                        {watchSet.has(activeGroup.symbol) ? "已自选" : "加自选"}
-                      </button>
-                      {onAskStock && (
-                        <button
-                          type="button"
-                          onClick={() => onAskStock(activeGroup.symbol, activeGroup.stockName, activeGroup.reviews.slice(0, 3)
-                            .map((r) => [r.trade_date, r.author_name, r.summary_text].join(" ")).join("\n"))}
-                          className="inline-flex items-center gap-1 rounded-subtle bg-optic px-2.5 py-1 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" />
-                          问参谋
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <MiniStanceBar counts={activeGroup.stanceCounts} />
-                </div>
-
-                <div className="mt-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
-                  {activeGroup.reviews.map((rev) => {
-                    const sb = stanceBadge(rev.stance);
-                    const extUrl = safeHttpUrl(rev.source_url);
-                    const sc = rev.scorecard;
-                    const relTag = sc?.reliability_tag || "";
-                    return (
-                      <article
-                        key={rev.review_id}
-                        className="space-y-2 rounded-subtle border border-hairline/80 bg-subtle/40 p-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {rev.author_id && onInspectAuthor ? (
-                              <button
-                                type="button"
-                                onClick={() => onInspectAuthor(rev.author_id!)}
-                                className="text-[13px] font-bold text-optic hover:underline"
-                                title="选手近 30 日胜率档案"
-                              >
-                                {rev.author_name}
-                              </button>
-                            ) : (
-                              <span className="text-[13px] font-bold text-ink1">
-                                {rev.author_name}
-                              </span>
-                            )}
-                            <span className={`rounded-subtle border px-1.5 py-0.5 text-[10px] font-bold ${sb.cls}`}>
-                              {sb.label}
-                            </span>
-                            <FollowToggleButton
-                              targetType="KOL"
-                              targetKey={rev.author_id || rev.author_name}
-                              targetName={rev.author_name}
-                              size="xs"
-                              className="!py-0.5 !px-1.5 !text-[10px]"
-                            />
-                            {sc && sc.verified_calls > 0 && (
-                              <span
-                                className={`font-mono-num rounded-subtle border px-1.5 py-0.5 text-[10px] font-semibold ${reliabilityStyle(
-                                  relTag
-                                )}`}
-                              >
-                                {relTag} · 胜率 {fmtPct(sc.t1_win_rate, 0, false)}
-                              </span>
-                            )}
-                          </div>
-
-                          <span className="font-mono-num flex items-center gap-1 text-[11px] text-ink2">
-                            <MessageSquareQuote className="h-3 w-3 text-gold" />
-                            {rev.source_platform} ·{" "}
-                            {formatShortReviewTime(rev.published_at, rev.trade_date)}
-                          </span>
-                        </div>
-
-                        <p className="text-xs leading-relaxed text-ink1">{rev.summary_text}</p>
-
-                        {(rev.key_levels_text || rev.crosscheck_note) && (
-                          <div className="space-y-0.5 text-[11px]">
-                            {rev.key_levels_text && (
-                              <div className="font-mono-num text-gold">
-                                关键锚定：{rev.key_levels_text}
-                              </div>
-                            )}
-                            {rev.crosscheck_note && (
-                              <div className="text-ink2">{rev.crosscheck_note}</div>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="flex items-center justify-between gap-2 border-t border-hairline/60 pt-1.5 text-[11px] text-ink2">
-                          <div className="font-mono-num flex items-center gap-3">
-                            {rev.t1_close_pct !== null ? (
-                              <span
-                                className={`font-semibold ${
-                                  rev.t1_close_pct >= 0 ? "text-up" : "text-down"
-                                }`}
-                              >
-                                次日 {fmtPct(rev.t1_close_pct)}
-                              </span>
-                            ) : (
-                              <span>待次日收盘验真</span>
-                            )}
-                            {rev.t3_close_pct !== null && (
-                              <span
-                                className={`font-semibold ${
-                                  rev.t3_close_pct >= 0 ? "text-up" : "text-down"
-                                }`}
-                              >
-                                3日 {fmtPct(rev.t3_close_pct)}
-                              </span>
-                            )}
-                          </div>
-
-                          {extUrl && (
-                            <a
-                              href={extUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex shrink-0 items-center gap-0.5 text-optic hover:underline"
-                            >
-                              查看原帖
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </section>
+          <KolRecentStockDetail
+            activeGroup={activeGroup}
+            feedStockQueue={feedStockQueue}
+            inWatch={Boolean(activeGroup && watchSet.has(activeGroup.symbol))}
+            adding={Boolean(activeGroup && addingSymbol === activeGroup.symbol)}
+            onInspectStock={inspectStock}
+            onSelectStock={onSelectStock}
+            onInspectAuthor={onInspectAuthor}
+            onAddWatchlist={(sym, name) => void handleAddWatchlist(sym, name)}
+            onAskStock={onAskStock}
+          />
         </div>
       )}
     </div>

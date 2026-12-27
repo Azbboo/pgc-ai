@@ -163,7 +163,10 @@ export function StockKolReviewsCard({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Link
-            href="/agent?tab=kol"
+            href={
+              "/agent?tab=kol&view=leaderboard&sub=leaderboard" +
+              (symbol ? `&symbol=${encodeURIComponent(symbol)}` : "")
+            }
             className="rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink2 hover:border-optic hover:text-optic"
           >
             胜率榜 →
@@ -272,7 +275,19 @@ export function StockKolReviewsCard({
                     {(rev.is_ai_simulated || rev.author_tier === "AI") && (
                       <InfoTip label="推演说明" content="基于公开行情与规则推演，仅供参考" />
                     )}
-                    <span className="truncate font-semibold text-ink1">{rev.author_name}</span>
+                    {!rev.is_ai_simulated && rev.author_tier !== "AI" ? (
+                      <Link
+                        href={`/agent?tab=kol&view=leaderboard&author=${encodeURIComponent(
+                          rev.author_id || rev.author_name
+                        )}${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ""}`}
+                        title="查看该博主 30 日胜率档案"
+                        className="truncate font-semibold text-ink1 hover:text-optic hover:underline"
+                      >
+                        {rev.author_name}
+                      </Link>
+                    ) : (
+                      <span className="truncate font-semibold text-ink1">{rev.author_name}</span>
+                    )}
                     {sc && sc.verified_calls > 0 && (
                       <span
                         className={`font-mono-num rounded-subtle border px-1 py-0.5 text-[11px] font-semibold ${reliabilityCls(

@@ -1,9 +1,14 @@
-import { Award, CandlestickChart, Plus } from "lucide-react";
+import { Award, CandlestickChart, Crosshair, LoaderCircle } from "lucide-react";
 import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { validTicker } from "@/lib/routes";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { StockHoldingRankItem, TraderHoldingRankItem } from "@/types/terminal";
+import type {
+  SeatLeaderboardItem,
+  StockHoldingRankItem,
+  TraderHoldingRankItem,
+} from "@/types/terminal";
 import { fmtYiWan, statusMeta } from "./holdingMetrics";
 
 interface HoldingDetailsProps {
@@ -12,14 +17,61 @@ interface HoldingDetailsProps {
   activeTrader: TraderHoldingRankItem | null;
   stocksQueue: QuickViewQueueContext;
   traderPositionsQueue: QuickViewQueueContext;
+  traderWinrates?: Map<string, SeatLeaderboardItem>;
   onSelectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onAddToPlan: (symbol: string, name: string) => void;
+  onTactical?: (symbol: string) => void;
+  pendingSymbol?: string;
   sopPicks: string[];
 }
 
+function TraderWinrateBadge({
+  name,
+  holderKey,
+  winrates,
+}: {
+  name: string;
+  holderKey: string;
+  winrates?: Map<string, SeatLeaderboardItem>;
+}) {
+  if (!winrates) return null;
+  const item = winrates.get(name.trim()) ?? winrates.get(holderKey.trim());
+  if (!item || item.t1_win_rate === null) return null;
+  return (
+    <span
+      className="font-mono-num inline-flex items-center gap-1 rounded border border-optic/35 bg-optic/10 px-1.5 py-0.5 text-[10px] text-ink2"
+      title={`近30日验真 ${item.tracked_calls} 次`}
+    >
+      <span>
+        30日胜率 <b className="text-ink1">{fmtPct(item.t1_win_rate, 0, false)}</b>
+      </span>
+      {item.t1_close_avg_pct !== null && (
+        <>
+          <span>·</span>
+          <span>
+            次日{" "}
+            <b className={item.t1_close_avg_pct >= 0 ? "text-up" : "text-down"}>
+              {fmtPct(item.t1_close_avg_pct)}
+            </b>
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
 export function HotmoneyHoldingDetails({
-  viewMode, activeStock, activeTrader, stocksQueue, traderPositionsQueue,
-  onSelectStock, onAddToPlan, sopPicks,
+  viewMode,
+  activeStock,
+  activeTrader,
+  stocksQueue,
+  traderPositionsQueue,
+  traderWinrates,
+  onSelectStock,
+  onAddToPlan,
+  onTactical,
+  pendingSymbol,
+  sopPicks,
 }: HoldingDetailsProps) {
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
 
@@ -37,7 +89,8 @@ export function HotmoneyHoldingDetails({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    data-preview-symbol={activeStock.symbol} data-stock-name={activeStock.stock_name}
+                    data-preview-symbol={activeStock.symbol}
+                    data-stock-name={activeStock.stock_name}
                     onClick={() => onSelectStock(activeStock.symbol, stocksQueue)}
                     className="text-base font-extrabold text-ink1 hover:text-optic hover:underline"
                   >
@@ -60,7 +113,8 @@ export function HotmoneyHoldingDetails({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    data-preview-symbol={activeStock.symbol} data-stock-name={activeStock.stock_name}
+                    data-preview-symbol={activeStock.symbol}
+                    data-stock-name={activeStock.stock_name}
                     onClick={() => onSelectStock(activeStock.symbol, stocksQueue)}
                     className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                   >
@@ -73,6 +127,22 @@ export function HotmoneyHoldingDetails({
                     targetName={activeStock.stock_name}
                     size="xs"
                   />
+                  {onTactical && validTicker(activeStock.symbol, "CN_A") && (
+                    <button
+                      type="button"
+                      disabled={pendingSymbol === activeStock.symbol}
+                      onClick={() => onTactical(activeStock.symbol)}
+                      title="核对当日不复权价格后进入战术推演"
+                      className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-2.5 py-1 text-[11px] font-semibold text-ink1 hover:border-optic hover:text-optic"
+                    >
+                      {pendingSymbol === activeStock.symbol ? (
+                        <LoaderCircle className="h-3.5 w-3.5 motion-safe:animate-spin" />
+                      ) : (
+                        <Crosshair className="h-3.5 w-3.5" />
+                      )}
+                      战术推演
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onAddToPlan(activeStock.symbol, activeStock.stock_name)}
@@ -82,7 +152,6 @@ export function HotmoneyHoldingDetails({
                         : "border-hairline bg-subtle text-ink1 hover:border-gold"
                     }`}
                   >
-                    <Plus className="h-3.5 w-3.5" />
                     {sopPicks.includes(activeStock.symbol) ? "已在计划" : "+计划"}
                   </button>
                 </div>
@@ -143,6 +212,11 @@ export function HotmoneyHoldingDetails({
                         <span className={`rounded border px-1.5 py-0.5 text-[11px] font-bold ${sm.cls}`}>
                           {h.status_label}
                         </span>
+                        <TraderWinrateBadge
+                          name={h.holder_name}
+                          holderKey={h.holder_key}
+                          winrates={traderWinrates}
+                        />
                         <FollowToggleButton
                           targetType="SEAT"
                           targetKey={h.holder_key}
@@ -187,7 +261,7 @@ export function HotmoneyHoldingDetails({
         <>
           <div className="shrink-0 space-y-2 border-b border-hairline px-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Award className="h-4 w-4 text-gold" />
                 <span className="text-base font-extrabold text-ink1">
                   {activeTrader.holder_name}
@@ -195,6 +269,11 @@ export function HotmoneyHoldingDetails({
                 <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">
                   {activeTrader.tier}级
                 </span>
+                <TraderWinrateBadge
+                  name={activeTrader.holder_name}
+                  holderKey={activeTrader.holder_key}
+                  winrates={traderWinrates}
+                />
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -255,7 +334,8 @@ export function HotmoneyHoldingDetails({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        data-preview-symbol={pos.symbol} data-stock-name={pos.stock_name}
+                        data-preview-symbol={pos.symbol}
+                        data-stock-name={pos.stock_name}
                         onClick={() => onSelectStock(pos.symbol, traderPositionsQueue)}
                         className="text-[13px] font-bold text-optic hover:underline"
                       >
@@ -270,7 +350,7 @@ export function HotmoneyHoldingDetails({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono-num text-xs font-extrabold text-up">
                         {fmtYiWan(pos.est_holding_yi)}
                       </span>
@@ -281,6 +361,22 @@ export function HotmoneyHoldingDetails({
                       >
                         {fmtPct(pos.unrealized_pct)}
                       </span>
+                      {onTactical && validTicker(pos.symbol, "CN_A") && (
+                        <button
+                          type="button"
+                          disabled={pendingSymbol === pos.symbol}
+                          onClick={() => onTactical(pos.symbol)}
+                          title="核对当日不复权价格后进入战术推演"
+                          className="inline-flex items-center gap-0.5 rounded border border-hairline bg-panel px-2 py-0.5 text-[11px] font-semibold text-ink1 hover:border-optic hover:text-optic"
+                        >
+                          {pendingSymbol === pos.symbol ? (
+                            <LoaderCircle className="h-3 w-3 motion-safe:animate-spin" />
+                          ) : (
+                            <Crosshair className="h-3 w-3" />
+                          )}
+                          战术推演
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onAddToPlan(pos.symbol, pos.stock_name)}
