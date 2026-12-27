@@ -138,8 +138,6 @@ export function AiUsagePanel() {
               ["clip_parser", "复盘剪报拆解"],
               ["kol_review", "选手点评研判"],
               ["atlas_factory", "产业链图谱"],
-              ["us_options_copilot", "美股期权分析"],
-              ["us_options_draft", "期权策略草案"],
             ]}
           />
 

@@ -85,10 +85,10 @@ def test_t1_51_admin_layout_and_seven_modules_exist_without_market_strip() -> No
     expected_pages = [
         WEB_SRC / "app" / "admin" / "page.tsx",
         WEB_SRC / "app" / "admin" / "users" / "page.tsx",
-        WEB_SRC / "app" / "admin" / "membership" / "page.tsx",
-        WEB_SRC / "app" / "admin" / "logs" / "page.tsx",
-        WEB_SRC / "app" / "admin" / "ai-usage" / "page.tsx",
-        WEB_SRC / "app" / "admin" / "announcements" / "page.tsx",
+        WEB_SRC / "app" / "admin" / "ai" / "page.tsx",
+        WEB_SRC / "app" / "admin" / "data" / "page.tsx",
+        WEB_SRC / "app" / "admin" / "strategy" / "page.tsx",
+        WEB_SRC / "app" / "admin" / "content" / "page.tsx",
         WEB_SRC / "app" / "admin" / "ops" / "page.tsx",
     ]
     for p in expected_pages:

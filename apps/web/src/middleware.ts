@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  buildLegacyAdminRedirectUrl,
   buildLegacyRedirectUrl,
   legacyAgentRedirectUrl,
   legacyReviewRedirectUrl,
@@ -89,6 +90,11 @@ export function middleware(request: NextRequest) {
     return sameOrigin307(request, buildLegacyRedirectUrl(legacyRoute, searchParams));
   }
 
+  const legacyAdminTarget = buildLegacyAdminRedirectUrl(pathname, searchParams);
+  if (legacyAdminTarget) {
+    return sameOrigin307(request, legacyAdminTarget);
+  }
+
   if (pathname === "/agent") {
     const target = legacyAgentRedirectUrl(searchParams);
     if (target) return sameOrigin307(request, target);
@@ -115,5 +121,15 @@ export const config = {
     "/agent",
     "/review",
     "/trade",
+    "/admin/activity",
+    "/admin/membership",
+    "/admin/ai-usage",
+    "/admin/ai-usage/models",
+    "/admin/ai-usage/queue",
+    "/admin/ai-usage/quality",
+    "/admin/data/sync",
+    "/admin/announcements",
+    "/admin/kol",
+    "/admin/logs",
   ],
 };

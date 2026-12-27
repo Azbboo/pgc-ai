@@ -15,19 +15,22 @@ import { AboutSections } from "./AboutSections";
 import { EmotionMoodPlayground, type MoodStageKey } from "./EmotionMoodPlayground";
 
 const navigation = [
-  ["showcase", "实景剧场"], ["mood-sandbox", "情绪闸门"], ["workflow", "交易闭环"],
+  ["showcase", "实景剧场"],
+  ["mood-sandbox", "情绪闸门"],
+  ["workbenches", "六大工作台"],
+  ["workflow", "交易闭环"],
   ["matrix", "核心系统"],
 ];
 
 function TelemetryStrip() {
   const metrics = [
     [<AnimatedMetricValue key="symbols" target={5600} formatter={(n) => n.toLocaleString("en-US")} suffix="+" />,
-      "全 A 股多周期看盘", "前复权 / 不复权自由切换，叠加筹码峰"],
-    [<AnimatedMetricValue key="strategies" target={15} suffix=" 套" />,
-      "双轨策略赛马与多日防守", "用样本外盲测核验策略表现"],
-    [<AnimatedMetricValue key="alerts" target={60} suffix=" 秒" />,
-      "盘中量比归一与双价盯盘", "入场到价、防守触线自动提醒"],
-    ["四幕闭环", "竞价到盘后全链路", "早盘预案、盘中战术带与收盘归因对照"],
+      "全 A 股多周期看盘", "多图联看、动态可见区间筹码峰、神奇九转与缠论结构"],
+    [<AnimatedMetricValue key="workbenches" target={6} suffix=" 大" />,
+      "零重叠核心工作台", "实盘看盘、市场全景、选股策略、情报室、复盘与账本"],
+    [<AnimatedMetricValue key="strategies" target={6} suffix=" 套" />,
+      "实证策略与双轨验真", "样本外盲测进化，覆盖 56 个细分题材早发现潜伏"],
+    ["四幕闭环", "交易日活体时间轨", "08:45 早盘 · 09:30 盘中 · 选股与 AI · 15:00 盘后"],
   ] as const;
 
   return (
@@ -107,12 +110,29 @@ export function AboutLandingPage() {
               >
                 {!isLightTheme(opticTheme) ? <Sun size={15} /> : <Moon size={15} />}
               </button>
-              <Link
-                href={authUser ? "/" : "/login"}
-                className="inline-flex h-8 items-center gap-1 rounded bg-optic px-3 text-xs font-bold text-[var(--control-ink)]"
-              >
-                {authUser ? "进入工作台" : "登录 / 注册"} <ArrowRight size={14} />
-              </Link>
+              {authUser ? (
+                <Link
+                  href="/"
+                  className="inline-flex h-8 items-center gap-1 rounded bg-optic px-3 text-xs font-bold text-[var(--control-ink)]"
+                >
+                  进入工作台 <ArrowRight size={14} />
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    className="inline-flex h-8 items-center rounded border border-hairline px-3 text-xs font-semibold text-ink1 hover:border-line-strong hover:bg-subtle"
+                  >
+                    登录
+                  </Link>
+                  <Link
+                    href="/register"
+                    className="inline-flex h-8 items-center gap-1 rounded bg-optic px-3 text-xs font-bold text-[var(--control-ink)]"
+                  >
+                    注册体验 <ArrowRight size={14} />
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </header>
@@ -124,20 +144,26 @@ export function AboutLandingPage() {
                   <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-panel px-3 py-1.5 text-[11px] text-ink2">
                     <Activity size={14} className="text-gold motion-safe:animate-pulse" />
                     {authUser && latest ? (
-                      <span>行情与策略底座在线 · <time>{latest}</time></span>
-                    ) : "PGC · 精密实战交易台"}
+                      <span>A 股行情与策略底座在线 · <time>{latest}</time></span>
+                    ) : "PGC · A 股专业实战交易工作台"}
                   </div>
                   <h1 className="mb-5 mt-6 text-[clamp(2rem,3.6vw,3.5rem)] font-extrabold leading-[1.24] tracking-tight">
                     开盘前选好标的，<br />出手前量好风险。
                   </h1>
                   <p className="text-sm leading-7 text-ink2 xl:text-base xl:leading-8">
-                    看竞价谁在接，拖动三条价位线算出仓位。<br />
-                    从盘中成交到收盘复盘，逐笔对照原计划。
+                    面向 A 股实战交易者的六大零重叠工作台：09:25 竞价定格、
+                    <br className="hidden sm:inline" />
+                    主图三色战术带算仓、AI 情报多空会诊到盘后逐笔归因。
                   </p>
-                  <div className="mt-7 flex items-center gap-5 text-sm">
+                  <div className="mt-7 flex flex-wrap items-center gap-4 text-sm">
                     <Link href="/" className="inline-flex items-center gap-2 rounded bg-optic px-4 py-2.5 font-bold text-[var(--control-ink)]">
-                      进入工作台 <ArrowRight size={15} />
+                      进入实盘工作台 <ArrowRight size={15} />
                     </Link>
+                    {!authUser && (
+                      <Link href="/register" className="rounded border border-line-strong px-4 py-2.5 font-semibold hover:bg-subtle">
+                        注册账号
+                      </Link>
+                    )}
                     <a href="#mood-sandbox" className="border-b border-line-strong pb-0.5 hover:border-optic">试试情绪闸门</a>
                   </div>
                 </div>

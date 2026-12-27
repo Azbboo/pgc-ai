@@ -27,7 +27,6 @@ export function QualityPanel() {
     ["issues", "待处理 " + total],
     ["tracked", "跟踪中 " + tracked.length],
     ["CN_A", "A 股"],
-    ["US", "美股"],
   ];
   const read = (id: string) => {
     setSelection(focus?.key ?? "");

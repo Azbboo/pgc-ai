@@ -305,8 +305,8 @@ async function scenarioAdminRbacAnd7Modules(session, { webUrl, apiUrl }) {
   const admin = await loginAdminApi(apiUrl);
   await browserLogin(session, webUrl, admin.username, admin.password);
   const routes = [
-    "/admin", "/admin/users", "/admin/membership", "/admin/logs",
-    "/admin/ai-usage", "/admin/announcements", "/admin/ops",
+    "/admin", "/admin/users", "/admin/ai", "/admin/data",
+    "/admin/strategy", "/admin/content", "/admin/ops",
   ];
   for (const route of routes) {
     await session.navigate(`${webUrl}${route}`, 1000);

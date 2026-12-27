@@ -1,13 +1,11 @@
 "use client";
 
-import { isLightTheme } from "@/lib/themeRegistry";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
   Bot,
   ChartNoAxesCombined,
-  Crown,
   DatabaseZap,
   Gauge,
   Megaphone,
@@ -20,103 +18,43 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
+import { isLightTheme } from "@/lib/themeRegistry";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import css from "./admin.module.css";
 
-interface Section {
+export interface AdminNavItem {
   href: string;
   label: string;
-}
-export interface AdminNavItem extends Section {
   subtitle: string;
   icon: LucideIcon;
-  pages?: Section[];
 }
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  {
-    href: "/admin",
-    label: "运营总览",
-    subtitle: "研究流程与留存",
-    icon: Gauge,
-    pages: [
-      { href: "/admin", label: "研究周报" },
-      { href: "/admin/activity", label: "账号与活跃" },
-    ],
-  },
-  { href: "/admin/users", label: "用户管理", subtitle: "账号、权限与设备", icon: Users },
-  { href: "/admin/membership", label: "商业管理", subtitle: "会员、兑换与台账", icon: Crown },
-  {
-    href: "/admin/ai-usage",
-    label: "AI 管理",
-    subtitle: "研究质量与用量",
-    icon: Bot,
-    pages: [
-      { href: "/admin/ai-usage", label: "用量与预算" },
-      { href: "/admin/ai-usage/queue", label: "任务积压" },
-      { href: "/admin/ai-usage/quality", label: "质量评测" },
-      { href: "/admin/ai-usage/models", label: "模型服务" },
-    ],
-  },
-  {
-    href: "/admin/data",
-    label: "数据管理",
-    subtitle: "质量检查与采集",
-    icon: DatabaseZap,
-    pages: [
-      { href: "/admin/data", label: "质量检查" },
-      { href: "/admin/data/sync", label: "行情同步" },
-    ],
-  },
-  { href: "/admin/strategy", label: "策略管理", subtitle: "验证、审批与版本", icon: ChartNoAxesCombined },
-  {
-    href: "/admin/announcements",
-    label: "内容管理",
-    subtitle: "公告与选手维护",
-    icon: Megaphone,
-    pages: [
-      { href: "/admin/announcements", label: "公告与通知" },
-      { href: "/admin/kol", label: "选手维护" },
-    ],
-  },
-  {
-    href: "/admin/ops",
-    label: "系统管理",
-    subtitle: "准入与操作记录",
-    icon: Settings2,
-    pages: [
-      { href: "/admin/ops", label: "注册与访问" },
-      { href: "/admin/logs", label: "操作与审计" },
-    ],
-  },
+  { href: "/admin", label: "运营与活跃总览", subtitle: "活跃趋势与研究周报", icon: Gauge },
+  { href: "/admin/users", label: "用户与商业会员", subtitle: "账号、套餐与台账", icon: Users },
+  { href: "/admin/ai", label: "AI 模型与计量", subtitle: "模型、用量与评测", icon: Bot },
+  { href: "/admin/data", label: "数据质检与同步", subtitle: "质量检查与行情同步", icon: DatabaseZap },
+  { href: "/admin/strategy", label: "策略治理中心", subtitle: "验证、审批与版本", icon: ChartNoAxesCombined },
+  { href: "/admin/content", label: "内容与选手运营", subtitle: "站内公告与选手维护", icon: Megaphone },
+  { href: "/admin/ops", label: "系统与安全审计", subtitle: "访问、弹幕与审计", icon: Settings2 },
 ];
 
 export function isAdminNavActive(pathname: string, href: string): boolean {
-  if (href === "/admin") return pathname === "/admin" || pathname === "/admin/activity";
-  if (ADMIN_NAV_ITEMS.find((item) => item.href === href)?.pages?.some((p) => p.href === pathname)) return true;
+  if (href === "/admin") return pathname === "/admin";
   return pathname === href || pathname.startsWith(href + "/");
 }
 
 export function SectionLinks({ onMenu }: { onMenu: () => void }) {
-  const path = usePathname();
+  const path = usePathname() ?? "/admin";
   const section = ADMIN_NAV_ITEMS.find((x) => isAdminNavActive(path, x.href));
   return (
     <>
       <h1 className="sr-only">{section?.label ?? "管理后台"}</h1>
-      <div className={css.bar + " " + (!section?.pages ? css.solo : "")}>
+      <div className={`${css.bar} ${css.solo}`}>
         <button type="button" aria-label="打开管理导航" onClick={onMenu} className={css.mobile}>
           <PgcBrandMark size={25} />
-          <span>{section?.pages ? "菜单" : section?.label}</span>
+          <span>{section?.label ?? "管理后台"}</span>
         </button>
-        {section?.pages && (
-          <nav aria-label={section.label} className={css.pages}>
-            {section.pages.map((p) => (
-              <Link aria-current={p.href === path ? "page" : undefined} key={p.href} href={p.href}>
-                {p.label}
-              </Link>
-            ))}
-          </nav>
-        )}
       </div>
     </>
   );

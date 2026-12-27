@@ -182,7 +182,7 @@ export function SettingsModal() {
               toggle={toggleHud}
             />
             {authUser?.role === "admin" && !hideIdentity && (
-              <Link href="/admin/ai-usage/models" onClick={() => setOpen(false)}
+              <Link href="/admin/ai?tab=models" onClick={() => setOpen(false)}
                 className="flex w-full items-center gap-2 text-[13px] font-semibold hover:text-optic">
                 <Settings size={17} />
                 <span>研究模型管理

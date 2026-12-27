@@ -78,7 +78,7 @@ export function Evidence({ check: c, current, busy, historical, track, review, l
             {c.impact
               .filter((href) => pages[href])
               .map((href) => (
-                <Link href={href === "/admin/data" ? href + "/sync" : href} prefetch={false} key={href}>
+                <Link href={href === "/admin/data" ? "/admin/data?tab=sync" : href} prefetch={false} key={href}>
                   {pages[href]}
                   <ArrowUpRight size={12} />
                 </Link>
@@ -132,7 +132,7 @@ export function Evidence({ check: c, current, busy, historical, track, review, l
             跟踪异常
           </button>
         )}
-        <Link className="desk-button" href="/admin/data/sync">
+        <Link className="desk-button" href="/admin/data?tab=sync">
           查看同步记录
         </Link>
       </div>

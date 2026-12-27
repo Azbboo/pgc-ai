@@ -120,7 +120,7 @@ function NewAssessment({ data, act }: { data: ApiAssessmentCatalog; act: Actions
           : "本地核验不调用模型，结果与模型研究分开计数。"}
       </p>
       {!data.methods.some((m) => m.mode === "platform" && m.available) && (
-        <Link className="text-optic" href="/admin/ai-usage/models">
+        <Link className="text-optic" href="/admin/ai?tab=models">
           管理平台模型服务 →
         </Link>
       )}

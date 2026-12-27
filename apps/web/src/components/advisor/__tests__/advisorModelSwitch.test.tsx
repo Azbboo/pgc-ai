@@ -147,7 +147,7 @@ it.each([["admin", false, true], ["trader", false, false], ["admin", true, false
     useTerminalStore.setState({ settingsModalOpen: true, hideIdentity: hidden });
     view(<SettingsModal />);
     const link = vi.mocked(React.createElement).mock.calls.find(([, props]) =>
-      (props as { href?: string })?.href === "/admin/ai-usage/models");
+      (props as { href?: string })?.href === "/admin/ai?tab=models");
     expect(!!link).toBe(visible);
     if (link) {
       (link[1] as { onClick: () => void }).onClick();

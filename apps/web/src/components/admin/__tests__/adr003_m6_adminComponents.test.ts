@@ -4,11 +4,14 @@ import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { AdminModuleTabs } from "@/components/admin/AdminModuleTabs";
 import { ADMIN_NAV_ITEMS, AdminSidebar, isAdminNavActive } from "@/components/admin/AdminSidebar";
 import { AiUsagePanel } from "@/components/admin/AiUsagePanel";
 import { AnnouncementsPanel } from "@/components/admin/AnnouncementsPanel";
 import { AuditLogsPanel } from "@/components/admin/AuditLogsPanel";
-import { MembershipPanel } from "@/components/admin/MembershipPanel";
+import { MembershipCodesTab } from "@/components/admin/MembershipCodesTab";
+import { MembershipLedgerTab } from "@/components/admin/MembershipLedgerTab";
+import { MembershipPlansTab } from "@/components/admin/MembershipPlansTab";
 import { OpsConfigAndSyncCard } from "@/components/admin/OpsConfigAndSyncCard";
 import { OpsPanel } from "@/components/admin/OpsPanel";
 import { OverviewPanel } from "@/components/admin/OverviewPanel";
@@ -63,26 +66,41 @@ function collectTsxFiles(dir: string): string[] {
 }
 
 describe("M6 admin components SSR & compliance", () => {
-  it("renders AdminSidebar with all 8 management centers and active state matching", () => {
-    expect(ADMIN_NAV_ITEMS).toHaveLength(8);
-    expect(isAdminNavActive("/admin/logs", "/admin/ops")).toBe(true);
-    expect(isAdminNavActive("/admin/data/sync", "/admin/data")).toBe(true);
-    expect(ADMIN_NAV_ITEMS[6]).toMatchObject({
-      label: "内容管理", subtitle: "公告与选手维护",
-      pages: [
-        { href: "/admin/announcements", label: "公告与通知" },
-        { href: "/admin/kol", label: "选手维护" },
-      ],
-    });
-    expect(ADMIN_NAV_ITEMS.filter((item) => isAdminNavActive("/admin/kol", item.href))).toEqual([ADMIN_NAV_ITEMS[6]]);
-    for (const route of ["kol", "data", "data/sync"]) {
+  it("renders AdminSidebar with all 7 management centers and active state matching", () => {
+    expect(ADMIN_NAV_ITEMS).toHaveLength(7);
+    expect(ADMIN_NAV_ITEMS.map((item) => item.href)).toEqual([
+      "/admin",
+      "/admin/users",
+      "/admin/ai",
+      "/admin/data",
+      "/admin/strategy",
+      "/admin/content",
+      "/admin/ops",
+    ]);
+    for (const route of ["users", "ai", "data", "strategy", "content", "ops"]) {
       const page = path.resolve(__dirname, "../../..", "app/admin", route, "page.tsx");
       expect(fs.existsSync(page), route).toBe(true);
     }
-    expect(fs.existsSync(path.resolve(__dirname, "../../..", "app/admin/data/universe/page.tsx"))).toBe(false);
+    for (const retired of [
+      "activity",
+      "membership",
+      "ai-usage",
+      "data/sync",
+      "data/universe",
+      "announcements",
+      "kol",
+      "logs",
+    ]) {
+      expect(
+        fs.existsSync(path.resolve(__dirname, "../../..", "app/admin", retired, "page.tsx")),
+        `${retired} must not exist`
+      ).toBe(false);
+    }
     expect(isAdminNavActive("/admin", "/admin")).toBe(true);
     expect(isAdminNavActive("/admin/users", "/admin")).toBe(false);
     expect(isAdminNavActive("/admin/users", "/admin/users")).toBe(true);
+    expect(isAdminNavActive("/admin/ai", "/admin/ai")).toBe(true);
+    expect(isAdminNavActive("/admin/content", "/admin/content")).toBe(true);
 
     const html = renderToStaticMarkup(
       React.createElement(AdminSidebar, {
@@ -98,11 +116,13 @@ describe("M6 admin components SSR & compliance", () => {
     }
   });
 
-  it("renders legacy admin module panels cleanly in SSR without sentinel tokens or forbidden terms", () => {
+  it("renders admin module panels cleanly in SSR without sentinel tokens or forbidden terms", () => {
     const panels = [
       ["OverviewPanel", OverviewPanel],
       ["UsersPanel", UsersPanel],
-      ["MembershipPanel", MembershipPanel],
+      ["MembershipPlansTab", MembershipPlansTab],
+      ["MembershipCodesTab", MembershipCodesTab],
+      ["MembershipLedgerTab", MembershipLedgerTab],
       ["AuditLogsPanel", AuditLogsPanel],
       ["AiUsagePanel", AiUsagePanel],
       ["AnnouncementsPanel", AnnouncementsPanel],
@@ -113,6 +133,19 @@ describe("M6 admin components SSR & compliance", () => {
       const html = renderPanel(React.createElement(Component));
       assertCleanRenderedHtml(html, name);
     }
+    const tabsHtml = renderPanel(
+      React.createElement(AdminModuleTabs, {
+        ariaLabel: "测试模块栏目",
+        defaultTab: "a",
+        tabs: [
+          { key: "a", label: "主视图", render: () => React.createElement("div", null, "主视图内容") },
+          { key: "b", label: "次视图", render: () => React.createElement("div", null, "次视图内容") },
+        ],
+      })
+    );
+    assertCleanRenderedHtml(tabsHtml, "AdminModuleTabs");
+    expect(tabsHtml).toContain("主视图内容");
+    expect(tabsHtml).not.toContain("次视图内容");
   });
 
   it("enforces < 500 lines, zero native dialogs, and zero trading WS hooks across all M6 files", () => {

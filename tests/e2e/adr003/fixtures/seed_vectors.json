@@ -80,10 +80,10 @@
   "admin_module_routes": [
     "/admin",
     "/admin/users",
-    "/admin/membership",
-    "/admin/logs",
-    "/admin/ai-usage",
-    "/admin/announcements",
+    "/admin/ai",
+    "/admin/data",
+    "/admin/strategy",
+    "/admin/content",
     "/admin/ops"
   ]
 }

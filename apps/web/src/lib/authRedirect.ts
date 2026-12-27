@@ -36,3 +36,18 @@ export function sanitizeNextUrl(raw: string | null | undefined): string {
   }
   return trimmed;
 }
+
+/** Build a safe /login?next=... redirect for unauthenticated visits to /admin* preserving ?tab= and query params. */
+export function buildAdminLoginRedirect(pathname: string, search?: string | URLSearchParams | null): string {
+  const query =
+    search instanceof URLSearchParams
+      ? search.toString()
+      : typeof search === "string"
+        ? search.replace(/^\?/, "")
+        : "";
+  const candidate = query ? `${pathname}?${query}` : pathname;
+  const safeNext = sanitizeNextUrl(candidate);
+  const qs = new URLSearchParams();
+  qs.set("next", safeNext);
+  return `/login?${qs.toString()}`;
+}

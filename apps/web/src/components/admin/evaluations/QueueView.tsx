@@ -112,7 +112,7 @@ function Load({ q }: { q: ApiQueueCounts }) {
             行情质量
           </Link>{" "}
           和
-          <Link href="/admin/ai-usage" className="text-optic">
+          <Link href="/admin/ai?tab=usage" className="text-optic">
             {" "}
             平台预算
           </Link>

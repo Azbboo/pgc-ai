@@ -46,10 +46,55 @@ const LEGACY_ROUTE_MAP: Record<string, LegacyRouteName> = {
   "/replay": "replay",
 };
 
+const LEGACY_ADMIN_TARGETS: Record<string, { targetPath: string; defaultTab: string; allowedTabs?: ReadonlySet<string> }> = {
+  "/admin/activity": { targetPath: "/admin", defaultTab: "activity" },
+  "/admin/membership": {
+    targetPath: "/admin/users",
+    defaultTab: "plans",
+    allowedTabs: new Set(["users", "plans", "codes", "ledger"]),
+  },
+  "/admin/ai-usage": { targetPath: "/admin/ai", defaultTab: "usage" },
+  "/admin/ai-usage/models": { targetPath: "/admin/ai", defaultTab: "models" },
+  "/admin/ai-usage/queue": { targetPath: "/admin/ai", defaultTab: "queue" },
+  "/admin/ai-usage/quality": { targetPath: "/admin/ai", defaultTab: "quality" },
+  "/admin/data/sync": { targetPath: "/admin/data", defaultTab: "sync" },
+  "/admin/announcements": { targetPath: "/admin/content", defaultTab: "announcements" },
+  "/admin/kol": { targetPath: "/admin/content", defaultTab: "kol" },
+  "/admin/logs": { targetPath: "/admin/ops", defaultTab: "logs" },
+};
+
+function buildLegacyAdminRedirectUrlRaw(
+  pathname: string,
+  input: PageQuery | URLSearchParams
+): string | null {
+  const rule = LEGACY_ADMIN_TARGETS[pathname];
+  if (!rule) return null;
+  const incoming = toParams(input);
+  const next = new URLSearchParams();
+  const requestedTab = (incoming.get("tab") ?? "").trim().toLowerCase();
+  const resolvedTab =
+    rule.allowedTabs && rule.allowedTabs.has(requestedTab) ? requestedTab : rule.defaultTab;
+  next.set("tab", resolvedTab);
+  copyRemaining(incoming, next, new Set(["tab"]));
+  return queryPath(rule.targetPath, next);
+}
+
+export function buildLegacyAdminRedirectUrl(
+  pathname: string,
+  input: PageQuery | URLSearchParams
+): string | null {
+  const raw = buildLegacyAdminRedirectUrlRaw(pathname, input);
+  return raw ? normalizeLegacyTarget(raw) : null;
+}
+
 function singleStepLegacyRedirect(pathname: string, params: URLSearchParams): string | null {
   const legacyRoute = LEGACY_ROUTE_MAP[pathname];
   if (legacyRoute) {
     return buildLegacyRedirectUrlRaw(legacyRoute, params);
+  }
+  const legacyAdmin = buildLegacyAdminRedirectUrlRaw(pathname, params);
+  if (legacyAdmin) {
+    return legacyAdmin;
   }
   if (pathname === "/agent") return legacyAgentRedirectUrlRaw(params);
   if (pathname === "/review") return legacyReviewRedirectUrlRaw(params);

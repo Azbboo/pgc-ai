@@ -207,7 +207,7 @@ export function AiUsageCharts({ dailyTrend, byRole, byEngine }: AiUsageChartsPro
       <section className="panel-card flex flex-col justify-between p-4 xl:col-span-4">
         <div>
           <h2 className="text-sm font-bold text-ink1">副驾驶角色占比</h2>
-          <p className="text-[11px] text-ink2">诊股、哨兵、复盘与美股期权助手分布</p>
+          <p className="text-[11px] text-ink2">诊股、哨兵、复盘与参谋助手分布</p>
         </div>
         <div className="relative my-2 h-44 w-full">
           {byRole.length > 0 ? (

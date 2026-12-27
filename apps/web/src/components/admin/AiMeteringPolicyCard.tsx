@@ -11,8 +11,6 @@ const WEIGHT_LABELS: Array<{ key: string; label: string }> = [
   { key: "sentinel", label: "盯盘哨兵" },
   { key: "reviewer", label: "盘后复盘" },
   { key: "kol_review", label: "选手点评" },
-  { key: "us_options_copilot", label: "美股期权分析" },
-  { key: "us_options_draft", label: "期权策略草案" },
   { key: "clip_parser", label: "剪报识图解析" },
   { key: "atlas_factory", label: "产业链图谱" },
   { key: "trading_advisor", label: "作战室参谋" },

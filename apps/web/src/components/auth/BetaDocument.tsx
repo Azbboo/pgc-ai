@@ -17,10 +17,15 @@ export function BetaDocument({ title, sections, related }: DocumentProps) {
   return (
     <main className="min-h-dvh bg-app px-5 py-6 text-ink1 sm:py-12">
       <div className="mx-auto max-w-2xl">
-        <nav className="mb-6 flex items-center justify-between text-sm" aria-label="内测说明导航">
-          <Link href="/register" className="inline-flex items-center gap-2 py-2 text-ink2 hover:text-ink1">
-            <ArrowLeft size={16} aria-hidden />返回注册
-          </Link>
+        <nav className="mb-6 flex items-center justify-between text-sm" aria-label="条款与隐私说明导航">
+          <div className="flex items-center gap-4">
+            <Link href="/register" className="inline-flex items-center gap-2 py-2 text-ink2 hover:text-ink1">
+              <ArrowLeft size={16} aria-hidden />返回注册
+            </Link>
+            <Link href="/about" className="py-2 text-ink2 hover:text-ink1">
+              产品介绍
+            </Link>
+          </div>
           <Link href={`/${related}`} className="inline-flex items-center gap-2 py-2 text-optic hover:underline">
             {related === "privacy" ? "隐私说明" : "服务条款与免责声明"}<ArrowRight size={15} aria-hidden />
           </Link>

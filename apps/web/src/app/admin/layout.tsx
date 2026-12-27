@@ -1,33 +1,70 @@
 "use client";
 
-import { PrivacyCover } from "@/components/layout/PrivacyControls";
-
-import { useAppearanceSync } from "@/hooks/useAppearanceSync";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ShieldAlert, ShieldCheck } from "lucide-react";
 import css from "@/components/admin/admin.module.css";
 import { AdminSidebar, SectionLinks } from "@/components/admin/AdminSidebar";
+import { PrivacyCover } from "@/components/layout/PrivacyControls";
 import { ToastViewport } from "@/components/layout/ToastViewport";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
 import { refreshAdminSession } from "@/lib/adminApi";
+import { buildAdminLoginRedirect } from "@/lib/authRedirect";
 import { hasSessionHint, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+function AdminUnauthorizedRedirect({
+  authReady,
+  isAuthenticated,
+  isAdmin,
+}: {
+  authReady: boolean;
+  isAuthenticated: boolean;
+  isAdmin: boolean;
+}) {
   const router = useRouter();
+  const pathname = usePathname() || "/admin";
+  const searchParams = useSearchParams();
+  const pushToast = useTerminalStore((s) => s.pushToast);
+  const redirectedRef = useRef(false);
+  const searchStr = searchParams.toString();
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!isAuthenticated) {
+      redirectedRef.current = true;
+      router.replace(buildAdminLoginRedirect(pathname, searchStr));
+      return;
+    }
+    if (!isAdmin) {
+      if (!redirectedRef.current) {
+        redirectedRef.current = true;
+        pushToast({
+          title: "无权访问管理后台",
+          description: "仅系统管理员账号可进入管理控制台",
+          tone: "warn",
+        });
+      }
+      router.replace("/");
+      return;
+    }
+    redirectedRef.current = false;
+  }, [authReady, isAuthenticated, isAdmin, pathname, pushToast, router, searchStr]);
+
+  return null;
+}
+
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
 
   const hiddenAccount = useTerminalStore((s) => s.hideIdentity);
   useAppearanceSync();
-  const pushToast = useTerminalStore((s) => s.pushToast);
 
   const [authReady, setAuthReady] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const redirectedRef = useRef(false);
 
-  // Sync HTML theme/color scheme attributes so /admin inherits user visual preferences
   // Hydrate in-memory auth session via HttpOnly cookie before enforcing admin RBAC
   useEffect(() => {
     let active = true;
@@ -47,30 +84,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [accessToken, authUser]);
 
-  const isAdminAuthorized = Boolean(authReady && accessToken && authUser?.role === "admin");
-
-  // Strict RBAC guard: immediately redirect non-admin or unauthenticated visitors back to "/"
-  useEffect(() => {
-    if (!authReady) return;
-    if (!accessToken || authUser?.role !== "admin") {
-      if (!redirectedRef.current) {
-        redirectedRef.current = true;
-        pushToast({
-          title: "无权访问管理后台",
-          description: "仅系统管理员账号可进入管理控制台",
-          tone: "warn",
-        });
-      }
-      router.replace("/");
-    } else {
-      redirectedRef.current = false;
-    }
-  }, [authReady, accessToken, authUser?.role, pushToast, router]);
+  const isAuthenticated = Boolean(accessToken && authUser);
+  const isAdminAuthorized = Boolean(authReady && isAuthenticated && authUser?.role === "admin");
 
   if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone />;
   if (!authReady || !isAdminAuthorized) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-app px-4 text-ink1">
+        <Suspense fallback={null}>
+          <AdminUnauthorizedRedirect
+            authReady={authReady}
+            isAuthenticated={isAuthenticated}
+            isAdmin={authUser?.role === "admin"}
+          />
+        </Suspense>
         <div className="panel-card flex max-w-sm flex-col items-center gap-3 p-6 text-center">
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-optic/15 text-optic">
             {!authReady ? (
@@ -80,10 +107,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             )}
           </span>
           <div className="text-sm font-bold">
-            {!authReady ? "正在验证管理员权限..." : "权限校验未通过，正在返回首页"}
+            {!authReady
+              ? "正在验证管理员权限..."
+              : !isAuthenticated
+                ? "请先使用管理员账号登录"
+                : "权限校验未通过，正在返回首页"}
           </div>
           <p className="text-xs text-ink2">
-            {!authReady ? "请稍候，正在恢复安全会话状态。" : "仅系统管理员可访问运营管理控制台。"}
+            {!authReady
+              ? "请稍候，正在恢复安全会话状态。"
+              : !isAuthenticated
+                ? "正在跳转至登录页，登录后将自动返回当前管理页面。"
+                : "仅系统管理员可访问运营管理控制台。"}
           </p>
           <Link
             href="/"

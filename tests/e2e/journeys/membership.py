@@ -9,8 +9,7 @@ from selects import choose_option
 def issue(d: Desk):
     d.login("journey_admin", d.admin)
     page = d.page
-    d.go("/admin/membership")
-    d.btn("兑换码与邀请码").click()
+    d.go("/admin/users?tab=codes")
     gift = page.get_by_role("checkbox", name="赠送体验")
     gift.check()
     choose_option(page.get_by_label("注册赠送时长"), "14")
