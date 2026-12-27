@@ -67,7 +67,9 @@ def append_change(db: Any, rows: list[Row] | None, prior: Row | None, current: R
     set_setting(db, KEY, rows)
 
 
-def identities_at(current: list[Row], revisions: list[Row], cutoff: str) -> list[Row]:
+def identities_at(
+    current: list[Row], revisions: list[Row], cutoff: str, *, keep_legacy_disabled: bool = False,
+) -> list[Row]:
     """Never backdate edited fields. A recorded deletion retains evidence for earlier closes."""
     ids = {r.get("alias_id") for r in current}
     ids.update(r["alias_id"] for r in revisions if r.get("deleted"))
@@ -78,12 +80,10 @@ def identities_at(current: list[Row], revisions: list[Row], cutoff: str) -> list
         if aid in ids and stamp < cutoff and (aid not in known or stamp >= known[aid]["effective_at"]):
             known[aid] = {**r, "effective_at": stamp}
     revised = {r["alias_id"] for r in revisions}
-    # For each pre-journal alias keep the legacy disable marker: it suppresses
-    # archived tags even when the directory was updated after the close.
     unchanged = [r for r in current if r.get("alias_id") not in revised and r.get("created_at")
                  and str(r["created_at"]).replace("T", " ") < cutoff
-                 and (not r.get("is_active", True) or not r.get("updated_at")
-                      or str(r["updated_at"]).replace("T", " ") < cutoff)]
+                 and (not r.get("updated_at") or str(r["updated_at"]).replace("T", " ") < cutoff
+                      or (keep_legacy_disabled and not r.get("is_active", True)))]
     # Use the same precedence as list_seat_aliases, at the historical tier and pattern.
     return sorted(unchanged + list(known.values()), key=lambda r: (
         r.get("source") != "ADMIN", {"S": 0, "A": 1}.get(r.get("tier"), 2),
