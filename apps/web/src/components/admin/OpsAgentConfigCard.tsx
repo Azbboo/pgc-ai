@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, Radar, Save, Search } from "lucide-react";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -25,10 +25,19 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
   const [pollMinutes, setPollMinutes] = useState(20);
   const [saving, setSaving] = useState(false);
   const [triggering, setTriggering] = useState<string>("");
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadConfig = useCallback(async () => {
     try {
       const data = await tradingAgentApi.adminGetAgentConfig();
+      if (!mountedRef.current) return;
       setCfg(data);
       setFastModel(data.llm.fast_model ?? "");
       setReasoningModel(data.llm.reasoning_model ?? "");
@@ -56,18 +65,20 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
       if (bochaKey.trim()) body.bocha_api_key = bochaKey.trim();
       if (tavilyKey.trim()) body.tavily_api_key = tavilyKey.trim();
       const updated = await tradingAgentApi.adminUpdateAgentConfig(body);
+      if (!mountedRef.current) return;
       setCfg(updated);
       setBochaKey("");
       setTavilyKey("");
       pushToast({ title: "情报与交易参谋设置已保存", tone: "success" });
     } catch {
+      if (!mountedRef.current) return;
       pushToast({
         title: "保存配置失败",
         description: "请核对检索与调度设置后重试。",
         tone: "danger",
       });
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -75,19 +86,21 @@ export function OpsAgentConfigCard({ hideLegacyModels = false }: { hideLegacyMod
     setTriggering(slot);
     try {
       const res = await tradingAgentApi.adminTriggerSlot({ slot_kind: slot });
+      if (!mountedRef.current) return;
       pushToast({
         title: `${label} 已完成`,
         description: `产出标的 ${String(res.picks_count ?? 0)} 只`,
         tone: "success",
       });
     } catch {
+      if (!mountedRef.current) return;
       pushToast({
         title: `${label} 执行失败`,
         description: "请先核对任务记录，确认执行状态后再试。",
         tone: "danger",
       });
     } finally {
-      setTriggering("");
+      if (mountedRef.current) setTriggering("");
     }
   };
 

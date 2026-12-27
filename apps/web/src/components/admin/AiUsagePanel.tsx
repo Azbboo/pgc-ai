@@ -44,6 +44,7 @@ function parseUsageDays(raw: string | null | undefined): number {
 export function AiUsagePanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const searchParams = useSearchParams();
+  const urlKey = searchParams?.toString() ?? "";
   const urlDays = searchParams?.get("days");
   const urlAgentRole = searchParams?.get("agent_role")?.trim() ?? "";
 
@@ -54,6 +55,7 @@ export function AiUsagePanel() {
   const [loading, setLoading] = useState(true);
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
+  const prevUrlKeyRef = useRef(urlKey);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -64,11 +66,14 @@ export function AiUsagePanel() {
   }, []);
 
   useEffect(() => {
-    if (urlDays != null) setDays(parseUsageDays(urlDays));
-    if (urlAgentRole) setAgentRole(urlAgentRole);
-  }, [urlAgentRole, urlDays]);
+    if (prevUrlKeyRef.current === urlKey) return;
+    prevUrlKeyRef.current = urlKey;
+    setDays(parseUsageDays(urlDays));
+    setAgentRole(urlAgentRole);
+  }, [urlAgentRole, urlDays, urlKey]);
 
   const loadUsage = useCallback(async () => {
+    if (!mountedRef.current) return;
     const seq = ++seqRef.current;
     setLoading(true);
     try {
@@ -307,6 +312,7 @@ export function AiUsagePanel() {
       <AiMeteringPolicyCard
         policy={policy}
         onSaved={(next) => {
+          if (!mountedRef.current) return;
           setPolicy(next);
           void loadUsage();
         }}

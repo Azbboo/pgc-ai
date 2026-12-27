@@ -156,18 +156,20 @@ export function MembershipPlansTab() {
         features: draft.features,
         enabled: draft.plan_code === "free" ? true : draft.enabled,
       });
+      if (!mountedRef.current) return;
       setDrafts((prev) =>
         prev.map((d) => (d.plan_code === draft.plan_code ? toDraft(updated) : d))
       );
       pushToast({ title: `已保存「${updated.name}」权益矩阵`, tone: "success" });
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "保存套餐配置失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setSavingCode(null);
+      if (mountedRef.current) setSavingCode(null);
     }
   };
 

@@ -87,19 +87,21 @@ export function AnnouncementsPanel() {
     setBusyId(item.announcement_id);
     try {
       await adminApi.updateAnnouncement(item.announcement_id, { status: nextStatus });
+      if (!mountedRef.current) return;
       pushToast({
         title: nextStatus === "PUBLISHED" ? "公告已上线发布" : "公告已下线归档",
         tone: "success",
       });
       await loadAnnouncements();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "切换公告状态失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setBusyId(null);
+      if (mountedRef.current) setBusyId(null);
     }
   };
 
@@ -108,17 +110,19 @@ export function AnnouncementsPanel() {
     setBusyId(deleteTarget.announcement_id);
     try {
       await adminApi.deleteAnnouncement(deleteTarget.announcement_id);
+      if (!mountedRef.current) return;
       pushToast({ title: `已删除公告「${deleteTarget.title}」`, tone: "info" });
       setDeleteTarget(null);
       await loadAnnouncements();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "删除公告失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setBusyId(null);
+      if (mountedRef.current) setBusyId(null);
     }
   };
 

@@ -89,17 +89,19 @@ export function MembershipCodesTab() {
     setVoiding(true);
     try {
       await adminApi.voidCode(voidTarget.code_id);
+      if (!mountedRef.current) return;
       pushToast({ title: `已作废卡密 ${voidTarget.code_display || voidTarget.code_id}`, tone: "info" });
       setVoidTarget(null);
       await loadCodes();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "作废失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setVoiding(false);
+      if (mountedRef.current) setVoiding(false);
     }
   };
 

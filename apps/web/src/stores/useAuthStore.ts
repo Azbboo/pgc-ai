@@ -75,16 +75,19 @@ function parseAuthSyncMarker(raw: string | null): AuthSyncPayload | null {
   }
 }
 
-function dropLocalAuthMemory(): void {
-  useAuthStore.setState((prev) => {
-    if (!prev.authUser && !prev.accessToken) return prev;
-    return { authUser: null, accessToken: null, generation: prev.generation + 1 };
-  });
+function invalidateLocalAuthMemory(): void {
+  useAuthStore.setState((prev) => ({
+    authUser: null,
+    accessToken: null,
+    generation: prev.generation + 1,
+  }));
 }
 
 /**
  * Reconcile this tab's in-memory auth state when another tab logs out, clears storage,
  * or switches to a different user/role. Never writes back to localStorage to avoid loops.
+ * Unconditionally bumps `generation` even during initial hydration (`authUser === null`)
+ * so any in-flight `/auth/refresh` response from before the cross-tab change is discarded.
  */
 export function reconcileAuthFromStorageEvent(
   event: Pick<StorageEvent, "key" | "newValue">
@@ -93,23 +96,22 @@ export function reconcileAuthFromStorageEvent(
   if (key !== null && key !== PGC_SESSION_HINT_KEY && key !== PGC_AUTH_SYNC_KEY) return;
 
   const current = useAuthStore.getState();
-  if (!current.authUser && !current.accessToken) return;
 
   if (key === null) {
-    dropLocalAuthMemory();
+    invalidateLocalAuthMemory();
     return;
   }
   if (key === PGC_SESSION_HINT_KEY) {
-    if (newValue !== "1") dropLocalAuthMemory();
+    if (newValue !== "1") invalidateLocalAuthMemory();
     return;
   }
   const next = parseAuthSyncMarker(newValue);
   if (!next || !next.uid) {
-    dropLocalAuthMemory();
+    invalidateLocalAuthMemory();
     return;
   }
-  if (next.uid !== current.authUser?.user_id || next.role !== current.authUser?.role) {
-    dropLocalAuthMemory();
+  if (!current.authUser || next.uid !== current.authUser.user_id || next.role !== current.authUser.role) {
+    invalidateLocalAuthMemory();
   }
 }
 

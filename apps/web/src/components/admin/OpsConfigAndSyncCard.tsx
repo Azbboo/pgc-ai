@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CommandLog, states } from "./CommandLog";
 import type { AdminTriggerSyncResponse } from "./adminTypes";
 import { Bot, Database, RefreshCw, Save, Shield } from "lucide-react";
@@ -53,6 +53,14 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
   const [savingSettings, setSavingSettings] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [syncBusy, setSyncBusy] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const s = overview?.settings;
@@ -97,17 +105,19 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
             }
       );
       if (!isModel) await queryClient.invalidateQueries({ queryKey: ["public-config"] });
+      if (!mountedRef.current) return;
       setLlmSecretInput("");
       pushToast({ title: isModel ? "模型服务已保存" : "访问设置已保存", tone: "success" });
       await onRefresh();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "保存平台设置失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setSavingSettings(false);
+      if (mountedRef.current) setSavingSettings(false);
     }
   };
 
@@ -115,6 +125,7 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
     setSyncBusy(key);
     try {
       const res = await fn();
+      if (!mountedRef.current) return;
       const state = res.outcome;
       setRefresh((n) => n + 1);
       pushToast({
@@ -125,13 +136,14 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
       });
       if (state !== "queued") await onRefresh();
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: `${label}失败`,
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setSyncBusy(null);
+      if (mountedRef.current) setSyncBusy(null);
     }
   };
 

@@ -8,7 +8,8 @@ export function clearQueriesOnUserChange(client: QueryClient) {
   const unsubscribeAuth = useAuthStore.subscribe((next, previous) => {
     const userChanged = next.authUser?.user_id !== previous.authUser?.user_id;
     const roleChanged = next.authUser?.role !== previous.authUser?.role;
-    if (userChanged || roleChanged) client.clear();
+    const generationChanged = next.generation !== previous.generation;
+    if (userChanged || roleChanged || generationChanged) client.clear();
   });
   const unsubscribeStorage = subscribeCrossTabAuthSync();
   return () => {

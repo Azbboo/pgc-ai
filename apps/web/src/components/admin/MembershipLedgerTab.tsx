@@ -29,6 +29,7 @@ const labels: Record<string, string> = {
 export function MembershipLedgerTab() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const searchParams = useSearchParams();
+  const urlKey = searchParams?.toString() ?? "";
   const urlUserId = searchParams?.get("user_id")?.trim() ?? "";
   const urlSource = searchParams?.get("source")?.trim() ?? "";
   const urlAction = searchParams?.get("action")?.trim() ?? "";
@@ -43,6 +44,7 @@ export function MembershipLedgerTab() {
   const [loading, setLoading] = useState(true);
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
+  const prevUrlKeyRef = useRef(urlKey);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -53,10 +55,13 @@ export function MembershipLedgerTab() {
   }, []);
 
   useEffect(() => {
-    if (urlUserId) setUserId(urlUserId);
-    if (urlSource) setSource(urlSource);
-    if (urlAction) setAction(urlAction);
-  }, [urlAction, urlSource, urlUserId]);
+    if (prevUrlKeyRef.current === urlKey) return;
+    prevUrlKeyRef.current = urlKey;
+    setUserId(urlUserId);
+    setSource(urlSource);
+    setAction(urlAction);
+    setOffset(0);
+  }, [urlAction, urlKey, urlSource, urlUserId]);
 
   const loadLedger = useCallback(async () => {
     const seq = ++seqRef.current;

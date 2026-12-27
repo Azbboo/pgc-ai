@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Save, ShieldCheck, Sliders } from "lucide-react";
 import type { ApiAiMeteringPolicyResponse } from "@pgc-ai/api-contract";
 import { adminApi } from "@/lib/adminApi";
@@ -33,6 +33,14 @@ export function AiMeteringPolicyCard({
   const [softWarnPct, setSoftWarnPct] = useState("80");
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!policy) return;
@@ -59,16 +67,18 @@ export function AiMeteringPolicyCard({
         soft_warn_ratio: Number((warnNum / 100).toFixed(2)),
         credit_weights: weights,
       });
+      if (!mountedRef.current) return;
       onSaved(next);
       pushToast({ title: "算力点数权重与日预算熔断策略已生效", tone: "success" });
     } catch (err) {
+      if (!mountedRef.current) return;
       pushToast({
         title: "保存算力策略失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 

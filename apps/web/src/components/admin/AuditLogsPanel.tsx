@@ -9,6 +9,7 @@ import {
   fmtDateTime,
   fmtLatencyMs,
   fmtSafeInt,
+  isoToLocalDateTimeInput,
   labelOf,
   localDateTimeInputToIso,
   OUTCOME_LABELS,
@@ -20,26 +21,47 @@ import { adminApi } from "@/lib/adminApi";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 
 const LOG_LIMIT = 40;
+const DATE_OR_ISO_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))?$/i;
+const LOCAL_DT_INPUT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+function serializeLogTimeParam(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (DATE_OR_ISO_RE.test(trimmed)) return trimmed;
+  return localDateTimeInputToIso(trimmed) ?? undefined;
+}
+
+function toDateTimeInputValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (LOCAL_DT_INPUT_RE.test(trimmed)) return trimmed;
+  return isoToLocalDateTimeInput(trimmed);
+}
 
 export function AuditLogsPanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const searchParams = useSearchParams();
+  const urlKey = searchParams?.toString() ?? "";
   const urlCategory = searchParams?.get("category")?.trim() ?? "";
   const urlAction = searchParams?.get("action")?.trim() ?? "";
   const urlActor = searchParams?.get("actor")?.trim() ?? "";
+  const urlActorUserId = searchParams?.get("actor_user_id")?.trim() ?? "";
   const urlTargetUserId =
     searchParams?.get("target_user_id")?.trim() || searchParams?.get("user_id")?.trim() || "";
   const urlOutcome = searchParams?.get("outcome")?.trim() ?? "";
   const urlQ = searchParams?.get("q")?.trim() ?? "";
+  const urlStartAt = searchParams?.get("start_at")?.trim() ?? "";
+  const urlEndAt = searchParams?.get("end_at")?.trim() ?? "";
 
   const [category, setCategory] = useState(urlCategory);
   const [action, setAction] = useState(urlAction);
   const [actor, setActor] = useState(urlActor);
+  const [actorUserId, setActorUserId] = useState(urlActorUserId);
   const [targetUserId, setTargetUserId] = useState(urlTargetUserId);
   const [outcome, setOutcome] = useState(urlOutcome);
   const [q, setQ] = useState(urlQ);
-  const [startAt, setStartAt] = useState("");
-  const [endAt, setEndAt] = useState("");
+  const [startAt, setStartAt] = useState(urlStartAt);
+  const [endAt, setEndAt] = useState(urlEndAt);
   const [offset, setOffset] = useState(0);
 
   const [items, setItems] = useState<AdminAuditLogRecord[]>([]);
@@ -49,6 +71,7 @@ export function AuditLogsPanel() {
   const [inspectLog, setInspectLog] = useState<AdminAuditLogRecord | null>(null);
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
+  const prevUrlKeyRef = useRef(urlKey);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -59,29 +82,48 @@ export function AuditLogsPanel() {
   }, []);
 
   useEffect(() => {
-    if (urlCategory) setCategory(urlCategory);
-    if (urlAction) setAction(urlAction);
-    if (urlActor) setActor(urlActor);
-    if (urlTargetUserId) setTargetUserId(urlTargetUserId);
-    if (urlOutcome) setOutcome(urlOutcome);
-    if (urlQ) setQ(urlQ);
-  }, [urlAction, urlActor, urlCategory, urlOutcome, urlQ, urlTargetUserId]);
+    if (prevUrlKeyRef.current === urlKey) return;
+    prevUrlKeyRef.current = urlKey;
+    setCategory(urlCategory);
+    setAction(urlAction);
+    setActor(urlActor);
+    setActorUserId(urlActorUserId);
+    setTargetUserId(urlTargetUserId);
+    setOutcome(urlOutcome);
+    setQ(urlQ);
+    setStartAt(urlStartAt);
+    setEndAt(urlEndAt);
+    setOffset(0);
+  }, [
+    urlAction,
+    urlActor,
+    urlActorUserId,
+    urlCategory,
+    urlEndAt,
+    urlKey,
+    urlOutcome,
+    urlQ,
+    urlStartAt,
+    urlTargetUserId,
+  ]);
 
   const buildFilterParams = useCallback(
     () => ({
       category: category || undefined,
       action: action.trim() || undefined,
       actor: actor.trim() || undefined,
+      actor_user_id: actorUserId.trim() || undefined,
       target_user_id: targetUserId.trim() || undefined,
       outcome: outcome || undefined,
       q: q.trim() || undefined,
-      start_at: localDateTimeInputToIso(startAt) ?? undefined,
-      end_at: localDateTimeInputToIso(endAt) ?? undefined,
+      start_at: serializeLogTimeParam(startAt),
+      end_at: serializeLogTimeParam(endAt),
     }),
-    [action, actor, category, endAt, outcome, q, startAt, targetUserId]
+    [action, actor, actorUserId, category, endAt, outcome, q, startAt, targetUserId]
   );
 
   const loadLogs = useCallback(async () => {
+    if (!mountedRef.current) return;
     const seq = ++seqRef.current;
     setLoading(true);
     try {
@@ -235,7 +277,7 @@ export function AuditLogsPanel() {
         <input
           type="datetime-local"
           aria-label="起始时间"
-          value={startAt}
+          value={toDateTimeInputValue(startAt)}
           onChange={(e) => {
             setStartAt(e.target.value);
             setOffset(0);
@@ -246,7 +288,7 @@ export function AuditLogsPanel() {
         <input
           type="datetime-local"
           aria-label="截止时间"
-          value={endAt}
+          value={toDateTimeInputValue(endAt)}
           onChange={(e) => {
             setEndAt(e.target.value);
             setOffset(0);
