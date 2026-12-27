@@ -111,18 +111,6 @@ export function DeductionWorkspace() {
       ? tradeDate
       : undefined;
 
-  // Clear stale camp/flag/symbol whenever user switches tradeDate after initial render.
-  const prevTradeDateRef = useRef(tradeDate);
-  useEffect(() => {
-    const prev = prevTradeDateRef.current;
-    prevTradeDateRef.current = tradeDate;
-    if (prev && tradeDate && prev !== tradeDate) {
-      if (params.has("camp") || params.has("flag") || params.has("symbol")) {
-        setFilters({ camp: null, flag: null, symbol: null });
-      }
-    }
-  }, [tradeDate, params]);
-
   const { element: overview } = useScrollPlace(legacyRedirect ? "" : "review/overview/" + tradeDate + "/" + primaryTab);
   const preview = (symbol: string, ctx?: QuickViewQueueContext) =>
     openQuickView(symbol, {
@@ -223,6 +211,12 @@ export function DeductionWorkspace() {
     },
   ];
 
+  const handleManualCalendarSelect = () => {
+    if (params.has("camp") || params.has("flag") || params.has("symbol")) {
+      setFilters({ camp: null, flag: null, symbol: null });
+    }
+  };
+
   const dateControl =
     overrideIso !== null || params.get("cutoff") === "1" ? (
       <button
@@ -235,7 +229,7 @@ export function DeductionWorkspace() {
         {badDate ? "日期无效" : tradeDate} · 返回日历
       </button>
     ) : (
-      <TradingCalendarPicker align="right" />
+      <TradingCalendarPicker align="right" onSelectDate={handleManualCalendarSelect} />
     );
 
   const exportControl =
@@ -275,7 +269,8 @@ export function DeductionWorkspace() {
     </>
   );
 
-  const compactMobileHotmoney = primaryTab === "hotmoney" && hotmoneySub !== "lhb";
+  const hasOverrideDate = overrideIso !== null || params.get("cutoff") === "1";
+  const compactMobileHotmoney = primaryTab === "hotmoney" && hotmoneySub !== "lhb" && !hasOverrideDate;
   const cover = <p className="p-4 text-sm text-ink2">已开启隐私保护，复盘内容已隐藏。</p>;
   if (legacyRedirect) return null;
 
@@ -352,7 +347,6 @@ export function DeductionWorkspace() {
 
       {!hidden && primaryTab === "hotmoney" && (
         <div
-          inert={changing && hotmoneySub === "lhb"}
           data-hotmoney-desk=""
           data-preview-day={hotmoneySub === "lhb" ? cutoff : undefined}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -370,7 +364,7 @@ export function DeductionWorkspace() {
               hotmoneySub={hotmoneySub}
               onChangeSub={setHotmoneySub}
               desktopPrimarySlot={desktopPrimarySlot}
-              desktopRightSlot={exportControl}
+              desktopRightSlot={desktopLhbRightSlot}
               tradeDate={tradeDate}
               historical={Boolean(cutoff)}
               sopPicks={sopPicks}
@@ -383,7 +377,7 @@ export function DeductionWorkspace() {
               hotmoneySub={hotmoneySub}
               onChangeSub={setHotmoneySub}
               desktopPrimarySlot={desktopPrimarySlot}
-              desktopRightSlot={exportControl}
+              desktopRightSlot={desktopLhbRightSlot}
               tradeDate={tradeDate}
               historical={Boolean(cutoff)}
               sopPicks={sopPicks}
@@ -395,6 +389,7 @@ export function DeductionWorkspace() {
               key={panoramic.trade_date}
               hotmoneySub={hotmoneySub}
               onChangeSub={setHotmoneySub}
+              changing={changing}
               historical={!!cutoff || panoramic.dragon_tiger.data_date !== tradeDate}
               data={panoramic.dragon_tiger}
               capitalCamps={panoramic.capital_camps}

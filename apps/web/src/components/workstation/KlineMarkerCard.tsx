@@ -4,6 +4,7 @@ import { useContext } from "react";
 import Link from "next/link";
 import { QueryClientContext } from "@tanstack/react-query";
 import { Dna, ExternalLink, ShieldCheck, Users, X } from "lucide-react";
+import { isLocalDay } from "@/lib/decisionSource";
 import { fmtPct } from "@/lib/formatters";
 import { updateStockList } from "@/lib/stockLists";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -43,7 +44,6 @@ export function KlineMarkerCard({
   const queryClient = useContext(QueryClientContext);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const latestIso = useTerminalStore((s) => s.rollingDays.at(-1)?.iso ?? "");
   const hiddenPlan = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
 
   if (!payload || payload.markers.length === 0) return null;
@@ -199,12 +199,10 @@ export function KlineMarkerCard({
               selectedMarker.kind === "lhb_buy" ||
               selectedMarker.kind === "lhb_sell" ||
               selectedMarker.seats.length > 0;
-            const isHistoricalDay = Boolean(
-              selectedMarker.date && (!latestIso || selectedMarker.date !== latestIso)
-            );
+            const hasValidDay = Boolean(selectedMarker.date && isLocalDay(selectedMarker.date));
             const lhbHref =
               "/review?tab=hotmoney&sub=daily" +
-              (isHistoricalDay ? `&day=${encodeURIComponent(selectedMarker.date)}` : "") +
+              (hasValidDay ? `&day=${encodeURIComponent(selectedMarker.date)}` : "") +
               `&symbol=${encodeURIComponent(payload.symbol)}`;
             if (!hasLhb && hiddenPlan) return null;
             return (

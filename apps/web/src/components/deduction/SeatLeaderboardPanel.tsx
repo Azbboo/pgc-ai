@@ -182,6 +182,7 @@ export function SeatLeaderboardPanel({
           primarySlot={desktopPrimarySlot}
           rightSlot={desktopRightSlot}
           popoverLabel="筛选"
+          popoverShowBelow="1400"
           activeFilterCount={activeFilterCount}
           popoverContent={
             <div className="space-y-2.5 text-[11px]">
@@ -222,10 +223,10 @@ export function SeatLeaderboardPanel({
           {subView === "emerging" && (
             <InfoTip label="新晋席位口径" content={`近 ${days} 日龙虎榜中买额靠前、尚未归属具体游资的活跃营业部。`} />
           )}
-          <span className="font-mono-num ml-auto hidden text-[11px] text-ink2 xl:inline">
+          <span className="font-mono-num ml-auto hidden text-[11px] text-ink2 min-[1400px]:inline">
             样本 {active.data ? active.data.actual_days + " 日" : "—"}
           </span>
-          {dictButton}
+          <span className="hidden shrink-0 min-[1400px]:inline-flex">{dictButton}</span>
         </HotmoneyWorkbar>
       )}
 

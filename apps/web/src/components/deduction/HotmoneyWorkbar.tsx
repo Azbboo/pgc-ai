@@ -21,6 +21,8 @@ interface HotmoneyWorkbarProps extends HotmoneyNav {
   popoverContent?: ReactNode;
   /** When true, show the popover trigger on desktop too (e.g. Holdings secondary settings) */
   popoverOnDesktop?: boolean;
+  /** Viewport threshold below which the popover trigger is shown ("lg" | "1400" | "always") */
+  popoverShowBelow?: "lg" | "1400" | "always";
   activeFilterCount?: number;
   /** Optional right-most desktop utility slot (e.g. date picker / export) */
   rightSlot?: ReactNode;
@@ -34,9 +36,17 @@ export function HotmoneyWorkbar({
   popoverLabel = "筛选",
   popoverContent,
   popoverOnDesktop = false,
+  popoverShowBelow,
   activeFilterCount = 0,
   rightSlot,
 }: HotmoneyWorkbarProps) {
+  const effectivePopoverMode = popoverShowBelow ?? (popoverOnDesktop ? "always" : "lg");
+  const popoverVisibilityCls =
+    effectivePopoverMode === "always"
+      ? "ml-auto lg:ml-0"
+      : effectivePopoverMode === "1400"
+        ? "ml-auto lg:ml-0 min-[1400px]:hidden"
+        : "ml-auto lg:hidden";
   const [open, setOpen] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
 
@@ -101,9 +111,7 @@ export function HotmoneyWorkbar({
             aria-expanded={open}
             aria-label={popoverLabel}
             onClick={() => setOpen((v) => !v)}
-            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-subtle border px-2 text-[11px] font-semibold ${
-              popoverOnDesktop ? "ml-auto lg:ml-0" : "ml-auto lg:hidden"
-            } ${
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-subtle border px-2 text-[11px] font-semibold ${popoverVisibilityCls} ${
               open || activeFilterCount > 0
                 ? "border-optic/60 bg-optic/10 text-optic"
                 : "border-hairline bg-subtle text-ink1 hover:border-optic/50"

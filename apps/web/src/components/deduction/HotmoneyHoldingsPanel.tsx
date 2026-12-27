@@ -227,7 +227,7 @@ function HotmoneyHoldingsInner({
           placeholder="搜股票 / 代码 / 游资"
           value={search}
           onChange={(e) => handleSearchChange(e.target.value)}
-          className="h-6 w-32 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic xl:w-36"
+          className="h-6 w-28 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic min-[1400px]:w-36"
         />
       </HotmoneyWorkbar>
 

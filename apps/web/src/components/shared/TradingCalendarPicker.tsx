@@ -37,7 +37,13 @@ function DayPreview({ day }: { day: RollingDayPulse }) {
   );
 }
 
-export function TradingCalendarPicker({ align = "left" }: { align?: "left" | "right" }) {
+export function TradingCalendarPicker({
+  align = "left",
+  onSelectDate,
+}: {
+  align?: "left" | "right";
+  onSelectDate?: (iso: string) => void;
+}) {
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
   const setDayIdx = useTerminalStore((s) => s.setDayIdx);
@@ -74,7 +80,10 @@ export function TradingCalendarPicker({ align = "left" }: { align?: "left" | "ri
       hint={days.length + " 个交易日"}
       select={(iso) => {
         const hit = records.get(iso);
-        if (hit) setDayIdx(hit.idx);
+        if (hit) {
+          setDayIdx(hit.idx);
+          onSelectDate?.(iso);
+        }
       }}
       shortcuts={shortcuts.map((s) => ({ ...s, active: s.date === active.iso }))}
       badge={

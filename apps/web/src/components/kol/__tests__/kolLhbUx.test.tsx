@@ -385,7 +385,7 @@ describe("PGC-S65 Phase 2 · KOL 与游资龙虎榜 UX 精修回归套件", () =
       <KlineMarkerCard inline payload={markerPayload} selectedMarker={markerPayload.markers[0]} onSelectMarker={vi.fn()} />
     );
     expect(klineHtml).toContain("查看当日龙虎榜");
-    expect(klineHtml).toContain("/review?tab=hotmoney&amp;sub=daily&amp;symbol=002439.SZ");
+    expect(klineHtml).toContain("/review?tab=hotmoney&amp;sub=daily&amp;day=2026-12-25&amp;symbol=002439.SZ");
     expect(klineHtml).toContain("+计划");
 
     const stockCardHtml = renderHtml(<StockKolReviewsCard symbol="002439.SZ" stockName="启明星辰" />);

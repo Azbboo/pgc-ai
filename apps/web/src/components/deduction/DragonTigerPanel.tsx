@@ -34,6 +34,7 @@ interface DragonTigerPanelProps extends HotmoneyNav {
   data: DragonTigerSection;
   capitalCamps?: CapitalCampsSection;
   historical: boolean;
+  changing?: boolean;
   sopPicks: string[];
   initialCamp?: CampFilterKey | null;
   initialFlag?: LhbFlagKey | null;
@@ -70,6 +71,7 @@ export function DragonTigerPanel({
   data,
   capitalCamps,
   historical,
+  changing = false,
   sopPicks,
   initialCamp = null,
   initialFlag = null,
@@ -197,6 +199,7 @@ export function DragonTigerPanel({
         {...nav}
         primarySlot={desktopPrimarySlot}
         popoverLabel="筛选"
+        popoverShowBelow="1400"
         activeFilterCount={activeFilterCount}
         rightSlot={desktopRightSlot}
         popoverContent={
@@ -211,17 +214,21 @@ export function DragonTigerPanel({
           />
         }
       >
-        {categories.map(([category, label, count]) => (
-          <button
-            key={category}
-            type="button"
-            aria-pressed={filter.category === category}
-            onClick={() => setFilter((prev) => ({ ...prev, category }))}
-            className="shrink-0 rounded-subtle px-1.5 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic"
-          >
-            {label} <span className="font-mono-num">{count}</span>
-          </button>
-        ))}
+        {categories.map(([category, label, count]) => {
+          const secondary = category === "inst" || category === "suspect" || category === "lasa";
+          const cls = secondary ? "hidden min-[1400px]:inline-flex" : "hidden xl:inline-flex";
+          return (
+            <button
+              key={category}
+              type="button"
+              aria-pressed={filter.category === category}
+              onClick={() => setFilter((prev) => ({ ...prev, category }))}
+              className={`${cls} shrink-0 items-center gap-1 rounded-subtle px-1.5 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic`}
+            >
+              {label} <span className="font-mono-num">{count}</span>
+            </button>
+          );
+        })}
         {realMainToggle}
         <input
           type="search"
@@ -229,13 +236,14 @@ export function DragonTigerPanel({
           placeholder="搜索代码/名称/题材"
           aria-label="搜索代码/名称/题材"
           onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
-          className="h-6 w-28 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic xl:w-36"
+          className="h-6 w-28 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic min-[1400px]:w-36"
         />
         <span className="font-mono-num hidden 2xl:inline">
           高可信 {highConfTradersCount}/{data.active_traders.length} 路
         </span>
       </HotmoneyWorkbar>
 
+      <div inert={changing || undefined} data-lhb-body="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DragonTigerDeepLinkBar
         camp={filter.camp}
         flag={filter.flag}
@@ -462,6 +470,7 @@ export function DragonTigerPanel({
             openSeatDossier={openSeatDossier}
           />
         ) : null}
+      </div>
       </div>
     </div>
   );
