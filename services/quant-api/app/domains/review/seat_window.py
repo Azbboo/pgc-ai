@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.domains.market.industry_history import industries_at
 from app.domains.market.sessions import now_cn
 from app.domains.review.panoramic.helpers import _load_hotmoney_seat_dict
 from app.domains.review.panoramic.lhb_loader import _amounts_yi
@@ -46,17 +47,21 @@ def _load_window_lhb_rows(
         alias_rows.sort(key=lambda row: (
             row["source"] != "ADMIN", {"S": 1, "A": 2}.get(row["tier"], 3), -len(row["normalized_pattern"]),
         ))
-    cfg = settings or get_settings()
-    hm_entries = [] if as_of_day else _load_hotmoney_seat_dict(cfg)
     cutoff = as_of_day or now_cn().date().isoformat()
+    # A dated request for the latest session is also a live view. Check the
+    # archive boundary in the same snapshot without loading any later seats.
     date_rows = db.fetchall_dicts(
-        """SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM intel_lhb_seats
+        """SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td,
+                  (SELECT max(trade_date) FROM intel_lhb_seats) > ? AS has_newer
+           FROM intel_lhb_seats
            WHERE trade_date <= ? ORDER BY td DESC LIMIT ?""",
-        [cutoff, max(1, min(90, days))],
+        [cutoff, cutoff, max(1, min(90, days))],
     )
     allowed_dates = [str(x["td"])[:10] for x in date_rows if x.get("td")]
     if not allowed_dates:
         return [], 0, alias_rows
+    historical = as_of_day is not None and date_rows[0]["has_newer"]
+    hm_entries = [] if historical else _load_hotmoney_seat_dict(settings or get_settings())
     revisions = read_revisions(db) or []
     dated = {
         day: identities_at(configured, revisions, str(review_day_cutoff(day))) for day in allowed_dates
@@ -116,12 +121,17 @@ def _load_window_lhb_rows(
             WHERE {condition} ORDER BY s.trade_date DESC, s.symbol, s.side, s.seat_idx""",
         [cutoff + " 07:00:00", *params],
     )
+    # Directory refreshes can postdate the requested close. Even an empty
+    # historical map must not fall back to a later directory classification.
+    industries = industries_at(db, cutoff) if as_of_day else None
     rows = []
     for r in raw_rows:
         day = r["trade_date"]
         sname = str(r.get("seat_name") or "").strip()
         if not sname or is_exchange_summary(sname):
             continue
+        if industries is not None:
+            r["industry"] = industries.get(r["symbol"], "A股")
         tag = str(r.get("hot_money_tag") or "").strip()
         r["role_type"], r["trader_name"], r["alias_meta"] = identity(day, sname, tag)
         r["buy_yi"], r["sell_yi"], r["net_yi"] = _amounts_yi(r)

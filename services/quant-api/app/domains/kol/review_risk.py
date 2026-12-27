@@ -4,6 +4,7 @@ from typing import Any
 
 _OVERHEAT = {"一致防坑", "高位一致预警", "一致过热", "CROWDED_WARN"}
 _PROMOTION = {"吹票预警", "吹票警惕", "高危吹票"}
+_LEGACY_WARNING = "警惕吹票接盘！"
 _LEGACY_NEUTRAL = (
     "没有同日人气排名和有效行情", "当前舆情热度温和", "具备一定市场辨识度但尚未过度一致",
 )
@@ -12,9 +13,16 @@ _LEGACY_NEUTRAL = (
 def normalize_verdict(review: dict[str, Any]) -> None:
     if review.get("crosscheck_grade") != "一致防坑":
         return
-    note = str(review.get("crosscheck_note") or "").removeprefix("警惕吹票接盘！").strip()
+    original = str(review.get("crosscheck_note") or "").strip()
+    note = original.removeprefix(_LEGACY_WARNING).strip()
     if note.startswith(_LEGACY_NEUTRAL):
         review.update(crosscheck_grade="分歧观察", crosscheck_note=note)
+    elif (
+        original.startswith(_LEGACY_WARNING)
+        and note.startswith(("人气位列第", "排名飙升"))
+        and "且处于启动/低位换手阶段" in note
+    ):
+        review.update(crosscheck_grade="共振关注", crosscheck_note=note)
 
 
 def _review_risk_flags(review: dict[str, Any], *, is_beacon: bool) -> list[str]:

@@ -387,3 +387,62 @@ def test_amounts_round_after_summing_both_sides_and_average_only_buy_calls(db):
     right = get_seat_dossier(db, "双向营业部")["stats"]
     assert left["avg_buy_wan"] == right["avg_buy_wan"] == 5050.4
     assert left["total_net_yi"] == right["total_net_yi"] == .46
+
+
+@pytest.mark.parametrize("opening", ["人气位列第 41 名", "排名飙升 12 位"])
+def test_r1_low_resonance_corrected_on_read_without_muting_crowded_reviews(db, opening):
+    text = opening + "且处于启动/低位换手阶段（量比 1.38 倍），资金关注度初起，优先盯分歧回踩低吸点。"
+    original = "警惕吹票接盘！" + text
+    symbol = "603232.SH"
+    review(db, symbol=symbol, author="ruobing", name="格尔软件", grade="一致防坑", note=original)
+    for unrelated in (opening + "，市场预期过于一致", "其他描述且处于启动/低位换手阶段"):
+        row = {"crosscheck_grade": "一致防坑", "crosscheck_note": "警惕吹票接盘！" + unrelated}
+        assert _review_risk_flags(row, is_beacon=False) == ["一致过热"]
+    direct = repository.list_stock_reviews(db, symbol, anchor_date=DAY)[0]
+    assert (direct["crosscheck_grade"], direct["crosscheck_note"]) == ("共振关注", text)
+    for hide in (False, True):
+        stocks = get_kol_hot_rankings(db, hide_high_risk=hide)["stocks"]
+        assert [(s["symbol"], s["is_high_risk"], s["risk_flags"]) for s in stocks] == [(symbol, False, [])]
+    assert db.fetch_scalar("SELECT crosscheck_note FROM stock_kol_reviews") == original
+
+
+@pytest.mark.parametrize("as_of", [DAY, "2026-12-27"])
+def test_r1_latest_dossier_and_leaderboard_share_undated_dictionary(db, monkeypatch, as_of):
+    for day in ("2026-12-10", DAY):
+        seat(db, "测试东路营业部", day)
+    quote(db, "2026-12-10", 10)
+    quote(db, DAY, 11)
+    monkeypatch.setattr("app.domains.review.seat_window._load_hotmoney_seat_dict",
+                        lambda cfg: [("测试东路", "测试游资", "")])
+    leader = seats.get_seat_leaderboard(db, days=10, verified_only=False)["items"][0]
+    stats = get_seat_dossier(db, leader["display_name"], trade_date=as_of, days=10)["stats"]
+    assert stats["total_appearances"] == leader["appearances"] == 2
+    assert stats["tracked_next_count"] == leader["tracked_calls"] == 1
+    assert stats["next_win_rate_pct"] == leader["t1_win_rate"] == 100
+
+
+@pytest.mark.parametrize(("as_of", "industry"), [("2026-12-10", "通信设备"), (DAY, "软件服务")])
+def test_r1_industry_at_close_and_historical_dictionary_isolation(db, monkeypatch, as_of, industry):
+    historical = "2026-12-10"
+    branch = "测试东路营业部"
+    for day in (historical, DAY):
+        seat(db, branch, day)
+    db.execute("""INSERT INTO stock_directory (symbol,code,name,industry,updated_at)
+               VALUES (?, '600001', '测试股份', '未来行业', '2026-12-27 08:00:00')""", [SYM])
+    db.execute("""INSERT INTO stock_industry_history (symbol,observed_at,industry)
+               VALUES (?, '2026-12-10 07:00:00', '通信设备'),
+                      (?, '2026-12-10 07:00:01', '软件服务'),
+                      (?, '2026-12-25 07:00:01', '未来行业')""", [SYM, SYM, SYM])
+
+    def load(cfg):
+        assert as_of == DAY, "historical replay must not read the undated dictionary"
+        return [("测试东路", "新近游资", "")]
+
+    monkeypatch.setattr("app.domains.review.seat_window._load_hotmoney_seat_dict", load)
+    if as_of == historical:
+        assert get_seat_dossier(db, "新近游资", trade_date=as_of)["stats"]["total_appearances"] == 0
+    dossier = get_seat_dossier(db, branch, trade_date=as_of)
+    assert [(x["industry"], x["count"]) for x in dossier["preferred_industries"]] == [
+        (industry, 1 if as_of == historical else 2)
+    ]
+    assert all(x["industry"] == industry and x["trade_date"] <= as_of for x in dossier["recent_trades"])
