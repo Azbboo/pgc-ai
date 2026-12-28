@@ -330,6 +330,22 @@ def _shared_predicate(tail: str, size: int, names: str) -> bool:
     if re.search(r"[这那]一?[个只支]", prefix) or _infer_local_stance(prefix) != "WATCH":
         return False
     count = subject["count"]
+    if count:
+        # A classifier by itself does not identify the stocks. Require a
+        # predicate, optionally after a stock noun, so “两个交易日” cannot
+        # bind the list even when followed by “都不要买入”.
+        if not re.match(
+            r"[ \t]*(?:股票|个股|标的|公司)?[ \t，,]*(?:均|都|别|不|勿|切勿|要|可|继续|看好|买入|建仓|低吸|持有)",
+            tail[subject.end():],
+        ):
+            return False
+    elif re.search(
+        r"[一两二三四五六七八九十几\d][ \t]*(?:个[ \t]*)?"
+        r"(?:交易日|日|天|周|星期|月|季|年|小时|分钟|板|成|次|点|倍|亿|万|元|[%％])",
+        prefix,
+    ):
+        # In “B这两天都不要买入” 都 refers to the days, not the list.
+        return False
     if count in (None, "几"):
         # In “看好A，B、C都别建仓” the nearest list is just B and C.
         return not re.search(r"[，,：:][^，,：:]*[、和与及跟]", names)

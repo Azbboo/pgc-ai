@@ -219,6 +219,45 @@ def test_r3_group_controls(db, monkeypatch, text, first, second, third):
     _check_group_payload(db, monkeypatch, text, first, second, third)
 
 
+@pytest.mark.parametrize(
+    ("text", "first", "second"),
+    [
+        ("看好宁德时代，贵州茅台这两个交易日不要买入", "BULL", "BEAR"),
+        ("不要买入宁德时代，贵州茅台接下来两个交易日继续持有", "BEAR", "BULL"),
+        ("看好宁德时代，贵州茅台未来两个月不要买入", "BULL", "BEAR"),
+        ("看好宁德时代，贵州茅台未来两个月都不要买入", "BULL", "BEAR"),
+        ("看好宁德时代，贵州茅台这两天都不要买入", "BULL", "BEAR"),
+        ("看好宁德时代，贵州茅台这两个目标价都不要买入", "BULL", "BEAR"),
+        ("看好宁德时代，贵州茅台两只基金都不要买入", "BULL", "BEAR"),
+    ],
+)
+def test_r4_regression_non_stock_count(db, monkeypatch, text, first, second):
+    _check_group_payload(db, monkeypatch, text, first, second, None)
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["日", "天", "周", "星期", "月", "季", "季度", "年", "小时", "分钟", "板", "成", "次", "点",
+     "倍", "亿", "万", "元", "%", "％", " 交易日", "交易周", "百分点"],
+)
+def test_r4_regression_measure_units(db, monkeypatch, unit):
+    _check_group_payload(db, monkeypatch, f"看好宁德时代，贵州茅台这两个{unit}不要买入", "BULL", "BEAR", None)
+
+
+@pytest.mark.parametrize(
+    ("text", "first", "second"),
+    [
+        ("看好宁德时代，贵州茅台这两天不要买入", "BULL", "BEAR"),
+        ("不要买入宁德时代，贵州茅台接下来三个交易日继续持有", "BEAR", "BULL"),
+        ("看好宁德时代、贵州茅台，这两个不要买入", "BEAR", "BEAR"),
+        ("看好宁德时代、贵州茅台，这两只股票都别建仓", "BEAR", "BEAR"),
+        ("看好宁德时代、贵州茅台，两只都不要买入，等两个交易日", "BEAR", "BEAR"),
+    ],
+)
+def test_r4_time_and_stock_controls(db, monkeypatch, text, first, second):
+    _check_group_payload(db, monkeypatch, text, first, second, None)
+
+
 def _check_group_payload(db, monkeypatch, text, ningde, maotai, huasheng):
     from app.domains.kol import collector_service
 

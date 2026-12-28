@@ -93,25 +93,51 @@ export function createChanRecovery(
   if (!order) return;
   const side = order < 0 ? "chan" : "kline";
   const target = side === "chan" ? chanKey : klineKey;
+  const peer = side === "chan" ? klineKey : chanKey;
+  const latest = cDay > kDay ? cDay : kDay;
   const validation = {
     ...basis, latest: cDay < kDay ? cDay : kDay, adjusted: side === "chan" ? c.adj_applied : k.adj_applied,
-    count: cDay === kDay ? Math.max(c.bar_count, bars.length) : side === "chan" ? c.bar_count : bars.length,
+    count: Math.max(c.bar_count, bars.length),
   };
+  let chan: Chan | undefined, kline: Kline | undefined;
+
+  function usable(data: Chan | Kline) {
+    return usableOrigin(data) && validDay(tradeDay(data.latest_trade_date)) &&
+      !(basis.adjust === "none" && data.adj_applied);
+  }
+  function needsCompanion() {
+    const first = side === "chan" ? chan : kline;
+    return tradeDay(first?.latest_trade_date) > latest;
+  }
   function ready() {
     const cNow = queryVersion(client, chanKey), kNow = queryVersion(client, klineKey);
     return active() && !!cNow?.observed && !!kNow?.observed && sameVersion(cStart, cNow) &&
-      sameVersion(kStart, kNow) && client.getQueryState(target)?.fetchStatus === "idle";
+      sameVersion(kStart, kNow) && client.getQueryState(target)?.fetchStatus === "idle" &&
+      (!needsCompanion() || client.getQueryState(peer)?.fetchStatus === "idle");
   }
+  const commit = () => {
+    if (needsCompanion()) {
+      // A new session must arrive as a pair. Never fall back to a single
+      // write if the companion only matches the old window.
+      if (!chan || !kline || !sameSeries(chan, kline) ||
+          !matchesChanPrices(chan, sanitizeAshareBars(kline.bars)) || !ready()) return;
+      notifyManager.batch(() => {
+        client.setQueryData(chanKey, chan);
+        client.setQueryData(klineKey, kline);
+      });
+    } else if (chan && sameSeries(chan, k) && bars.length === k.bars.length && ready()) {
+      client.setQueryData(chanKey, chan);
+    } else if (kline && sameSeries(c, kline) && ready()) {
+      client.setQueryData(klineKey, kline);
+    }
+  };
   return {
-    side, ready,
+    side, ready, needsCompanion, commit,
     receiveChan: ({ data }: Packet<Chan>) => {
-      if (usableOrigin(data) && validChan(data, validation, c) && sameSeries(data, k) &&
-          bars.length === k.bars.length && ready()) client.setQueryData(chanKey, data);
+      if (usable(data) && validChan(data, validation, c)) chan = data;
     },
     receiveKline: ({ data }: Packet<Kline>) => {
-      if (usableOrigin(data) && validKline(data, validation, k) && sameSeries(c, data) && ready()) {
-        client.setQueryData(klineKey, data);
-      }
+      if (usable(data) && validKline(data, validation, k)) kline = data;
     },
   };
 }

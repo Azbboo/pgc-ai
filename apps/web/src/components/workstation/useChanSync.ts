@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { marketQueryKeys } from "@/hooks/useMarketQueries";
-import { createChanAttempt, createChanRecovery, queryVersion, type Packet } from "./chanSyncHelpers";
+import { createChanAttempt, createChanRecovery, queryVersion, tradeDay, type Packet } from "./chanSyncHelpers";
 import type { ChanOverlayResponse, ChanPeriod } from "@/lib/chanApi";
 import { ApiError } from "@/lib/httpClient";
 import { chartQuoteKey } from "@/lib/klineHelpers";
@@ -246,17 +246,24 @@ export function useChanSync({
         const recovery = createChanRecovery(client, chanKey, klineKey, basis, active);
         if (!recovery) return {};
         const options = { ...common, ordinary: true, ready: recovery.ready };
-        if (recovery.side === "chan") {
-          await fetchCoalescedSide<ChanOverlayResponse>({
-            ...options, queryKey: chanKey, receive: recovery.receiveChan,
-            fetchFresh: signal => api.getChanOverlay(symbol, chanPeriod, range, adjust, undefined, undefined, signal),
-          });
-        } else {
-          await fetchCoalescedSide<UniversalKlineResponse>({
-            ...options, queryKey: klineKey, receive: recovery.receiveKline,
-            fetchFresh: () => api.kline(symbol, period, range, { adjust }),
-          });
+        const readChan = () => fetchCoalescedSide<ChanOverlayResponse>({
+          ...options, queryKey: chanKey, receive: recovery.receiveChan,
+          fetchFresh: signal => api.getChanOverlay(symbol, chanPeriod, range, adjust, undefined, undefined, signal),
+        });
+        const readKline = () => fetchCoalescedSide<UniversalKlineResponse>({
+          ...options, queryKey: klineKey, receive: recovery.receiveKline,
+          fetchFresh: () => api.kline(symbol, period, range, { adjust }),
+        });
+        const [first, companion] = recovery.side === "chan" ? [readChan, readKline] : [readKline, readChan];
+        await first();
+        const paired = recovery.needsCompanion();
+        if (paired && recovery.ready()) {
+          await companion();
         }
+        recovery.commit();
+        // A companion failure leaves a manual retry. Do not chase a moving
+        // upstream session with another automatic pair.
+        return { stop: paired };
       } else if (!mini) {
         await Promise.allSettled([
           client.refetchQueries({ queryKey: klineKey, exact: true, type: "active" }, { cancelRefetch: false }),
@@ -335,13 +342,23 @@ export function useChanSync({
     scheduleCooldownWake(until);
     let stopAuto: (() => void) | undefined;
     if (mismatch) {
+      const cDay = tradeDay(client.getQueryData<ChanOverlayResponse>(chanKey)?.latest_trade_date);
+      const kDay = tradeDay(client.getQueryData<UniversalKlineResponse>(klineKey)?.latest_trade_date);
+      const crossDay = cDay && kDay && cDay !== kDay;
       if ((coord.rateLimitedUntil.get(srvKey) ?? 0) > Date.now()) {
         setFailed(identity);
-      } else if (mini && !priceMismatch) {
+      } else if (mini && !priceMismatch && (!crossDay || syncingView.current === viewKey)) {
+        // A partial refresh is already an attempted sync. Only a fresh
+        // cross-day mismatch needs an automatic ordinary read.
         if (syncingView.current === viewKey) setFailed(identity);
       } else {
         const firstDelay = Math.max(500, until - Date.now());
-        stopAuto = scheduleChanSync(() => latestRef.current.read(), () => setFailed(identity), firstDelay);
+        const startedWithPair = hasPair();
+        const removed = () => startedWithPair && !hasPair();
+        stopAuto = scheduleChanSync(
+          () => removed() ? Promise.resolve({ stop: true }) : latestRef.current.read(),
+          () => { if (!removed()) setFailed(identity); }, firstDelay,
+        );
         cancelAutoRef.current = stopAuto;
       }
     }
@@ -363,6 +380,7 @@ export function useChanSync({
     if (latestRef.current.identity !== identity || !mountedRef.current || manualBusyRef.current ||
         deadline(coord, srvKey) > Date.now()) return;
     const token = Symbol("manual");
+    const paired = hasPair();
     manualBusyRef.current = token;
     cancelAutoRef.current?.();
     cancelAutoRef.current = null;
@@ -370,7 +388,7 @@ export function useChanSync({
     void latestRef.current.read().finally(() => {
       if (manualBusyRef.current !== token) return;
       manualBusyRef.current = null;
-      if (mountedRef.current && latestRef.current.mismatch && (!mini || hasPair())) setFailed(latestRef.current.identity);
+      if (mountedRef.current && latestRef.current.mismatch && (!paired || hasPair())) setFailed(latestRef.current.identity);
     });
   };
 }
