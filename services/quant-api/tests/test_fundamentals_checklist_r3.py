@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.auth.security import AuthUser, create_access_token, hash_password, issue_refresh_token
 from app.config import DEFAULT_SCHEMA_PATH, Settings, get_settings
 from app.connectors import meoz_flagship
+from app.domains.market import directory_service, sessions
 from app.infra.redis_client import reset_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
@@ -144,8 +145,19 @@ def test_r3_p1_2_same_day_same_title_dedupe_keeps_highest_severity(r3_client_db,
     )
     app.dependency_overrides[get_settings] = lambda: Settings(meoz_api_key="live-key-dedupe")
 
+    now = datetime(2026, 12, 18, 16, tzinfo=sessions.CN)
+    calls = []
+
+    class _FixedDate(date):
+        @classmethod
+        def today(cls):
+            return now.date()
+
     class _DupAdapter:
         def query(self, apiname: str, **kwargs):
+            calls.append(apiname)
+            if apiname == "tradecal":
+                return [{"cal_date": "20261218", "is_open": 1}]
             if apiname == "finance_announcement":
                 return [{"ann_date": "20261218", "title": "公司重大事项进展公告", "summary": "常规事项说明"}]
             return []
@@ -153,10 +165,17 @@ def test_r3_p1_2_same_day_same_title_dedupe_keeps_highest_severity(r3_client_db,
         def close(self) -> None:
             return None
 
+    monkeypatch.setattr(sessions, "now_cn", lambda: now)
+    monkeypatch.setattr(meoz_flagship, "date", _FixedDate)
+    monkeypatch.setattr(directory_service, "_latest_real_td_cache", None)
+    monkeypatch.setattr(directory_service, "get_meoz_adapter", lambda *a, **kw: _DupAdapter())
     monkeypatch.setattr(meoz_flagship, "get_meoz_adapter", lambda *a, **kw: _DupAdapter())
     res = client.get(f"/api/v1/market/fundamentals/{sym}", headers=headers)
     assert res.status_code == 200
     body = res.json()
+    assert body["trade_date"] == "2026-12-18"
+    assert "tradecal" in calls and "finance_announcement" in calls
+    assert len(body["recent_announcements"]) == 1
     assert {i["key"]: i for i in body["risk_items"]}["announcements_30d"]["status"] == "danger"
     assert "立案" in body["recent_announcements"][0]["title"]
 

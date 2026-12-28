@@ -27,14 +27,20 @@ interface Props {
 interface TurnoverCand {
   source: "intraday" | "day" | "backend";
   date: string;
-  clock: string;
+  observedAtMs: number | null;
   updatedAt: number;
   amount: number;
 }
 
-function extractClock(raw?: string | null): string {
-  const m = String(raw || "").match(/\b(\d{2}:\d{2}(?::\d{2})?)\b/);
-  return m ? m[1] : "";
+function observationTime(raw: string | null | undefined, tradeDate: string): number | null {
+  const parts = raw?.trim().match(
+    /^(?:(\d{4}-\d{2}-\d{2})[T ])?(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?$/i
+  );
+  if (!parts) return null;
+  // The feed's unzoned timestamps are Shanghai time. Only a bare clock inherits the trade date.
+  const [, date, time, offset] = parts;
+  const ms = Date.parse(`${date || tradeDate}T${time}${offset || "+08:00"}`);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 function extractChartTurnover(
@@ -49,8 +55,8 @@ function extractChartTurnover(
   if (amount === undefined) return null;
   const lastBar = data.bars?.length ? data.bars[data.bars.length - 1] : undefined;
   const date = (data.latest_trade_date || lastBar?.iso || "").slice(0, 10);
-  const clock = extractClock(data.fetched_at) || extractClock(lastBar?.iso);
-  return { source: expectedPeriod, date, clock, updatedAt, amount };
+  const observedAtMs = observationTime(data.fetched_at, date) ?? observationTime(lastBar?.iso, date);
+  return { source: expectedPeriod, date, observedAtMs, updatedAt, amount };
 }
 
 function pickFreshestTurnover(cands: TurnoverCand[]): TurnoverCand | null {
@@ -64,12 +70,11 @@ function pickFreshestTurnover(cands: TurnoverCand[]): TurnoverCand | null {
         })()
       : cands;
   if (pool.length === 1) return pool[0];
-  // Within the same trading day, prefer newer explicit clock when both carry one;
-  // otherwise cumulative daily turnover in A-shares is monotonically non-decreasing,
-  // preventing a stale 09:31 intraday quote from overwriting a fresher 11:00 day/backend quote.
+  // A quote may be refreshed after midnight for the same trading day.
+  // Without comparable timestamps, use cumulative daily turnover, then cache recency.
   return pool.reduce((best, cur) => {
-    if (best.clock && cur.clock && best.clock !== cur.clock) {
-      return cur.clock > best.clock ? cur : best;
+    if (best.observedAtMs !== null && cur.observedAtMs !== null && best.observedAtMs !== cur.observedAtMs) {
+      return cur.observedAtMs > best.observedAtMs ? cur : best;
     }
     if (cur.amount !== best.amount) {
       return cur.amount > best.amount ? cur : best;
@@ -152,7 +157,7 @@ export function StockRiskChecklistCard({
       cands.push({
         source: "backend",
         date: (matchedFundamentals?.latest_turnover_date || "").slice(0, 10),
-        clock: "",
+        observedAtMs: null,
         updatedAt: fundamentalsQuery.dataUpdatedAt,
         amount: backendAmt,
       });
@@ -303,7 +308,7 @@ export function StockRiskChecklistCard({
                   const dir = muted ? "muted" : val >= 0 ? "pos" : "neg";
                   const tip = muted
                     ? `${day.trade_date} ${day.sanitized ? "异常流已净化置空" : "暂无主力数据"}`
-                    : `${day.trade_date} 主力 ${val >= 0 ? "+" : ""}${val.toFixed(2)}亿${day.sanitized ? "（同日融资/北向异常已净化）" : ""}`;
+                    : `${day.trade_date} 主力 ${val >= 0 ? "+" : ""}${val.toFixed(2)}亿${day.sanitized ? "（同日部分资金分项异常已净化）" : ""}`;
                   return (
                     <span key={day.trade_date} title={tip} className={styles.barCol}>
                       <span

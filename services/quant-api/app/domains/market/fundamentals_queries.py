@@ -1,11 +1,15 @@
-"""Read-only DuckDB query helpers for stock fundamentals, announcements, and 5-day capital flow."""
+"""Read-only query helpers for stock fundamentals, announcements, and 5-day capital flow."""
 
 from __future__ import annotations
 
 import json
 import math
+import re
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
+
+import duckdb
+from sqlalchemy.exc import ProgrammingError
 
 from app.domains.cross_market.flow_guard import sanitize_main_net_yi
 from app.domains.market import fundamentals_schemas as fs
@@ -15,45 +19,31 @@ from app.storage.duckdb_client import DuckDBClient
 
 _MAX_FLOW_YI = 500.0
 _BALANCE_TURNOVER_RATIO = 1.05
-_FUTURE_TS = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=sessions.CN)
+_VISIBILITY_COLUMNS = ("published_at", "released_at", "first_seen", "first_seen_at", "created_at")
+_STORE_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?"
+    r"(?:Z|[+-][0-9]{2}(?::?[0-5][0-9])?)?"
+)
 
 
 def parse_visible_cn_ts(raw: Any) -> datetime | None:
-    """Parse DB/ISO visibility timestamps into tz-aware Asia/Shanghai datetime without OverflowError.
-
-    Naive timestamps from DuckDB (`intel_raw_items` / `intel_release_times`) are stored in UTC
-    (see `research_sources/base.py:publication_utc`). Positive infinity or year-9999 +8h overflow
-    maps to `_FUTURE_TS` (strictly > any valid market cutoff); negative infinity or unparseable
-    values return `None` (excluded Fail-Closed).
-    """
-    if raw is None:
-        return None
-    if isinstance(raw, datetime):
-        try:
-            aware = raw.replace(tzinfo=UTC) if raw.tzinfo is None else raw
-            return aware.astimezone(sessions.CN)
-        except OverflowError:
-            return _FUTURE_TS if raw.year >= 9999 else None
-    if isinstance(raw, date):
-        return datetime(raw.year, raw.month, raw.day, 0, 0, 0, tzinfo=sessions.CN)
-    txt = str(raw).strip()
-    if not txt:
-        return None
-    low = txt.lower()
-    if low in ("infinity", "+infinity", "inf", "+inf"):
-        return _FUTURE_TS
-    if low in ("-infinity", "-inf"):
-        return None
+    """Naive store timestamps are UTC. The caller rejects every unparseable nonempty value."""
     try:
-        if ":" not in txt:
-            d = date.fromisoformat(txt[:10])
-            return datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=sessions.CN)
-        dt = datetime.fromisoformat(txt.replace("Z", "+00:00"))
+        if isinstance(raw, datetime):
+            dt = raw
+        elif isinstance(raw, date):
+            return datetime(raw.year, raw.month, raw.day, tzinfo=sessions.CN)
+        else:
+            txt = str(raw).strip()
+            if ":" not in txt:
+                day = date.fromisoformat(txt)
+                return datetime(day.year, day.month, day.day, tzinfo=sessions.CN)
+            # fromisoformat alone accepts arbitrary separators and normalizes e.g. +01:99.
+            if not _STORE_TIMESTAMP.fullmatch(txt):
+                return None
+            dt = datetime.fromisoformat(txt)
         aware = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
-        try:
-            return aware.astimezone(sessions.CN)
-        except OverflowError:
-            return _FUTURE_TS if dt.year >= 9999 else None
+        return aware.astimezone(sessions.CN)
     except (ValueError, TypeError, OverflowError):
         return None
 
@@ -65,24 +55,25 @@ def safe_one(db: DuckDBClient, sql: str, params: list[Any]) -> dict[str, Any] | 
         return None
 
 
-def _table_columns(db: DuckDBClient, table: str) -> set[str] | None:
-    """Introspect existing lowercase column names for `table`, or None if table does not exist."""
+def _table_columns(
+    db: DuckDBClient, table: Literal["intel_raw_items", "intel_release_times"]
+) -> set[str] | None:
+    """Return None only for a confirmed missing relation. Other failures propagate to the caller."""
+    # The facade exposes row dictionaries, not cursor.description. A false outer join yields
+    # one all-NULL row even on empty tables, and routes by the same table name as the data read.
     try:
-        rows = db.fetchall_dicts(
-            "SELECT LOWER(column_name) AS col FROM information_schema.columns WHERE LOWER(table_name)=?",
-            [table.lower()],
-        )
-        cols = {str(r.get("col") or "").strip().lower() for r in rows if r.get("col")}
-        if cols:
-            return cols
-    except Exception:
-        pass
-    try:
-        rows = db.fetchall_dicts(f"PRAGMA table_info('{table}')")
-        cols = {str(r.get("name") or "").strip().lower() for r in rows if r.get("name")}
-        return cols or None
-    except Exception:
-        return None
+        row = db.fetchone_dict(f"SELECT t.* FROM (SELECT 1) AS seed LEFT JOIN {table} AS t ON FALSE")
+    except duckdb.CatalogException as exc:
+        if str(exc).startswith(f"Catalog Error: Table with name {table} does not exist!"):
+            return None
+        raise
+    except ProgrammingError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "42P01":  # PostgreSQL undefined_table
+            return None
+        raise
+    if not row:
+        raise ValueError("Missing column metadata")
+    return {name.lower() for name in row}
 
 
 def query_latest_turnover(db: DuckDBClient, sym: str, cutoff_iso: str) -> tuple[float | None, str | None]:
@@ -108,78 +99,66 @@ def query_latest_turnover(db: DuckDBClient, sym: str, cutoff_iso: str) -> tuple[
 
 
 def _row_visible_at(row: dict[str, Any], cutoff_ts: datetime) -> bool:
-    pub_raw = row.get("published_at")
-    rel_raws = [row.get(k) for k in ("t_released_at", "i_released_at") if row.get(k) is not None and str(row.get(k)).strip()]
-    pub_ts = parse_visible_cn_ts(pub_raw) if (pub_raw is not None and str(pub_raw).strip()) else None
-    rel_ts_list: list[datetime] = []
-    for rr in rel_raws:
-        ts = parse_visible_cn_ts(rr)
-        if ts is None:
-            return False
-        rel_ts_list.append(ts)
-    if pub_ts is None and not rel_ts_list:
+    published = False
+    releases: list[datetime] = []
+    sightings: list[datetime] = []
+    for alias in ("i", "t"):
+        for column in _VISIBILITY_COLUMNS:
+            raw = row.get(f"{alias}_{column}")
+            if raw is None or raw == "":
+                continue
+            ts = parse_visible_cn_ts(raw)
+            if ts is None or ts > cutoff_ts:
+                return False
+            if column == "published_at":
+                published = True
+            elif column == "released_at":
+                releases.append(ts)
+            elif column in ("first_seen", "first_seen_at"):
+                sightings.append(ts)
+    if releases and sightings and max(releases) > max(sightings):
         return False
-
-    seen_timestamps: list[datetime] = [*( [pub_ts] if pub_ts is not None else [] ), *rel_ts_list]
-    fs_ts_list: list[datetime] = []
-    for col in ("t_first_seen", "t_first_seen_at", "i_first_seen", "i_first_seen_at", "created_at"):
-        raw = row.get(col)
-        if raw is None or (isinstance(raw, str) and not raw.strip()):
-            continue
-        ts = parse_visible_cn_ts(raw)
-        if ts is None:
-            return False
-        seen_timestamps.append(ts)
-        if col != "created_at":
-            fs_ts_list.append(ts)
-    if rel_ts_list and fs_ts_list and max(rel_ts_list) > max(fs_ts_list):
-        return False
-    return max(seen_timestamps) <= cutoff_ts
+    return published or bool(releases)
 
 
-def _col_str(alias: str, col: str, present: set[str], out_name: str) -> str:
-    return f"CAST({alias}.{col} AS VARCHAR) AS {out_name}" if col in present else f"NULL AS {out_name}"
+def _clock_fields(alias: str, columns: set[str]) -> list[str]:
+    return [
+        f"CAST({alias}.{column} AS VARCHAR) AS {alias}_{column}"
+        for column in _VISIBILITY_COLUMNS
+        if column in columns
+    ]
 
 
 def query_local_announcements(
     db: DuckDBClient, sym: str, cutoff: date, cutoff_ts: datetime
 ) -> tuple[list[dict[str, str]], bool]:
-    """Return (visible_target_announcements, local_verified) with dynamic clock introspection & Fail-Closed."""
-    raw_cols = _table_columns(db, "intel_raw_items")
-    if not raw_cols or not {"trade_date", "title", "symbols_json"}.issubset(raw_cols):
+    """Return visible announcements and whether local evidence verifies this symbol."""
+    try:
+        raw_cols = _table_columns(db, "intel_raw_items")
+        if not raw_cols or not {"trade_date", "title", "symbols_json", "category"}.issubset(raw_cols):
+            return [], False
+        rel_cols = _table_columns(db, "intel_release_times")
+    except Exception:
         return [], False
-    rel_cols = _table_columns(db, "intel_release_times")
 
     select_parts = [
         "CAST(i.trade_date AS VARCHAR) AS trade_date",
-        _col_str("i", "published_at", raw_cols, "published_at"),
-        _col_str("i", "created_at", raw_cols, "created_at"),
-        _col_str("i", "first_seen", raw_cols, "i_first_seen"),
-        _col_str("i", "first_seen_at", raw_cols, "i_first_seen_at"),
-        _col_str("i", "released_at", raw_cols, "i_released_at"),
         "i.title AS title",
         "i.summary AS summary" if "summary" in raw_cols else "'' AS summary",
         "i.symbols_json AS symbols_json",
+        *_clock_fields("i", raw_cols),
     ]
     from_clause = "FROM intel_raw_items i"
     if rel_cols is not None:
-        # Table exists: must join properly; if join keys missing or query fails, Fail-Closed (never null out clocks!).
-        if not ({"item_id", "content_hash"}.issubset(raw_cols) and {"item_id", "content_hash"}.issubset(rel_cols)):
+        if not {"item_id", "content_hash"}.issubset(raw_cols & rel_cols):
             return [], False
-        select_parts.extend([
-            _col_str("t", "released_at", rel_cols, "t_released_at"),
-            _col_str("t", "first_seen", rel_cols, "t_first_seen"),
-            _col_str("t", "first_seen_at", rel_cols, "t_first_seen_at"),
-        ])
+        select_parts.extend(_clock_fields("t", rel_cols))
         from_clause += " LEFT JOIN intel_release_times t ON i.item_id=t.item_id AND i.content_hash=t.content_hash"
-    else:
-        select_parts.extend(["NULL AS t_released_at", "NULL AS t_first_seen", "NULL AS t_first_seen_at"])
 
-    where_cat = "i.category='ANNOUNCEMENT' AND " if "category" in raw_cols else ""
     order_pub = ", i.published_at DESC" if "published_at" in raw_cols else ""
     sql = (
         f"SELECT {', '.join(select_parts)} {from_clause} "
-        f"WHERE {where_cat}i.trade_date BETWEEN ? AND ? "
+        "WHERE i.category='ANNOUNCEMENT' AND i.trade_date BETWEEN ? AND ? "
         "AND UPPER(COALESCE(i.symbols_json, '')) LIKE ? "
         f"ORDER BY i.trade_date DESC{order_pub}"
     )
