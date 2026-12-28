@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from datetime import date, datetime
 from typing import Any
 
@@ -30,6 +31,7 @@ from app.domains.market.live_enrichment_validators import (
     parse_strict_cn_date,
     parse_strict_cn_datetime,
     resolve_latest_disclosure_date,
+    row_matches_symbol,
     unsigned_int,
     validate_ashare_symbol,
 )
@@ -114,6 +116,34 @@ def _filter_qa_section(
     return sc.InteractiveQaSection(status="ok" if kept else "empty", items=kept, note=note)
 
 
+def _consolidate_holders(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str]]:
+    """Collapse identical observations within one period, keeping only agreed values."""
+    by_name: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_rank: dict[int, set[str]] = defaultdict(set)
+    for row in rows:
+        name = row["holder_name"]
+        by_name[name].append(row)
+        by_rank[row["rank"]].add(name)
+
+    conflicts = {name for names in by_rank.values() if len(names) > 1 for name in names}
+    merged = []
+    for name, observations in by_name.items():
+        ranks = {r["rank"] for r in observations}
+        if len(ranks) > 1:
+            conflicts.add(name)
+        # Use the earliest reported position for display only, never to choose financial data.
+        item = {"holder_name": name, "rank": min(ranks)}
+        for field in ("hold_shares", "hold_ratio_pct", "nature", "holder_type", "change_label", "change_shares", "_ann"):
+            values = {r.get(field) for r in observations}
+            if len(values) > 1:
+                conflicts.add(name)
+                item[field] = None
+            else:
+                item[field] = values.pop()
+        merged.append(item)
+    return sorted(merged, key=lambda r: (r["rank"], r["holder_name"])), conflicts
+
+
 def _build_holders_section(
     raw: dict[str, Any], *, as_of_date: date | None, is_historical: bool
 ) -> sc.Top10HoldersSection:
@@ -123,69 +153,58 @@ def _build_holders_section(
     if not isinstance(rows, list):
         return sc.Top10HoldersSection(status="unavailable", items=[], note="十大流通股东数据结构异常")
 
-    eligible: list[dict[str, Any]] = []
+    by_period: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        if not isinstance(row, dict) or unsigned_int(row.get("rank")) not in range(1, 11):
+        if not isinstance(row, dict):
+            continue
+        rank = unsigned_int(row.get("rank"))
+        name = str(row.get("holder_name") or "").strip()
+        if rank not in range(1, 11) or not name:
             continue
         rep_d = parse_strict_cn_date(row.get("report_date"))
         ann_d, invalid = resolve_latest_disclosure_date(row)
-        disc_invalid = invalid or bool(row.get("disclosure_invalid"))
+        if invalid or row.get("disclosure_invalid") or (row.get("report_date") is not None and rep_d is None):
+            continue
         if is_historical and as_of_date is not None:
-            if disc_invalid or ann_d is None or ann_d > as_of_date:
+            if ann_d is None or ann_d > as_of_date or (rep_d and rep_d > as_of_date):
                 continue
-            if rep_d is not None and rep_d > as_of_date:
-                continue
-        eligible.append({**row, "_rep": rep_d, "_ann": ann_d})
+        period = rep_d.isoformat() if rep_d else "unknown"
+        by_period[period].append({**row, "rank": rank, "holder_name": name, "_ann": ann_d})
 
-    if not eligible:
+    if not by_period:
         if is_historical:
             return sc.Top10HoldersSection(status="historical_unavailable", items=[], note="该历史日期暂无已披露的十大流通股东快照")
         return sc.Top10HoldersSection(status="empty", items=[], note="暂无十大流通股东数据")
 
-    by_period: dict[str, list[dict[str, Any]]] = {}
-    for row in eligible:
-        by_period.setdefault(row["_rep"].isoformat() if row["_rep"] else "unknown", []).append(row)
     dated = sorted((k for k in by_period if k != "unknown"), reverse=True)
     target = dated[0] if dated else "unknown"
-    prev_period = dated[1] if len(dated) > 1 else None
-    prev_rows = by_period.get(prev_period, []) if prev_period else []
-    prev_names = {str(r.get("holder_name") or "").strip() for r in prev_rows if str(r.get("holder_name") or "").strip()}
-    prev_qty = {
-        str(r.get("holder_name") or "").strip(): float(r["hold_shares"])
-        for r in prev_rows
-        if r.get("hold_shares") is not None and str(r.get("holder_name") or "").strip()
-    }
+    current, conflicts = _consolidate_holders(by_period[target])
+    previous, prior_conflicts = _consolidate_holders(by_period[dated[1]] if len(dated) > 1 else [])
+    prev_qty = {r["holder_name"]: r["hold_shares"] for r in previous}
     prev_complete = (
-        len(prev_rows) == len(prev_names) == 10
-        and {r["rank"] for r in prev_rows} == set(range(1, 11))
+        not prior_conflicts and len(previous) == 10
+        and {r["rank"] for r in previous} == set(range(1, 11))
     )
-
-    def _safe_rank(r: dict[str, Any]) -> int:
-        v = r.get("rank")
-        return v if (isinstance(v, int) and not isinstance(v, bool) and v >= 1) else 99
-
-    latest_rows = sorted(by_period[target], key=_safe_rank)[:10]
+    latest_rows = current[:10]
     ann_dates = [r["_ann"].isoformat() for r in latest_rows if r.get("_ann") is not None]
     items: list[sc.Top10FloatHolderItem] = []
     ratio_sum, has_ratio = 0.0, False
-    for idx, row in enumerate(latest_rows, start=1):
-        name = str(row.get("holder_name") or "").strip()
-        if not name:
-            continue
+    for row in latest_rows:
+        name = row["holder_name"]
         shares, chg_shares, chg_label = row.get("hold_shares"), row.get("change_shares"), row.get("change_label")
-        if chg_label is None and prev_period is not None:
-            if name not in prev_names:
-                if prev_complete:
-                    chg_label = "新进"
-                    chg_shares = round(float(shares), 2) if shares is not None else None
-            elif name in prev_qty and shares is not None:
-                delta = round(float(shares) - prev_qty[name], 2)
+        if name in conflicts or name in prior_conflicts:
+            chg_label, chg_shares = None, None
+        elif chg_label is None:
+            if prev_complete and name not in prev_qty:
+                chg_label, chg_shares = "新进", shares
+            elif prev_qty.get(name) is not None and shares is not None:
+                delta = round(float(shares) - float(prev_qty[name]), 2)
                 chg_shares = delta
                 chg_label = "增持" if delta > 0 else ("减持" if delta < 0 else "不变")
         ratio = row.get("hold_ratio_pct")
         try:
             model = sc.Top10FloatHolderItem(
-                rank=_safe_rank(row) if _safe_rank(row) < 99 else idx,
+                rank=row["rank"],
                 holder_name=name,
                 holder_type=row.get("holder_type"),
                 nature=row.get("nature"),
@@ -201,11 +220,13 @@ def _build_holders_section(
             ratio_sum, has_ratio = ratio_sum + float(model.hold_ratio_pct), True
         items.append(model)
 
+    total = round(ratio_sum, 2)
     return sc.Top10HoldersSection(
         status="ok" if items else "empty",
         report_date=None if target == "unknown" else target,
         announce_date=max(ann_dates) if ann_dates else None,
-        total_ratio_pct=round(ratio_sum, 2) if has_ratio else None,
+        total_ratio_pct=total if has_ratio and not conflicts and total <= 100 else None,
+        note="同一报告期股东记录存在冲突，相关变动和合计占比暂不可用" if conflicts else None,
         items=items,
     )
 
@@ -223,13 +244,10 @@ def _filter_ex_rights_section(
         ex_d = parse_strict_cn_date(row.get("ex_date"))
         ann_d, invalid = resolve_latest_disclosure_date(row, require_agreement=True)
         ann_invalid = invalid or bool(row.get("ann_date_invalid"))
-        if ex_d is None:
+        if ex_d is None or ann_invalid:
             continue
-        if is_historical and as_of_date is not None:
-            if ann_invalid:
-                continue
-            if (ann_d or ex_d) > as_of_date:
-                continue
+        if is_historical and as_of_date is not None and (ann_d or ex_d) > as_of_date:
+            continue
         delta = (ex_d - ref_day).days
         phase: sc.ExRightsPhase = "upcoming" if delta > 0 else ("today" if delta == 0 else "past")
         try:
@@ -274,11 +292,14 @@ def get_stock_live_enrichment(
             rt = get_redis_runtime(cfg)
             key = f"pgc:meoz:enrich:{CACHE_VER}:{kind}:{sym}:{scope}"
             hit = validator(safe_cache_get(rt, key))
-            if hit is not None:
-                return normalize(hit)
+            if hit is not None and all(row_matches_symbol(row, sym) for row in hit["rows" if kind == "top10" else "raw_items"]):
+                # Validators prove temporal integrity, not visibility at a historical cutoff.
+                cached = normalize(hit)
+                if cached.items or is_historical:
+                    return cached
             fresh = loader()
             result = normalize(fresh)
-            if validator(fresh) is not None:
+            if result.items and validator(fresh) is not None:
                 ttl = ttl_max if is_historical else ttl_until_cn_midnight(ttl_max, now_cn)
                 safe_cache_set(rt, key, fresh, ttl_seconds=ttl)
             return result
@@ -293,7 +314,7 @@ def get_stock_live_enrichment(
         sc.InteractiveQaSection,
     )
     holders_sec = section(
-        "top10", validate_cached_holders, _TTL_HOLDERS,
+        "top10", lambda raw: validate_cached_holders(raw, require_disclosure=is_historical), _TTL_HOLDERS,
         lambda: connector.fetch_top10_float_holders(sym, as_of=hist_iso, settings=cfg),
         lambda raw: _build_holders_section(raw, as_of_date=as_of_date, is_historical=is_historical),
         sc.Top10HoldersSection,
@@ -337,11 +358,9 @@ def get_theme_hot_live(
     rt = get_redis_runtime(cfg)
     cache_key = f"pgc:meoz:enrich:{CACHE_VER}:theme_hot_kp:live:{today_cn.isoformat()}"
     raw = validate_cached_theme_hot(safe_cache_get(rt, cache_key))
-    if raw is None:
-        fresh = connector.fetch_theme_hot_kp(limit=max(limit, THEME_HOT_CACHE_LIMIT), settings=cfg)
-        if validate_cached_theme_hot(fresh) is not None:
-            safe_cache_set(rt, cache_key, fresh, ttl_seconds=ttl_until_cn_midnight(_TTL_THEME_HOT, now_cn))
-        raw = fresh
+    cache_miss = raw is None
+    if cache_miss:
+        raw = connector.fetch_theme_hot_kp(limit=max(limit, THEME_HOT_CACHE_LIMIT), settings=cfg)
 
     if not isinstance(raw, dict) or raw.get("status") != "ok":
         return sc.ThemeHotLiveResponse(
@@ -370,6 +389,8 @@ def get_theme_hot_live(
             models.append(sc.ThemeHotLiveItem(**item))
         except Exception:
             continue
+    if cache_miss and models and validate_cached_theme_hot(raw) is not None:
+        safe_cache_set(rt, cache_key, raw, ttl_seconds=ttl_until_cn_midnight(_TTL_THEME_HOT, now_cn))
     return sc.ThemeHotLiveResponse(
         as_of=as_of_date.isoformat() if as_of_date else None,
         is_historical=False,

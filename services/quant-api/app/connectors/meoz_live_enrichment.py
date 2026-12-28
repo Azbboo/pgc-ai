@@ -28,6 +28,7 @@ from app.domains.market.live_enrichment_cache import (
     EX_CACHE_LIMIT,
     QA_CACHE_LIMIT,
     THEME_HOT_CACHE_LIMIT,
+    compute_emotion_score,
     safe_cache_get,
     safe_cache_set,
     ttl_until_cn_midnight,
@@ -256,6 +257,8 @@ def fetch_top10_float_holders(
             or parse_strict_cn_date(row.get("endDate"))
             or parse_strict_cn_date(row.get("end_date"))
         )
+        if rep_d is None and any(row.get(k) for k in ("report_date", "endDate", "end_date")):
+            continue
         ann_d, disc_invalid = resolve_latest_disclosure_date(row)
         rank = unsigned_int(row.get("rank"))
         if not rank or rank > 10:
@@ -363,6 +366,9 @@ def fetch_theme_hot_kp(limit: int = 20, *, settings: Settings | None = None) -> 
         theme_symbol = _clean_str(row.get("theme_symbol"), 40)
         if not theme_name or not theme_symbol:
             continue
+        bd = parse_strict_cn_date(row.get("date"))
+        if row.get("date") is not None and bd is None:
+            continue
         if row.get("is_stale") is True:
             row_stale = True
         rank_num = unsigned_int(row.get("rank"))
@@ -370,7 +376,6 @@ def fetch_theme_hot_kp(limit: int = 20, *, settings: Settings | None = None) -> 
         updated_at = upd.replace(tzinfo=None).isoformat(sep=" ") if upd else None
         if upd and (latest is None or upd > latest):
             latest = upd
-        bd = parse_strict_cn_date(row.get("date"))
         normalized.append(
             {
                 "rank": int(rank_num) if (rank_num is not None and rank_num >= 1) else (idx + 1),
@@ -425,9 +430,7 @@ def fetch_minute_emotion_curve_live(trade_date: str, settings: Settings | None =
         if t_str is None or slot is None:
             continue
         up_cnt, dn_cnt, zt_cnt, dt_cnt = (unsigned_int(row.get(k)) for k in ("s2", "s6", "u5", "d3"))
-        score = None
-        if up_cnt is not None and dn_cnt is not None and up_cnt + dn_cnt > 0:
-            score = round(100 * up_cnt / (up_cnt + dn_cnt), 2)
+        score = compute_emotion_score(up_cnt, dn_cnt)
         if score is None and up_cnt is None and dn_cnt is None and zt_cnt is None and dt_cnt is None:
             continue
         by_slot[slot] = {
