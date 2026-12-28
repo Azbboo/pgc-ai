@@ -1,4 +1,6 @@
 import type {
+  ApiEmotionMinutePoint,
+  ApiEmotionMinuteResponse,
   ApiInteractiveQaItem,
   ApiInteractiveQaSection,
   ApiStockExRightsItem,
@@ -23,21 +25,8 @@ export type StockExRightsSection = ApiStockExRightsSection;
 export type StockLiveEnrichmentResponse = ApiStockLiveEnrichmentResponse;
 export type ThemeHotLiveItem = ApiThemeHotLiveItem;
 export type ThemeHotLiveResponse = ApiThemeHotLiveResponse;
-
-export interface EmotionMinutePoint {
-  time: string;
-  score: number;
-  up_count: number;
-  down_count: number;
-  zt_count: number;
-  dt_count: number;
-}
-
-export interface EmotionMinuteResponse {
-  trade_date: string;
-  points: EmotionMinutePoint[];
-  count: number;
-}
+export type EmotionMinutePoint = ApiEmotionMinutePoint;
+export type EmotionMinuteResponse = ApiEmotionMinuteResponse;
 
 export function stockEnrichmentQueryKey(
   symbol: string,
@@ -57,8 +46,8 @@ export function themeHotLiveQueryKey(asOfDay?: string | null, owner?: string | n
   return ["market", "themes-hot-live", asOfDay || "live", owner ?? "guest"] as const;
 }
 
-export function emotionMinuteQueryKey(tradeDate?: string | null) {
-  return ["market", "emotion-minute", tradeDate || "latest"] as const;
+export function emotionMinuteQueryKey(tradeDate?: string | null, owner?: string | null) {
+  return ["market", "emotion-minute", tradeDate || "live", owner ?? "guest"] as const;
 }
 
 export function fetchStockLiveEnrichment(
@@ -104,6 +93,7 @@ export function fetchThemeHotLive(options?: {
 }
 
 export function fetchEmotionMinute(options?: {
+  token?: string | null;
   tradeDate?: string | null;
   signal?: AbortSignal;
 }): Promise<EmotionMinuteResponse> {
@@ -111,7 +101,8 @@ export function fetchEmotionMinute(options?: {
   if (options?.tradeDate) qs.set("trade_date", options.tradeDate);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return request<EmotionMinuteResponse>(`/market/emotion-minute${suffix}`, {
+    token: options?.token,
     signal: options?.signal,
-    skipAuthRefresh: true,
+    skipAuthRefresh: !options?.token,
   });
 }

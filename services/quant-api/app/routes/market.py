@@ -23,6 +23,8 @@ from app.domains.market.directory_service import (
 from app.domains.market.fundamentals_checklist import get_stock_fundamentals_checklist
 from app.domains.market.fundamentals_schemas import StockFundamentalsResponse
 from app.domains.market.live_enrichment_schemas import (
+    EmotionMinutePoint,
+    EmotionMinuteResponse,
     StockLiveEnrichmentResponse,
     ThemeHotLiveResponse,
 )
@@ -30,6 +32,7 @@ from app.domains.market.live_enrichment_service import (
     get_stock_live_enrichment,
     get_theme_hot_live,
 )
+from app.domains.market.live_enrichment_validators import parse_query_iso_date
 from app.domains.market.replay import ReplayQuery, ReplayWindow, replay_window
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
@@ -169,16 +172,19 @@ def market_stock_fundamentals(
     )
 
 
-@router.get("/emotion-minute")
+@router.get("/emotion-minute", response_model=EmotionMinuteResponse)
 def market_emotion_minute(
     trade_date: str | None = Query(default=None),
+    _user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
-) -> dict[str, Any]:
+) -> EmotionMinuteResponse:
     """Return minute-level A-share market emotion curve from MeoZ Flagship (`emoindic_minute`)."""
-    td = trade_date or get_latest_real_trade_date(settings, db=db)
+    parsed = parse_query_iso_date(trade_date, "交易日期")
+    td = parsed.isoformat() if parsed is not None else get_latest_real_trade_date(settings, db=db)
     curve = fetch_minute_emotion_curve_live(td, settings=settings)
-    return {"trade_date": td, "points": curve, "count": len(curve)}
+    points = [EmotionMinutePoint(**pt) for pt in curve]
+    return EmotionMinuteResponse(trade_date=td, points=points, count=len(points))
 
 
 @router.get("/enrichment/{symbol}", response_model=StockLiveEnrichmentResponse)

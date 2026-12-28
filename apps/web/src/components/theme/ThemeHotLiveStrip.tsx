@@ -1,14 +1,15 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { Flame, History } from "lucide-react";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, EyeOff, Flame, History } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import {
   fetchThemeHotLive,
   themeHotLiveQueryKey,
   type ThemeHotLiveResponse,
 } from "@/lib/liveEnrichmentApi";
-import { useAuthStore } from "@/stores/useTerminalStore";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { tone } from "./themeDiscovery";
 
 interface Props {
@@ -18,11 +19,20 @@ interface Props {
 }
 
 export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
-  const accessToken = useAuthStore((s) => s.accessToken);
-  const authUser = useAuthStore((s) => s.authUser);
+  const queryClient = useQueryClient();
+  const privacyBlocked = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const accessToken = useAuthStore((s) => (privacyBlocked ? null : s.accessToken));
+  const authUser = useAuthStore((s) => (privacyBlocked ? null : s.authUser));
   const owner = authUser?.user_id ?? null;
   const isHistorical = Boolean(day?.trim());
   const isLoggedIn = Boolean(accessToken || authUser);
+  const canFetch = !isHistorical && !privacyBlocked && isLoggedIn;
+
+  useEffect(() => {
+    if (privacyBlocked) {
+      void queryClient.cancelQueries({ queryKey: ["market", "themes-hot-live"] });
+    }
+  }, [privacyBlocked, queryClient]);
 
   const query = useQuery<ThemeHotLiveResponse, Error>({
     queryKey: themeHotLiveQueryKey(day, owner),
@@ -33,11 +43,25 @@ export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
         limit: 16,
         signal,
       }),
-    enabled: !isHistorical && isLoggedIn,
+    enabled: canFetch,
     staleTime: 60_000,
+    refetchInterval: canFetch ? 90_000 : false,
+    refetchIntervalInBackground: false,
     retry: false,
     refetchOnWindowFocus: false,
   });
+
+  if (privacyBlocked) {
+    return (
+      <div
+        data-testid="theme-hot-live-privacy"
+        className="flex h-7 min-w-0 shrink-0 items-center gap-1.5 border-b border-hairline bg-rail/40 px-2.5 text-[11px] text-ink2"
+      >
+        <EyeOff className="h-3 w-3 shrink-0 text-gold" />
+        <span className="truncate">盘中热榜 · 隐私遮挡模式已开启，已隐藏热门题材与领涨股</span>
+      </div>
+    );
+  }
 
   if (isHistorical) {
     return (
@@ -57,6 +81,9 @@ export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
 
   const data = query.data;
   const items = data?.items ?? [];
+  const stampLabel = data?.updated_at
+    ? data.updated_at.slice(5, 16)
+    : data?.data_date || null;
 
   return (
     <div
@@ -67,6 +94,20 @@ export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
         <Flame className="h-3.5 w-3.5" />
         盘中热榜
       </span>
+      {stampLabel && (
+        <span data-testid="theme-hot-live-date" className="font-mono-num shrink-0 text-[10px] text-ink2">
+          {stampLabel}
+        </span>
+      )}
+      {data?.is_stale && (
+        <span
+          data-testid="theme-hot-live-stale"
+          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-gold/50 bg-gold/15 px-1 py-0 text-[10px] font-semibold text-gold"
+        >
+          <AlertCircle className="h-2.5 w-2.5" />
+          已延迟
+        </span>
+      )}
 
       {query.isPending && items.length === 0 ? (
         <span className="text-[11px] text-ink2">加载实时热门题材…</span>

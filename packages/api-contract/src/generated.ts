@@ -1634,6 +1634,19 @@ export interface components {
       related: components["schemas"]["Group"][];
       us_name: string;
     };
+    EmotionMinutePoint: {
+      down_count?: number | null;
+      dt_count?: number | null;
+      score?: number | null;
+      time: string;
+      up_count?: number | null;
+      zt_count?: number | null;
+    };
+    EmotionMinuteResponse: {
+      count?: number;
+      points?: components["schemas"]["EmotionMinutePoint"][];
+      trade_date: string;
+    };
     EntryReference: {
       id: string;
       source: string;
@@ -1939,6 +1952,8 @@ export interface components {
       qa_id: string;
       question: string;
       question_time?: string | null;
+      revision_no?: number | null;
+      version_ambiguous?: boolean;
     };
     InteractiveQaSection: {
       items?: components["schemas"]["InteractiveQaItem"][];
@@ -4578,8 +4593,11 @@ export interface components {
       updated_at?: string | null;
     };
     ThemeHotLiveResponse: {
+      age_seconds?: number | null;
       as_of?: string | null;
+      data_date?: string | null;
       is_historical?: boolean;
+      is_stale?: boolean;
       items?: components["schemas"]["ThemeHotLiveItem"][];
       note?: string | null;
       status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
@@ -6200,7 +6218,7 @@ export interface paths {
   "/api/v1/market/emotion-minute": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["EmotionMinuteResponse"];
     };
   };
   "/api/v1/market/enrichment/{symbol}": {
@@ -7657,6 +7675,8 @@ export type ApiDiscoveryReview = components["schemas"]["DiscoveryReview"];
 export type ApiDocket = components["schemas"]["Docket"];
 export type ApiDomesticLayout = components["schemas"]["DomesticLayout"];
 export type ApiDossier = components["schemas"]["Dossier"];
+export type ApiEmotionMinutePoint = components["schemas"]["EmotionMinutePoint"];
+export type ApiEmotionMinuteResponse = components["schemas"]["EmotionMinuteResponse"];
 export type ApiEntryReference = components["schemas"]["EntryReference"];
 export type ApiEquity = components["schemas"]["Equity"];
 export type ApiEstimateExcerpt = components["schemas"]["EstimateExcerpt"];

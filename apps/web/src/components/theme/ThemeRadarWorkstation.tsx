@@ -5,7 +5,7 @@ import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { themeBoardQuery } from "@/lib/workspaceQueries";
 import { FetchingBar } from "@/components/shared/FetchingBar";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
 import { useSectorActions } from "./useSectorActions";
@@ -47,6 +47,7 @@ export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean
 
 function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>; embedded: boolean }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const { dimension, track, sortBy, keyword, selectedCode, horizon, showMap, mobileDetail, day } = config;
@@ -198,6 +199,8 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
       void stocks.refetch();
     }
     if (showCompare && scope) void comparison.refetch();
+    void queryClient.invalidateQueries({ queryKey: ["market", "themes-hot-live"] });
+    void queryClient.invalidateQueries({ queryKey: ["market", "emotion-minute"] });
   };
 
   const { handleAddWatchlist, handleAddBattlePlan } = useSectorActions();
@@ -306,7 +309,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
         {!mapOpen && (
           <>
             <ThemeHotLiveStrip day={day} onSelectTheme={changeSearch} onOpenStock={openStock} />
-            <EmotionMinuteCard tradeDate={day || scope} />
+            <EmotionMinuteCard tradeDate={day || undefined} />
           </>
         )}
         {showCompare && (

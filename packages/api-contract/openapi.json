@@ -10562,6 +10562,99 @@
         "title": "Dossier",
         "type": "object"
       },
+      "EmotionMinutePoint": {
+        "properties": {
+          "down_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Down Count"
+          },
+          "dt_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dt Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "up_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Up Count"
+          },
+          "zt_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zt Count"
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "title": "EmotionMinutePoint",
+        "type": "object"
+      },
+      "EmotionMinuteResponse": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/EmotionMinutePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date"
+        ],
+        "title": "EmotionMinuteResponse",
+        "type": "object"
+      },
       "EntryReference": {
         "properties": {
           "id": {
@@ -12507,6 +12600,22 @@
               }
             ],
             "title": "Question Time"
+          },
+          "revision_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision No"
+          },
+          "version_ambiguous": {
+            "default": false,
+            "title": "Version Ambiguous",
+            "type": "boolean"
           }
         },
         "required": [
@@ -30091,6 +30200,17 @@
       },
       "ThemeHotLiveResponse": {
         "properties": {
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
           "as_of": {
             "anyOf": [
               {
@@ -30102,9 +30222,25 @@
             ],
             "title": "As Of"
           },
+          "data_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Date"
+          },
           "is_historical": {
             "default": false,
             "title": "Is Historical",
+            "type": "boolean"
+          },
+          "is_stale": {
+            "default": false,
+            "title": "Is Stale",
             "type": "boolean"
           },
           "items": {
@@ -43254,9 +43390,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Market Emotion Minute Api V1 Market Emotion Minute Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EmotionMinuteResponse"
                 }
               }
             },

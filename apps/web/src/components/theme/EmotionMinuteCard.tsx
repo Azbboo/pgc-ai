@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Activity, ChevronDown, ChevronUp } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Activity, ChevronDown, ChevronUp, EyeOff, Lock } from "lucide-react";
 import {
   emotionMinuteQueryKey,
   fetchEmotionMinute,
   type EmotionMinutePoint,
   type EmotionMinuteResponse,
 } from "@/lib/liveEnrichmentApi";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { buildTradingMinuteSeries, parseTradingMinuteSlot } from "./emotionMinuteChart";
 
 interface Props {
   tradeDate?: string | null;
@@ -20,72 +22,102 @@ const CHART_H = 82;
 const PAD_X = 6;
 const PAD_Y = 8;
 
-function buildPolyline(values: number[], minVal: number, maxVal: number): string {
-  if (values.length === 0) return "";
-  const span = Math.max(1e-6, maxVal - minVal);
-  const innerW = CHART_W - PAD_X * 2;
-  const innerH = CHART_H - PAD_Y * 2;
-  if (values.length === 1) {
-    const y = PAD_Y + innerH * (1 - (values[0] - minVal) / span);
-    return `${PAD_X.toFixed(1)},${y.toFixed(1)} ${(CHART_W - PAD_X).toFixed(1)},${y.toFixed(1)}`;
-  }
-  return values
-    .map((v, idx) => {
-      const x = PAD_X + (idx / (values.length - 1)) * innerW;
-      const clamped = Number.isFinite(v) ? v : minVal;
-      const y = PAD_Y + innerH * (1 - (clamped - minVal) / span);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-}
-
 function shortClock(raw: string): string {
   const s = String(raw || "").trim();
   return s.length >= 5 ? s.slice(0, 5) : s;
 }
 
+function fmtOptNum(v: number | null | undefined, digits = 0): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "—";
+  return digits > 0 ? v.toFixed(digits) : String(v);
+}
+
 export function EmotionMinuteCard({ tradeDate, defaultOpen = true }: Props) {
+  const queryClient = useQueryClient();
+  const privacyBlocked = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const accessToken = useAuthStore((s) => (privacyBlocked ? null : s.accessToken));
+  const authUser = useAuthStore((s) => (privacyBlocked ? null : s.authUser));
+  const owner = authUser?.user_id ?? null;
+  const isLoggedIn = Boolean(accessToken || authUser);
+  const requestedDate = tradeDate?.trim() || null;
+  const canFetch = !privacyBlocked && isLoggedIn;
+
   const [open, setOpen] = useState(defaultOpen);
 
+  useEffect(() => {
+    if (privacyBlocked) {
+      void queryClient.cancelQueries({ queryKey: ["market", "emotion-minute"] });
+    }
+  }, [privacyBlocked, queryClient]);
+
   const query = useQuery<EmotionMinuteResponse, Error>({
-    queryKey: emotionMinuteQueryKey(tradeDate),
-    queryFn: ({ signal }) => fetchEmotionMinute({ tradeDate, signal }),
+    queryKey: emotionMinuteQueryKey(requestedDate, owner),
+    queryFn: ({ signal }) => fetchEmotionMinute({ token: accessToken, tradeDate: requestedDate, signal }),
+    enabled: canFetch,
     staleTime: 45_000,
+    refetchInterval: !requestedDate && canFetch ? 60_000 : false,
+    refetchIntervalInBackground: false,
     retry: false,
     refetchOnWindowFocus: false,
   });
 
+  const matchedData = useMemo(() => {
+    if (!query.data || privacyBlocked) return null;
+    if (requestedDate && query.data.trade_date !== requestedDate) return null;
+    return query.data;
+  }, [query.data, requestedDate, privacyBlocked]);
+
   const points: EmotionMinutePoint[] = useMemo(() => {
-    const raw = query.data?.points;
+    const raw = matchedData?.points;
     if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (p) =>
-        p &&
-        typeof p.time === "string" &&
-        Number.isFinite(p.score) &&
-        Number.isFinite(p.zt_count) &&
-        Number.isFinite(p.dt_count)
-    );
-  }, [query.data]);
+    return raw.filter((p) => p && typeof p.time === "string" && parseTradingMinuteSlot(p.time) !== null);
+  }, [matchedData]);
 
   const latest = points.length > 0 ? points[points.length - 1] : null;
 
   const chart = useMemo(() => {
     if (points.length === 0) return null;
-    const scores = points.map((p) => p.score);
-    const zts = points.map((p) => p.zt_count);
-    const dts = points.map((p) => p.dt_count);
-    const countMax = Math.max(10, ...zts, ...dts);
+    const nums = points
+      .flatMap((p) => [p.zt_count, p.dt_count])
+      .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    const countMax = Math.max(10, ...nums);
     return {
-      scoreLine: buildPolyline(scores, 0, 100),
-      ztLine: buildPolyline(zts, 0, countMax),
-      dtLine: buildPolyline(dts, 0, countMax),
+      score: buildTradingMinuteSeries(points, (p) => p.score, 0, 100, CHART_W, CHART_H, PAD_X, PAD_Y),
+      zt: buildTradingMinuteSeries(points, (p) => p.zt_count, 0, countMax, CHART_W, CHART_H, PAD_X, PAD_Y),
+      dt: buildTradingMinuteSeries(points, (p) => p.dt_count, 0, countMax, CHART_W, CHART_H, PAD_X, PAD_Y),
       midY: PAD_Y + (CHART_H - PAD_Y * 2) * 0.5,
       startTime: shortClock(points[0].time),
       endTime: shortClock(points[points.length - 1].time),
-      countMax,
     };
   }, [points]);
+
+  if (privacyBlocked) {
+    return (
+      <section
+        data-testid="emotion-minute-privacy"
+        aria-label="盘中情绪分时"
+        className="flex h-8 min-w-0 shrink-0 items-center gap-1.5 border-b border-hairline bg-panel px-2.5 text-[11px] text-ink2"
+      >
+        <EyeOff className="h-3.5 w-3.5 shrink-0 text-gold" />
+        <span className="truncate">盘中情绪分时 · 隐私遮挡模式已开启</span>
+      </section>
+    );
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <section
+        data-testid="emotion-minute-guest"
+        aria-label="盘中情绪分时"
+        className="flex h-8 min-w-0 shrink-0 items-center gap-1.5 border-b border-hairline bg-panel px-2.5 text-[11px] text-ink2"
+      >
+        <Lock className="h-3.5 w-3.5 shrink-0 text-ink2" />
+        <span className="truncate">盘中情绪分时 · 登录后可查看分钟级情绪走势</span>
+      </section>
+    );
+  }
+
+  const displayDate = matchedData?.trade_date || requestedDate;
 
   return (
     <section
@@ -97,24 +129,24 @@ export function EmotionMinuteCard({ tradeDate, defaultOpen = true }: Props) {
         <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
           <Activity className="h-3.5 w-3.5 shrink-0 text-gold" />
           <span className="shrink-0 font-semibold text-ink1">盘中情绪分时</span>
-          {query.data?.trade_date && (
-            <span className="font-mono-num hidden shrink-0 text-[11px] text-ink2 sm:inline">
-              {query.data.trade_date}
+          {displayDate && (
+            <span data-testid="emotion-minute-date" className="font-mono-num shrink-0 text-[11px] text-ink2">
+              {displayDate}
             </span>
           )}
           {latest ? (
             <div className="font-mono-num flex shrink-0 items-center gap-2 text-[11px]">
               <span className="text-gold">
-                温度 <b>{latest.score.toFixed(1)}</b>
+                温度 <b>{fmtOptNum(latest.score, 1)}</b>
               </span>
               <span className="text-up">
-                涨停 <b>{latest.zt_count}</b>
+                涨停 <b>{fmtOptNum(latest.zt_count)}</b>
               </span>
               <span className="text-down">
-                跌停 <b>{latest.dt_count}</b>
+                跌停 <b>{fmtOptNum(latest.dt_count)}</b>
               </span>
               <span className="hidden text-ink2 md:inline">
-                涨/跌 {latest.up_count}/{latest.down_count}
+                涨/跌 {fmtOptNum(latest.up_count)}/{fmtOptNum(latest.down_count)}
               </span>
             </div>
           ) : (
@@ -177,36 +209,24 @@ export function EmotionMinuteCard({ tradeDate, defaultOpen = true }: Props) {
                   vectorEffect="non-scaling-stroke"
                   className="text-hairline opacity-70"
                 />
-                <polyline
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                  points={chart.scoreLine}
-                  className="text-gold"
-                />
-                <polyline
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                  points={chart.ztLine}
-                  className="text-up"
-                />
-                <polyline
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                  points={chart.dtLine}
-                  className="text-down"
-                />
+                {chart.score.paths.map((d, i) => (
+                  <path key={`s-${i}`} data-series="score" d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="text-gold" />
+                ))}
+                {chart.zt.paths.map((d, i) => (
+                  <path key={`z-${i}`} data-series="zt" d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="text-up" />
+                ))}
+                {chart.dt.paths.map((d, i) => (
+                  <path key={`d-${i}`} data-series="dt" d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="text-down" />
+                ))}
+                {chart.score.dots.map((pt, i) => (
+                  <circle key={`sd-${i}`} cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r="2.6" fill="currentColor" className="text-gold" />
+                ))}
+                {chart.zt.dots.map((pt, i) => (
+                  <circle key={`zd-${i}`} cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r="2.4" fill="currentColor" className="text-up" />
+                ))}
+                {chart.dt.dots.map((pt, i) => (
+                  <circle key={`dd-${i}`} cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r="2.2" fill="currentColor" className="text-down" />
+                ))}
               </svg>
             </div>
           ) : (

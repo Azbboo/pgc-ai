@@ -1,4 +1,4 @@
-"""Typed Pydantic schemas for MeoZ Live Enrichment APIs (OpenAPI 3.1 strict)."""
+"""Typed Pydantic schemas for MeoZ Live Enrichment & Emotion Minute APIs (OpenAPI 3.1 strict)."""
 
 from __future__ import annotations
 
@@ -40,6 +40,8 @@ class InteractiveQaItem(BaseModel):
     answer_time: str | None = None
     event_date: str | None = None
     published_at: str | None = None
+    revision_no: int | None = None
+    version_ambiguous: bool = False
 
 
 class InteractiveQaSection(BaseModel):
@@ -97,6 +99,24 @@ class ThemeHotLiveResponse(BaseModel):
     as_of: str | None = None
     is_historical: bool = False
     status: EnrichmentStatus = "unavailable"
+    data_date: str | None = None
     updated_at: str | None = None
+    is_stale: bool = False
+    age_seconds: int | None = None
     items: list[ThemeHotLiveItem] = Field(default_factory=list)
     note: str | None = None
+
+
+class EmotionMinutePoint(BaseModel):
+    time: str
+    score: float | None = None
+    up_count: int | None = None
+    down_count: int | None = None
+    zt_count: int | None = None
+    dt_count: int | None = None
+
+
+class EmotionMinuteResponse(BaseModel):
+    trade_date: str
+    points: list[EmotionMinutePoint] = Field(default_factory=list)
+    count: int = 0

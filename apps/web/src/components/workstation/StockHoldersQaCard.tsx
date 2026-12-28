@@ -21,6 +21,9 @@ interface Props {
 
 type SubTab = "holders" | "qa";
 
+const QA_COLLAPSED_COUNT = 5;
+const QA_EXPAND_CHAR_THRESHOLD = 48;
+
 function holderTagMeta(tag?: HolderTag): { label: string; cls: string } | null {
   if (tag === "state") return { label: "国家队", cls: "border-gold/50 bg-gold/15 text-gold" };
   if (tag === "institution") return { label: "机构", cls: "border-optic/40 bg-optic/10 text-optic" };
@@ -91,6 +94,7 @@ export function StockHoldersQaCard({ symbol, asOfDay, initialTab = "holders" }: 
 
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [showAllHolders, setShowAllHolders] = useState(false);
+  const [showAllQa, setShowAllQa] = useState(false);
   const [expandedQaIds, setExpandedQaIds] = useState<Record<string, boolean>>({});
 
   const query = useQuery<StockLiveEnrichmentResponse, Error>({
@@ -143,15 +147,13 @@ export function StockHoldersQaCard({ symbol, asOfDay, initialTab = "holders" }: 
   const holderItems = holders?.items ?? [];
   const qaItems = qa?.items ?? [];
   const visibleHolders = showAllHolders ? holderItems : holderItems.slice(0, 5);
+  const visibleQa = showAllQa ? qaItems : qaItems.slice(0, QA_COLLAPSED_COUNT);
 
   const toggleQa = (id: string) =>
     setExpandedQaIds((prev) => ({ ...prev, [id]: !prev[id] }));
 
   return (
-    <div
-      data-testid="stock-holders-qa-card"
-      className="px-4 py-3"
-    >
+    <div data-testid="stock-holders-qa-card" className="px-4 py-3">
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex rounded border border-hairline bg-subtle p-0.5" role="tablist" aria-label="股东与互动易">
           <button
@@ -235,42 +237,60 @@ export function StockHoldersQaCard({ symbol, asOfDay, initialTab = "holders" }: 
       ) : (
         <div className="mt-2 space-y-1.5">
           {qa?.status === "ok" && qaItems.length > 0 ? (
-            qaItems.slice(0, 6).map((item) => {
-              const isOpen = Boolean(expandedQaIds[item.qa_id]);
-              const longAnswer = item.answer.length > 96;
-              return (
-                <div
-                  key={item.qa_id}
-                  className="rounded border border-hairline/70 bg-subtle/50 p-2 text-[11px]"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[10px] text-ink2">
-                    <span className="rounded bg-gold/15 px-1 font-semibold text-gold">互动易实锤</span>
-                    <span className="font-mono-num">{item.published_at || item.event_date || "—"}</span>
-                  </div>
-                  <p className="mt-1 font-medium leading-snug text-ink1">
-                    <span className="mr-1 text-optic">问:</span>
-                    {item.question}
-                  </p>
-                  {item.answer && (
-                    <div className="mt-1">
-                      <p className={`leading-relaxed text-ink2 ${isOpen ? "" : "line-clamp-2"}`}>
-                        <span className="mr-1 font-semibold text-up">答:</span>
-                        {item.answer}
-                      </p>
-                      {longAnswer && (
-                        <button
-                          type="button"
-                          onClick={() => toggleQa(item.qa_id)}
-                          className="mt-0.5 text-[10px] text-optic hover:underline"
-                        >
-                          {isOpen ? "收起" : "展开全文"}
-                        </button>
-                      )}
+            <>
+              {visibleQa.map((item) => {
+                const isOpen = Boolean(expandedQaIds[item.qa_id]);
+                const canExpand = item.answer.length > QA_EXPAND_CHAR_THRESHOLD || item.answer.includes("\n");
+                return (
+                  <div
+                    key={item.qa_id}
+                    className="rounded border border-hairline/70 bg-subtle/50 p-2 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-ink2">
+                      <span className="rounded bg-gold/15 px-1 font-semibold text-gold">
+                        {item.answer ? "互动易实锤" : "仅已公开提问"}
+                      </span>
+                      <span className="font-mono-num">{item.published_at || item.question_time || item.event_date || "—"}</span>
                     </div>
-                  )}
-                </div>
-              );
-            })
+                    <p className="mt-1 font-medium leading-snug text-ink1">
+                      <span className="mr-1 text-optic">问:</span>
+                      {item.question}
+                    </p>
+                    {item.answer ? (
+                      <div className="mt-1">
+                        <p className={`leading-relaxed text-ink2 ${isOpen ? "" : "line-clamp-2"}`}>
+                          <span className="mr-1 font-semibold text-up">答:</span>
+                          {item.answer}
+                        </p>
+                        {canExpand && (
+                          <button
+                            type="button"
+                            onClick={() => toggleQa(item.qa_id)}
+                            aria-expanded={isOpen}
+                            className="mt-0.5 text-[10px] text-optic hover:underline"
+                          >
+                            {isOpen ? "收起" : "展开全文"}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-[10px] text-ink2">该截止日期前尚未披露正式回复</p>
+                    )}
+                  </div>
+                );
+              })}
+              {qaItems.length > QA_COLLAPSED_COUNT && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllQa((v) => !v)}
+                  aria-expanded={showAllQa}
+                  className="flex w-full items-center justify-center gap-1 rounded border border-hairline/70 py-1 text-[11px] text-optic hover:bg-subtle"
+                >
+                  {showAllQa ? "收起问答列表" : `展开全部 ${qaItems.length} 条问答`}
+                  {showAllQa ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                </button>
+              )}
+            </>
           ) : (
             <div className="rounded border border-hairline/60 bg-subtle/40 px-2.5 py-2 text-center text-[11px] text-ink2">
               {qa?.note || "暂无董秘互动易公开问答"}

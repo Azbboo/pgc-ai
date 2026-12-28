@@ -242,32 +242,33 @@ describe("O4 MeoZ Live Enrichment frontend components", () => {
       "components/theme/EmotionMinuteCard.tsx"
     );
 
+    // EmotionMinuteCard uses <path> for segmented curves
     const qc = new QueryClient();
-    qc.setQueryData(apiMod.emotionMinuteQueryKey("2026-12-28") as readonly unknown[], {
+    qc.setQueryData(apiMod.emotionMinuteQueryKey("2026-12-28", "u-o4") as readonly unknown[], {
       trade_date: "2026-12-28",
       count: 3,
       points: [
         { time: "09:30:00", score: 52.4, up_count: 2400, down_count: 2180, zt_count: 22, dt_count: 4 },
-        { time: "10:00:00", score: 61.8, up_count: 3010, down_count: 1860, zt_count: 48, dt_count: 5 },
-        { time: "10:30:00", score: 68.5, up_count: 3420, down_count: 1570, zt_count: 66, dt_count: 3 },
+        { time: "09:31:00", score: 61.8, up_count: 3010, down_count: 1860, zt_count: 48, dt_count: 5 },
+        { time: "09:32:00", score: 68.5, up_count: 3420, down_count: 1570, zt_count: 66, dt_count: 3 },
       ],
     });
     const html = renderWithQuery(qc, React.createElement(emoMod.EmotionMinuteCard, { tradeDate: "2026-12-28" }));
     expect(html).toContain("盘中情绪分时");
     expect(html).toContain("68.5");
-    expect(html).toContain("<polyline");
+    expect(html).toContain('data-series="score"');
     expect(html).not.toContain("NaN");
 
-    // Empty state: zero polylines, honest notice
+    // Empty state: zero chart paths, honest notice
     const qcEmpty = new QueryClient();
-    qcEmpty.setQueryData(apiMod.emotionMinuteQueryKey("2026-12-28") as readonly unknown[], {
+    qcEmpty.setQueryData(apiMod.emotionMinuteQueryKey("2026-12-28", "u-o4") as readonly unknown[], {
       trade_date: "2026-12-28",
       count: 0,
       points: [],
     });
     const emptyHtml = renderWithQuery(qcEmpty, React.createElement(emoMod.EmotionMinuteCard, { tradeDate: "2026-12-28" }));
     expect(emptyHtml).toContain("emotion-minute-empty");
-    expect(emptyHtml).not.toContain("<polyline");
+    expect(emptyHtml).not.toContain("data-series=");
   });
 
   it("renders ThemeHotLiveStrip in live mode and hides live list in historical mode", async () => {

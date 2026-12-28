@@ -297,18 +297,19 @@ def test_redis_positive_cache_hit_and_never_negative_caches_errors(
     def _fake_qa(*_a: Any, **_kw: Any) -> dict[str, Any]:
         state["qa_calls"] += 1
         if state["fail"]:
-            return {"status": "unavailable", "items": [], "note": "超时"}
-        return {
-            "status": "ok",
-            "items": [
-                {
-                    "qa_id": "qa-1",
-                    "question": "是否涉及商业航天？",
-                    "answer": "公司已有相关配套业务。",
-                    "published_at": "2026-12-27 17:00:00",
-                }
-            ],
+            return {"status": "unavailable", "items": [], "raw_items": [], "note": "超时"}
+        item = {
+            "qa_id": "qa-1",
+            "question": "是否涉及商业航天？",
+            "answer": "公司已有相关配套业务。",
+            "question_time": "2026-12-27 10:00:00",
+            "answer_time": "2026-12-27 17:00:00",
+            "event_date": "2026-12-27",
+            "published_at": "2026-12-27 17:00:00",
+            "revision_no": 1,
+            "version_ambiguous": False,
         }
+        return {"status": "ok", "items": [item], "raw_items": [item]}
 
     monkeypatch.setattr(conn_mod, "fetch_theme_hot_kp", _fake_hot)
     monkeypatch.setattr(conn_mod, "fetch_interactive_qa", _fake_qa)

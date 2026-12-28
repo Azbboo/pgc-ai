@@ -16,15 +16,25 @@ interface Props {
   asOfDay?: string | null;
 }
 
-function phaseBadge(item: StockExRightsItem): { label: string; cls: string } {
-  const days = typeof item.days_from_ref === "number" && Number.isFinite(item.days_from_ref)
-    ? item.days_from_ref
-    : null;
+function phaseBadge(
+  item: StockExRightsItem,
+  isHistorical: boolean
+): { label: string; cls: string } {
+  const days =
+    typeof item.days_from_ref === "number" && Number.isFinite(item.days_from_ref)
+      ? item.days_from_ref
+      : null;
   if (item.phase === "today" || days === 0) {
-    return { label: "今日除权", cls: "border-up/50 bg-up/15 text-up" };
+    return {
+      label: isHistorical ? "当日除权" : "今日除权",
+      cls: "border-up/50 bg-up/15 text-up",
+    };
   }
   if (item.phase === "upcoming" && days !== null && days > 0) {
-    return { label: `${days}天后除权`, cls: "border-gold/50 bg-gold/15 text-gold" };
+    return {
+      label: isHistorical ? `基准后${days}天除权` : `${days}天后除权`,
+      cls: "border-gold/50 bg-gold/15 text-gold",
+    };
   }
   return { label: "已除权", cls: "border-hairline bg-subtle text-ink2" };
 }
@@ -60,8 +70,10 @@ export function StockExRightsStrip({ symbol, asOfDay }: Props) {
     return null;
   }
 
+  const isHistorical = Boolean(data?.is_historical || asOfDay?.trim());
+  const refDate = data?.as_of || asOfDay?.trim() || null;
   const latest = items[0];
-  const badge = phaseBadge(latest);
+  const badge = phaseBadge(latest, isHistorical);
   const hasMore = items.length > 1;
 
   return (
@@ -70,13 +82,16 @@ export function StockExRightsStrip({ symbol, asOfDay }: Props) {
       className="mx-3 rounded-subtle border border-hairline/80 bg-subtle/50 px-2.5 py-1.5 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <CalendarClock className="h-3.5 w-3.5 shrink-0 text-gold" />
           <span className="shrink-0 font-semibold text-ink1">除权除息</span>
           <span className={`shrink-0 rounded border px-1 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
             {badge.label}
           </span>
           <span className="font-mono-num shrink-0 text-[11px] text-ink2">{latest.ex_date}</span>
+          {isHistorical && refDate && (
+            <span className="font-mono-num shrink-0 text-[10px] text-gold">基准 {refDate}</span>
+          )}
         </div>
         {hasMore && (
           <button
@@ -95,12 +110,12 @@ export function StockExRightsStrip({ symbol, asOfDay }: Props) {
       </div>
 
       {expanded && hasMore && (
-        <div className="mt-1.5 space-y-1 border-t border-hairline/70 pt-1.5">
-          {items.slice(1, 6).map((item) => {
-            const b = phaseBadge(item);
+        <div className="mt-1.5 max-h-56 space-y-1 overflow-y-auto border-t border-hairline/70 pt-1.5">
+          {items.slice(1).map((item, idx) => {
+            const b = phaseBadge(item, isHistorical);
             return (
               <div
-                key={`${item.ex_date}-${item.plan_summary}`}
+                key={`${item.ex_date}-${idx}-${item.plan_summary}`}
                 className="flex items-center justify-between gap-2 text-[11px]"
               >
                 <span className="font-mono-num shrink-0 text-ink2">{item.ex_date}</span>
