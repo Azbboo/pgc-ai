@@ -4,14 +4,18 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { Check, Copy, Download, EyeOff, Share2 } from "lucide-react";
 import { fundamentalsQueryKey, type StockFundamentalsResponse } from "@/lib/fundamentalsApi";
+import { chartQuoteKey } from "@/lib/klineHelpers";
 import {
   buildStockDiagnosisMarkdown,
+  extractValidAiConclusion,
   type StockDiagnosisExportContext,
   type StockDiagnosisVpvrSummary,
 } from "@/lib/stockDiagnosisMarkdown";
 import { downloadStockDiagnosisPoster } from "@/lib/stockDiagnosisPoster";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { IntelStockDossier } from "@/types/intel";
+import type { KlinePeriod, UniversalKlineResponse } from "@/types/terminal";
+import { resolveFreshDailyTurnoverYi } from "./dailyLiquidity";
 import { buildPreTradeRiskChecklist } from "./riskChecklistModel";
 
 export interface StockShareExportPopoverProps {
@@ -22,6 +26,7 @@ export interface StockShareExportPopoverProps {
   pctChg?: number | null;
   turnoverYi?: number | null;
   tradeDate?: string | null;
+  period?: KlinePeriod;
   periodLabel?: string;
   adjustLabel?: string;
   getChartCanvas?: () => HTMLCanvasElement | null;
@@ -30,6 +35,8 @@ export interface StockShareExportPopoverProps {
   checklistOverride?: ReturnType<typeof buildPreTradeRiskChecklist> | null;
   defaultOpen?: boolean;
 }
+
+const PRIVACY_BLOCKED_COPY = "隐私遮挡模式下已暂停导出与复制";
 
 function isPrivacyBlockedNow(): boolean {
   const s = useTerminalStore.getState();
@@ -44,6 +51,7 @@ export function StockShareExportPopover({
   pctChg,
   turnoverYi,
   tradeDate,
+  period,
   periodLabel,
   adjustLabel,
   getChartCanvas,
@@ -56,6 +64,10 @@ export function StockShareExportPopover({
   const [copiedMd, setCopiedMd] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const mountedRef = useRef(true);
+  const symKey = (symbol || "").trim().toUpperCase();
+  const currentSymbolRef = useRef(symKey);
+  currentSymbolRef.current = symKey;
   const queryClient = useContext(QueryClientContext);
 
   const privacyBlocked = useTerminalStore(
@@ -64,6 +76,13 @@ export function StockShareExportPopover({
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const pushToast = useTerminalStore((s) => s.pushToast);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -81,16 +100,26 @@ export function StockShareExportPopover({
   }, [copiedMd]);
 
   const buildContext = (): StockDiagnosisExportContext => {
-    const symKey = (symbol || "").trim().toUpperCase();
     const auth = useAuthStore.getState();
+    const desk = useTerminalStore.getState();
     const owner = auth.authUser?.user_id ?? null;
+    const effectivePeriod: KlinePeriod = period ?? desk.klinePeriod;
+    const isDailyOrIntraday = effectivePeriod === "day" || effectivePeriod === "intraday";
 
     let checklist = checklistOverride ?? null;
     if (!checklist && queryClient && symKey) {
-      const fundamentals =
-        queryClient.getQueryData<StockFundamentalsResponse>(
-          fundamentalsQueryKey(symKey, null, owner)
-        ) ?? null;
+      const fundKey = fundamentalsQueryKey(symKey, null, owner);
+      const fundState = queryClient.getQueryState<StockFundamentalsResponse>(fundKey);
+      const fundamentals = queryClient.getQueryData<StockFundamentalsResponse>(fundKey) ?? null;
+
+      const dayKey = chartQuoteKey(owner, symKey, "day", desk.klineRange, desk.klineAdjustMode);
+      const dayState = queryClient.getQueryState<UniversalKlineResponse>(dayKey);
+      const dayChart = queryClient.getQueryData<UniversalKlineResponse>(dayKey) ?? null;
+
+      const intraKey = chartQuoteKey(owner, symKey, "intraday", desk.klineRange, desk.klineAdjustMode);
+      const intraState = queryClient.getQueryState<UniversalKlineResponse>(intraKey);
+      const intradayChart = queryClient.getQueryData<UniversalKlineResponse>(intraKey) ?? null;
+
       const dossier =
         queryClient.getQueryData<IntelStockDossier>([
           "stock-dossier",
@@ -98,29 +127,36 @@ export function StockShareExportPopover({
           owner ?? "guest",
           false,
         ]) ?? null;
-      if (fundamentals || dossier?.anomaly || typeof turnoverYi === "number") {
+
+      // Never let week/month aggregated turnover overwrite daily liquidity.
+      const freshDailyTurnoverYi = isDailyOrIntraday
+        ? resolveFreshDailyTurnoverYi({
+            symbol: symKey,
+            fundamentals,
+            fundamentalsUpdatedAt: fundState?.dataUpdatedAt ?? 0,
+            dayChart,
+            dayChartUpdatedAt: dayState?.dataUpdatedAt ?? 0,
+            intradayChart,
+            intradayChartUpdatedAt: intraState?.dataUpdatedAt ?? 0,
+          }) ??
+          (!dayChart && !intradayChart && !fundamentals && typeof turnoverYi === "number"
+            ? turnoverYi
+            : undefined)
+        : undefined;
+
+      if (fundamentals || dossier?.anomaly || typeof freshDailyTurnoverYi === "number") {
         checklist = buildPreTradeRiskChecklist(
           fundamentals,
-          { turnoverYi },
+          { turnoverYi: freshDailyTurnoverYi },
           dossier?.anomaly ?? null
         );
       }
     }
 
-    const messages = useTerminalStore.getState().agentMessages ?? [];
-    let aiConclusion: string | null = null;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (
-        msg.role === "assistant" &&
-        msg.symbol?.toUpperCase() === symKey &&
-        !msg.degraded &&
-        msg.content?.trim()
-      ) {
-        aiConclusion = msg.content;
-        break;
-      }
-    }
+    const aiConclusion = extractValidAiConclusion(
+      useTerminalStore.getState().agentMessages,
+      symKey
+    );
 
     return {
       symbol: symKey,
@@ -138,22 +174,47 @@ export function StockShareExportPopover({
     };
   };
 
+  const makeAbortGuard = () => {
+    const authSnap = useAuthStore.getState();
+    const deskSnap = useTerminalStore.getState();
+    const capturedOwner = authSnap.authUser?.user_id ?? null;
+    const capturedGen = authSnap.generation;
+    const capturedActiveSym = deskSnap.activeSymbol;
+    const capturedPropSym = symKey;
+    return () => {
+      if (!mountedRef.current || isPrivacyBlockedNow()) return true;
+      const curAuth = useAuthStore.getState();
+      if (
+        (curAuth.authUser?.user_id ?? null) !== capturedOwner ||
+        curAuth.generation !== capturedGen
+      ) {
+        return true;
+      }
+      if (currentSymbolRef.current !== capturedPropSym) return true;
+      if (useTerminalStore.getState().activeSymbol !== capturedActiveSym) return true;
+      return false;
+    };
+  };
+
   const handleExportPng = async () => {
     if (privacyBlocked || isPrivacyBlockedNow()) {
-      pushToast({ title: "隐私遮挡模式下已暂停导出与复制", tone: "warn" });
+      pushToast({ title: PRIVACY_BLOCKED_COPY, tone: "warn" });
       return;
     }
     if (busyPng) return;
     setBusyPng(true);
+    const shouldAbort = makeAbortGuard();
     let chartCanvas: HTMLCanvasElement | null = null;
     try {
       chartCanvas = getChartCanvas?.() ?? null;
       const ctx = buildContext();
-      const { filename } = await downloadStockDiagnosisPoster(ctx, {
+      const { filename, aborted } = await downloadStockDiagnosisPoster(ctx, {
         opticTheme,
         colorScheme,
         chartCanvas,
+        shouldAbort,
       });
+      if (aborted || shouldAbort()) return;
       pushToast({
         title: "诊断分享海报已导出",
         description: filename,
@@ -161,23 +222,27 @@ export function StockShareExportPopover({
       });
       setOpen(false);
     } catch {
-      pushToast({ title: "海报导出失败，请稍后重试", tone: "danger" });
+      if (!shouldAbort()) {
+        pushToast({ title: "海报导出失败，请稍后重试", tone: "danger" });
+      }
     } finally {
       if (chartCanvas && !chartCanvas.isConnected) {
         chartCanvas.width = 0;
         chartCanvas.height = 0;
       }
-      setBusyPng(false);
+      if (mountedRef.current) setBusyPng(false);
     }
   };
 
   const handleCopyMarkdown = async () => {
     if (privacyBlocked || isPrivacyBlockedNow()) {
-      pushToast({ title: "隐私遮挡模式下已暂停导出与复制", tone: "warn" });
+      pushToast({ title: PRIVACY_BLOCKED_COPY, tone: "warn" });
       return;
     }
+    const shouldAbort = makeAbortGuard();
     try {
       const md = buildStockDiagnosisMarkdown(buildContext());
+      if (shouldAbort()) return;
       if (
         typeof navigator === "undefined" ||
         !navigator.clipboard ||
@@ -186,10 +251,13 @@ export function StockShareExportPopover({
         throw new Error("clipboard unavailable");
       }
       await navigator.clipboard.writeText(md);
+      if (shouldAbort()) return;
       setCopiedMd(true);
       pushToast({ title: "Markdown 诊断简报已复制到剪贴板", tone: "success" });
     } catch {
-      pushToast({ title: "复制失败，请检查浏览器剪贴板权限", tone: "danger" });
+      if (!shouldAbort()) {
+        pushToast({ title: "复制失败，请检查浏览器剪贴板权限", tone: "danger" });
+      }
     }
   };
 
@@ -214,7 +282,7 @@ export function StockShareExportPopover({
         aria-haspopup="menu"
         title={
           privacyBlocked
-            ? "隐私遮挡模式下已暂停导出与复制"
+            ? PRIVACY_BLOCKED_COPY
             : "导出诊断分享海报或复制 Markdown 简报"
         }
         onClick={() => setOpen((v) => !v)}
@@ -234,7 +302,7 @@ export function StockShareExportPopover({
           <div className="mb-1.5 flex items-center justify-between px-1.5 text-[11px] font-semibold text-ink2">
             <span>单股诊断导出</span>
             <span className="font-mono-num text-[10px]">
-              {privacyBlocked ? "已隐藏" : symbol.split(".")[0]}
+              {privacyBlocked ? "已隐藏" : symKey.split(".")[0]}
             </span>
           </div>
 
@@ -245,7 +313,7 @@ export function StockShareExportPopover({
               className="mb-2 flex items-start gap-1.5 rounded-lg border border-gold/40 bg-gold/10 px-2 py-1.5 text-[11px] leading-snug text-ink1"
             >
               <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" />
-              <span>隐私遮挡模式下已暂停导出与复制</span>
+              <span>{PRIVACY_BLOCKED_COPY}</span>
             </div>
           )}
 

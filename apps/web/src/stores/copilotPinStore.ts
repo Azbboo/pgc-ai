@@ -6,6 +6,9 @@ import { useAuthStore } from "./useAuthStore";
 
 export type CopilotPinKind = "vpvr" | "range" | "risk" | "lhb";
 
+export const LIVE_PIN_CONTEXT_DAY = "live";
+export const MAX_COPILOT_PINS_PER_SYMBOL = 4;
+
 export interface CopilotPinItem {
   id: string;
   symbol: string;
@@ -13,6 +16,8 @@ export interface CopilotPinItem {
   label: string;
   factText: string;
   pinnedAt: number;
+  asOfDay: string | null;
+  contextDay: string;
 }
 
 export interface CopilotPinInput {
@@ -22,13 +27,12 @@ export interface CopilotPinInput {
   label: string;
   factText: string;
   pinnedAt?: number;
+  asOfDay?: string | null;
 }
 
 export type PinAddResult =
   | { ok: true; replaced: boolean; item: CopilotPinItem }
   | { ok: false; reason: "limit" | "invalid" | "readonly" };
-
-export const MAX_COPILOT_PINS_PER_SYMBOL = 4;
 
 export const COPILOT_PIN_KIND_LABEL: Record<CopilotPinKind, string> = {
   vpvr: "筹码",
@@ -43,23 +47,44 @@ export function normalizePinSymbol(symbol: string): string {
   return (symbol || "").trim().toUpperCase();
 }
 
+export function normalizePinContextDay(asOfDay?: string | null): string {
+  const raw = (asOfDay || "").trim();
+  if (!raw || raw.toLowerCase() === LIVE_PIN_CONTEXT_DAY) return LIVE_PIN_CONTEXT_DAY;
+  return raw.slice(0, 10);
+}
+
+export function pinBucketKey(symbol: string, asOfDay?: string | null): string {
+  const sym = normalizePinSymbol(symbol);
+  if (!sym) return "";
+  return `${sym}@@${normalizePinContextDay(asOfDay)}`;
+}
+
 function pinIdentityKey(kind: CopilotPinKind, id: string): string {
   return `${kind}::${id.trim()}`;
 }
 
+interface PendingQuestionContext {
+  symbol: string;
+  question: string;
+  contextDay: string;
+}
+
 interface CopilotPinStoreState {
   ownerKey: string | null;
-  bySymbol: Record<string, CopilotPinItem[]>;
+  byBucket: Record<string, CopilotPinItem[]>;
+  pendingQuestionContext: PendingQuestionContext | null;
   syncOwner: (nextOwner: string | null) => void;
-  getPins: (symbol: string) => CopilotPinItem[];
-  hasPin: (symbol: string, kind: CopilotPinKind, id: string) => boolean;
+  getPins: (symbol: string, asOfDay?: string | null) => CopilotPinItem[];
+  hasPin: (symbol: string, kind: CopilotPinKind, id: string, asOfDay?: string | null) => boolean;
   pinItem: (
     input: CopilotPinInput,
     options?: { ownerKey?: string | null }
   ) => PinAddResult;
-  unpinItem: (symbol: string, kind: CopilotPinKind, id: string) => void;
-  clearSymbol: (symbol: string) => void;
+  unpinItem: (symbol: string, kind: CopilotPinKind, id: string, asOfDay?: string | null) => void;
+  clearSymbol: (symbol: string, asOfDay?: string | null) => void;
   clearAll: () => void;
+  markPendingQuestionContext: (symbol: string, question: string, asOfDay?: string | null) => void;
+  consumePendingQuestionContext: (symbol: string, question: string) => string | null;
 }
 
 function resolveActiveOwner(explicitOwner?: string | null): string | null {
@@ -73,32 +98,37 @@ function resolveActiveOwner(explicitOwner?: string | null): string | null {
 
 export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => ({
   ownerKey: resolveActiveOwner(),
-  bySymbol: {},
+  byBucket: {},
+  pendingQuestionContext: null,
 
   syncOwner: (nextOwner) => {
     const normalized = nextOwner && !isReadOnlySession(nextOwner) ? nextOwner.trim() : null;
     const prev = get().ownerKey;
     if (normalized === null) {
-      if (prev !== null || Object.keys(get().bySymbol).length > 0) {
-        set({ ownerKey: null, bySymbol: {} });
+      if (
+        prev !== null ||
+        Object.keys(get().byBucket).length > 0 ||
+        get().pendingQuestionContext !== null
+      ) {
+        set({ ownerKey: null, byBucket: {}, pendingQuestionContext: null });
       }
       return;
     }
     if (prev !== normalized) {
-      set({ ownerKey: normalized, bySymbol: {} });
+      set({ ownerKey: normalized, byBucket: {}, pendingQuestionContext: null });
     }
   },
 
-  getPins: (symbol) => {
-    const key = normalizePinSymbol(symbol);
-    if (!key) return EMPTY_PINS;
-    return get().bySymbol[key] ?? EMPTY_PINS;
+  getPins: (symbol, asOfDay) => {
+    const bucket = pinBucketKey(symbol, asOfDay);
+    if (!bucket) return EMPTY_PINS;
+    return get().byBucket[bucket] ?? EMPTY_PINS;
   },
 
-  hasPin: (symbol, kind, id) => {
-    const key = normalizePinSymbol(symbol);
-    if (!key) return false;
-    const list = get().bySymbol[key];
+  hasPin: (symbol, kind, id, asOfDay) => {
+    const bucket = pinBucketKey(symbol, asOfDay);
+    if (!bucket) return false;
+    const list = get().byBucket[bucket];
     if (!list?.length) return false;
     const targetKey = pinIdentityKey(kind, id);
     return list.some((item) => pinIdentityKey(item.kind, item.id) === targetKey);
@@ -111,18 +141,20 @@ export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => (
       return { ok: false, reason: "readonly" };
     }
     if (get().ownerKey !== owner) {
-      set({ ownerKey: owner, bySymbol: {} });
+      set({ ownerKey: owner, byBucket: {}, pendingQuestionContext: null });
     }
 
     const symbol = normalizePinSymbol(input.symbol);
+    const contextDay = normalizePinContextDay(input.asOfDay);
+    const bucket = pinBucketKey(symbol, contextDay);
     const id = (input.id || "").trim();
     const label = (input.label || "").trim();
     const factText = (input.factText || "").trim();
-    if (!symbol || !id || !label || !factText) {
+    if (!symbol || !bucket || !id || !label || !factText) {
       return { ok: false, reason: "invalid" };
     }
 
-    const current = get().bySymbol[symbol] ?? [];
+    const current = get().byBucket[bucket] ?? [];
     const targetKey = pinIdentityKey(input.kind, id);
     const existingIdx = current.findIndex(
       (item) => pinIdentityKey(item.kind, item.id) === targetKey
@@ -134,16 +166,19 @@ export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => (
       kind: input.kind,
       label,
       factText,
-      pinnedAt: typeof input.pinnedAt === "number" && Number.isFinite(input.pinnedAt)
-        ? input.pinnedAt
-        : Date.now(),
+      pinnedAt:
+        typeof input.pinnedAt === "number" && Number.isFinite(input.pinnedAt)
+          ? input.pinnedAt
+          : Date.now(),
+      asOfDay: contextDay === LIVE_PIN_CONTEXT_DAY ? null : contextDay,
+      contextDay,
     };
 
     if (existingIdx >= 0) {
       const nextList = current.slice();
       nextList[existingIdx] = nextItem;
       set((state) => ({
-        bySymbol: { ...state.bySymbol, [symbol]: nextList },
+        byBucket: { ...state.byBucket, [bucket]: nextList },
       }));
       return { ok: true, replaced: true, item: nextItem };
     }
@@ -153,15 +188,15 @@ export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => (
     }
 
     set((state) => ({
-      bySymbol: { ...state.bySymbol, [symbol]: [...current, nextItem] },
+      byBucket: { ...state.byBucket, [bucket]: [...current, nextItem] },
     }));
     return { ok: true, replaced: false, item: nextItem };
   },
 
-  unpinItem: (symbol, kind, id) => {
-    const key = normalizePinSymbol(symbol);
-    if (!key) return;
-    const current = get().bySymbol[key];
+  unpinItem: (symbol, kind, id, asOfDay) => {
+    const bucket = pinBucketKey(symbol, asOfDay);
+    if (!bucket) return;
+    const current = get().byBucket[bucket];
     if (!current?.length) return;
     const targetKey = pinIdentityKey(kind, id);
     const filtered = current.filter(
@@ -169,26 +204,49 @@ export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => (
     );
     if (filtered.length === current.length) return;
     set((state) => {
-      const next = { ...state.bySymbol };
-      if (filtered.length === 0) delete next[key];
-      else next[key] = filtered;
-      return { bySymbol: next };
+      const next = { ...state.byBucket };
+      if (filtered.length === 0) delete next[bucket];
+      else next[bucket] = filtered;
+      return { byBucket: next };
     });
   },
 
-  clearSymbol: (symbol) => {
-    const key = normalizePinSymbol(symbol);
-    if (!key || !get().bySymbol[key]) return;
+  clearSymbol: (symbol, asOfDay) => {
+    const bucket = pinBucketKey(symbol, asOfDay);
+    if (!bucket || !get().byBucket[bucket]) return;
     set((state) => {
-      const next = { ...state.bySymbol };
-      delete next[key];
-      return { bySymbol: next };
+      const next = { ...state.byBucket };
+      delete next[bucket];
+      return { byBucket: next };
     });
   },
 
   clearAll: () => {
-    if (Object.keys(get().bySymbol).length === 0) return;
-    set({ bySymbol: {} });
+    if (Object.keys(get().byBucket).length === 0 && !get().pendingQuestionContext) return;
+    set({ byBucket: {}, pendingQuestionContext: null });
+  },
+
+  markPendingQuestionContext: (symbol, question, asOfDay) => {
+    const sym = normalizePinSymbol(symbol);
+    const q = (question || "").trim();
+    if (!sym || !q) return;
+    set({
+      pendingQuestionContext: {
+        symbol: sym,
+        question: q,
+        contextDay: normalizePinContextDay(asOfDay),
+      },
+    });
+  },
+
+  consumePendingQuestionContext: (symbol, question) => {
+    const pending = get().pendingQuestionContext;
+    if (!pending) return null;
+    if (pending.symbol !== normalizePinSymbol(symbol) || pending.question !== (question || "").trim()) {
+      return null;
+    }
+    set({ pendingQuestionContext: null });
+    return pending.contextDay;
   },
 }));
 
@@ -242,7 +300,6 @@ export function composeQuestionWithPins(
     if (trimmed.length <= maxLength) return trimmed;
   }
 
-  // Fallback: fit as many compact pin lines as space allows without dropping the user's question
   const prefixBudget = maxLength - q.length - 2;
   if (prefixBudget < 28) return q.slice(0, maxLength);
   const kept: string[] = ["[已挂载盘面事实]"];

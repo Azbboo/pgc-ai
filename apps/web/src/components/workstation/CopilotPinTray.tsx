@@ -5,7 +5,9 @@ import { isReadOnlySession, memberUserId } from "@/lib/authSession";
 import {
   COPILOT_PIN_KIND_LABEL,
   MAX_COPILOT_PINS_PER_SYMBOL,
+  normalizePinContextDay,
   normalizePinSymbol,
+  pinBucketKey,
   useCopilotPinStore,
   type CopilotPinKind,
 } from "@/stores/copilotPinStore";
@@ -27,12 +29,20 @@ const KIND_TAG_TONE: Record<CopilotPinKind, string> = {
   lhb: "text-purpleWarn",
 };
 
-export function CopilotPinTray({ symbol }: { symbol: string }) {
+export function CopilotPinTray({
+  symbol,
+  asOfDay,
+}: {
+  symbol: string;
+  asOfDay?: string | null;
+}) {
   const symKey = normalizePinSymbol(symbol);
+  const contextDay = normalizePinContextDay(asOfDay);
+  const bucket = pinBucketKey(symKey, contextDay);
   const hidden = useTerminalStore(
     (s) => s.privacyMode || s.hideSymbols || s.hideResearch
   );
-  const pins = useCopilotPinStore((s) => (symKey ? s.bySymbol[symKey] : undefined));
+  const pins = useCopilotPinStore((s) => (bucket ? s.byBucket[bucket] : undefined));
   const unpinItem = useCopilotPinStore((s) => s.unpinItem);
   const clearSymbol = useCopilotPinStore((s) => s.clearSymbol);
 
@@ -43,6 +53,7 @@ export function CopilotPinTray({ symbol }: { symbol: string }) {
       aria-label="已挂载盘面事实"
       data-testid="copilot-pin-tray"
       data-pin-symbol={symKey}
+      data-pin-context-day={contextDay}
       className="mb-2 rounded-lg border border-hairline bg-subtle/60 px-2.5 py-2 text-xs"
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -56,7 +67,7 @@ export function CopilotPinTray({ symbol }: { symbol: string }) {
         <button
           type="button"
           data-testid="copilot-pin-clear"
-          onClick={() => clearSymbol(symKey)}
+          onClick={() => clearSymbol(symKey, contextDay)}
           title="清空当前标的已挂载事实"
           className="inline-flex items-center gap-1 rounded-subtle px-1.5 py-0.5 text-[11px] text-ink2 transition-colors hover:bg-panel hover:text-ink1"
         >
@@ -83,7 +94,7 @@ export function CopilotPinTray({ symbol }: { symbol: string }) {
               data-testid={`copilot-pin-remove-${pin.id}`}
               aria-label={`移除 ${pin.label}`}
               title={`移除 ${pin.label}`}
-              onClick={() => unpinItem(symKey, pin.kind, pin.id)}
+              onClick={() => unpinItem(symKey, pin.kind, pin.id, contextDay)}
               className="ml-0.5 shrink-0 rounded p-0.5 text-ink2 transition-colors hover:bg-panel hover:text-ink1"
             >
               <X size={11} />
@@ -112,7 +123,8 @@ export function ChartFactPinBar({
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
   const readOnly = isReadOnlySession(authUser, accessToken);
-  const pins = useCopilotPinStore((s) => (symKey ? s.bySymbol[symKey] : undefined));
+  const bucket = pinBucketKey(symKey);
+  const pins = useCopilotPinStore((s) => (bucket ? s.byBucket[bucket] : undefined));
 
   if (hidden || !symKey || (!showChip && !measureResult)) return null;
 

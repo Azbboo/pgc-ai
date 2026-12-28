@@ -8,7 +8,7 @@ import { isReadOnlySession, memberUserId } from "@/lib/authSession";
 import { isLocalDay } from "@/lib/decisionSource";
 import { fmtPct } from "@/lib/formatters";
 import { updateStockList } from "@/lib/stockLists";
-import { useCopilotPinStore } from "@/stores/copilotPinStore";
+import { pinBucketKey, useCopilotPinStore } from "@/stores/copilotPinStore";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KlineMarkerItem, KlineMarkersPayload } from "@/types/terminal";
 
@@ -52,9 +52,10 @@ export function KlineMarkerCard({
   const accessToken = useAuthStore((s) => s.accessToken);
   const readOnly = isReadOnlySession(authUser, accessToken);
   const symKey = (payload?.symbol || "").trim().toUpperCase();
+  const pinBucket = pinBucketKey(symKey);
   const markerPinId = selectedMarker ? `lhb-${selectedMarker.date}-${selectedMarker.kind}` : "";
   const markerPinned = useCopilotPinStore((s) =>
-    Boolean(symKey && markerPinId && s.bySymbol[symKey]?.some((p) => p.kind === "lhb" && p.id === markerPinId))
+    Boolean(pinBucket && markerPinId && s.byBucket[pinBucket]?.some((p) => p.kind === "lhb" && p.id === markerPinId))
   );
 
   if (!payload || payload.markers.length === 0) return null;

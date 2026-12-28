@@ -1,4 +1,5 @@
 import type { PreTradeRiskChecklist } from "@/components/workstation/riskChecklistModel";
+import type { AgentChatMessage } from "@/types/terminal";
 
 export interface StockDiagnosisVpvrSummary {
   pocPrice: number;
@@ -28,6 +29,18 @@ export interface StockDiagnosisExportContext {
 
 export const COMPLIANCE_DISCLAIMER = "本内容仅供参考，不构成投资建议";
 export const EMPTY_AI_DIAGNOSIS_TEXT = "尚未生成 AI 诊断";
+
+const INVALID_ENGINE_MODES = new Set(["诊股提示", "额度提示", "连接中断提示"]);
+const INVALID_STATUS_VALUES = new Set([
+  "streaming",
+  "aborted",
+  "stopped",
+  "error",
+  "failed",
+  "rate_limited",
+]);
+const NON_CONCLUSION_TEXT_RE =
+  /^(?:已停止(?:本次)?诊股|当前时段诊股次数已达上限|诊股回答未收完整)[。！!.\s]*$|(?:HTTP\s*429|Too Many Requests|次数已达上限|请求过于频繁|触发限流)/i;
 
 function isFiniteNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
@@ -65,12 +78,15 @@ export function formatShanghaiDate(input?: Date | string): string {
 }
 
 /**
- * Strips redundant control tags, hidden thinking blocks, and noisy markup from AI replies.
+ * Strips closed and unclosed <think> blocks, redundant control tags, and error/aborted
+ * notices from AI replies so only genuine conclusion prose is exported.
  */
 export function sanitizeAiConclusion(raw?: string | null): string {
   if (!raw || typeof raw !== "string") return "";
+  if (NON_CONCLUSION_TEXT_RE.test(raw.trim())) return "";
   const cleaned = raw
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<think>[\s\S]*$/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/\[\[[^\]]+\]\]/g, "")
     .replace(/\[(?:ACTION_CARD|TACTICAL_BAND|CHAN_META|TOOL_CALL|SYSTEM)[^\]]*\]/gi, "")
@@ -80,7 +96,43 @@ export function sanitizeAiConclusion(raw?: string | null): string {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  if (!cleaned || NON_CONCLUSION_TEXT_RE.test(cleaned)) return "";
   return cleaned;
+}
+
+type ExportableMessage = Partial<AgentChatMessage> & {
+  streaming?: boolean;
+  aborted?: boolean;
+  stopped?: boolean;
+  error?: unknown;
+  status?: string;
+};
+
+/**
+ * Extracts the latest valid, completed, non-degraded AI conclusion for a symbol.
+ * Rejects streaming, aborted/stopped, error, HTTP 429, and pure-thinking fragments.
+ */
+export function extractValidAiConclusion(
+  messages: readonly ExportableMessage[] | null | undefined,
+  symbol: string
+): string | null {
+  if (!messages?.length) return null;
+  const symKey = (symbol || "").trim().toUpperCase();
+  if (!symKey) return null;
+
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (!msg || msg.role !== "assistant") continue;
+    if ((msg.symbol || "").trim().toUpperCase() !== symKey) continue;
+    if (msg.degraded || msg.streaming || msg.aborted || msg.stopped || msg.error) continue;
+    if (msg.status && INVALID_STATUS_VALUES.has(msg.status.toLowerCase())) continue;
+    if (msg.engineMode && INVALID_ENGINE_MODES.has(msg.engineMode.trim())) continue;
+    if (msg.statusLabel && /推演中|思考中|生成中|已停止|失败|限流/.test(msg.statusLabel)) continue;
+
+    const cleaned = sanitizeAiConclusion(msg.content);
+    if (cleaned) return cleaned;
+  }
+  return null;
 }
 
 function fmtPrice(v: number | null | undefined): string {
@@ -107,7 +159,6 @@ export function buildStockDiagnosisMarkdown(ctx: StockDiagnosisExportContext): s
   lines.push(`# ${name}（${sym}）单股诊断简报`);
   lines.push("");
 
-  // 1. Basic Quote & Context
   lines.push("## 一、标的概览");
   const meta: string[] = [];
   meta.push(`- **标的**：${name}（\`${sym}\`）${ctx.industry ? ` · ${ctx.industry}` : ""}`);
@@ -125,14 +176,8 @@ export function buildStockDiagnosisMarkdown(ctx: StockDiagnosisExportContext): s
   lines.push(...meta);
   lines.push("");
 
-  // 2. Visible-Range Chip Distribution (only when available)
   const v = ctx.vpvr;
-  if (
-    v &&
-    isFiniteNum(v.pocPrice) &&
-    isFiniteNum(v.profitRatioPct) &&
-    isFiniteNum(v.avgCost)
-  ) {
+  if (v && isFiniteNum(v.pocPrice) && isFiniteNum(v.profitRatioPct) && isFiniteNum(v.avgCost)) {
     lines.push("## 二、可见区间筹码分布");
     lines.push(`- **获利盘比例**：${v.profitRatioPct.toFixed(1)}%`);
     lines.push(`- **筹码主峰价**：¥${v.pocPrice.toFixed(2)}`);
@@ -146,7 +191,6 @@ export function buildStockDiagnosisMarkdown(ctx: StockDiagnosisExportContext): s
     lines.push("");
   }
 
-  // 3. O2 Pre-Trade 8-Item Risk Checklist Summary
   lines.push("## 交易前 8 项风控体检摘要");
   const cl = ctx.checklist;
   if (!cl || cl.overallLevel === "unknown") {
@@ -157,9 +201,7 @@ export function buildStockDiagnosisMarkdown(ctx: StockDiagnosisExportContext): s
         cl.counts.unknown > 0 ? ` · ${cl.counts.unknown} 项待补` : ""
       }`
     );
-    const flagged = cl.items.filter(
-      (item) => item.status === "danger" || item.status === "warn"
-    );
+    const flagged = cl.items.filter((item) => item.status === "danger" || item.status === "warn");
     if (flagged.length === 0) {
       lines.push("- 未检出高危红灯或留意黄灯项。");
     } else {
@@ -171,7 +213,6 @@ export function buildStockDiagnosisMarkdown(ctx: StockDiagnosisExportContext): s
   }
   lines.push("");
 
-  // 4. AI Copilot Core Conclusion
   lines.push("## AI 副驾驶核心结论");
   const conclusion = sanitizeAiConclusion(ctx.aiConclusion);
   if (conclusion) {
@@ -182,7 +223,6 @@ export function buildStockDiagnosisMarkdown(ctx: StockDiagnosisExportContext): s
   }
   lines.push("");
 
-  // 5. Timestamp & Compliance Disclaimer
   lines.push("---");
   lines.push(`> 生成时间：${ts}`);
   lines.push(`> 合规提示：${COMPLIANCE_DISCLAIMER}。`);

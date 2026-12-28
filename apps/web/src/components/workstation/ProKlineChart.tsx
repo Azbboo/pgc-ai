@@ -2,7 +2,8 @@
 
 import { ChanInteractiveLayer } from "./ChanInteractiveLayer";
 import { planLines } from "./planLines";
-import { amountPoint, pricePoint, createKlineSeries, sameBarHistory, withLiveCandle } from "./klineSeries";
+import { amountPoint, pricePoint, createKlineSeries, sameBarHistory } from "./klineSeries";
+import { resolveEffectiveKlineBars } from "./liveChartBars";
 import { computeTdSequential } from "./tdSequential";
 import { markChartDisposed, useRangeMeasure } from "./useRangeMeasure";
 import { RangeMeasureHud } from "./RangeMeasureHud";
@@ -149,7 +150,7 @@ export function ProKlineChart({
   const lastPalette = useRef({ opticTheme, colorScheme });
   const symbolKey = symbol.trim().toUpperCase();
   const effectivePeriod = period === "intraday" ? "day" : period;
-  const plotted = useMemo(() => withLiveCandle(cleanBars, symbolKey, liveTick), [cleanBars, symbolKey, liveTick]);
+  const plotted = useMemo(() => resolveEffectiveKlineBars(cleanBars, symbolKey, liveTick), [cleanBars, symbolKey, liveTick]);
   const tdPoints = useMemo(() => (showTd9 ? computeTdSequential(plotted) : []), [showTd9, plotted]);
   const places = useTerminalStore((s) => s.places);
   const position = useTerminalStore((s) =>

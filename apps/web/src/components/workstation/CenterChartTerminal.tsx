@@ -31,7 +31,7 @@ import { ChanPeriodAdjustHint } from "./ChanInteractiveLayer";
 import { ProKlineChart } from "./ProKlineChart";
 import { StockShareExportPopover } from "./StockShareExportPopover";
 import { ChartFactPinBar } from "./CopilotPinTray";
-import { computeVisibleVpvr } from "./vpvrCalc";
+import { computeEffectiveVisibleVpvr } from "./liveChartBars";
 import type { RangeMeasureResult } from "./rangeMeasureCalc";
 
 const MultiChartMonitor = dynamic(() => import("./MultiChartMonitor").then((m) => m.MultiChartMonitor), {
@@ -137,18 +137,18 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   }, [activeSymbol, effectivePeriod, klineRange, chartLayoutMode, showKlineMarkers]);
 
   const symKey = (kdata?.symbol || activeSymbol).toUpperCase();
-  const readVisibleVpvr = () => {
-    if (!showChip || !kdata?.bars.length) return null;
-    const vis = chartHandleRef.current?.getVisibleRange() ?? null;
-    return computeVisibleVpvr(kdata.bars, vis ? { from: vis.from, to: vis.to } : null, null, 32);
-  };
-  const pinned = useTerminalStore((s) => s.customPricesPinned && s.customPricesSymbol === symKey);
   const tick = chartTick(
     symKey,
     kdata,
     useRealtimeTickStore((s) => s.liveTicks[symKey]),
     useQuoteClock()
   );
+  const readVisibleVpvr = () => {
+    if (!showChip || !kdata?.bars.length) return null;
+    const vis = chartHandleRef.current?.getVisibleRange() ?? null;
+    return computeEffectiveVisibleVpvr(kdata.bars, symKey, tick, vis ? { from: vis.from, to: vis.to } : null, 32);
+  };
+  const pinned = useTerminalStore((s) => s.customPricesPinned && s.customPricesSymbol === symKey);
   const [hover, setHover] = useState<UniversalKlineBar | null>(null);
   const [ruler, setRuler] = useState(false);
   const [drawn, setDrawn] = useState<Partial<Record<PricePick["mode"], boolean>>>({});
@@ -253,6 +253,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
             pctChg={tick?.pct_chg ?? kdata?.quote.pctChg}
             turnoverYi={observedAmount(kdata?.quote)}
             tradeDate={kdata?.latest_trade_date}
+            period={klinePeriod}
             periodLabel={klinePeriod === "intraday" ? "分时" : klinePeriod === "week" ? "周K" : klinePeriod === "month" ? "月K" : "日K"}
             adjustLabel={klineAdjustMode === "qfq" && kdata?.adj_applied !== false ? "前复权" : "不复权"}
             getChartCanvas={() => (!minute && single ? chartHandleRef.current?.takeScreenshot() ?? null : null)}

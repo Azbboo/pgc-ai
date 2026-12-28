@@ -4,16 +4,21 @@ import { useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Lock, Pin, ShieldCheck, Sparkles } from "lucide-react";
 import { isReadOnlySession, memberUserId } from "@/lib/authSession";
-import { useCopilotPinStore } from "@/stores/copilotPinStore";
+import {
+  normalizePinContextDay,
+  pinBucketKey,
+  useCopilotPinStore,
+} from "@/stores/copilotPinStore";
 import {
   fetchStockFundamentals,
   fundamentalsQueryKey,
   type StockFundamentalsResponse,
 } from "@/lib/fundamentalsApi";
 import { ApiError } from "@/lib/httpClient";
-import { chartQuoteKey, observedAmount } from "@/lib/klineHelpers";
+import { chartQuoteKey } from "@/lib/klineHelpers";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { IntelStockDossier, UniversalKlineResponse } from "@/types/terminal";
+import { resolveFreshDailyTurnoverYi } from "./dailyLiquidity";
 import { buildDeepRiskPrompt, buildPreTradeRiskChecklist } from "./riskChecklistModel";
 import styles from "./StockRiskChecklistCard.module.css";
 
@@ -23,65 +28,6 @@ interface Props {
   anomaly?: IntelStockDossier["anomaly"] | null;
   asOfDay?: string | null;
   onAskDeepCheck: (question: string) => void;
-}
-
-interface TurnoverCand {
-  source: "intraday" | "day" | "backend";
-  date: string;
-  observedAtMs: number | null;
-  updatedAt: number;
-  amount: number;
-}
-
-function observationTime(raw: string | null | undefined, tradeDate: string): number | null {
-  const parts = raw?.trim().match(
-    /^(?:(\d{4}-\d{2}-\d{2})[T ])?(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?$/i
-  );
-  if (!parts) return null;
-  // The feed's unzoned timestamps are Shanghai time. Only a bare clock inherits the trade date.
-  const [, date, time, offset] = parts;
-  const ms = Date.parse(`${date || tradeDate}T${time}${offset || "+08:00"}`);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-function extractChartTurnover(
-  data: UniversalKlineResponse | undefined,
-  expectedPeriod: "day" | "intraday",
-  symbol: string,
-  updatedAt: number
-): TurnoverCand | null {
-  if (!data || data.period !== expectedPeriod) return null;
-  if (data.symbol.toUpperCase() !== symbol.toUpperCase()) return null;
-  const amount = observedAmount(data.quote);
-  if (amount === undefined) return null;
-  const lastBar = data.bars?.length ? data.bars[data.bars.length - 1] : undefined;
-  const date = (data.latest_trade_date || lastBar?.iso || "").slice(0, 10);
-  const observedAtMs = observationTime(data.fetched_at, date) ?? observationTime(lastBar?.iso, date);
-  return { source: expectedPeriod, date, observedAtMs, updatedAt, amount };
-}
-
-function pickFreshestTurnover(cands: TurnoverCand[]): TurnoverCand | null {
-  if (cands.length === 0) return null;
-  const dated = cands.filter((c) => c.date.length === 10);
-  const pool =
-    dated.length > 0
-      ? (() => {
-          const maxDate = dated.reduce((m, c) => (c.date > m ? c.date : m), "");
-          return dated.filter((c) => c.date === maxDate);
-        })()
-      : cands;
-  if (pool.length === 1) return pool[0];
-  // A quote may be refreshed after midnight for the same trading day.
-  // Without comparable timestamps, use cumulative daily turnover, then cache recency.
-  return pool.reduce((best, cur) => {
-    if (best.observedAtMs !== null && cur.observedAtMs !== null && best.observedAtMs !== cur.observedAtMs) {
-      return cur.observedAtMs > best.observedAtMs ? cur : best;
-    }
-    if (cur.amount !== best.amount) {
-      return cur.amount > best.amount ? cur : best;
-    }
-    return cur.updatedAt > best.updatedAt ? cur : best;
-  });
 }
 
 export function StockRiskChecklistCard({
@@ -136,45 +82,29 @@ export function StockRiskChecklistCard({
     fundamentalsQuery.error instanceof ApiError &&
     fundamentalsQuery.error.status === 401;
 
-  const dailyChartTurnoverYi = useMemo(() => {
-    if (isHistorical) return undefined;
-    const cands: TurnoverCand[] = [];
-    const intradayCand = extractChartTurnover(
+  const dailyChartTurnoverYi = useMemo(
+    () =>
+      resolveFreshDailyTurnoverYi({
+        symbol,
+        isHistorical,
+        fundamentals: matchedFundamentals,
+        fundamentalsUpdatedAt: fundamentalsQuery.dataUpdatedAt,
+        dayChart: dayChartCache.data,
+        dayChartUpdatedAt: dayChartCache.dataUpdatedAt,
+        intradayChart: intradayChartCache.data,
+        intradayChartUpdatedAt: intradayChartCache.dataUpdatedAt,
+      }),
+    [
+      isHistorical,
+      matchedFundamentals,
+      fundamentalsQuery.dataUpdatedAt,
       intradayChartCache.data,
-      "intraday",
-      symbol,
-      intradayChartCache.dataUpdatedAt
-    );
-    const dayCand = extractChartTurnover(
+      intradayChartCache.dataUpdatedAt,
       dayChartCache.data,
-      "day",
+      dayChartCache.dataUpdatedAt,
       symbol,
-      dayChartCache.dataUpdatedAt
-    );
-    if (intradayCand) cands.push(intradayCand);
-    if (dayCand) cands.push(dayCand);
-    const backendAmt = matchedFundamentals?.latest_turnover_yi;
-    if (typeof backendAmt === "number" && Number.isFinite(backendAmt) && backendAmt >= 0) {
-      cands.push({
-        source: "backend",
-        date: (matchedFundamentals?.latest_turnover_date || "").slice(0, 10),
-        observedAtMs: null,
-        updatedAt: fundamentalsQuery.dataUpdatedAt,
-        amount: backendAmt,
-      });
-    }
-    const winner = pickFreshestTurnover(cands);
-    return winner && winner.source !== "backend" ? winner.amount : undefined;
-  }, [
-    isHistorical,
-    matchedFundamentals,
-    fundamentalsQuery.dataUpdatedAt,
-    intradayChartCache.data,
-    intradayChartCache.dataUpdatedAt,
-    dayChartCache.data,
-    dayChartCache.dataUpdatedAt,
-    symbol,
-  ]);
+    ]
+  );
 
   const effectiveAnomaly = useMemo(() => {
     if (!anomaly) return null;
@@ -202,9 +132,12 @@ export function StockRiskChecklistCard({
 
   const readOnly = isReadOnlySession(authUser, accessToken);
   const symKey = (symbol || "").trim().toUpperCase();
+  const contextDay = normalizePinContextDay(asOfDay);
+  const riskPinId = `pretrade-8:${contextDay}`;
+  const pinBucket = pinBucketKey(symKey, contextDay);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const riskPinned = useCopilotPinStore((s) =>
-    Boolean(s.bySymbol[symKey]?.some((p) => p.kind === "risk" && p.id === "pretrade-8"))
+    Boolean(pinBucket && s.byBucket[pinBucket]?.some((p) => p.kind === "risk" && p.id === riskPinId))
   );
   const askDisabled = privacyBlocked || readOnly || isAuthLocked;
   const pinDisabled = privacyBlocked || readOnly || isAuthLocked || checklist.overallLevel === "unknown";
@@ -226,8 +159,9 @@ export function StockRiskChecklistCard({
   const handleTogglePinRisk = () => {
     if (pinDisabled) return;
     const store = useCopilotPinStore.getState();
+    const scopedDay = isHistorical ? contextDay : null;
     if (riskPinned) {
-      store.unpinItem(symKey, "risk", "pretrade-8");
+      store.unpinItem(symKey, "risk", riskPinId, scopedDay);
       return;
     }
     const flagged = checklist.items
@@ -235,20 +169,22 @@ export function StockRiskChecklistCard({
       .slice(0, 2)
       .map((i) => `${i.label}:${i.value_text}`)
       .join("；");
+    const dayPrefix = isHistorical ? `${contextDay} ` : "";
     const factText = flagged
-      ? `8项风控(${checklist.counts.danger}高危/${checklist.counts.warn}留意/${checklist.counts.pass}通过)，重点:${flagged}`
-      : `8项风控(${checklist.counts.danger}高危/${checklist.counts.warn}留意/${checklist.counts.pass}通过)，未见显著雷点`;
+      ? `${dayPrefix}8项风控(${checklist.counts.danger}高危/${checklist.counts.warn}留意/${checklist.counts.pass}通过)，重点:${flagged}`
+      : `${dayPrefix}8项风控(${checklist.counts.danger}高危/${checklist.counts.warn}留意/${checklist.counts.pass}通过)，未见显著雷点`;
     const res = store.pinItem(
       {
-        id: "pretrade-8",
+        id: riskPinId,
         symbol: symKey,
         kind: "risk",
+        asOfDay: scopedDay,
         label:
           checklist.counts.danger > 0
-            ? `风控 · ${checklist.counts.danger}高危${checklist.counts.warn > 0 ? `${checklist.counts.warn}留意` : ""}`
+            ? `${dayPrefix}风控 · ${checklist.counts.danger}高危${checklist.counts.warn > 0 ? `${checklist.counts.warn}留意` : ""}`
             : checklist.counts.warn > 0
-              ? `风控 · ${checklist.counts.warn}留意`
-              : `风控 · ${checklist.counts.pass}通过`,
+              ? `${dayPrefix}风控 · ${checklist.counts.warn}留意`
+              : `${dayPrefix}风控 · ${checklist.counts.pass}通过`,
         factText,
       },
       { ownerKey: memberUserId(authUser, accessToken) || null }
@@ -262,7 +198,11 @@ export function StockRiskChecklistCard({
 
   const handleAskDeepCheck = () => {
     if (askDisabled) return;
-    onAskDeepCheck(buildDeepRiskPrompt(stockName || symbol.split(".")[0], symbol, checklist));
+    const prompt = buildDeepRiskPrompt(stockName || symbol.split(".")[0], symbol, checklist);
+    useCopilotPinStore
+      .getState()
+      .markPendingQuestionContext(symKey, prompt, isHistorical ? contextDay : null);
+    onAskDeepCheck(prompt);
   };
 
   return (

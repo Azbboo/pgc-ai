@@ -17,7 +17,11 @@ import { isReadOnlySession } from "@/lib/authSession";
 import { api } from "@/lib/api";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
-import { composeQuestionWithPins, useCopilotPinStore } from "@/stores/copilotPinStore";
+import {
+  composeQuestionWithPins,
+  normalizePinContextDay,
+  useCopilotPinStore,
+} from "@/stores/copilotPinStore";
 import type { FlashEvent, RightPaneTab } from "@/types/terminal";
 import { CopilotConversation } from "./CopilotConversation";
 import { CopilotPinTray } from "./CopilotPinTray";
@@ -97,9 +101,10 @@ interface Props {
   externalQuestion: string | null;
   target: string | null;
   onConsumedQuestion: () => void;
+  asOfDay?: string | null;
 }
 
-export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion }: Props) {
+export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion, asOfDay }: Props) {
   const id = useId();
   const tab = useTerminalStore((s) => s.rightTab);
   const setTab = useTerminalStore((s) => s.setRightTab);
@@ -156,7 +161,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   }, [generation, symbol]);
 
   const ask = useCallback(
-    (question: string, retry?: AdvisorThoughtState, targetSymbol?: string) => {
+    (question: string, retry?: AdvisorThoughtState, targetSymbol?: string, askAsOfDay?: string | null) => {
       const q = question.trim();
       if (!q) return false;
       if (q.length > 400) {
@@ -177,8 +182,13 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           lockedCopilotSymbol: effectiveSymbol === activeSymbol ? null : effectiveSymbol,
         });
       }
+      const pendingDay = useCopilotPinStore.getState().consumePendingQuestionContext(effectiveSymbol, q);
+      const contextDay =
+        askAsOfDay !== undefined
+          ? normalizePinContextDay(askAsOfDay)
+          : (pendingDay ?? normalizePinContextDay(asOfDay));
       const activePins =
-        !hidden && !retry ? useCopilotPinStore.getState().getPins(effectiveSymbol) : [];
+        !hidden && !retry ? useCopilotPinStore.getState().getPins(effectiveSymbol, contextDay) : [];
       const finalQuestion = composeQuestionWithPins(q, activePins, 400);
       const ts = nowTime();
       const replyId = `a-${Date.now()}`;
@@ -278,6 +288,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
     [
       activeSymbol,
       append,
+      asOfDay,
       authUser,
       hidden,
       locked,
@@ -425,7 +436,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           pending={pending}
           sourceLabel={copilotSourceLabel}
           bulletin={bulletin}
-          pinTray={!hidden ? <CopilotPinTray symbol={symbol} /> : null}
+          pinTray={!hidden ? <CopilotPinTray symbol={symbol} asOfDay={asOfDay} /> : null}
         />
         {tab === "intel" && (
           <StockIntelTab

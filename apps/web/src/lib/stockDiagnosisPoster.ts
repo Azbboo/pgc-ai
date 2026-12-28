@@ -1,6 +1,11 @@
 import { getThemeColors } from "@/lib/themeColors";
 import type { ColorScheme, OpticTheme } from "@/types/terminal";
 import {
+  drawRoundedRect,
+  hasVisibleCanvasPixels,
+  wrapMultilineText,
+} from "./posterCanvasHelpers";
+import {
   COMPLIANCE_DISCLAIMER,
   EMPTY_AI_DIAGNOSIS_TEXT,
   formatShanghaiDate,
@@ -18,76 +23,11 @@ export interface PosterRenderOptions {
 
 export interface PosterDownloadOptions extends PosterRenderOptions {
   revokeDelayMs?: number;
+  shouldAbort?: () => boolean;
 }
 
 function isFiniteNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
-}
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  if (typeof ctx.roundRect === "function") {
-    ctx.roundRect(x, y, w, h, r);
-  } else {
-    ctx.rect(x, y, w, h);
-  }
-}
-
-function wrapMultilineText(
-  ctx: CanvasRenderingContext2D,
-  raw: string,
-  maxWidth: number,
-  maxLines: number
-): string[] {
-  const paragraphs = (raw || "")
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (paragraphs.length === 0) return [];
-
-  const lines: string[] = [];
-  let truncated = false;
-
-  for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
-    const chars = Array.from(paragraphs[pIdx]);
-    let cur = "";
-    for (let i = 0; i < chars.length; i++) {
-      const ch = chars[i];
-      const candidate = cur + ch;
-      if (ctx.measureText(candidate).width > maxWidth && cur) {
-        lines.push(cur);
-        cur = ch;
-        if (lines.length >= maxLines) {
-          truncated = true;
-          break;
-        }
-      } else {
-        cur = candidate;
-      }
-    }
-    if (truncated) break;
-    if (cur) {
-      lines.push(cur);
-      if (lines.length >= maxLines) {
-        if (pIdx < paragraphs.length - 1) truncated = true;
-        break;
-      }
-    }
-  }
-
-  if (truncated && lines.length > 0) {
-    const last = lines[lines.length - 1];
-    lines[lines.length - 1] = last.length > 1 ? `${last.slice(0, -1)}…` : "…";
-  }
-  return lines.slice(0, maxLines);
 }
 
 function fmtPrice(v: number | null | undefined): string {
@@ -117,8 +57,8 @@ export function buildDiagnosisPosterFilename(
 }
 
 /**
- * Renders a 2x Retina Optical-Darkroom Single-Stock Diagnosis Poster onto a Canvas 2D surface.
- * Gracefully degrades to a clean data-card layout if `chartCanvas` is absent or unreadable.
+ * Renders a 2x Retina Optical-Darkroom Single-Stock Diagnosis Poster onto Canvas 2D.
+ * Rejects unpainted transparent canvases and always balances ctx.save/ctx.restore.
  */
 export function renderStockDiagnosisPoster(
   ctxData: StockDiagnosisExportContext,
@@ -144,10 +84,7 @@ export function renderStockDiagnosisPoster(
   const W = 960;
   const padX = 36;
   const innerW = W - padX * 2;
-  const hasChart =
-    Boolean(options.chartCanvas) &&
-    Number(options.chartCanvas?.width) > 0 &&
-    Number(options.chartCanvas?.height) > 0;
+  const hasChart = hasVisibleCanvasPixels(options.chartCanvas);
   const chartBoxH = hasChart ? 328 : 148;
   const vpvrH = 74;
   const riskH = 196;
@@ -232,7 +169,6 @@ export function renderStockDiagnosisPoster(
     }
   }
 
-  // Price + Change pill on right
   ctx.textAlign = "right";
   ctx.fillStyle = quoteColor;
   ctx.font = `800 32px ${mono}`;
@@ -259,29 +195,30 @@ export function renderStockDiagnosisPoster(
     : "成交额 --";
   ctx.fillText(turnText, padX, 106);
 
-  // 3. K-Line Snapshot Area (or graceful Data Card Fallback)
+  // 3. K-Line Snapshot Area (or graceful Data Card Fallback with balanced save/restore)
   let curY = 132;
   drawCard(padX, curY, innerW, chartBoxH, pal.panel);
   let drewChart = false;
   if (hasChart && options.chartCanvas) {
+    const src = options.chartCanvas;
+    const pad = 10;
+    const boxW = innerW - pad * 2;
+    const boxH = chartBoxH - pad * 2;
+    const ratio = Math.min(boxW / src.width, boxH / src.height);
+    const dw = Math.max(1, src.width * ratio);
+    const dh = Math.max(1, src.height * ratio);
+    const dx = padX + pad + (boxW - dw) / 2;
+    const dy = curY + pad + (boxH - dh) / 2;
+    ctx.save();
     try {
-      const src = options.chartCanvas;
-      const pad = 10;
-      const boxW = innerW - pad * 2;
-      const boxH = chartBoxH - pad * 2;
-      const ratio = Math.min(boxW / src.width, boxH / src.height);
-      const dw = Math.max(1, src.width * ratio);
-      const dh = Math.max(1, src.height * ratio);
-      const dx = padX + pad + (boxW - dw) / 2;
-      const dy = curY + pad + (boxH - dh) / 2;
-      ctx.save();
       drawRoundedRect(ctx, padX + pad, curY + pad, boxW, boxH, 8);
       ctx.clip();
       ctx.drawImage(src, dx, dy, dw, dh);
-      ctx.restore();
       drewChart = true;
     } catch {
       drewChart = false;
+    } finally {
+      ctx.restore();
     }
   }
   if (!drewChart) {
@@ -466,9 +403,15 @@ export function exportCanvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> 
 export async function downloadStockDiagnosisPoster(
   ctxData: StockDiagnosisExportContext,
   options: PosterDownloadOptions
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<{ blob: Blob; filename: string; aborted?: boolean }> {
+  if (options.shouldAbort?.()) {
+    return { blob: new Blob(), filename: "", aborted: true };
+  }
   const canvas = renderStockDiagnosisPoster(ctxData, options);
   const blob = await exportCanvasToPngBlob(canvas);
+  if (options.shouldAbort?.()) {
+    return { blob, filename: "", aborted: true };
+  }
   const filename = buildDiagnosisPosterFilename(ctxData.symbol, ctxData.tradeDate);
   const url = URL.createObjectURL(blob);
   try {
@@ -487,5 +430,5 @@ export async function downloadStockDiagnosisPoster(
       globalThis.setTimeout(() => URL.revokeObjectURL(url), delay);
     }
   }
-  return { blob, filename };
+  return { blob, filename, aborted: false };
 }
