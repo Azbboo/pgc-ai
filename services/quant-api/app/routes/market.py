@@ -183,7 +183,12 @@ def market_emotion_minute(
     parsed = parse_query_iso_date(trade_date, "交易日期")
     td = parsed.isoformat() if parsed is not None else get_latest_real_trade_date(settings, db=db)
     curve = fetch_minute_emotion_curve_live(td, settings=settings)
-    points = [EmotionMinutePoint(**pt) for pt in curve]
+    points = []
+    for pt in curve:
+        try:
+            points.append(EmotionMinutePoint.model_validate(pt, strict=True))
+        except (TypeError, ValueError, OverflowError):
+            continue
     return EmotionMinuteResponse(trade_date=td, points=points, count=len(points))
 
 

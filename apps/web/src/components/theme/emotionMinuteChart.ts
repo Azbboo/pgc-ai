@@ -1,28 +1,26 @@
 import type { EmotionMinutePoint } from "@/lib/liveEnrichmentApi";
 
-export const TRADING_SLOTS_TOTAL = 240;
+export const TRADING_SLOTS_TOTAL = 241;
 
-/** Map A-share trading clock (`09:30–11:30`, `13:00–15:00`) to a continuous 0..240 minute slot. */
+/** Map A-share trading clock (`09:30–11:30`, `13:00–15:00`) to 0..241 so both lunch boundaries retain their own position. */
 export function parseTradingMinuteSlot(rawTime: string): number | null {
-  const m = String(rawTime || "").trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  const m = String(rawTime || "").trim().match(/^(\d{2}):(\d{2}):(\d{2})$/);
   if (!m) return null;
   const hh = Number(m[1]);
   const mm = Number(m[2]);
   const ss = Number(m[3] ?? "0");
   if (!Number.isInteger(hh) || !Number.isInteger(mm) || !Number.isInteger(ss)) return null;
-  if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) return null;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss !== 0) return null;
   const mins = hh * 60 + mm;
   const amStart = 9 * 60 + 30;
   const amEnd = 11 * 60 + 30;
   const pmStart = 13 * 60;
   const pmEnd = 15 * 60;
   if (mins >= amStart && mins <= amEnd) {
-    if (mins === amEnd && ss > 0) return null;
     return mins - amStart;
   }
   if (mins >= pmStart && mins <= pmEnd) {
-    if (mins === pmEnd && ss > 0) return null;
-    return 120 + (mins - pmStart);
+    return 121 + (mins - pmStart);
   }
   return null;
 }

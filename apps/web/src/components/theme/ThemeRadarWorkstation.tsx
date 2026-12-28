@@ -30,6 +30,10 @@ import { missingSectorMessage, nextOffset } from "./themeDiscovery";
 
 const changeSearch = (q: string) => setFilters({ q, pick: null, sector: null, name: null, panel: "list" });
 
+const onSelectHotTheme = (q: string) => setFilters({
+  level: "CONCEPT", track: null, pick: null, sector: null, name: null, subtheme: null, panel: "list", q,
+});
+
 export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean } = {}) {
   const params = useSearchParams();
   const config = readTheme(params);
@@ -308,7 +312,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
         )}
         {!mapOpen && (
           <>
-            <ThemeHotLiveStrip day={day} onSelectTheme={changeSearch} onOpenStock={openStock} />
+            <ThemeHotLiveStrip day={day} onSelectTheme={onSelectHotTheme} onOpenStock={openStock} />
             <EmotionMinuteCard tradeDate={day || undefined} />
           </>
         )}

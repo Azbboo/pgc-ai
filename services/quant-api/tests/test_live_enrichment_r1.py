@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -171,7 +172,7 @@ def test_p0_04_emotion_minute_rejects_mismatched_tradedate_and_skips_cache(
 
     class _WrongDayAdapter:
         def query(self, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
-            return [{"tradedate": "20261116", "time": "09:30:00", "s2": 2000, "s6": 1000, "u5": 30, "d3": 2}]
+            return [{"tradedate": "20261116", "trademin": "0930", "time": "09:30:00", "s2": 2000, "s6": 1000, "u5": 30, "d3": 2}]
 
         def close(self) -> None:
             return None
@@ -179,7 +180,7 @@ def test_p0_04_emotion_minute_rejects_mismatched_tradedate_and_skips_cache(
     cfg = Settings(meoz_api_key="test-r1-key")  # type: ignore[arg-type]
     monkeypatch.setattr(conn_mod, "get_meoz_adapter", lambda _cfg=None: _WrongDayAdapter())
     assert conn_mod.fetch_minute_emotion_curve_live("2026-11-13", settings=cfg) == []
-    assert rt.get_json("pgc:meoz:emomin:v3:20261113") is None
+    assert rt.get_json("pgc:meoz:emomin:v4:20261113") is None
     assert rt.get_json("pgc:meoz:emomin:v2:20261113") is None
 
     r = client.get("/api/v1/market/emotion-minute", params={"trade_date": "2026-11-13"}, headers=_headers(db))
@@ -328,9 +329,9 @@ def test_p1_07_corrupt_redis_cache_does_not_500(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(conn_mod, "get_redis_runtime", lambda _cfg=None: rt)
     monkeypatch.setattr(svc_mod.sessions, "now_cn", lambda: now_cn)
 
-    rt.set_json("pgc:meoz:enrich:v3:top10:600519.SH:live:2026-12-28", {"status": "ok", "rows": [{"rank": "N/A", "holder_name": "坏"}]}, ttl_seconds=60)
-    rt.set_json("pgc:meoz:enrich:v3:theme_hot_kp:live:2026-12-28", {"status": "ok", "items": [{}]}, ttl_seconds=60)
-    rt.set_json("pgc:meoz:emomin:v3:20261228", ["bad"], ttl_seconds=60)
+    rt.set_json("pgc:meoz:enrich:v4:top10:600519.SH:live:2026-12-28", {"status": "ok", "rows": [{"rank": "N/A", "holder_name": "坏"}]}, ttl_seconds=60)
+    rt.set_json("pgc:meoz:enrich:v4:theme_hot_kp:live:2026-12-28", {"status": "ok", "items": [{}]}, ttl_seconds=60)
+    rt.set_json("pgc:meoz:emomin:v4:20261228", ["bad"], ttl_seconds=60)
 
     monkeypatch.setattr(conn_mod, "fetch_interactive_qa", lambda *_a, **_k: {"status": "ok", "items": [], "raw_items": []})
     monkeypatch.setattr(conn_mod, "fetch_top10_float_holders", lambda *_a, **_k: {"status": "ok", "rows": [{"rank": 1, "holder_name": "正常股东", "report_date": "2026-09-30", "announce_date": "2026-10-25"}]})
@@ -339,7 +340,13 @@ def test_p1_07_corrupt_redis_cache_does_not_500(monkeypatch: pytest.MonkeyPatch)
 
     assert svc_mod.get_stock_live_enrichment("600519.SH").top10_holders.items[0].holder_name == "正常股东"
     assert svc_mod.get_theme_hot_live().items[0].theme_name == "正常题材"
-    assert conn_mod.fetch_minute_emotion_curve_live("2026-12-28", settings=Settings(meoz_api_key="")) == []
+
+    adapter = Mock()
+    adapter.query.return_value = [{"tradedate": "20261228", "trademin": "0930", "time": "09:30:00", "s2": 1, "s6": 1}]
+    monkeypatch.setattr(conn_mod, "get_meoz_adapter", lambda _: adapter)
+    points = conn_mod.fetch_minute_emotion_curve_live("2026-12-28", settings=Settings(meoz_api_key="offline-r1"))
+    assert len(points) == 1 and points[0]["score"] == 50
+    adapter.query.assert_called_once()
 
 
 def test_p1_08_and_p1_09_strict_fetchall_dicts_enrichment_and_staleness(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -391,9 +398,9 @@ def test_p1_10_and_p1_13_null_preservation_and_ex_rights_precision(monkeypatch: 
         def query(self, apiname: str, **_kw: Any) -> list[dict[str, Any]]:
             if apiname == "emoindic_minute":
                 return [
-                    {"tradedate": "20261113", "time": "09:30:00", "s2": None, "s6": None, "u5": None, "d3": None},
-                    {"tradedate": "20261113", "time": "09:31:00", "s2": 2000, "s6": None, "u5": 10, "d3": 0},
-                    {"tradedate": "20261113", "time": "09:32:00", "s2": 0, "s6": 0, "u5": 0, "d3": 0},
+                    {"tradedate": "20261113", "trademin": "0930", "time": "09:30:00", "s2": None, "s6": None, "u5": None, "d3": None},
+                    {"tradedate": "20261113", "trademin": "0931", "time": "09:31:00", "s2": 2000, "s6": None, "u5": 10, "d3": 0},
+                    {"tradedate": "20261113", "trademin": "0932", "time": "09:32:00", "s2": 0, "s6": 0, "u5": 0, "d3": 0},
                 ]
             if apiname == "stock_ex_rights":
                 return [{"symbol": "600519", "market": "SH", "ex_date": "20260620", "cash_div_tax": 0.12345}]

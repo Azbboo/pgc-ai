@@ -1,4 +1,4 @@
-"""Read-only MeoZ Live Enrichment domain service with strict `as_of` causality, validated v3 cache & DB enrichment."""
+"""Read-only MeoZ Live Enrichment domain service with strict `as_of` causality, validated v4 cache & DB enrichment."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from app.config import Settings, get_settings
 from app.connectors import meoz_live_enrichment as connector
 from app.domains.market import live_enrichment_schemas as sc
 from app.domains.market import sessions
+from app.domains.market.live_enrichment_boards import enrich_boards
 from app.domains.market.live_enrichment_cache import (
     CACHE_VER,
     EX_CACHE_LIMIT,
@@ -28,6 +29,8 @@ from app.domains.market.live_enrichment_validators import (
     parse_query_iso_date,
     parse_strict_cn_date,
     parse_strict_cn_datetime,
+    resolve_latest_disclosure_date,
+    unsigned_int,
     validate_ashare_symbol,
 )
 from app.infra.redis_client import get_redis_runtime
@@ -35,6 +38,7 @@ from app.storage.duckdb_client import DuckDBClient
 
 logger = logging.getLogger("pgc_ai.live_enrichment")
 _CN_TZ = CN_TZ
+
 
 _TTL_QA, _TTL_HOLDERS, _TTL_EX_RIGHTS, _TTL_THEME_HOT = 600.0, 6 * 3600.0, 6 * 3600.0, 90.0
 _STALE_THRESHOLD_SEC = 1800
@@ -63,76 +67,45 @@ def _filter_qa_section(
     if raw.get("status") != "ok":
         return sc.InteractiveQaSection(status="unavailable", items=[], note=raw.get("note") or "互动易数据暂不可用")
     source = raw.get("raw_items") if isinstance(raw.get("raw_items"), list) else (raw.get("items") or [])
-    cutoff = (
-        datetime(as_of_date.year, as_of_date.month, as_of_date.day, 23, 59, 59, tzinfo=CN_TZ)
-        if (is_historical and as_of_date is not None)
-        else None
-    )
+    today = sessions.now_cn()
+    cutoff = as_of_date if is_historical and as_of_date else today.date()
+
+    def visible(stamp: datetime) -> bool:
+        return stamp.date() <= cutoff if is_historical else stamp <= today
 
     candidates: list[tuple[datetime, sc.InteractiveQaItem]] = []
     for item in source:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or item.get("version_ambiguous") or item.get("event_date_invalid"):
             continue
         question = str(item.get("question") or "").strip()
         answer = str(item.get("answer") or "").strip()
-        q_raw, a_raw = item.get("question_time"), item.get("answer_time")
-        ev_raw = item.get("event_date")
-        ev_invalid = bool(item.get("event_date_invalid"))
-        ver_ambig = bool(item.get("version_ambiguous"))
-
-        q_dt = parse_strict_cn_datetime(q_raw) if q_raw else None
-        a_dt = parse_strict_cn_datetime(a_raw) if a_raw else None
-        ev_day = parse_strict_cn_date(ev_raw) if ev_raw else None
-        if ev_raw and ev_day is None:
-            ev_invalid = True
-
-        if cutoff is not None and as_of_date is not None:
-            # Fail-closed on ambiguous revisions or malformed/future event dates
-            if ver_ambig or ev_invalid or (ev_day is not None and ev_day > as_of_date):
-                continue
-            if q_raw and q_dt is None:
-                continue
-            if a_raw and a_dt is None:
-                continue
-            if q_dt is not None and q_dt > cutoff:
-                continue
-
-            if answer:
-                # Independently prove answer visibility <= cutoff; NEVER backfill answer to question_time!
-                if a_dt is None or a_dt > cutoff:
-                    answer = ""
-                    a_raw = None
-                    a_dt = None
-                    ev_day = None
-                    if not question or q_dt is None or q_dt > cutoff:
-                        continue
-            elif q_dt is None or q_dt > cutoff:
-                continue
-
-        sort_dt = a_dt or q_dt or (
-            datetime(ev_day.year, ev_day.month, ev_day.day, 0, 0, 0, tzinfo=CN_TZ)
-            if (ev_day is not None and not is_historical)
-            else datetime(1990, 1, 1, 0, 0, 0, tzinfo=CN_TZ)
-        )
-        pub_at = (
-            a_dt.strftime("%Y-%m-%d %H:%M:%S")
-            if a_dt is not None
-            else (q_dt.strftime("%Y-%m-%d %H:%M:%S") if (not answer and q_dt is not None) else (a_raw or (q_raw if not answer else None)))
-        )
-        try:
-            model = sc.InteractiveQaItem(
-                qa_id=str(item.get("qa_id") or ""),
-                question=question,
-                answer=answer,
-                question_time=q_raw if isinstance(q_raw, str) else None,
-                answer_time=a_raw if isinstance(a_raw, str) else None,
-                event_date=ev_day.isoformat() if ev_day else None,
-                published_at=pub_at if isinstance(pub_at, str) else None,
-                revision_no=item.get("revision_no") if isinstance(item.get("revision_no"), int) else None,
-                version_ambiguous=ver_ambig,
-            )
-        except Exception:
+        q_raw, a_raw, event = item.get("question_time"), item.get("answer_time"), item.get("event_date")
+        q_dt, a_dt = parse_strict_cn_datetime(q_raw), parse_strict_cn_datetime(a_raw)
+        ev_day = parse_strict_cn_date(event)
+        if event and (ev_day is None or ev_day > cutoff):
             continue
+        if q_raw and (q_dt is None or not visible(q_dt)):
+            continue
+        if a_raw and a_dt is None:
+            continue
+        if not answer or a_dt is None or not visible(a_dt) or (q_dt and a_dt < q_dt):
+            if not question or q_dt is None:
+                continue
+            answer, a_dt, ev_day = "", None, None
+
+        sort_dt = a_dt or q_dt
+        if sort_dt is None:
+            continue
+        model = sc.InteractiveQaItem(
+            qa_id=str(item.get("qa_id") or ""),
+            question=question,
+            answer=answer,
+            question_time=q_dt.isoformat(sep=" ") if q_dt else None,
+            answer_time=a_dt.isoformat(sep=" ") if a_dt else None,
+            event_date=ev_day.isoformat() if ev_day else None,
+            published_at=sort_dt.replace(tzinfo=None).isoformat(sep=" "),
+            revision_no=unsigned_int(item.get("revision_no")) if a_dt else None,
+        )
         candidates.append((sort_dt, model))
 
     candidates.sort(key=lambda pair: pair[0], reverse=True)
@@ -152,11 +125,11 @@ def _build_holders_section(
 
     eligible: list[dict[str, Any]] = []
     for row in rows:
-        if not isinstance(row, dict):
+        if not isinstance(row, dict) or unsigned_int(row.get("rank")) not in range(1, 11):
             continue
         rep_d = parse_strict_cn_date(row.get("report_date"))
-        ann_d = parse_strict_cn_date(row.get("announce_date"))
-        disc_invalid = bool(row.get("disclosure_invalid"))
+        ann_d, invalid = resolve_latest_disclosure_date(row)
+        disc_invalid = invalid or bool(row.get("disclosure_invalid"))
         if is_historical and as_of_date is not None:
             if disc_invalid or ann_d is None or ann_d > as_of_date:
                 continue
@@ -182,7 +155,10 @@ def _build_holders_section(
         for r in prev_rows
         if r.get("hold_shares") is not None and str(r.get("holder_name") or "").strip()
     }
-    prev_complete = len(prev_rows) >= 10
+    prev_complete = (
+        len(prev_rows) == len(prev_names) == 10
+        and {r["rank"] for r in prev_rows} == set(range(1, 11))
+    )
 
     def _safe_rank(r: dict[str, Any]) -> int:
         v = r.get("rank")
@@ -245,14 +221,14 @@ def _filter_ex_rights_section(
         if not isinstance(row, dict):
             continue
         ex_d = parse_strict_cn_date(row.get("ex_date"))
-        ann_d = parse_strict_cn_date(row.get("ann_date"))
-        ann_invalid = bool(row.get("ann_date_invalid"))
+        ann_d, invalid = resolve_latest_disclosure_date(row, require_agreement=True)
+        ann_invalid = invalid or bool(row.get("ann_date_invalid"))
         if ex_d is None:
             continue
         if is_historical and as_of_date is not None:
             if ann_invalid:
                 continue
-            if not (ex_d <= as_of_date or (ann_d is not None and ann_d <= as_of_date)):
+            if (ann_d or ex_d) > as_of_date:
                 continue
         delta = (ex_d - ref_day).days
         phase: sc.ExRightsPhase = "upcoming" if delta > 0 else ("today" if delta == 0 else "past")
@@ -282,7 +258,7 @@ def _filter_ex_rights_section(
 def get_stock_live_enrichment(
     symbol: str, *, as_of: str | None = None, qa_limit: int = 15, ex_limit: int = 10, settings: Settings | None = None
 ) -> sc.StockLiveEnrichmentResponse:
-    """Aggregate read-only Top-10 holders, Interactive Q&A, and Ex-Rights with Shanghai-day v3 validated cache."""
+    """Aggregate read-only Top-10 holders, Interactive Q&A, and Ex-Rights with Shanghai-day v4 validated cache."""
     cfg = settings or get_settings()
     sym = validate_ashare_symbol(symbol)
     as_of_date = parse_query_iso_date(as_of, "截止日期")
@@ -291,40 +267,43 @@ def get_stock_live_enrichment(
     is_historical = as_of_date is not None and as_of_date < today_cn
     ref_day = as_of_date if (is_historical and as_of_date is not None) else today_cn
     scope = f"hist:{as_of_date.isoformat()}" if (is_historical and as_of_date is not None) else f"live:{today_cn.isoformat()}"
-    rt = get_redis_runtime(cfg)
-
-    def _cached(key: str, validator: Any, ttl_max: float, loader: Any) -> dict[str, Any]:
-        hit = validator(safe_cache_get(rt, key))
-        if hit is not None:
-            return hit
-        fresh = loader()
-        if validator(fresh) is not None:
-            ttl = ttl_max if is_historical else ttl_until_cn_midnight(ttl_max, now_cn)
-            safe_cache_set(rt, key, fresh, ttl_seconds=ttl)
-        return fresh if isinstance(fresh, dict) else {"status": "unavailable"}
-
     hist_iso = as_of_date.isoformat() if (is_historical and as_of_date) else None
-    qa_raw = _cached(
-        f"pgc:meoz:enrich:{CACHE_VER}:qa:{sym}:{scope}",
-        validate_cached_qa,
-        _TTL_QA,
+
+    def section(kind: str, validator: Any, ttl_max: float, loader: Any, normalize: Any, fallback: Any) -> Any:
+        try:
+            rt = get_redis_runtime(cfg)
+            key = f"pgc:meoz:enrich:{CACHE_VER}:{kind}:{sym}:{scope}"
+            hit = validator(safe_cache_get(rt, key))
+            if hit is not None:
+                return normalize(hit)
+            fresh = loader()
+            result = normalize(fresh)
+            if validator(fresh) is not None:
+                ttl = ttl_max if is_historical else ttl_until_cn_midnight(ttl_max, now_cn)
+                safe_cache_set(rt, key, fresh, ttl_seconds=ttl)
+            return result
+        except Exception as exc:
+            logger.warning("Live enrichment %s unavailable (%s)", kind, type(exc).__name__)
+            return fallback(status="unavailable")
+
+    qa_sec = section(
+        "qa", validate_cached_qa, _TTL_QA,
         lambda: connector.fetch_interactive_qa(sym, limit=max(qa_limit, QA_CACHE_LIMIT), enddate=hist_iso, settings=cfg),
+        lambda raw: _filter_qa_section(raw, limit=qa_limit, as_of_date=as_of_date, is_historical=is_historical),
+        sc.InteractiveQaSection,
     )
-    holders_raw = _cached(
-        f"pgc:meoz:enrich:{CACHE_VER}:top10:{sym}:{scope}",
-        validate_cached_holders,
-        _TTL_HOLDERS,
+    holders_sec = section(
+        "top10", validate_cached_holders, _TTL_HOLDERS,
         lambda: connector.fetch_top10_float_holders(sym, as_of=hist_iso, settings=cfg),
+        lambda raw: _build_holders_section(raw, as_of_date=as_of_date, is_historical=is_historical),
+        sc.Top10HoldersSection,
     )
-    ex_raw = _cached(
-        f"pgc:meoz:enrich:{CACHE_VER}:exr:{sym}:{scope}",
-        validate_cached_ex_rights,
-        _TTL_EX_RIGHTS,
+    ex_sec = section(
+        "exr", validate_cached_ex_rights, _TTL_EX_RIGHTS,
         lambda: connector.fetch_stock_ex_rights(sym, limit=max(ex_limit, EX_CACHE_LIMIT), enddate=hist_iso, settings=cfg),
+        lambda raw: _filter_ex_rights_section(raw, limit=ex_limit, ref_day=ref_day, as_of_date=as_of_date, is_historical=is_historical),
+        sc.StockExRightsSection,
     )
-    qa_sec = _filter_qa_section(qa_raw, limit=qa_limit, as_of_date=as_of_date, is_historical=is_historical)
-    holders_sec = _build_holders_section(holders_raw, as_of_date=as_of_date, is_historical=is_historical)
-    ex_sec = _filter_ex_rights_section(ex_raw, limit=ex_limit, ref_day=ref_day, as_of_date=as_of_date, is_historical=is_historical)
     return sc.StockLiveEnrichmentResponse(
         symbol=sym,
         as_of=as_of_date.isoformat() if as_of_date else None,
@@ -336,78 +315,6 @@ def get_stock_live_enrichment(
         interactive_qa=qa_sec,
         ex_rights=ex_sec,
     )
-
-
-def _enrich_hot_themes_from_db(
-    items: list[dict[str, Any]], db: DuckDBClient | None, target_date: str | None
-) -> list[dict[str, Any]]:
-    """Enrich hot themes using same-date `sector_universe_daily` + constituents + quotes via `fetchall_dicts`."""
-    if db is None or not items or not target_date or not hasattr(db, "fetchall_dicts"):
-        return items
-    by_code: dict[str, dict[str, Any]] = {}
-    by_name: dict[str, dict[str, Any]] = {}
-    leaders_by_code: dict[str, dict[str, Any]] = {}
-    try:
-        sec_rows = db.fetchall_dicts(
-            "SELECT sector_code, sector_name, avg_pct, resonance_score FROM sector_universe_daily "
-            "WHERE trade_date = ? AND level = 'CONCEPT'",
-            [target_date],
-        )
-        for r in sec_rows:
-            code = str(r.get("sector_code") or "").strip()
-            name = str(r.get("sector_name") or "").strip()
-            if code:
-                by_code[code.lower()] = r
-                if ":" in code:
-                    by_code[code.split(":", 1)[1].lower()] = r
-            if name:
-                by_name[name] = r
-    except Exception:
-        return items
-
-    try:
-        lead_rows = db.fetchall_dicts(
-            """
-            SELECT m.theme_code, UPPER(m.symbol) AS symbol, q.name AS stock_name, q.pct_chg, q.amount_yi
-            FROM (
-                SELECT theme_code, symbol FROM theme_kpl_members WHERE trade_date = ?
-                UNION ALL
-                SELECT sector_code AS theme_code, symbol FROM sector_member_map WHERE trade_date = ? AND level = 'CONCEPT'
-            ) m
-            JOIN screener_daily_snapshot q ON q.trade_date = ? AND UPPER(q.symbol) = UPPER(m.symbol)
-            WHERE q.pct_chg IS NOT NULL
-            ORDER BY q.pct_chg DESC, COALESCE(q.amount_yi, 0) DESC
-            """,
-            [target_date, target_date, target_date],
-        )
-        for r in lead_rows:
-            code = str(r.get("theme_code") or "").strip()
-            for k in ({code.lower(), code.split(":", 1)[1].lower()} if ":" in code else {code.lower()}):
-                if k and k not in leaders_by_code:
-                    leaders_by_code[k] = r
-    except Exception:
-        pass
-
-    out: list[dict[str, Any]] = []
-    for it in items:
-        rec = dict(it)
-        t_sym = str(rec.get("theme_symbol") or "").strip()
-        t_name = str(rec.get("theme_name") or "").strip()
-        sec = by_code.get(t_sym.lower()) or by_name.get(t_name)
-        matched_code = str(sec.get("sector_code") or t_sym).strip() if sec else t_sym
-        if sec:
-            if rec.get("pct_chg") is None and sec.get("avg_pct") is not None:
-                rec["pct_chg"] = round(float(sec["avg_pct"]), 2)
-            if rec.get("heat_score") is None and sec.get("resonance_score") is not None:
-                rec["heat_score"] = round(float(sec["resonance_score"]), 1)
-        lead = leaders_by_code.get(t_sym.lower()) or leaders_by_code.get(matched_code.lower())
-        if lead and rec.get("lead_stock_symbol") is None:
-            rec["lead_stock_symbol"] = str(lead.get("symbol") or "").strip() or None
-            rec["lead_stock_name"] = str(lead.get("stock_name") or "").strip() or None
-            if lead.get("pct_chg") is not None:
-                rec["lead_stock_pct"] = round(float(lead["pct_chg"]), 2)
-        out.append(rec)
-    return out
 
 
 def get_theme_hot_live(
@@ -450,11 +357,13 @@ def get_theme_hot_live(
     upd_dt = parse_strict_cn_datetime(updated_at) if updated_at else None
     age_seconds = max(0, int((now_cn - upd_dt).total_seconds())) if upd_dt is not None else None
     is_stale = bool(raw.get("is_stale") is True) or (age_seconds is not None and age_seconds > _STALE_THRESHOLD_SEC)
-    data_date = next((it.get("board_date") for it in raw_items if isinstance(it, dict) and it.get("board_date")), None)
-    if not data_date and upd_dt is not None:
-        data_date = upd_dt.date().isoformat()
-
-    enriched = _enrich_hot_themes_from_db(raw_items, db, data_date)
+    enriched = enrich_boards(raw_items[:limit], db)
+    dates = {item.get("board_date") for item in enriched}
+    data_date = dates.pop() if len(dates) == 1 else None
+    is_stale = is_stale or any(it["board_date"] and it["board_date"] < today_cn.isoformat() for it in enriched)
+    note = "部分题材涨幅或领涨股暂不可用" if any(
+        it.get("pct_chg") is None or not it.get("lead_stock_symbol") for it in enriched
+    ) else None
     models: list[sc.ThemeHotLiveItem] = []
     for item in enriched[:limit]:
         try:
@@ -470,5 +379,5 @@ def get_theme_hot_live(
         is_stale=is_stale,
         age_seconds=age_seconds,
         items=models,
-        note=None if models else "当前暂无热门题材上榜",
+        note=note if models else "当前暂无热门题材上榜",
     )

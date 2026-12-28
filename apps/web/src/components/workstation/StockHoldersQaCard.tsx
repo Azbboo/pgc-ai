@@ -240,6 +240,8 @@ export function StockHoldersQaCard({ symbol, asOfDay, initialTab = "holders" }: 
             <>
               {visibleQa.map((item) => {
                 const isOpen = Boolean(expandedQaIds[item.qa_id]);
+                const answered = Boolean(item.answer.trim());
+                const stamp = answered ? item.published_at : item.question_time;
                 const canExpand = item.answer.length > QA_EXPAND_CHAR_THRESHOLD || item.answer.includes("\n");
                 return (
                   <div
@@ -248,15 +250,15 @@ export function StockHoldersQaCard({ symbol, asOfDay, initialTab = "holders" }: 
                   >
                     <div className="flex items-center justify-between gap-2 text-[10px] text-ink2">
                       <span className="rounded bg-gold/15 px-1 font-semibold text-gold">
-                        {item.answer ? "互动易实锤" : "仅已公开提问"}
+                        {answered ? "互动易实锤" : "仅已公开提问"}
                       </span>
-                      <span className="font-mono-num">{item.published_at || item.question_time || item.event_date || "—"}</span>
+                      <span className="font-mono-num">{stamp?.slice(0, 19).replace("T", " ") || "—"}</span>
                     </div>
                     <p className="mt-1 font-medium leading-snug text-ink1">
                       <span className="mr-1 text-optic">问:</span>
                       {item.question}
                     </p>
-                    {item.answer ? (
+                    {answered ? (
                       <div className="mt-1">
                         <p className={`leading-relaxed text-ink2 ${isOpen ? "" : "line-clamp-2"}`}>
                           <span className="mr-1 font-semibold text-up">答:</span>

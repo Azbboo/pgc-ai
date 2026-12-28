@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import date, datetime
 from typing import Any
@@ -22,13 +23,10 @@ _STRICT_ASHARE_RE = re.compile(r"^([0-9]{6})\.(SH|SZ|BJ)$")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _COMPACT_DATE_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
 _ISO_DATETIME_RE = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|z|[+-]\d{2}:?\d{2})?$"
+    r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|z|[+-](?:(?:0\d|1[0-3]):?[0-5]\d|14:?00))?$"
 )
-_CLOCK_RE = re.compile(r"^(\d{2}):(\d{2})(?::(\d{2}))?$")
+_CLOCK_RE = re.compile(r"^([0-9]{2}):([0-9]{2}):00$")
 _HHMM_RE = re.compile(r"^(\d{2})(\d{2})$")
-_ROW_SYM_DOT_RE = re.compile(r"^([0-9]{6})\.(SH|SZ|BJ)$", re.IGNORECASE)
-_ROW_SYM_PREF_RE = re.compile(r"^(SH|SZ|BJ)([0-9]{6})$", re.IGNORECASE)
-_ROW_CODE6_RE = re.compile(r"^([0-9]{6})$")
 
 MIN_MARKET_DATE = date(1990, 1, 1)
 MAX_MARKET_DATE = date(2099, 12, 31)
@@ -133,7 +131,7 @@ def parse_strict_cn_date(raw: Any) -> date | None:
     return dt.date() if dt is not None else None
 
 
-def resolve_latest_disclosure_date(row: dict[str, Any]) -> tuple[date | None, bool]:
+def resolve_latest_disclosure_date(row: dict[str, Any], *, require_agreement: bool = False) -> tuple[date | None, bool]:
     """Inspect ALL disclosure date fields and return `(latest_valid_date, has_invalid_field)`.
 
     If any populated disclosure field fails strict parsing, `has_invalid_field` is True (fail-closed).
@@ -144,13 +142,15 @@ def resolve_latest_disclosure_date(row: dict[str, Any]) -> tuple[date | None, bo
         if key not in row:
             continue
         raw_val = row.get(key)
-        if raw_val is None or (isinstance(raw_val, str) and not raw_val.strip()):
+        if not require_agreement and (raw_val is None or (isinstance(raw_val, str) and not raw_val.strip())):
             continue
         parsed = parse_strict_cn_date(raw_val)
         if parsed is None:
             has_invalid = True
         else:
             valid_dates.append(parsed)
+    if require_agreement and len(set(valid_dates)) > 1:
+        has_invalid = True
     return (max(valid_dates) if valid_dates else None), has_invalid
 
 
@@ -162,64 +162,51 @@ def row_matches_symbol(row: dict[str, Any], expected_sym: str) -> bool:
         if str(raw_mkt).strip().upper() != exp_exch:
             return False
 
-    raw_sym = None
-    for k in ("symbol", "ts_code", "code"):
-        v = row.get(k)
-        if v is not None and str(v).strip():
-            raw_sym = str(v).strip()
-            break
-    if raw_sym is None:
-        return True
-
-    m_dot = _ROW_SYM_DOT_RE.fullmatch(raw_sym)
-    if m_dot:
-        return f"{m_dot.group(1)}.{m_dot.group(2).upper()}" == expected_sym
-    m_pref = _ROW_SYM_PREF_RE.fullmatch(raw_sym)
-    if m_pref:
-        return f"{m_pref.group(2)}.{m_pref.group(1).upper()}" == expected_sym
-    m_code = _ROW_CODE6_RE.fullmatch(raw_sym)
-    if m_code:
-        return m_code.group(1) == exp_code6
-    return False
+    accepted = {exp_code6, expected_sym, exp_exch + exp_code6}
+    return all(
+        str(row[key]).strip().upper() in accepted
+        for key in ("symbol", "ts_code", "code")
+        if row.get(key) is not None and str(row[key]).strip()
+    )
 
 
-def parse_cn_trade_minute(row: dict[str, Any]) -> tuple[str | None, int | None]:
-    """Validate an A-share trading minute (`09:30–11:30` or `13:00–15:00`) and return `(HH:MM:SS, slot 0..240)`."""
-    raw_time = row.get("time") or row.get("trade_time") or row.get("minute")
-    hh = mm = ss = None
-    if isinstance(raw_time, str) and raw_time.strip():
-        txt = raw_time.strip()
-        if " " in txt or "T" in txt:
-            dt = parse_strict_cn_datetime(txt)
-            if dt is None:
-                return None, None
-            hh, mm, ss = dt.hour, dt.minute, dt.second
-        else:
-            m_clk = _CLOCK_RE.fullmatch(txt)
-            if not m_clk:
-                return None, None
-            hh, mm, ss = int(m_clk.group(1)), int(m_clk.group(2)), int(m_clk.group(3) or "0")
-    else:
-        raw_tm = row.get("trademin")
-        if not isinstance(raw_tm, str) or not _HHMM_RE.fullmatch(raw_tm.strip()):
-            return None, None
-        m_tm = _HHMM_RE.fullmatch(raw_tm.strip())
-        assert m_tm is not None
-        hh, mm, ss = int(m_tm.group(1)), int(m_tm.group(2)), 0
+def finite_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
 
-    if not (0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 59):
+
+def unsigned_int(value: Any) -> int | None:
+    number = finite_number(value)
+    if number is None or not number.is_integer() or not 0 <= number < 2**53:
+        return None
+    return int(number)
+
+
+def parse_cn_trade_minute(row: dict[str, Any], target: date | None = None) -> tuple[str | None, int | None]:
+    """Match both source labels. Keep two distinct endpoints even if only 241 buckets arrive."""
+    clock, label = row.get("time"), row.get("trademin")
+    if not isinstance(label, str) or not _HHMM_RE.fullmatch(label) or not isinstance(clock, str):
         return None, None
-    total_min = hh * 60 + mm
-    morning_start, morning_end = 9 * 60 + 30, 11 * 60 + 30
-    afternoon_start, afternoon_end = 13 * 60, 15 * 60
-    if morning_start <= total_min <= morning_end:
-        if total_min == morning_end and ss > 0:
+    match = _CLOCK_RE.fullmatch(clock)
+    if not match:
+        # Only a wire timestamp can carry a date. Cached clocks must already be canonical.
+        if target is None or not re.search(r"[T ][0-9]{2}:[0-9]{2}:00(?:[.]0+)?(?:[Zz]|[+-][0-9]{2}:?[0-9]{2})?$", clock):
             return None, None
-        slot = total_min - morning_start
-    elif afternoon_start <= total_min <= afternoon_end:
-        if total_min == afternoon_end and ss > 0:
+        dt = parse_strict_cn_datetime(clock)
+        if dt is None or dt.date() != target or dt.second or dt.microsecond:
             return None, None
-        slot = 120 + (total_min - afternoon_start)
+        clock = dt.strftime("%H:%M:%S")
+    if clock[:2] + clock[3:5] != label or int(label[2:]) > 59:
+        return None, None
+    if "0930" <= label <= "1130":
+        offset = 9 * 60 + 30
+    elif "1300" <= label <= "1500":
+        offset = 13 * 60 - 121
     else:
         return None, None
-    return f"{hh:02d}:{mm:02d}:{ss:02d}", slot
+    return clock, int(label[:2]) * 60 + int(label[2:]) - offset

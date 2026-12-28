@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useReducer } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, EyeOff, Flame, History } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
@@ -16,6 +16,32 @@ interface Props {
   day?: string | null;
   onSelectTheme: (themeName: string) => void;
   onOpenStock?: (symbol: string) => void;
+}
+
+const SHANGHAI_OFFSET = 8 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+
+// The query retains its last successful timestamp across unsuccessful refetches.
+function useBoardClock(enabled: boolean, receivedAt: number, sourceAge: number) {
+  const [tick, advance] = useReducer((n: number) => n + 1, 0);
+  const expiresAt = receivedAt + (1800 - sourceAge) * 1000;
+  useEffect(() => {
+    if (!enabled) return;
+    const now = Date.now();
+    const midnight = DAY_MS - ((now + SHANGHAI_OFFSET) % DAY_MS);
+    const delay = expiresAt >= now ? Math.min(midnight, expiresAt - now + 1) : midnight;
+    const timer = window.setTimeout(advance, delay);
+    const onVisibility = () => {
+      if (!document.hidden) advance();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [enabled, expiresAt, tick]);
+  const now = Date.now();
+  return { today: new Date(now + SHANGHAI_OFFSET).toISOString().slice(0, 10), expired: now > expiresAt };
 }
 
 export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
@@ -51,6 +77,8 @@ export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
     refetchOnWindowFocus: false,
   });
 
+  const data = query.data;
+  const { today, expired } = useBoardClock(canFetch && !!data, query.dataUpdatedAt, data?.age_seconds ?? 0);
   if (privacyBlocked) {
     return (
       <div
@@ -79,43 +107,45 @@ export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
     return null;
   }
 
-  const data = query.data;
   const items = data?.items ?? [];
-  const stampLabel = data?.updated_at
-    ? data.updated_at.slice(5, 16)
-    : data?.data_date || null;
+  const boardDate = data?.data_date;
+  const collected = data?.updated_at?.slice(5, 16).replace("T", " ");
+  const mixed = items.some((it) => it.board_date && it.board_date !== boardDate);
+  const stale = !!data && (data.is_stale || expired || query.isError ||
+    (boardDate && boardDate < today) || items.some((it) => it.board_date && it.board_date < today));
 
   return (
     <div
       data-testid="theme-hot-live-strip"
-      className="flex h-8 min-w-0 shrink-0 items-center gap-1.5 border-b border-hairline bg-rail/50 px-2.5 text-xs"
+      className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-hairline bg-rail/50 px-2.5 py-1 text-xs sm:h-8 sm:flex-nowrap"
     >
       <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-up">
         <Flame className="h-3.5 w-3.5" />
         盘中热榜
       </span>
-      {stampLabel && (
+      {data?.status === "ok" && (
         <span data-testid="theme-hot-live-date" className="font-mono-num shrink-0 text-[10px] text-ink2">
-          {stampLabel}
+          {boardDate ? `榜单 ${boardDate}` : mixed ? "分日榜单" : "榜单日未知"}
+          {collected && <span className="ml-1.5">采集 {collected}</span>}
         </span>
       )}
-      {data?.is_stale && (
+      {stale && (
         <span
           data-testid="theme-hot-live-stale"
           className="inline-flex shrink-0 items-center gap-0.5 rounded border border-gold/50 bg-gold/15 px-1 py-0 text-[10px] font-semibold text-gold"
         >
           <AlertCircle className="h-2.5 w-2.5" />
-          已延迟
+          {query.isError ? "刷新失败 · 已延迟" : "已延迟"}
         </span>
       )}
 
       {query.isPending && items.length === 0 ? (
         <span className="text-[11px] text-ink2">加载实时热门题材…</span>
       ) : data?.status === "ok" && items.length > 0 ? (
-        <div className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        <div className="flex min-w-0 basis-full items-center gap-1.5 overflow-x-auto sm:flex-1 [scrollbar-width:none]">
           {items.slice(0, 12).map((item) => (
             <div
-              key={`${item.rank}-${item.theme_symbol}`}
+              key={`${item.board_date}-${item.rank}-${item.theme_symbol}`}
               className="inline-flex shrink-0 items-center gap-1 rounded border border-hairline/80 bg-panel px-1.5 py-0.5 text-[11px]"
             >
               <button
@@ -125,13 +155,17 @@ export function ThemeHotLiveStrip({ day, onSelectTheme, onOpenStock }: Props) {
               >
                 <span className="font-mono-num text-[10px] font-bold text-gold">#{item.rank}</span>
                 <span className="max-w-[96px] truncate font-medium">{item.theme_name}</span>
+                {mixed && <span className="font-mono-num text-[10px] text-ink2">{item.board_date?.slice(5) || "榜单日未知"}</span>}
                 {typeof item.pct_chg === "number" && Number.isFinite(item.pct_chg) && (
                   <span className={`font-mono-num font-semibold ${tone(item.pct_chg)}`}>
                     {fmtPct(item.pct_chg)}
                   </span>
                 )}
               </button>
-              {item.lead_stock_name && item.lead_stock_symbol && onOpenStock && (
+              {!stale && !boardDate && !item.board_date && item.lead_stock_name && (
+                <span className="text-[10px] text-ink2">{item.lead_stock_name}</span>
+              )}
+              {!stale && (boardDate || item.board_date) && item.lead_stock_name && item.lead_stock_symbol && onOpenStock && (
                 <button
                   type="button"
                   onClick={() => onOpenStock(item.lead_stock_symbol!)}
