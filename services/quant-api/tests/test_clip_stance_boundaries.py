@@ -181,6 +181,45 @@ def test_p1_08_multi_stock_clause_slicing_and_collector_persistence(db, text, ex
     ],
 )
 def test_r2_group_predicates_and_ingest_payload(db, monkeypatch, text, ningde, maotai, huasheng):
+    _check_group_payload(db, monkeypatch, text, ningde, maotai, huasheng)
+
+
+@pytest.mark.parametrize(
+    ("text", "third"),
+    [
+        ("看好宁德时代、贵州茅台，两只都不要买入", None),
+        ("看好宁德时代、贵州茅台，但这两个别建仓", None),
+        ("看好宁德时代、贵州茅台、华胜天成，三只都不要买入", "BEAR"),
+        ("看好宁德时代、贵州茅台，这几只别再追涨", None),
+        ("看好宁德时代、贵州茅台，几只都不要买入", None),
+        ("看好宁德时代、贵州茅台均不要建仓", None),
+        ("看好宁德时代、贵州茅台，都不要买入", None),
+        ("看好宁德时代、贵州茅台都别建仓", None),
+        ("看好宁德时代、贵州茅台，两只都不要买入，华胜天成继续持有", "BULL"),
+        ("华胜天成继续持有，看好宁德时代、贵州茅台，两只都不要买入", "BULL"),
+    ],
+)
+def test_r3_regression_plural_decision(db, monkeypatch, text, third):
+    _check_group_payload(db, monkeypatch, text, "BEAR", "BEAR", third)
+
+
+@pytest.mark.parametrize(
+    ("text", "first", "second", "third"),
+    [
+        ("看好宁德时代和贵州茅台，两只都不要买入", "BEAR", "BEAR", None),
+        ("看好宁德时代、贵州茅台这个别建仓", "BULL", "BEAR", None),
+        ("看好华胜天成，宁德时代、贵州茅台两只都不要买入", "BEAR", "BEAR", "BULL"),
+        ("看好华胜天成，宁德时代、贵州茅台都别建仓", "BEAR", "BEAR", "BULL"),
+        ("看好宁德时代、贵州茅台这个别建仓，等两个交易日", "BULL", "BEAR", None),
+        ("宁德时代、贵州茅台今日分别建仓一成", "BULL", "BULL", None),
+        ("看好宁德时代、贵州茅台这个别卖出", "BULL", "BEAR", None),
+    ],
+)
+def test_r3_group_controls(db, monkeypatch, text, first, second, third):
+    _check_group_payload(db, monkeypatch, text, first, second, third)
+
+
+def _check_group_payload(db, monkeypatch, text, ningde, maotai, huasheng):
     from app.domains.kol import collector_service
 
     db.execute(

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { marketQueryKeys } from "@/hooks/useMarketQueries";
-import { createChanAttempt, queryVersion, type Packet } from "./chanSyncHelpers";
+import { createChanAttempt, createChanRecovery, queryVersion, type Packet } from "./chanSyncHelpers";
 import type { ChanOverlayResponse, ChanPeriod } from "@/lib/chanApi";
 import { ApiError } from "@/lib/httpClient";
 import { chartQuoteKey } from "@/lib/klineHelpers";
@@ -125,11 +125,11 @@ function waitForQueryIdle(client: QueryClient, queryKey: QueryKey, timeoutMs: nu
 
 function fetchCoalescedSide<T extends { data_origin?: unknown; stale_reason?: unknown }>(args: {
   client: QueryClient; queryKey: QueryKey; generation: number; subToken: symbol; serverKey: string;
-  fetchFresh: (signal: AbortSignal) => Promise<T>; chan?: boolean;
+  fetchFresh: (signal: AbortSignal) => Promise<T>; chan?: boolean; ordinary?: boolean;
 } & Subscriber<T>): Promise<void> {
   const { client, queryKey, generation, subToken, serverKey, fetchFresh, ready, receive } = args;
   const coord = getCoordinator(client);
-  const key = JSON.stringify([generation, queryKey]);
+  const key = JSON.stringify([generation, queryKey, !!args.ordinary]);
   const existing = coord.inflight.get(key) as InflightEntry<T> | undefined;
   if (existing) {
     existing.subscribers.set(subToken, { ready, receive });
@@ -142,7 +142,7 @@ function fetchCoalescedSide<T extends { data_origin?: unknown; stale_reason?: un
     Array.from(subscribers.values()).some(sub => sub.ready());
   const execute = async () => {
     if (!canStart()) return;
-    if (client.getQueryState(queryKey)?.fetchStatus !== "idle") {
+    if (!args.ordinary && client.getQueryState(queryKey)?.fetchStatus !== "idle") {
       const status = await waitForQueryIdle(client, queryKey, WAIT_INFLIGHT_MS, controller.signal);
       if (!canStart()) return;
       if (status !== "idle") {
@@ -198,6 +198,7 @@ export function useChanSync({
   const subTokenRef = useRef<symbol>(Symbol("chan-sync"));
   const mountedRef = useRef(true);
   const syncingView = useRef("");
+  const pendingAttempts = useRef(new Set<symbol>());
   const manualBusyRef = useRef<symbol | null>(null);
   const cancelAutoRef = useRef<(() => void) | null>(null);
   const wakeTimerRef = useRef<number | undefined>(undefined);
@@ -228,36 +229,65 @@ export function useChanSync({
       scheduleCooldownWake(until);
       return (coord.rateLimitedUntil.get(srvKey) ?? 0) > Date.now() ? { stop: true } : { deferMs: until - Date.now() };
     }
-    if (!priceMismatch || asOf || period === "intraday") {
-      const reads: Promise<unknown>[] = [client.refetchQueries({ queryKey: klineKey, exact: true, type: "active" }, { cancelRefetch: false })];
-      // A different chart may already have advanced the shared structure.
-      // Only re-read the lagging mini candles, never overwrite that structure.
-      if (!mini) reads.push(refetch({ cancelRefetch: false }));
-      await Promise.allSettled(reads);
-      return {};
-    }
-
     const subToken = subTokenRef.current;
     const active = () => {
       const auth = useAuthStore.getState();
       return mountedRef.current && subTokenRef.current === subToken && latestRef.current.viewKey === viewKey &&
         auth.generation === generation && (auth.authUser?.user_id ?? null) === owner;
     };
-    const attempt = createChanAttempt(client, chanKey, klineKey,
-      { symbol, period: chanPeriod, range, adjust, count, latest, adjusted },
-      () => mini ? {} : plottedRef.current, active);
-    const common = { client, generation, subToken, serverKey: srvKey, ready: attempt.ready };
-    await Promise.allSettled([
-      fetchCoalescedSide<ChanOverlayResponse>({
-        ...common, queryKey: chanKey, chan: true, receive: attempt.receiveChan,
-        fetchFresh: signal => api.getChanOverlay(symbol, chanPeriod, range, adjust, undefined, true, signal),
-      }),
-      fetchCoalescedSide<UniversalKlineResponse>({
-        ...common, queryKey: klineKey, receive: attempt.receiveKline,
-        fetchFresh: () => api.kline(symbol, period, range, { refresh: true, adjust }),
-      }),
-    ]);
+    const basis = { symbol, period: chanPeriod, range, adjust, count, latest, adjusted };
+    const common = { client, generation, subToken, serverKey: srvKey };
+    if (!priceMismatch || asOf || period === "intraday") {
+      const datedPair = client.getQueryData<ChanOverlayResponse>(chanKey)?.latest_trade_date &&
+        client.getQueryData<UniversalKlineResponse>(klineKey)?.latest_trade_date;
+      if (!asOf && period !== "intraday" && mismatch && datedPair) {
+        // Stage a normal read outside the cache. refetchQueries publishes even
+        // HTTP 200 no_data responses before the caller can validate them.
+        const recovery = createChanRecovery(client, chanKey, klineKey, basis, active);
+        if (!recovery) return {};
+        const options = { ...common, ordinary: true, ready: recovery.ready };
+        if (recovery.side === "chan") {
+          await fetchCoalescedSide<ChanOverlayResponse>({
+            ...options, queryKey: chanKey, receive: recovery.receiveChan,
+            fetchFresh: signal => api.getChanOverlay(symbol, chanPeriod, range, adjust, undefined, undefined, signal),
+          });
+        } else {
+          await fetchCoalescedSide<UniversalKlineResponse>({
+            ...options, queryKey: klineKey, receive: recovery.receiveKline,
+            fetchFresh: () => api.kline(symbol, period, range, { adjust }),
+          });
+        }
+      } else if (!mini) {
+        await Promise.allSettled([
+          client.refetchQueries({ queryKey: klineKey, exact: true, type: "active" }, { cancelRefetch: false }),
+          refetch({ cancelRefetch: false }),
+        ]);
+      }
+      return {};
+    }
+
+    const attempt = createChanAttempt(client, chanKey, klineKey, basis, () => mini ? {} : plottedRef.current, active);
+    const pending = Symbol("chan-attempt");
+    pendingAttempts.current.add(pending);
+    try {
+      await Promise.allSettled([
+        fetchCoalescedSide<ChanOverlayResponse>({
+          ...common, ready: attempt.ready, queryKey: chanKey, chan: true, receive: attempt.receiveChan,
+          fetchFresh: signal => api.getChanOverlay(symbol, chanPeriod, range, adjust, undefined, true, signal),
+        }),
+        fetchCoalescedSide<UniversalKlineResponse>({
+          ...common, ready: attempt.ready, queryKey: klineKey, receive: attempt.receiveKline,
+          fetchFresh: () => api.kline(symbol, period, range, { refresh: true, adjust }),
+        }),
+      ]);
+    } finally {
+      pendingAttempts.current.delete(pending);
+    }
     if (!active() || (coord.rateLimitedUntil.get(srvKey) ?? 0) > Date.now()) return { stop: true };
+    if (mini && createChanRecovery(client, chanKey, klineKey, basis, active)) {
+      syncingView.current = viewKey;
+      setFailed(latestRef.current.identity);
+    }
     return { nextDelayMs: deadline(coord, srvKey) - Date.now() };
   };
 
@@ -266,9 +296,12 @@ export function useChanSync({
 
   useEffect(() => {
     mountedRef.current = true;
+    const attempts = pendingAttempts.current;
     return () => {
       const token = subTokenRef.current;
       mountedRef.current = false;
+      syncingView.current = "";
+      attempts.clear();
       subTokenRef.current = Symbol("chan-sync");
       manualBusyRef.current = null;
       detachSubscriber(coord, token);
@@ -277,7 +310,8 @@ export function useChanSync({
 
   useEffect(() => {
     setFailed("");
-    if (!mismatch) syncingView.current = "";
+    // A reconnect may align the old day for one render while our shared read is still running.
+    if (!mismatch && !pendingAttempts.current.size && !manualBusyRef.current) syncingView.current = "";
     else if (priceMismatch) syncingView.current = viewKey;
     const onCooldown = (limited: boolean) => {
       if (limited) {
@@ -336,7 +370,7 @@ export function useChanSync({
     void latestRef.current.read().finally(() => {
       if (manualBusyRef.current !== token) return;
       manualBusyRef.current = null;
-      if (mountedRef.current && latestRef.current.mismatch) setFailed(latestRef.current.identity);
+      if (mountedRef.current && latestRef.current.mismatch && (!mini || hasPair())) setFailed(latestRef.current.identity);
     });
   };
 }

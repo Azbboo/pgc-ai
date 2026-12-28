@@ -317,6 +317,27 @@ def _extract_clause_around(text: str, pos: int, length: int) -> str:
     return text[left:right].strip()
 
 
+def _shared_predicate(tail: str, size: int, names: str) -> bool:
+    """A plural subject governs its whole list, unlike “B这个别建仓”."""
+    subject = re.search(
+        r"(?:[这那]?[ \t]*(?P<count>[两二三四五六七八九几2-9])[ \t]*[只个支家]|"
+        r"(?:均|都)[ \t]*(?:别|不|勿|切勿|要|可|继续|看好|买入|建仓|低吸|持有))",
+        tail,
+    )
+    if not subject:
+        return False
+    prefix = tail[:subject.start()]
+    if re.search(r"[这那]一?[个只支]", prefix) or _infer_local_stance(prefix) != "WATCH":
+        return False
+    count = subject["count"]
+    if count in (None, "几"):
+        # In “看好A，B、C都别建仓” the nearest list is just B and C.
+        return not re.search(r"[，,：:][^，,：:]*[、和与及跟]", names)
+    # “看好A，B、C两只都不要买入” retains the independent opinion on A.
+    number = int(count) if count.isdigit() else "零一二三四五六七八九".index(count.replace("两", "二"))
+    return number == size
+
+
 def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list[dict[str, Any]]:
     """Deterministic A-share dictionary extraction from Chinese text (works 100% offline)."""
     text = str(raw_text or "").strip()
@@ -373,8 +394,11 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
         # With both a leading and trailing predicate, a comma separates
         # opinions (“看好A，B别建仓”). Keep “A、B” together on either side.
         split = None
-        if len(group) > 1 and _infer_local_stance(text[lower:first]) != "WATCH" and (
-            _infer_local_stance(text[last:upper]) != "WATCH"
+        tail = text[last:upper]
+        if (
+            len(group) > 1 and _infer_local_stance(text[lower:first]) != "WATCH"
+            and _infer_local_stance(tail) != "WATCH"
+            and not _shared_predicate(tail, len({hit[2] for hit in group}), text[first:last])
         ):
             for a, b in zip(group, group[1:], strict=False):
                 if a[2] == b[2]:

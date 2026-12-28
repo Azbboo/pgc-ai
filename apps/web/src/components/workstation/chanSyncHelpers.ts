@@ -64,6 +64,58 @@ function validKline(data: Kline, b: Basis, existing: Kline) {
   return clean.length === data.bars.length && clean.at(-1)?.iso === tradeDay(data.latest_trade_date);
 }
 
+function validDay(day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const date = new Date(day + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && tradeDay(date.toISOString()) === day;
+}
+
+function usableOrigin(data: Chan | Kline) {
+  return (data?.data_origin === "live" && !data.stale_reason) ||
+    (data?.data_origin === "cached" && data.stale_reason === "previous_session");
+}
+
+/** Take a fresh snapshot on each retry. Either query may have advanced on reconnect. */
+export function createChanRecovery(
+  client: QueryClient, chanKey: QueryKey, klineKey: QueryKey, basis: Basis, active: () => boolean,
+) {
+  const cStart = queryVersion(client, chanKey), kStart = queryVersion(client, klineKey);
+  const c = client.getQueryData<Chan>(chanKey), k = client.getQueryData<Kline>(klineKey);
+  if (!cStart?.observed || !kStart?.observed || !c || !k || !sameRequest(c, basis) || !sameRequest(k, basis)) return;
+  const bars = sanitizeAshareBars(k.bars);
+  const cDay = tradeDay(c.latest_trade_date), kDay = bars.at(-1)?.iso ?? "";
+  if (!validDay(cDay) || !validDay(kDay) || kDay !== tradeDay(k.latest_trade_date) || !(c.bar_count > 0)) return;
+
+  // Date takes precedence over the size of a rolling window. At equal dates
+  // repair missing bars first, then restore a missing adjustment.
+  const order = cDay.localeCompare(kDay) || c.bar_count - bars.length ||
+    Number(c.adj_applied === true) - Number(k.adj_applied === true);
+  if (!order) return;
+  const side = order < 0 ? "chan" : "kline";
+  const target = side === "chan" ? chanKey : klineKey;
+  const validation = {
+    ...basis, latest: cDay < kDay ? cDay : kDay, adjusted: side === "chan" ? c.adj_applied : k.adj_applied,
+    count: cDay === kDay ? Math.max(c.bar_count, bars.length) : side === "chan" ? c.bar_count : bars.length,
+  };
+  function ready() {
+    const cNow = queryVersion(client, chanKey), kNow = queryVersion(client, klineKey);
+    return active() && !!cNow?.observed && !!kNow?.observed && sameVersion(cStart, cNow) &&
+      sameVersion(kStart, kNow) && client.getQueryState(target)?.fetchStatus === "idle";
+  }
+  return {
+    side, ready,
+    receiveChan: ({ data }: Packet<Chan>) => {
+      if (usableOrigin(data) && validChan(data, validation, c) && sameSeries(data, k) &&
+          bars.length === k.bars.length && ready()) client.setQueryData(chanKey, data);
+    },
+    receiveKline: ({ data }: Packet<Kline>) => {
+      if (usableOrigin(data) && validKline(data, validation, k) && sameSeries(c, data) && ready()) {
+        client.setQueryData(klineKey, data);
+      }
+    },
+  };
+}
+
 /** A view owns its pair of versions even if another view shares one network response. */
 export function createChanAttempt(
   client: QueryClient, chanKey: QueryKey, klineKey: QueryKey, basis: Basis,
