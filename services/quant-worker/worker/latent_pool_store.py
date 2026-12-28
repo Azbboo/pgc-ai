@@ -6,9 +6,11 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
+from statistics import fmean
 
 import duckdb
 from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
+from app.domains.cross_market.latent_selector import direction_gate
 from app.domains.cross_market.members import dated_concepts
 from app.domains.cross_market.schemas import LatentDirection
 from app.domains.cross_market.store import upsert
@@ -95,19 +97,24 @@ def archived(db, day):
         return []
 
 
+_HALTED = """vol=0 AND amount_yi=0 AND isfinite(close) AND close>0 AND close=prev_close AND pct_chg=0
+              AND ((open=0 AND high=0 AND low=0) OR (open=close AND high=close AND low=close))"""
+
+
 def _receipt(db, day, at):
-    # The day table is a union of accepted batches. A shorter final batch must
-    # account for any retained rows within the same small rejection allowance.
+    # save_batch upserts one row per accepted symbol. Every accepted complete
+    # quote is active and present, and every accepted halt counts as incomplete.
+    # Partition every stored row, then prove there is no extra active symbol.
     receipt = db.fetchone_dict(
-        """WITH quotes AS (
-              SELECT count(*) AS total,
-                     count(*) FILTER (WHERE vol=0 AND amount_yi=0 AND close>0 AND prev_close>0
-                         AND ((open=0 AND high=0 AND low=0) OR (open=close AND high=close AND low=close))) AS halted,
-                     count(*) FILTER (WHERE least(open,high,low,vol,amount_yi,prev_close)<=0) AS incomplete
+        f"""WITH quotes AS (
+              SELECT count(*) AS total, count(*) FILTER (WHERE {_HALTED}) AS halted,
+                     count(*) FILTER (WHERE vol>0 AND amount_yi>0 AND least(open,high,low,prev_close,close)>0
+                        AND isfinite(vol) AND isfinite(amount_yi) AND isfinite(open) AND isfinite(high)
+                        AND isfinite(low) AND isfinite(prev_close) AND isfinite(close) AND isfinite(pct_chg)) AS active
               FROM screener_daily_snapshot WHERE trade_date=?
            )
            SELECT receipt_id,requested_at,received_at,is_close,submitted,accepted,rejected,conflicts,missing_fields,
-                  count(*) OVER () n, total, halted, incomplete
+                  count(*) OVER () n, total, halted, active
            FROM market_feed_receipts r CROSS JOIN quotes WHERE trade_date=? ORDER BY r.rowid DESC LIMIT 1""",
         [day, day],
     )
@@ -116,28 +123,29 @@ def _receipt(db, day, at):
             or receipt["submitted"] - receipt["rejected"] != receipt["accepted"]
             or not 0 <= receipt["rejected"] * 200 <= receipt["submitted"]
             or not 0 <= receipt["missing_fields"] <= receipt["halted"]
-            or receipt["incomplete"] > receipt["halted"] or receipt["conflicts"]
+            or receipt["active"] + receipt["halted"] != receipt["total"]
+            or receipt["active"] != receipt["accepted"] - receipt["missing_fields"] or receipt["conflicts"]
             or not datetime.combine(day, CLOSE, sessions.CN) <= receipt["requested_at"]
             <= receipt["received_at"] <= at):
         return None
     return receipt
 
 
-def _history_complete(db, dates, participants):
+def _history_complete(db, dates, participants, candidates=None, prior_picks=()):
     # New listings can have a shorter prefix. Once observed, every session must
     # be accounted for, including explicit zero-volume suspensions.
     return not db.fetch_scalar(
-        """WITH sessions AS (SELECT unnest(?::DATE[]) AS trade_date, unnest(range(20)) AS idx),
+        f"""WITH sessions AS (SELECT unnest(?::DATE[]) AS trade_date, unnest(range(20)) AS idx),
            members AS (SELECT unnest(?::VARCHAR[]) AS symbol),
            history AS (
-              SELECT s.*,idx,coalesce(a.adj_factor,s.adj_factor) AS factor
+              SELECT s.*,idx,coalesce(a.adj_factor,s.adj_factor) AS factor,a.adj_factor IS NOT NULL AS official
               FROM screener_daily_snapshot s JOIN members USING(symbol) JOIN sessions USING(trade_date)
               LEFT JOIN stock_adj_factors a USING(trade_date,symbol)
            ), stats AS (
               SELECT symbol,min(idx) AS first_idx,count(*) AS n,
                      count(*) FILTER (WHERE isfinite(close) AND close>0 AND isfinite(prev_close) AND prev_close>0
                        AND isfinite(factor) AND factor>0 AND isfinite(pct_chg)
-                       AND ((vol=0 AND amount_yi=0 AND idx<19)
+                       AND ((({_HALTED}) AND idx<19)
                          OR (vol>0 AND isfinite(vol) AND amount_yi>0 AND isfinite(amount_yi)
                              AND isfinite(open) AND isfinite(high) AND isfinite(low) AND open>0 AND low>0
                              AND high>=greatest(open,close) AND low<=least(open,close)))) AS usable
@@ -145,29 +153,50 @@ def _history_complete(db, dates, participants):
            )
            SELECT 1 FROM stats WHERE n<>usable OR n+first_idx<>20 OR (first_idx>0 AND EXISTS (
                SELECT 1 FROM screener_daily_snapshot s WHERE s.symbol=stats.symbol AND s.trade_date<?))
-           LIMIT 1""", [dates, sorted(participants), dates[0]],
+               OR (n<7 AND symbol IN (SELECT unnest(?::VARCHAR[])))
+           UNION ALL
+           SELECT 1 FROM (
+              SELECT symbol,prev_close,factor,official,close*factor AS adjusted,
+                     lag(close*factor) OVER (PARTITION BY symbol ORDER BY idx) AS prior
+              FROM history WHERE vol>0 AND symbol IN (SELECT unnest(?::VARCHAR[]))
+           ) bars GROUP BY symbol
+           HAVING bool_or(NOT isfinite(adjusted) OR adjusted<=0 OR round(abs(prior/factor-prev_close),10)>0.01)
+               OR (bool_or(factor<>1) AND NOT bool_and(official) AND bool_or(official OR factor=1))
+           LIMIT 1""", [dates, sorted(participants), dates[0], sorted(prior_picks),
+                        sorted(participants if candidates is None else candidates)],
     )
+
+
+def _market_window(db, day):
+    # _bars ages stocks by *all* table dates. _directions uses active volume
+    # dates. Check both against the calendar before trusting an empty result.
+    rows = db.fetchall_tuples(
+        """SELECT trade_date, sum(vol) FILTER (WHERE isfinite(vol) AND vol>0 AND close>0 AND isfinite(close)
+               AND amount_yi>0 AND isfinite(amount_yi) AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%')
+           FROM screener_daily_snapshot WHERE trade_date<=? GROUP BY trade_date ORDER BY trade_date DESC LIMIT 41""",
+        [day],
+    )
+    dates = sessions.recent_sessions(str(day), len(rows))
+    if (len(rows) < 20 or [str(r[0]) for r in reversed(rows)] != dates
+            or not all(r[1] for r in rows[:20])):
+        return None
+    return dates[-20:], rows[0][1] / fmean(r[1] for r in rows[1:6])
 
 
 def _selectable(symbol):
     return not symbol.endswith(".BJ") and not symbol.startswith(("4", "8", "92", "200", "900"))
 
 
-def _sources(db, day, pulses, directions):
+def _sources(db, day, pulses, directions, *, previous=None):
     if len(pulses) != len(BY_CODE) or {p["subtheme_code"] for p in pulses} != BY_CODE.keys():
         return False
     tables = {name for name, in db.fetchall_tuples("SELECT table_name FROM information_schema.tables")}
     if not _REQUIRED <= tables:
         return False
-    dates = sessions.recent_sessions(str(day), 20)
-    if len(dates) != 20 or db.fetch_scalar(
-        """SELECT count(DISTINCT trade_date) FROM screener_daily_snapshot
-           WHERE trade_date IN (SELECT unnest(?::DATE[])) AND isfinite(vol) AND vol>0
-           AND isfinite(close) AND close>0 AND isfinite(amount_yi) AND amount_yi>0 AND isfinite(pct_chg)
-           AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'""", [dates],
-    ) != 20:
+    window = _market_window(db, day)
+    if not window:
         return False
-
+    dates, market = window
     concepts = dated_concepts(db, str(day), dates[-2])
     if not concepts:
         return False
@@ -181,34 +210,51 @@ def _sources(db, day, pulses, directions):
     # flagged names. Only apply the selector's narrower universe after matching.
     mapped = {row[0] for row in quotes if row[1]}
     eligible = {row[0] for row in quotes if row[2]}
-    participants, curated = set(), set()
-    for concept in concepts:
-        if not allowed_concept(concept["sector_name"], concept["member_count"]):
-            continue
-        if len(mapped.intersection(concept["members"])) < concept["member_count"]:
-            return False
-        participants.update(eligible.intersection(concept["members"]))
-    for pulse in pulses:
-        active = {m["symbol"] for m in json.loads(pulse["top_members_json"])}
-        if len(active) != pulse["member_count"] or not active <= eligible:
-            return False
-        curated.update(active)
-    participants = {s for s in participants | curated if _selectable(s)}
-    if not participants or any(s in participants and present and not clean for s, _, _, _, present, clean in quotes):
-        return False
+    selectable = {s for s in eligible if _selectable(s)}
     valued = {row[0] for row in quotes if row[3]}
     flows = {row[0] for row in quotes if row[5]}
 
     def covered(pool):
         return all(len(pool & source) * 100 >= len(pool) * 98 for source in (valued, flows))
 
-    if not covered(participants) or not covered(participants & curated):
+    participants, candidates = set(), set()
+    for concept in concepts:
+        if not allowed_concept(concept["sector_name"], concept["member_count"]):
+            continue
+        if len(mapped.intersection(concept["members"])) < concept["member_count"]:
+            return False
+        active = selectable.intersection(concept["members"])
+        participants.update(active)
+        # Test eligibility *before* the inflow gate. Never change the actual
+        # selector input, score or ranking. Cold concepts use global coverage.
+        if active - flows:
+            gate = direction_gate(dict(concept, mf_net_yi=1), market)
+            if gate and gate[1] >= 62 and concept["rs_1d_pct"] >= 1.5:
+                if not covered(active) or (concept["mf_net_yi"] or 0) <= 0:
+                    return False
+    for pulse in pulses:
+        active = {m["symbol"] for m in json.loads(pulse["top_members_json"])}
+        if len(active) != pulse["member_count"] or not active <= eligible or not covered(active & selectable):
+            return False
+        participants.update(active & selectable)
+    if not participants or not covered(participants):
+        return False
+    if any(s in participants and present and not clean for s, _, _, _, present, clean in quotes):
         return False
     for direction in directions:
-        active = {s for s in direction["members"] if s in eligible and _selectable(s)}
+        active = selectable.intersection(direction["members"])
         if not active <= participants or not covered(active):
             return False
-    return _history_complete(db, dates, participants)
+        candidates.update(active)
+    # A prior same-day pick proves the minimum history existed even if
+    # backfill lost the entire prefix. Also protect a now absent direction.
+    if previous is None:
+        latest = _latest(db, day)
+        previous = _decode(latest, date.fromisoformat(str(day))) if latest else []
+    prior_picks = {p["symbol"] for d in previous for p in d["picks"]} & selectable
+    if prior_picks - flows or any(not covered(selectable.intersection(d["members"])) for d in previous):
+        return False
+    return _history_complete(db, dates, participants, candidates, prior_picks)
 
 
 @dataclass(frozen=True)
@@ -259,14 +305,14 @@ def _commit(db, day, at, version, pulses, directions):
         now = sessions.now_cn()
         eligible = day == at.date() == now.date() and at <= now and at.time() >= CLOSE and sessions.session_day(day)
         receipt = _receipt(tx, day, at) if eligible else None
-        if not receipt or not _sources(tx, day, pulses, directions):
+        latest = _latest(tx, day) if receipt else None
+        previous = _decode(latest, day) if latest else []
+        if not receipt or not _sources(tx, day, pulses, directions, previous=previous):
             upsert(tx, "subtheme_daily_pulse", pulses)
             return None
-        latest = _latest(tx, day)
-        previous = _decode(latest, day) if latest else None
         status = _status(directions)
         upsert(tx, "subtheme_daily_pulse", pulses)
-        if previous == directions:
+        if latest and previous == directions:
             return previous
         sequence = int(latest["level"][3:]) + 1 if latest else 1
         published = sessions.now_cn().astimezone(UTC)

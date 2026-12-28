@@ -24,7 +24,6 @@ A, B = "600001.SH", "600002.SH"
 KEY = f"pgc:screener:last_sync:{DAY}"
 MARKET = "pgc:market:snapshot:latest"
 
-
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
     db = DuckDBClient(tmp_path / "source", DEFAULT_SCHEMA_PATH)
@@ -50,7 +49,6 @@ def desk(tmp_path, monkeypatch):
     yield db, cfg, rt, batch
     db.close()
 
-
 @pytest.mark.parametrize("case", ["null", "future", "wrong", "settled", "settled_legacy", "future_pool", "backfill"])
 def test_no_auxiliary_upgrade(desk, case):
     db, cfg, rt, _ = desk
@@ -73,11 +71,9 @@ def test_no_auxiliary_upgrade(desk, case):
         rt.set_json(MARKET, meta)
     assert freshness.intraday_freshness(db, cfg).status == "stale"
 
-
 def test_same_second_and_partial_batch_even_across_reader_reload(desk, monkeypatch, tmp_path):
     db, _, rt, batch = desk
-    target = tmp_path / "reader"
-    ids = iter(["z", "a", "b"])
+    target, ids = tmp_path / "reader", iter(["z", "a", "b"])
     monkeypatch.setattr(daily_batch, "uuid4", lambda: next(ids))
     batch([A, B])
     first = rt.get_json(KEY)
@@ -108,13 +104,11 @@ def test_same_second_and_partial_batch_even_across_reader_reload(desk, monkeypat
     finally:
         reader.close()
 
-
 def test_request_response_and_missing_receipt(desk, monkeypatch):
     db, cfg, rt, batch = desk
     later = NOW + timedelta(seconds=600)
     monkeypatch.setattr(svc, "time", Mock(time=Mock(side_effect=[NOW.timestamp(), later.timestamp()])))
-    result = batch([A])
-    meta = rt.get_json(KEY)
+    result, meta = batch([A]), rt.get_json(KEY)
     assert meta["ts"] == NOW.timestamp()
     assert result["quotes_observed_at"] == later.astimezone(UTC).isoformat()
     assert not marks.verified_marks(db, [A], NOW)
@@ -125,7 +119,6 @@ def test_request_response_and_missing_receipt(desk, monkeypatch):
     assert not marks.verified_marks(db, [A], NOW)
     rt.set_json(KEY, dict(ts=NOW.timestamp(), trade_date=DAY, verified_symbols=[A], is_closed_final=False))
     assert marks.verified_marks(db, [A], NOW)[A]["price"] == 10
-
 
 def test_late_older_receipt_and_new_failure_barrier(desk):
     db, cfg, rt, batch = desk
@@ -144,7 +137,6 @@ def test_late_older_receipt_and_new_failure_barrier(desk):
     assert set(marks.verified_marks(db, [A, B], NOW)) == {B}
     assert freshness.intraday_freshness(db, cfg).status == "live"
 
-
 def test_history_only_does_not_refresh_latest(desk, monkeypatch):
     db, _, rt, batch = desk
     batch([A])
@@ -157,15 +149,16 @@ def test_history_only_does_not_refresh_latest(desk, monkeypatch):
     assert rt.get_json(KEY) == before
     assert db.fetch_scalar("SELECT count(*) FROM market_feed_receipts WHERE trade_date=?", [DAY]) == 1
 
+def published(desk, tmp_path):
+    db, target = desk[0], tmp_path / "snapshot"
+    db.execute("CREATE TABLE x(i INT PRIMARY KEY); INSERT INTO x VALUES (1)")
+    assert publish_snapshot_result(db, target) == "copied"
+    return db, target
 
 @pytest.mark.parametrize("export", [False, True])
 @pytest.mark.parametrize("change", ["INSERT INTO x VALUES(2)", "UPDATE x SET i=3", "DELETE FROM x"])
 def test_r1_01_nested_writes_are_visible(desk, tmp_path, change, export):
-    db = desk[0]
-    target = tmp_path / "snapshot"
-    db.execute("CREATE TABLE x(i INT PRIMARY KEY)")
-    db.execute("INSERT INTO x VALUES (1)")
-    assert publish_snapshot_result(db, target) == "copied"
+    db, target = published(desk, tmp_path)
     generation = db.publish_generation
     sql = f"WITH delta AS (/* inner */ {change} RETURNING i) SELECT 0 FROM delta"
     if export:
@@ -183,12 +176,10 @@ def test_r1_01_nested_writes_are_visible(desk, tmp_path, change, export):
         assert reader.execute("SELECT i FROM x ORDER BY i").fetchall() == rows
     assert publish_snapshot_result(db, target) == "up_to_date"
 
-
 @pytest.mark.parametrize("case", ["alias", "comment", "literal", "no_change", "script_abort", "step_abort"])
 def test_r1_02_no_phantom_publication(desk, tmp_path, case):
     db, target = desk[0], tmp_path / "snapshot"
-    db.execute("CREATE TABLE x(i INT PRIMARY KEY)")
-    db.execute("CREATE SEQUENCE test_seq")
+    db.execute("CREATE TABLE x(i INT PRIMARY KEY); CREATE SEQUENCE test_seq")
     assert publish_snapshot_result(db, target) == "copied"
     generation = db.publish_generation
     if case == "script_abort":
@@ -217,7 +208,6 @@ def test_r1_02_no_phantom_publication(desk, tmp_path, case):
     assert db.fetch_scalar("UPDATE x SET i=3 WHERE false; SELECT ?", [8]) == 8
     assert publish_snapshot_result(db, target) == "up_to_date"
 
-
 @pytest.fixture
 def ingestion(desk, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "quant-worker"))
@@ -233,12 +223,10 @@ def ingestion(desk, monkeypatch):
     monkeypatch.setattr(market_ingestor, "sync_directory_if_stale", Mock(return_value={}))
     return market_ingestor
 
-
 @pytest.mark.parametrize("case", ["empty", "recovered", "exception", "upstream"])
 def test_r1_05_wide_updates_latest_observation(desk, ingestion, tmp_path, case, monkeypatch):
     db, cfg, rt, _ = desk
-    adapter = svc.get_meoz_adapter(None)
-    path = str(tmp_path / "published")
+    adapter, path = svc.get_meoz_adapter(None), str(tmp_path / "published")
     rows = [dict(symbol=A, tradedate=DAY, close=10, vol=100)]
     adapter.query.side_effect = lambda name, **kw: rows if name == "daily" and case != "recovered" else []
     ingestion.run_market_ingest_once(db, cfg, publish_path=path)
@@ -275,7 +263,6 @@ def test_r1_05_wide_updates_latest_observation(desk, ingestion, tmp_path, case, 
         ingestion.run_market_ingest_once(db, cfg, publish_path=path)
         assert rt.get_json(MARKET) == before
 
-
 @pytest.mark.parametrize("key,fields", [
     (MARKET, {"latest_requested": False, "reason": "history_only", "accepted": 0}),
     (MARKET, {"receipt_count": 2}), (MARKET, {"receipt_id": "x"}),
@@ -294,7 +281,6 @@ def test_r1_06_mixed_metadata_is_not_legacy(desk, key, fields):
                           daily_days_fetched=1, **fields))
     assert freshness.intraday_freshness(db, cfg).status == "stale"
 
-
 def test_r1_06_heartbeat_cannot_invent_missing_response(desk, ingestion):
     db, cfg, rt, _ = desk
     window = dict(synced=True, latest_trade_date=DAY, latest_requested=True, daily_days_fetched=1,
@@ -304,7 +290,6 @@ def test_r1_06_heartbeat_cannot_invent_missing_response(desk, ingestion):
     assert rt.get_json(MARKET)["quotes_observed_at"] is None
     assert rt.get_json(MARKET)["synced"] is False
     assert freshness.intraday_freshness(db, cfg).status == "stale"
-
 
 def test_r1_07_missing_receipts_cannot_fall_through_to_another_file(desk, tmp_path, monkeypatch):
     db, _, rt, batch = desk
@@ -344,7 +329,6 @@ def test_r1_07_missing_receipts_cannot_fall_through_to_another_file(desk, tmp_pa
     finally:
         reader.close()
 
-
 def test_r1_05_freshness_observes_the_later_committed_receipt(desk):
     db, cfg, rt, batch = desk
     empty = batch([])
@@ -359,7 +343,6 @@ def test_r1_05_freshness_observes_the_later_committed_receipt(desk):
     rt.set_json(MARKET, {**failure, "receipt_count": 2})
     assert freshness.intraday_freshness(db, cfg).status == "stale"
 
-
 @pytest.mark.parametrize("sql", [
     "WITH q(update) AS (VALUES(1)) SELECT * FROM q", "WITH q(merge) AS (VALUES(1)) SELECT * FROM q",
     "SELECT sum(merge) FROM (SELECT 1 AS merge)", "SELECT sum(update) FROM (SELECT 1 AS update)",
@@ -369,9 +352,7 @@ def test_r1_05_freshness_observes_the_later_committed_receipt(desk):
     "UPDATE x SET i=0 WHERE i=?",
 ])
 def test_r2_02_no_phantom_dml(desk, tmp_path, sql):
-    db, target = desk[0], tmp_path / "snapshot"
-    db.execute("CREATE TABLE x(i INT PRIMARY KEY); INSERT INTO x VALUES (1)")
-    assert publish_snapshot_result(db, target) == "copied"
+    db, target = published(desk, tmp_path)
     before = db.publish_generation
     if "?" in sql:
         db.executemany(sql, [(2,), (3,)])
@@ -385,7 +366,6 @@ def test_r2_02_no_phantom_dml(desk, tmp_path, sql):
     assert publish_snapshot_result(db, target) == "copied"
     with duckdb.connect(str(target), read_only=True) as reader:
         assert reader.execute("SELECT * FROM x").fetchall() == [(8,)]
-
 
 @pytest.mark.parametrize("sql", ["SELECT * FROM cause", "SELECT q()",
                                  "INSERT INTO vals(k) VALUES (1) ON CONFLICT DO NOTHING"])
@@ -409,12 +389,10 @@ def test_r2_13_implicit_sequence(desk, tmp_path, sql):
     with duckdb.connect(str(db.db_path), read_only=True) as reopened:
         assert reopened.execute(state).fetchone() == (2,)
 
-
 @pytest.mark.parametrize("keys", ["market", "none", "screener", "both"])
 def test_r2_05_published_failure_overrides_stale_cache(desk, ingestion, tmp_path, monkeypatch, keys):
     db, cfg, rt, _ = desk
-    target = tmp_path / "reader"
-    adapter = svc.get_meoz_adapter(None)
+    target, adapter = tmp_path / "reader", svc.get_meoz_adapter(None)
     rows = [dict(symbol=A, tradedate=DAY, close=10, vol=100)]
     adapter.query.side_effect = lambda name, **kw: rows if name == "daily" else []
     ingestion.run_market_ingest_once(db, cfg, publish_path=str(target))
@@ -440,7 +418,6 @@ def test_r2_05_published_failure_overrides_stale_cache(desk, ingestion, tmp_path
     finally:
         reader.close()
 
-
 @pytest.mark.parametrize("fields", [
     {"publication": "failed"}, {"duckdb_ready": False}, {"is_closed_final": True},
     {"submitted": 0, "quotes_observed_at": NOW.isoformat()},
@@ -461,13 +438,11 @@ def test_r2_06_mixed_or_future_legacy(desk, fields):
     rt.set_json(KEY, dict(trade_date=DAY, ts=NOW.timestamp()))
     assert freshness.intraday_freshness(db, cfg).status == "live"
 
-
 def test_r2_06_screener_denied_sync(desk):
     db, cfg, rt, _ = desk
     rt.set_json(KEY, dict(trade_date=DAY, synced=False, ts=NOW.timestamp(), accepted=1, receipt_id="a",
                           receipt_count=1, quotes_observed_at=NOW.isoformat(), verified_symbols=[A]))
     assert freshness.intraday_freshness(db, cfg).status == "stale"
-
 
 @pytest.mark.parametrize("partial", [{"publication": "failed"}, {"duckdb_ready": True},
                                      {"submitted": 0, "accepted": 1, "quotes_observed_at": NOW.isoformat()}])
@@ -480,3 +455,45 @@ def test_r2_06_heartbeat_requires_evidence(desk, ingestion, partial):
     ingestion._heartbeat(cfg, {**window, "quotes_observed_at": NOW.isoformat()}, "failed", NOW)
     assert rt.get_json(MARKET)["synced"] is True
     assert freshness.intraday_freshness(db, cfg).status == "live"
+
+@pytest.mark.parametrize("api", ["execute", "fetchall_tuples", "transaction"])
+def test_r3_01_outer_write(desk, tmp_path, api):
+    db, target = published(desk, tmp_path)
+    g = db.publish_generation
+    prefix = "WITH a AS (UPDATE x SET i=i+2 WHERE false RETURNING *) "
+    sql = prefix + "INSERT INTO x VALUES(99)"
+    if api == "transaction":
+        db.execute("BEGIN")
+        db.execute(sql)
+        assert db.publish_generation == g
+        db.execute("COMMIT")
+    else:
+        assert getattr(db, api)(sql) == (None if api == "execute" else [(1,)])
+    assert db.publish_generation == g + 1 and publish_snapshot_result(db, target) == "copied"
+    assert db.fetchall_tuples(prefix + "INSERT INTO x SELECT 7 WHERE false") == [(0,)]
+    assert db.fetchall_tuples(prefix + "INSERT OR IGNORE INTO x VALUES(1) RETURNING i") == []
+    assert publish_snapshot_result(db, target) == "up_to_date"
+    assert db.fetchall_tuples(prefix + "INSERT INTO x VALUES(0) RETURNING i") == [(0,)]
+    assert publish_snapshot_result(db, target) == "copied"
+    assert db.fetch_scalar("WITH a AS (DELETE FROM x WHERE i=1 RETURNING *) INSERT INTO x SELECT 7 WHERE false") == 0
+    assert publish_snapshot_result(db, target) == "copied"
+    db.close()
+    for path in (db.db_path, target):
+        with duckdb.connect(str(path), read_only=True) as reader:
+            assert reader.execute("SELECT i FROM x ORDER BY i").fetchall() == [(0,), (99,)]
+
+@pytest.mark.parametrize("sql", ["INSERT OR IGNORE INTO x VALUES(?)", "INSERT INTO x SELECT ? WHERE false",
+                                 "INSERT INTO x VALUES(?) ON CONFLICT DO NOTHING",
+                                 "INSERT INTO x VALUES(?) ON CONFLICT DO NOTHING RETURNING i"])
+def test_r3_02_zero_batch(desk, tmp_path, sql):
+    db, target = published(desk, tmp_path)
+    db.executemany(sql, [(1,), (1,)])
+    assert publish_snapshot_result(db, target) == "up_to_date"
+    db.executemany("INSERT OR IGNORE INTO x VALUES(?)", [(2,), (1,)])
+    assert publish_snapshot_result(db, target) == "copied"
+    db.execute("CREATE SEQUENCE sq; CREATE TABLE z(k INT PRIMARY KEY,v BIGINT DEFAULT nextval('sq')); INSERT INTO z(k) VALUES(1)")
+    assert publish_snapshot_result(db, target) == "copied"
+    db.executemany("INSERT OR IGNORE INTO z(k) VALUES(?)", [(1,), (1,)])
+    assert publish_snapshot_result(db, target) == "copied"
+    with duckdb.connect(str(target), read_only=True) as reader:
+        assert reader.execute("SELECT last_value FROM duckdb_sequences() WHERE sequence_name='sq'").fetchone() == (3,)

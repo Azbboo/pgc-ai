@@ -32,7 +32,7 @@ def _tokens(sql):
             yield "<identifier>" if kind.name == "identifier" else ""
 
 
-def _nested_write(tokens):
+def _nested_writes(tokens):
     # A CTE body begins after '(' or after its own WITH list. Column names
     # like q(update) and sum(merge) have no DML target or clause.
     depth = 0
@@ -43,30 +43,54 @@ def _nested_write(tokens):
             continue
         word, following = tokens[i:i + 2]
         if word == "UPDATE" and following not in ("", "(", ")") and "SET" in tokens[i + 2:]:
-            return True
+            yield word
         if word == "DELETE" and following == "FROM":
-            return True
+            yield word
         if word in ("INSERT", "MERGE") and following in ("INTO", "OR"):
-            return True
-    return False
+            yield word
+
+
+_WRITERS = {"UPDATE": "UPDATE", "DELETE_OPERATOR": "DELETE", "INSERT": "INSERT",
+            "BATCH_INSERT": "INSERT", "MERGE_INTO": "MERGE"}
 
 
 def _nested_empty(conn):
-    # DuckDB's DML CTEs have RETURNING semantics. Inspect the actual write
-    # operators, never the outer SELECT (which may filter or aggregate them).
+    # CTEs can be inlined. Count every writer except the outer DML,
+    # whose single Count row says nothing about the value of that count.
     try:
-        pending = json.loads(conn.get_profiling_information())["operator"]
-        seen = False
+        profile = json.loads(conn.get_profiling_information())
+        sql = profile["query"]["sql"]
+        expected = Counter(_nested_writes(tuple(_tokens(sql))))
+        pending = list(profile["operator"])
+        outer = None
+        if _effects(sql) != ("<cte>:read",) and "RETURNING" not in _outer_tokens(sql):
+            outer = pending[0]
+            while outer["type"] in {"RESULT_COLLECTOR", "CTE"}:
+                outer = outer["children"][-1]
+            if outer["type"] not in _WRITERS:
+                return False
         while pending:
             node = pending.pop()
-            if node["type"] in {"UPDATE", "DELETE_OPERATOR", "INSERT", "MERGE_INTO"}:
+            op = node["type"]
+            if node is not outer and op in _WRITERS:
                 if node["intermediate_rows"] != 0:
                     return False
-                seen = True
+                expected[_WRITERS[op]] -= 1
             pending.extend(node.get("children", []))
-        return seen
-    except (AttributeError, duckdb.Error, KeyError, TypeError, ValueError):
+        return bool(expected) and all(count <= 0 for count in expected.values())
+    except (AttributeError, duckdb.Error, IndexError, KeyError, TypeError, ValueError):
         return False
+
+
+@lru_cache(maxsize=512)
+def _outer_tokens(sql):
+    depth = 0
+    words = set()
+    for token in _tokens(sql):
+        depth += (token == "(") - (token == ")")
+        if not depth:
+            words.add(token)
+    return words
 
 
 def _export(sql):
@@ -96,8 +120,12 @@ def _effect(statement):
         return ""
     if any(word in _SIDE_EFFECT and following == "(" for word, following in zip(tokens, tokens[1:], strict=False)):
         return "dynamic"
-    if _nested_write(tokens):
-        return "nested:write"
+    if any(_nested_writes(tokens)):
+        if kind == "SELECT" or (kind == "COPY" and _export(sql)):
+            return "<cte>:read"
+        if kind in _DML:
+            return "<cte>:" + kind.lower()
+        return "dynamic"
     if kind in {"SET", "VARIABLE_SET", "PRAGMA", "SHOW", "RESET"}:
         return ""
     if kind == "CALL" and tuple(t for t in tokens if t) in {
@@ -161,14 +189,44 @@ def _sequences(conn):
     ).fetchall()
 
 
-def _matched(conn, sql, args):
+def _run_nested(conn, sql, params):
+    # Leave caller-owned profiling alone and err on the side of publishing.
+    if conn.execute("SELECT current_setting('enable_profiling')").fetchone()[0] is not None:
+        return conn.execute(sql, params), True
+    conn.execute("SET enable_profiling='no_output'")
+    try:
+        # Finish streaming plans before reading their counters.
+        result = _Buffered(conn.execute(sql, params))
+        return result, not _nested_empty(conn)
+    finally:
+        conn.disable_profiling()
+
+
+def _needs_counts(kind, sql):
+    if kind != "INSERT":
+        return kind in {"UPDATE", "DELETE", "MERGE_INTO"}
+    # Keep native batching for unconditional VALUES, including daily upserts.
+    words = _outer_tokens(sql)
+    return "VALUES" not in words or bool(
+        words & {"IGNORE", "NOTHING", "WHERE", "RETURNING", "SELECT", "FROM", "LIMIT", "OFFSET"}
+    )
+
+
+def _matched(conn, sql, args, kind, nested):
     # DuckDB executemany only exposes the last count. A match in an earlier
     # parameter set is still a committed change even if the last one misses.
-    returning = "RETURNING" in _tokens(sql)
+    returning = "RETURNING" in _outer_tokens(sql)
     changed = 0
     for params in args:
-        first = conn.execute(sql, params).fetchone()
-        changed += int(first is not None) if returning else first[0]
+        if nested:
+            cursor, inner = _run_nested(conn, sql, params)
+        else:
+            cursor, inner = conn.execute(sql, params), False
+        if kind == "READ":
+            changed += int(inner)
+        else:
+            count = len(cursor.fetchall()) if returning else cursor.fetchone()[0]
+            changed += max(count, int(inner))
     return changed
 
 
@@ -242,25 +300,16 @@ class PublicationState:
     def _execute(self, conn, sql, effect, args, many, before):
         kind = effect.partition(":")[2].upper()
         count = len(args) if many else 1
-        profile = False
+        nested = effect.startswith("<cte>:")
+        inner_changed = False
         try:
-            if many and kind in {"UPDATE", "DELETE", "MERGE_INTO"}:
-                count = _matched(conn, sql, args)
+            if many and (nested or _needs_counts(kind, sql)):
+                count = _matched(conn, sql, args, kind, nested)
                 result = None
+            elif nested:
+                result, inner_changed = _run_nested(conn, sql, args)
             else:
-                # Use DuckDB's in-memory profiling only for nested writes.
-                # Leave any caller-owned profiling settings in place.
-                if effect == "nested:write" and not many:
-                    if conn.execute("SELECT current_setting('enable_profiling')").fetchone()[0] is None:
-                        conn.execute("SET enable_profiling='no_output'")
-                        profile = True
-                try:
-                    result = conn.executemany(sql, args) if many else conn.execute(sql, args)
-                    if profile and _nested_empty(conn):
-                        effect = ""
-                finally:
-                    if profile:
-                        conn.disable_profiling()
+                result = conn.executemany(sql, args) if many else conn.execute(sql, args)
         except BaseException:
             if effect in ("commit", "rollback"):
                 self.record(["rollback", "uncertain:transaction"])
@@ -275,24 +324,26 @@ class PublicationState:
                 except duckdb.Error:
                     self.record(["uncertain:transaction"])
                 else:
-                    if many or effect == "dynamic":
+                    if many or nested or effect == "dynamic":
                         self.record(["uncertain:statement"])
-            elif many or effect in ("dynamic", "nested:write"):
+            elif many or nested or effect == "dynamic":
                 self.record(["uncertain:batch" if many else "uncertain:dynamic"])
             raise
         try:
             sequence_changed = False
             if before:
-                if not many:
+                if not many and not isinstance(result, _Buffered):
                     result = _Buffered(result)
                 sequence_changed = before != _sequences(conn)
             if not many and kind in _DML:
-                returning = "RETURNING" in _tokens(sql)
+                returning = "RETURNING" in _outer_tokens(sql)
                 result = _Prefetched(result)
                 if returning:
                     count = int(result.first is not None)
                 elif result.first and isinstance(result.first[0], int):
                     count = result.first[0]
+            if nested and not many:
+                count = max(int(inner_changed), count if kind in _DML else 0)
             if sequence_changed and (not effect or not count):
                 effect, count = "sequence:advance", 1
             if count:
