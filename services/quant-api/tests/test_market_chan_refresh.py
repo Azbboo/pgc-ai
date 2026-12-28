@@ -357,3 +357,79 @@ def test_global_concurrency_waiter_timeout_lru_and_as_of_auth(
     off2 = client.get(ROOT + "600411.SH/chan", params={"adjust": "none", "refresh": "true"})
     assert off1.status_code == 200 and off2.status_code == 200
     assert off1.json()["data_origin"] == "unavailable" and off1.json()["stale_reason"] == "offline_empty"
+
+
+def test_p1_01_factor_phase_holds_concurrency_slot_and_recovers_from_error(
+    client, monkeypatch, fake_clock, guard_factory
+):
+    ks = kline_service
+    cfg = SimpleNamespace(has_meoz_api_key=lambda: True)
+    rt = RedisRuntime("")
+    rows = [
+        dict(iso="2025-12-09", open=10.0, high=10.2, low=9.8, close=10.0, prev_close=10.0, pct_chg=0.0, vol=100, amount_yi=1.0),
+        dict(iso="2026-12-09", open=10.0, high=10.2, low=9.8, close=10.0, prev_close=10.0, pct_chg=0.0, vol=100, amount_yi=1.0),
+    ]
+    monkeypatch.setattr(ks, "get_settings", lambda: cfg)
+    monkeypatch.setattr(ks, "get_redis_runtime", lambda _: rt)
+    monkeypatch.setattr(ks, "_cst_now", lambda: datetime.fromisoformat("2026-12-09T16:10:00+08:00"))
+    monkeypatch.setattr(ks, "_ashare_session_meta", lambda: (False, True, "2026-12-09"))
+    monkeypatch.setattr(ks, "_fetch_real_meoz_kline_uncached", lambda *a, **kw: list(rows))
+
+    g = guard_factory(max_inflight=4, wait_timeout_seconds=0.1)
+    entered = [Event() for _ in range(4)]
+    release = Event()
+    idx_map = {f"60000{i}.SH": i for i in range(4)}
+
+    def slow_factors(sym, *a, **kw):
+        if sym in idx_map:
+            entered[idx_map[sym]].set()
+            assert release.wait(5)
+        return {"2025-12-09": 1.0, "2026-12-09": 2.0}
+
+    monkeypatch.setattr(ks, "fetch_adj_factors", slow_factors)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [
+            pool.submit(client.get, ROOT + f"60000{i}.SH/chan", params={"adjust": "qfq", "range": "all", "refresh": "true"})
+            for i in range(4)
+        ]
+        for ev in entered:
+            assert ev.wait(5)
+        # All 4 slots must remain active during slow factor phase; 5th symbol is rejected (429).
+        assert len(g._inflight) == 4 and len(g._cooldowns) == 0
+        fifth = client.get(ROOT + "600004.SH/chan", params={"adjust": "qfq", "range": "all", "refresh": "true"})
+        assert fifth.status_code == 429
+        # Same key during slow factor phase coalesces and hits bounded wait timeout (not premature 5s cooldown).
+        same_wait = client.get(ROOT + "600000.SH/chan", params={"adjust": "qfq", "range": "all", "refresh": "true"})
+        assert same_wait.status_code == 429 and int(same_wait.headers["Retry-After"]) == 2
+        release.set()
+        assert all(f.result(5).status_code == 200 and f.result(5).json()["adj_applied"] is True for f in futs)
+    assert len(g._inflight) == 0 and len(g._cooldowns) == 4
+
+    # Factor exception degrades cleanly to adj_applied=False, releases slot, and next refresh recovers.
+    guard_factory()
+    monkeypatch.setattr(ks, "fetch_adj_factors", Mock(side_effect=RuntimeError("factor down")))
+    r_err = client.get(ROOT + "600519.SH/chan", params={"adjust": "qfq", "range": "all", "refresh": "true"})
+    assert r_err.status_code == 200 and r_err.json()["adj_applied"] is False
+    fake_clock.advance(5.1)
+    monkeypatch.setattr(ks, "fetch_adj_factors", lambda *a, **kw: {"2025-12-09": 1.0, "2026-12-09": 2.0})
+    r_ok = client.get(ROOT + "600519.SH/chan", params={"adjust": "qfq", "range": "all", "refresh": "true"})
+    assert r_ok.status_code == 200 and r_ok.json()["adj_applied"] is True
+
+
+def test_p1_02_non_ascii_and_invalid_prefix_rejected_422_before_budget(client, monkeypatch, guard_factory):
+    ks = kline_service
+    cfg = SimpleNamespace(has_meoz_api_key=lambda: True)
+    rt = RedisRuntime("")
+    raw_spy = Mock(return_value=[])
+    monkeypatch.setattr(ks, "get_settings", lambda: cfg)
+    monkeypatch.setattr(ks, "get_redis_runtime", lambda _: rt)
+    monkeypatch.setattr(ks, "_fetch_real_meoz_kline_uncached", raw_spy)
+    g = guard_factory()
+
+    for bad in ("６００４１０.SH", "９９９９９９", "123456.BJ", "123456", "999999.BJ", "000000.SZ"):
+        res = client.get(ROOT + f"{bad}/chan", params={"adjust": "none", "refresh": "true"})
+        assert res.status_code == 422, bad
+        # Ordinary read compatibility must remain unaffected.
+        assert client.get(ROOT + f"{bad}/chan", params={"adjust": "none"}).status_code == 200, bad
+    assert raw_spy.call_count == 6  # Only the 6 ordinary reads touched upstream; 0 refresh calls!
+    assert len(g._budget_hits) == 0

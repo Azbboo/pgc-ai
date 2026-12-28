@@ -33,40 +33,39 @@ def _visible_snapshot(candles: list[dict[str, Any]]) -> dict[str, Any]:
     )
 
 
+def _fetch_refresh_qfq_factors(snapshot: RawChanRefreshSnapshot) -> dict[str, float]:
+    cfg = kline_service.get_settings()
+    if (
+        not snapshot.raw_bars
+        or snapshot.symbol in kline_service._KNOWN_INDEX_NAMES
+        or not cfg.has_meoz_api_key()
+    ):
+        return {}
+    factor_start = min(kline_service.CHAN_FIXED_START.isoformat(), str(snapshot.raw_bars[0]["iso"])[:10])
+    return kline_service.fetch_adj_factors(snapshot.symbol, factor_start, settings=cfg, cache_writes=False)
+
+
 def _materialize_refresh_pack(
     snapshot: RawChanRefreshSnapshot,
     range_key: str,
     adjust: str,
-    get_factors: Any,
+    factors: dict[str, float],
 ) -> dict[str, Any]:
     r_key = range_key if range_key in RANGE_LOOKBACK_DAYS else "1y"
     adjust_norm = "none" if adjust == "none" else "qfq"
     raw_bars = [dict(bar) for bar in snapshot.raw_bars]
     adj_applied = False
-    cfg = kline_service.get_settings()
-    if (
-        raw_bars
-        and adjust_norm == "qfq"
-        and snapshot.symbol not in kline_service._KNOWN_INDEX_NAMES
-        and cfg.has_meoz_api_key()
-    ):
+    if raw_bars and adjust_norm == "qfq" and factors and snapshot.symbol not in kline_service._KNOWN_INDEX_NAMES:
         try:
-            factor_start = min(kline_service.CHAN_FIXED_START.isoformat(), str(raw_bars[0]["iso"])[:10])
-            factors = get_factors(
-                lambda: kline_service.fetch_adj_factors(
-                    snapshot.symbol, factor_start, settings=cfg, cache_writes=False
+            original = raw_bars
+            raw_bars, adj_applied = kline_service.apply_qfq_adjustment(original, factors)
+            if adj_applied and r_key != "all":
+                start = len(raw_bars) - len(kline_service.visible_range(raw_bars, r_key))
+                adj_applied = any(
+                    original[i][field] != raw_bars[i][field]
+                    for i in range(start, len(raw_bars))
+                    for field in ("open", "high", "low", "close")
                 )
-            )
-            if factors:
-                original = raw_bars
-                raw_bars, adj_applied = kline_service.apply_qfq_adjustment(original, factors)
-                if adj_applied and r_key != "all":
-                    start = len(raw_bars) - len(kline_service.visible_range(raw_bars, r_key))
-                    adj_applied = any(
-                        original[i][field] != raw_bars[i][field]
-                        for i in range(start, len(raw_bars))
-                        for field in ("open", "high", "low", "close")
-                    )
         except Exception:
             adj_applied = False
     return dict(
@@ -101,7 +100,8 @@ def get_chan_overlay(
     if refresh and not as_of:
         canonical = canonicalize_refresh_symbol(symbol)
         period_norm = period if period in ("day", "week", "month") else "day"
-        snapshot, batch = get_chan_refresh_guard().execute(
+        adjust_norm = "none" if adjust == "none" else "qfq"
+        snapshot, factors = get_chan_refresh_guard().execute(
             canonical,
             period_norm,
             lambda: load_kline_raw_bars(
@@ -114,8 +114,10 @@ def get_chan_overlay(
                 cache_writes=False,
                 force_refresh=True,
             ),
+            needs_factors=(adjust_norm == "qfq"),
+            fetch_factors=_fetch_refresh_qfq_factors,
         )
-        pack = _materialize_refresh_pack(snapshot, range_key, adjust, batch.get_qfq_factors)
+        pack = _materialize_refresh_pack(snapshot, range_key, adjust_norm, factors)
     else:
         pack = load_kline_raw_bars(
             db, symbol, period, range_key, adjust=adjust, as_of=as_of, stable_history=True, cache_writes=False

@@ -385,18 +385,22 @@ it("双组件并发强刷合并为1次、拒收退日/空坏包、切用户不�
   miniPage.unmount();
 
   // Switching account while refresh is in flight prevents writing back to cache.
+  await vi.advanceTimersByTimeAsync(5000);
   client.setQueryData(key, staleOverlay);
   let resolveAfterSwitch!: (v: ChanOverlayResponse) => void;
   overlayRead.mockImplementationOnce(() => new Promise((r) => { resolveAfterSwitch = r; }));
   const switched = renderMini();
-  await vi.advanceTimersByTimeAsync(500);
-  useAuthStore.getState().setAuth({ ...user, user_id: "b" }, "other");
-  resolveAfterSwitch(freshOverlay);
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(client.getQueryData<ChanOverlayResponse>(key)?.latest_bar_close).toBe(23.3);
-  switched.unmount();
-  await vi.advanceTimersByTimeAsync(0);
+  try {
+    await vi.advanceTimersByTimeAsync(500);
+    useAuthStore.getState().setAuth({ ...user, user_id: "b" }, "other");
+    resolveAfterSwitch(freshOverlay);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client.getQueryData<ChanOverlayResponse>(key)?.latest_bar_close).toBe(23.3);
+  } finally {
+    switched.unmount();
+    await vi.advanceTimersByTimeAsync(0);
+  }
 });
 
 it("在途普通读已对齐时跳过强刷，且 live 成功后延至 5s 冷却避免 1200ms 撞 429", async () => {

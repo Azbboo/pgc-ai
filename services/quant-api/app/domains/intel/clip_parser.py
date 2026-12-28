@@ -302,7 +302,7 @@ def _infer_local_stance(context_snippet: str) -> str:
 
 def _clause_bounds(text: str, pos: int, length: int) -> tuple[int, int]:
     """Extract the local Chinese clause around a stock mention without bleeding across sentence boundaries."""
-    delimiters = "。！？；;\n"
+    delimiters = "。！？；;\r\n"
     left = pos
     while left > 0 and text[left - 1] not in delimiters and (pos - left) < 64:
         left -= 1
@@ -339,24 +339,31 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
 
     found: dict[str, dict[str, Any]] = {}
 
-    # Keep adjacent opinions from crossing a stock change at a comma.
+    # Keep adjacent opinions from crossing a stock change at clause punctuation,
+    # while preserving shared recommendations like “A、B今日分别建仓”.
     mentions = {name for name, _, _ in name_rows if name in text}
     mentions.update(m[1] for m in _CODE.finditer(text) if m[1] in code_map)
+    clause_sep = re.compile(r"[，,、：:]|(?<![0-9A-Za-z])\.(?![0-9A-Za-z])")
+    list_filler = re.compile(r"[\s，,、：:和与及跟()（）\[\]【】$A-Za-z0-9.]+")
 
-    def context(pos: int, length: int, name: str) -> str:
+    def context(pos: int, length: int, name: str, code: str) -> str:
         start, end = _clause_bounds(text, pos, length)
         left, right = text[start:pos], text[pos + length:end]
-        others = mentions - {name, text[pos:pos + length]}
-        preceding = max((left.rfind(other) for other in others), default=-1)
-        following = min((right.index(other) for other in others if other in right), default=len(right))
-        if preceding >= 0:
-            boundary = re.search("[，,]", left[preceding:])
-            if boundary:
-                left = left[preceding + boundary.end():]
-        if following < len(right):
-            split = max(right.rfind(",", 0, following), right.rfind("，", 0, following))
-            if split >= 0:
-                right = right[:split]
+        others = mentions - {name, code, text[pos:pos + length]}
+        prev_end = max((left.rfind(o) + len(o) for o in others if o in left), default=-1)
+        next_start = min((right.index(o) for o in others if o in right), default=len(right))
+        if prev_end >= 0:
+            between = left[prev_end:]
+            if list_filler.sub("", between):
+                seps = list(clause_sep.finditer(between))
+                if seps:
+                    left = between[seps[-1].end():]
+        if next_start < len(right):
+            between = right[:next_start]
+            if list_filler.sub("", between):
+                seps = list(clause_sep.finditer(between))
+                if seps:
+                    right = between[:seps[-1].start()]
         return (left + text[pos:pos + length] + right).strip()
 
     # 1. Explicit 6-digit stock codes
@@ -364,7 +371,7 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
         code = m.group(1)
         if code in code_map:
             sym, name = code_map[code]
-            snippet = context(m.start(), m.end() - m.start(), name)
+            snippet = context(m.start(), m.end() - m.start(), name, code)
             found[sym] = {
                 "symbol": sym,
                 "name": name,
@@ -378,7 +385,7 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
             continue
         pos = _name_position(name, code, text)
         if pos != -1:
-            snippet = context(pos, len(name), name)
+            snippet = context(pos, len(name), name, code)
             found[sym] = {
                 "symbol": sym,
                 "name": name,

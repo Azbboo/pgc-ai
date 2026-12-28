@@ -126,3 +126,43 @@ def test_kol_collector_per_stock_and_full_text_fallback(db):
     assert by_key[("https://example.invalid/b28-multi-1", "600519.SH")] == "BULL"
     assert by_key[("https://example.invalid/b28-fallback-bear", "300750.SZ")] == "BEAR"
     assert by_key[("https://example.invalid/b28-fallback-pullback", "600519.SH")] == "PULLBACK"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("宁德时代，这个别建仓，贵州茅台可以建仓", {"300750.SZ": "BEAR", "600519.SH": "BULL"}),
+        ("宁德时代，这个别建仓，贵州茅台，分别建仓", {"300750.SZ": "BEAR", "600519.SH": "BULL"}),
+        ("宁德时代这个别建仓、贵州茅台分别建仓", {"300750.SZ": "BEAR", "600519.SH": "BULL"}),
+        ("宁德时代这个别建仓\r贵州茅台分别建仓", {"300750.SZ": "BEAR", "600519.SH": "BULL"}),
+        ("宁德时代这个别建仓：贵州茅台可以建仓", {"300750.SZ": "BEAR", "600519.SH": "BULL"}),
+        ("宁德时代这个别建仓.贵州茅台可以建仓", {"300750.SZ": "BEAR", "600519.SH": "BULL"}),
+        ("宁德时代可以建仓、贵州茅台这个别建仓", {"300750.SZ": "BULL", "600519.SH": "BEAR"}),
+        ("宁德时代、贵州茅台今日分别建仓一成", {"300750.SZ": "BULL", "600519.SH": "BULL"}),
+    ],
+)
+def test_p1_08_multi_stock_clause_slicing_and_collector_persistence(db, text, expected):
+    directory(db)
+    db.execute(
+        "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry, market) VALUES "
+        "('300750.SZ', '300750', '宁德时代', '电池', 'SZ'), "
+        "('600519.SH', '600519', '贵州茅台', '白酒', 'SH')"
+    )
+    rows = _extract_mentions_from_text_offline(db, text)
+    assert {r["symbol"]: r["stance"] for r in rows} == expected
+    post = KolRawPost(
+        source_platform="淘股吧",
+        source_url=f"https://example.invalid/p1-08-{abs(hash(text))}",
+        author_name="复盘样本丁",
+        author_handle="sample_d",
+        title="分股验证",
+        content=text,
+        published_at=f"{DAY} 09:30:00",
+    )
+    res = ingest_kol_posts(db, [post], trade_date_iso=DAY, force_admit=True)
+    assert res["saved_reviews"] == 2
+    saved = db.fetchall_dicts(
+        "SELECT symbol, stance FROM stock_kol_reviews WHERE source_url = ?",
+        [post.source_url],
+    )
+    assert {r["symbol"]: r["stance"] for r in saved} == expected

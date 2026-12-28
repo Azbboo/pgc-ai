@@ -39,19 +39,19 @@ export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean
     setFilters({ level: "CONCEPT", track: null, pick: null, q: targetThemeQuery, sector: null, subtheme: null, panel: "detail", day: null });
     consumeTargetThemeQuery();
   }, [targetThemeQuery, consumeTargetThemeQuery]);
-  const searchRouteKey = [params.get("panel"), params.get("pick"), params.get("sector"), params.get("name"), params.get("tab"), params.get("subtheme"), params.get("day"), params.get("level"), config.keyword].join("|");
+  const renderedSearch = params.toString();
   if (config.day && !dayIsValid(config.day)) return <InvalidDay reset={() => setFilters({ day: null })} />;
   if (config.showSubtheme) return <SubthemeCrossMarketView {...config} embedded={embedded} />;
-  return <ThemeRadar config={config} embedded={embedded} searchRouteKey={searchRouteKey} />;
+  return <ThemeRadar config={config} embedded={embedded} renderedSearch={renderedSearch} />;
 }
 
-function ThemeRadar({ config, embedded, searchRouteKey }: { config: ReturnType<typeof readTheme>; embedded: boolean; searchRouteKey: string }) {
+function ThemeRadar({ config, embedded, renderedSearch }: { config: ReturnType<typeof readTheme>; embedded: boolean; renderedSearch: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const { dimension, track, sortBy, keyword, selectedCode, horizon, showMap, mobileDetail, day } = config;
-  const { searchQ, onChangeSearchQ, onSelectHotTheme, resetSearch, cancelPendingSearch } = useThemeSearch(keyword, searchRouteKey);
+  const { searchQ, onChangeSearchQ, onSelectHotTheme, resetSearch, cancelPendingSearch } = useThemeSearch(keyword, renderedSearch);
   const [expandedDetail, setExpandedDetail] = useSheetField("expanded-sector", false);
   const setTrack = (track: SectorTrack) => setFilters({ track, pick: null, sector: null, name: null });
   const setSortBy = (sort: SectorResonanceSortKey) => setFilters({ sort });
@@ -367,13 +367,13 @@ function ThemeRadar({ config, embedded, searchRouteKey }: { config: ReturnType<t
               fallback={Boolean(!changing && board && effectiveLevel !== dimension && !missing)}
               missing={missing}
               onChangeDimension={(next) => {
-                resetSearch();
-                setFilters({ level: next, track: null });
+                resetSearch({ level: next, track: null });
               }}
               onTrack={setTrack}
               onChangeSortBy={setSortBy}
               onChangeSearchQ={onChangeSearchQ}
               onSelectSector={(code) => { if (!changing) openSector(code); }}
+              onReset={() => resetSearch({ track: null })}
               error={boardQuery.isError}
               onRetry={refresh}
               hasMore={!changing && boardQuery.hasNextPage}
@@ -410,7 +410,7 @@ function ThemeRadar({ config, embedded, searchRouteKey }: { config: ReturnType<t
                         stamp={config.stamp}
                         expanded={expandedDetail}
                         onChangeHorizon={setHorizon}
-                        onToggleExpand={() => setExpandedDetail((v) => !v)}
+                        onToggleExpand={() => { cancelPendingSearch(); setExpandedDetail((v) => !v); }}
                       />
                     </div>
                     <ThemeCapital row={selectedSector} history={trend.data} openStock={openStock} />
@@ -436,7 +436,8 @@ function ThemeRadar({ config, embedded, searchRouteKey }: { config: ReturnType<t
                   onQuickViewStock={handleQuickViewStock}
                   onAddWatchlist={handleAddWatchlist}
                   onAddBattlePlan={handleAddBattlePlan}
-                  onOpenInScreener={() =>
+                  onOpenInScreener={() => {
+                    cancelPendingSearch();
                     router.push(
                       withFilters("/screener", {
                         sector: selected,
@@ -445,8 +446,8 @@ function ThemeRadar({ config, embedded, searchRouteKey }: { config: ReturnType<t
                         day,
                         observed: day ? null : scope,
                       })
-                    )
-                  }
+                    );
+                  }}
                   onContextMenu={openStockContextMenu}
                 />
               </>
@@ -470,10 +471,7 @@ function ThemeRadar({ config, embedded, searchRouteKey }: { config: ReturnType<t
                       <button
                         type="button"
                         className="rounded-subtle bg-optic/10 px-3 py-2 text-optic"
-                        onClick={() => {
-                          resetSearch();
-                          setTrack("all");
-                        }}
+                        onClick={() => resetSearch({ track: null })}
                       >
                         清除筛选
                       </button>

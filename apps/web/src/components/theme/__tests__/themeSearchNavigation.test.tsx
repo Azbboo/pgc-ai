@@ -10,7 +10,7 @@ import { themeHotLiveQueryKey } from "@/lib/liveEnrichmentApi";
 
 (globalThis as unknown as { React: typeof React }).React = React;
 
-const rt = vi.hoisted(() => {
+const { rt, routerPushSpy } = vi.hoisted(() => {
   type EffectRec = { deps?: unknown[]; run: () => void | (() => void); cleanup?: () => void };
   interface Fiber {
     st: unknown[]; rf: Array<{ current: unknown }>; mm: Array<{ deps?: unknown[]; val: unknown }>;
@@ -19,27 +19,30 @@ const rt = vi.hoisted(() => {
   }
   const makeFiber = (): Fiber => ({ st: [], rf: [], mm: [], ef: [], pending: [], sc: 0, rc: 0, mc: 0, ec: 0 });
   return {
-    on: false,
-    client: null as QueryClient | null,
-    cur: makeFiber(),
-    makeFiber,
-    depsChanged(a?: unknown[], b?: unknown[]) {
-      return !a || !b || a.length !== b.length || b.some((v, i) => !Object.is(v, a[i]));
-    },
-    begin(f: Fiber) {
-      this.cur = f;
-      f.sc = 0; f.rc = 0; f.mc = 0; f.ec = 0; f.pending = [];
-    },
-    flush(f: Fiber) {
-      for (const p of f.pending.splice(0)) {
-        const rec = f.ef[p.idx];
-        rec?.cleanup?.();
-        const cleanup = p.run();
-        if (rec) rec.cleanup = typeof cleanup === "function" ? cleanup : undefined;
-      }
-    },
-    unmount(f: Fiber) {
-      for (const rec of f.ef) { rec?.cleanup?.(); if (rec) rec.cleanup = undefined; }
+    routerPushSpy: vi.fn(),
+    rt: {
+      on: false,
+      client: null as QueryClient | null,
+      cur: makeFiber(),
+      makeFiber,
+      depsChanged(a?: unknown[], b?: unknown[]) {
+        return !a || !b || a.length !== b.length || b.some((v, i) => !Object.is(v, a[i]));
+      },
+      begin(f: Fiber) {
+        this.cur = f;
+        f.sc = 0; f.rc = 0; f.mc = 0; f.ec = 0; f.pending = [];
+      },
+      flush(f: Fiber) {
+        for (const p of f.pending.splice(0)) {
+          const rec = f.ef[p.idx];
+          rec?.cleanup?.();
+          const cleanup = p.run();
+          if (rec) rec.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+        }
+      },
+      unmount(f: Fiber) {
+        for (const rec of f.ef) { rec?.cleanup?.(); if (rec) rec.cleanup = undefined; }
+      },
     },
   };
 });
@@ -88,7 +91,7 @@ vi.mock("react", async () => {
 });
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: routerPushSpy, replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
@@ -216,9 +219,9 @@ describe("O4 R2: 主题搜索防抖在切换详情与导航时不被旧 timer �
       ],
       discovery_counts: { all: 2, short: 1, confirmed: 1 },
     };
-    client.setQueryData(["theme", "board", "CONCEPT", "all", "resonance", "", "", ""], {
+    client.setQueryData(["theme", "board", "CONCEPT", "resonance", "all", "", ""], {
       pages: [sampleBoard],
-      pageParams: [0],
+      pageParams: [{ offset: 0, trade_date: undefined }],
     });
     client.setQueryData(themeHotLiveQueryKey(null, "u1"), {
       data_date: "2026-12-25",
@@ -360,5 +363,87 @@ describe("O4 R2: 主题搜索防抖在切换详情与导航时不被旧 timer �
     vi.advanceTimersByTime(400);
     expect(replaceStateSpy).not.toHaveBeenCalled();
     rt.unmount(fiber);
+  });
+
+  it("P1-09: 在选股器中查看慢跳转(>240ms)与展开大图隐藏侧栏均取消旧搜索，不回写旧 q", () => {
+    routerPushSpy.mockClear();
+    setupWindow("/theme?panel=list&level=CONCEPT");
+    const app = mountWorkstation();
+    try {
+      const v1 = app.render();
+      (v1.sidebar!.props as { onChangeSearchQ: (v: string) => void }).onChangeSearchQ("航天");
+      vi.advanceTimersByTime(85);
+      // Click "在选股器中查看" via ThemeConstituentsPanel prop; router.push has NOT committed yet!
+      const constituents = v1.nodes.find((n) => (n.props as { onOpenInScreener?: () => void })?.onOpenInScreener);
+      expect(constituents).toBeTruthy();
+      (constituents!.props as { onOpenInScreener: () => void }).onOpenInScreener();
+      expect(routerPushSpy).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(400);
+      expect(loc.searchParams.get("q")).toBeNull();
+
+      // Expanding detail chart hides sidebar and cancels pending search.
+      const v2 = app.render();
+      (v2.sidebar!.props as { onChangeSearchQ: (v: string) => void }).onChangeSearchQ("算力");
+      vi.advanceTimersByTime(85);
+      const trendChart = v2.nodes.find((n) => (n.props as { onToggleExpand?: () => void })?.onToggleExpand);
+      expect(trendChart).toBeTruthy();
+      (trendChart!.props as { onToggleExpand: () => void }).onToggleExpand();
+      vi.advanceTimersByTime(400);
+      expect(loc.searchParams.get("q")).toBeNull();
+    } finally {
+      app.unmount();
+    }
+  });
+
+  it("P1-10: 浏览器已先切换至 /review 或 detail 后调用旧渲染输入回调必须被拒，不污染新路由", () => {
+    setupWindow("/theme?panel=list&level=CONCEPT");
+    const app = mountWorkstation();
+    try {
+      const v1 = app.render();
+      const staleOnChange = (v1.sidebar!.props as { onChangeSearchQ: (v: string) => void }).onChangeSearchQ;
+      // 1. Browser changed to /review before component unmounted
+      loc.href = "http://localhost/review?tab=hotmoney&day=2026-12-09";
+      staleOnChange("航天");
+      vi.advanceTimersByTime(400);
+      expect(loc.pathname).toBe("/review");
+      expect(loc.searchParams.get("q")).toBeNull();
+      expect(loc.searchParams.get("panel")).toBeNull();
+
+      // 2. Browser changed to detail with pick while old list handler invoked
+      loc.href = "http://localhost/theme?panel=detail&pick=801807k&level=CONCEPT";
+      staleOnChange("航天");
+      vi.advanceTimersByTime(400);
+      expect(loc.searchParams.get("panel")).toBe("detail");
+      expect(loc.searchParams.get("pick")).toBe("801807k");
+      expect(loc.searchParams.get("q")).toBeNull();
+    } finally {
+      app.unmount();
+    }
+  });
+
+  it("P1-11: 带 pick 的查看全部与重置为原子清空，不被自身路由更新撤销", () => {
+    for (const startUrl of [
+      "/theme?panel=list&level=CONCEPT&q=abc&pick=801807k&track=short",
+      "/theme?panel=detail&pick=801807k&level=CONCEPT&q=%E5%A4%8F%E9%A3%8E",
+    ]) {
+      setupWindow(startUrl);
+      const app = mountWorkstation();
+      try {
+        const v1 = app.render();
+        const sbProps = v1.sidebar!.props as { onReset?: () => void; onTrack: (t: string) => void; onChangeSearchQ: (v: string) => void };
+        expect(typeof sbProps.onReset).toBe("function");
+        sbProps.onReset!();
+        // Even if router commits immediately before any 0ms timer runs:
+        const v2 = app.render();
+        vi.advanceTimersByTime(300);
+        expect(loc.searchParams.get("q")).toBeNull();
+        expect(loc.searchParams.get("pick")).toBeNull();
+        expect(loc.searchParams.get("track")).toBeNull();
+        expect(loc.searchParams.get("panel")).toBe("list");
+        expect((v2.sidebar!.props as { searchQ: string }).searchQ).toBe("");
+      } finally {
+        app.unmount();
+      }
+    }
   });
 });
