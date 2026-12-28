@@ -48,9 +48,11 @@ def _timestamp(source: str, row: object, day: date) -> datetime | None:
     if not isinstance(row, dict):
         return None
     try:
-        if source == "market_snapshot":
-            stamp = datetime.fromisoformat(row.get("quotes_observed_at") or row.get("updated_at"))
+        if "quotes_observed_at" in row or source == "market_snapshot":
+            stamp = datetime.fromisoformat(row.get("quotes_observed_at", row.get("updated_at")))
             if stamp.tzinfo is None:
+                if "quotes_observed_at" in row:
+                    return None
                 stamp = stamp.replace(tzinfo=UTC)
         elif source == "screener":
             stamp = datetime.fromtimestamp(row["ts"], UTC)
@@ -77,11 +79,37 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
         if not isinstance(row, dict):
             continue
         stamp = _timestamp(source, row, day)
-        observed_day = stamp.astimezone(sessions.CN).date().isoformat() if stamp else None
-        if source == "market_snapshot" and (row.get("synced") is False or row.get("daily_days_fetched") == 0):
-            # A failed heartbeat can still name the previous day's last successful trade.
-            failed_today = (observed_day or row.get("trade_date")) == day.isoformat()
-        elif stamp and row.get("trade_date", observed_day) == observed_day:
+        observed_day = str(stamp.astimezone(sessions.CN).date()) if stamp else None
+        modern = "quotes_observed_at" in row
+        if source == "market_snapshot":
+            invalid = row.get("synced") is False or row.get("daily_days_fetched") == 0
+            if modern:
+                invalid |= (not stamp or stamp > now or observed_day != str(day)
+                            or row.get("trade_date") != observed_day or row.get("accepted") == 0
+                            or row.get("latest_requested") is False)
+                if invalid:
+                    # An older screener timestamp cannot clear a failed or empty latest request.
+                    if row.get("latest_requested") is not False:
+                        return None, "redis:market_snapshot", True
+                    failed_today = True
+                    continue
+            elif invalid:
+                failed_today = (observed_day or row.get("trade_date")) == str(day)
+                continue
+        else:
+            if modern or row.get("is_settled_final") or row.get("receipt_id"):
+                symbols = row.get("verified_symbols")
+                if (not stamp or stamp > now or observed_day != str(day)
+                        or row.get("trade_date") != observed_day or not isinstance(symbols, list) or not symbols
+                        or (modern and (len(symbols) != row.get("accepted") or not row.get("receipt_id")
+                                        or not isinstance(row.get("ts"), (int, float))
+                                        or not 0 < row["ts"] <= stamp.timestamp() + 0.000001))):
+                    failed_today = True
+                    continue
+            elif stamp and stamp > now:
+                failed_today = True
+                continue
+        if stamp and row.get("trade_date", observed_day) == observed_day:
             observations.append((stamp, f"redis:{source}"))
     today = [item for item in observations if item[0].astimezone(sessions.CN).date() == day]
     if today:
@@ -93,11 +121,13 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
     pool = rows.get(keys["live_limit_pool"])
     if isinstance(pool, dict) and pool.get("trade_date", day.isoformat()) == day.isoformat():
         if stamp := _timestamp("live_limit_pool", pool, day):
-            return stamp, "redis:live_limit_pool", False
+            if stamp <= now:
+                return stamp, "redis:live_limit_pool", False
+            return None, "redis:live_limit_pool", True
     try:
         path = getattr(db, "olap", db).db_path
         modified = datetime.fromtimestamp(path.stat().st_mtime, sessions.CN)
-        if modified.date() == day and sessions.session_day(day) and _in_window(modified):
+        if modified <= now and modified.date() == day and sessions.session_day(day) and _in_window(modified):
             return modified.astimezone(UTC), "duckdb_mtime", False
     except (AttributeError, OSError, ValueError, OverflowError):
         pass

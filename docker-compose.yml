@@ -19,7 +19,7 @@ services:
     image: redis:7-alpine
     container_name: pgc-ai-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - pgc_ai_redis:/data
     healthcheck:

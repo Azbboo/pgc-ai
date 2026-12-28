@@ -177,10 +177,11 @@ def archives(c: Context) -> QualityCheck:
         ("策略", "strategy_close_archive", STRATEGY_RULESET),
     ]:
         known = set()
+        namespace = "AND level NOT LIKE 'LP:%'" if table == "sector_close_archive" else ""
         rows = (
             c.db.fetchall_dicts(
                 f"""SELECT trade_date,ruleset,published_at FROM {table} WHERE trade_date>=?
-            AND trade_date<=? AND coalesce(payload,'') NOT IN ('','{{}}')""",
+            AND trade_date<=? {namespace} AND coalesce(CAST(payload AS VARCHAR),'') NOT IN ('','{{}}')""",
                 [days[-1], days[0]],
             )
             if days and table in c.tables

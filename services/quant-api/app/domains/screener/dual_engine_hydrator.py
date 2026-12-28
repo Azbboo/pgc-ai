@@ -193,6 +193,12 @@ def hydrate_index_benchmarks(
             ma60 = round(sum(closes[-60:]) / len(closes[-60:]), 3)
             if td in target_set:
                 batch.append((date.fromisoformat(td), idx_sym, idx_name, round(c, 3), cur["pct"], cur["amt_yi"], ma10, ma20, ma60))
+        existing = set(db.fetchall_tuples(
+            """SELECT trade_date,symbol,name,close,pct_chg,amount_yi,ma10,ma20,ma60
+               FROM index_benchmark_daily WHERE symbol=? AND trade_date BETWEEN ? AND ?""",
+            [idx_sym, ordered[0], ordered[-1]],
+        ))
+        batch = [row for row in batch if row not in existing]
         if batch:
             db.executemany(
                 """
@@ -273,7 +279,10 @@ def hydrate_etf_daily_flow(
         updates = flow_repair.successor_changes(db, td_iso, changed, fetch_shares)
         if updates is None:
             break
-        if not batch:
+        fields = ("trade_date", "etf_symbol", "etf_name", "super_sector_id", "sub_sector_name",
+                  "close", "pct_chg", "amount_yi", "share_wan", "share_chg_wan", "est_net_inflow_yi")
+        batch = [r for r in batch if r[1] not in old or r != tuple(old[r[1]][k] for k in fields)]
+        if not batch and not updates:
             continue
         with getattr(db, "olap", db).oltp_transaction() as tx:
             tx.executemany(

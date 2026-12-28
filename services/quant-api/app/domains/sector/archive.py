@@ -43,7 +43,7 @@ def _read(
     # date distinct from an unpublished date: only the latter may be recomputed.
     rows = db.fetchall_dicts(
         f"""SELECT trade_date, {field} AS data FROM sector_close_archive
-            WHERE level=? AND trade_date BETWEEN ? AND ?
+            WHERE level=? AND level NOT LIKE 'LP:%' AND trade_date BETWEEN ? AND ?
             AND published_at >= trade_date + INTERVAL '7 hours 5 minutes'
             AND published_at < trade_date + INTERVAL '16 hours'
             ORDER BY trade_date""", [*params, level, start, until],
@@ -122,7 +122,7 @@ def capture_close(db: DuckDBClient, at: datetime, verified: set[str]) -> int:
     if at.time() < time(15, 5) or not session_day(at.date()):
         return 0
     td = at.date().isoformat()
-    if db.fetch_scalar("SELECT count(*) FROM sector_close_archive WHERE trade_date=?", [td]):
+    if db.fetch_scalar("SELECT count(*) FROM sector_close_archive WHERE trade_date=? AND level NOT LIKE 'LP:%'", [td]):
         return 0
     symbols = {s for s, in db.fetchall_tuples(
         "SELECT upper(symbol) FROM screener_daily_snapshot WHERE trade_date=? AND close>0 AND vol>0", [td],

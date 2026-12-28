@@ -1,7 +1,7 @@
 """Confirm yesterday's selected stocks against a fresh, verified morning tape."""
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from statistics import fmean
 
 from worker.config import ensure_quant_api_importable
@@ -14,6 +14,8 @@ from app.domains.market import sessions  # noqa: E402
 from app.domains.market.pulse_fields import observed  # noqa: E402
 from app.domains.sector.membership import member_lists  # noqa: E402
 
+from worker.latent_pool_store import archived  # noqa: E402
+
 
 def previous_pool(db, rt, at):
     if not "09:30" <= at.strftime("%H:%M") <= "10:15":
@@ -21,21 +23,29 @@ def previous_pool(db, rt, at):
     prev = sessions.prior_session(str(at.date()))
     if not prev:
         return []
+    saved = archived(db, date.fromisoformat(prev))
+    if saved is not None:
+        return saved
     cached = rt.get_json("pgc:cross_market:latent_pool:" + prev)
     if isinstance(cached, list):
         pool = []
         for d in cached:
-            if not isinstance(d, dict) or not d.get("code") or not d.get("name") or not d.get("picks"):
-                continue
+            if (not isinstance(d, dict) or not isinstance(d.get("code"), str) or not d["code"].strip()
+                    or not isinstance(d.get("name"), str) or not d["name"].strip()
+                    or not isinstance(d.get("picks"), list)):
+                break
             members = d.get("members")
-            if not members:
-                # A plain API direction carries picks but omits the broader breadth denominator.
+            if members is None:
                 lookup = constituents if d["code"].startswith("SUB:") else member_lists
                 members = lookup(db, prev).get(d["code"])
-            picks = [p for p in d["picks"] if isinstance(p, dict) and p.get("symbol")]
-            if members and picks:
-                pool.append(dict(d, members=members, picks=picks))
-        return pool
+            if (not isinstance(members, list) or not members
+                    or not all(isinstance(s, str) and s.strip() for s in members)
+                    or any(not isinstance(p, dict) or p.get("symbol") not in members for p in d["picks"])):
+                break
+            if d["picks"]:
+                pool.append(dict(d, members=members))
+        else:
+            return pool
     pool = []
     for r in rows(
         db,

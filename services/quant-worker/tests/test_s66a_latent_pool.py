@@ -1,0 +1,281 @@
+"""Full selector, durable close namespace, recovery and monitor filters."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import duckdb
+import pytest
+from app.config import DEFAULT_SCHEMA_PATH, Settings
+from app.domains.admin.quality.sources import archives
+from app.domains.cross_market import subtheme_pulse
+from app.domains.market import sessions
+from app.domains.screener.daily_batch import daily_batch, save_batch
+from app.domains.sector import archive
+from app.storage.duckdb_client import DuckDBClient
+from test_cross_market_worker import Runtime
+
+from worker import cross_market_sync as sync
+from worker.ignition_latent import previous_pool
+
+SEC = ["002268.SZ", "688561.SH", "002439.SZ", "300369.SZ"]
+GAS = [f"605{i:03}.SH" for i in range(10)]
+SYMS = SEC + GAS + [f"606{i:03}.SH" for i in range(18)]
+SQL = "SELECT level,payload FROM sector_close_archive WHERE level LIKE 'LP:%' ORDER BY level"
+
+
+@pytest.fixture
+def desk(tmp_path, monkeypatch, request):
+    day = getattr(request, "param", "2026-12-28")
+    dates = sessions.recent_sessions(day, 22)
+    at = datetime.fromisoformat(day + "T17:30:00").replace(tzinfo=sessions.CN)
+    morning = datetime.combine(sessions.domestic_day(at.date()), at.time().replace(hour=9, minute=35), sessions.CN)
+    monkeypatch.setattr(sessions, "now_cn", lambda: at)
+    db = DuckDBClient(tmp_path / "latent.db", DEFAULT_SCHEMA_PATH)
+    db.execute("""INSERT INTO screener_daily_snapshot
+       (trade_date,symbol,name,open,high,low,prev_close,close,vol,amount_yi,pct_chg)
+       SELECT d,s,'样本',10,10.1,9.8,10,10,100,1,0 FROM unnest(?::DATE[]) t(d), unnest(?::VARCHAR[]) u(s)""",
+               [dates[:-1], SYMS])
+    for table, field, value in [("daily_valuation", "circ_mv_yi", 20), ("stock_capital_flow_daily", "main_net_yi", 0.1)]:
+        db.execute(f"INSERT INTO {table}(trade_date,symbol,{field}) SELECT ?,unnest(?::VARCHAR[]),?", [day, SYMS, value])
+    db.execute("""INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)
+                  SELECT ?,'CONCEPT','gas','燃气轮机',unnest(?::VARCHAR[])""", [day, GAS])
+    db.executemany("""INSERT INTO sector_universe_daily(trade_date,level,sector_code,sector_name,parent_sector_id,
+                member_count,avg_pct,rs_1d_pct,rs_20d_pct,red_ratio_pct,mf_net_yi,vol_ratio_5d)
+                VALUES (?,'CONCEPT','gas','燃气轮机','lag1-v1:',10,3,3,18,80,1,1.3)""",
+                   [(d,) for d in dates[-2:]])
+    rt = Runtime()
+    monkeypatch.setattr(sync, "get_redis_runtime", lambda _: rt)
+    monkeypatch.setattr(sync, "sync_subtheme_kpl_members", Mock(return_value=1))
+    monkeypatch.setattr(sync, "MeoZAdapter", Mock())
+    key = "pgc:cross_market:latent_pool:" + day
+    scheduler = sync.CrossMarketSync(db, Settings(_env_file=None))
+
+    def receipt(symbols=SYMS, minute=5, strong=True):
+        observations = []
+        for sym in symbols:
+            hot = sym in GAS or (strong and sym in SEC)
+            observations.append(dict(symbol=sym, name="样本", trade_date=day, open=10, high=10.4,
+                                     low=9.8, pre_close=10, close=10.3 if hot else 10, vol=130 if hot else 100,
+                                     amount=1e8, pct_chg=3 if hot else 0))
+        start = at.replace(hour=15, minute=minute)
+        rid = save_batch(db, daily_batch(day, observations), started=start.timestamp(),
+                         received=start.timestamp(), is_close=True)
+        rt.cache["pgc:screener:last_sync:" + day] = dict(
+            trade_date=day, verified_symbols=sorted(symbols), ts=start.timestamp(), is_closed_final=True,
+            receipt_id=rid, receipt_count=db.fetch_scalar("SELECT count(*) FROM market_feed_receipts"),
+            quotes_observed_at=start.astimezone(UTC).isoformat(), accepted=len(symbols),
+        )
+
+    receipt()
+    yield SimpleNamespace(db=db, at=at, rt=rt, key=key, day=day, morning=morning, scheduler=scheduler, receipt=receipt)
+    db.close()
+
+
+@pytest.mark.parametrize("desk", ["2026-12-18", "2026-02-13"], indirect=True)
+def test_mixed_recovery_after_holiday_and_cache_loss(desk):
+    d = desk
+    selected = []
+    pulses = subtheme_pulse.compute_pulses(d.db, d.day, cutoff_cn=d.at)
+    selected.extend(subtheme_pulse.latent_directions(d.db, d.day, pulses, d.at))
+    assert [len(r["picks"]) for r in selected] == [3, 2]
+    d.rt.set_json = Mock(wraps=d.rt.set_json)
+    d.scheduler._refresh(d.at)
+    d.rt.set_json.assert_called_once_with(d.key, selected, ttl_seconds=1209600, shared=True)
+    assert len(d.db.fetchall_tuples(SQL)) == 1
+    d.db.execute("DELETE FROM sector_member_map")
+    d.db.execute("DELETE FROM stock_directory")
+    d.db.close()
+    reboot = DuckDBClient(d.db.db_path, DEFAULT_SCHEMA_PATH)
+    try:
+        for value in (None, [], [1], selected[:1]):
+            d.rt.cache[d.key] = value
+            assert previous_pool(reboot, d.rt, d.morning) == selected
+        assert d.morning.day == (24 if d.at.month == 2 else 21)
+    finally:
+        reboot.close()
+
+
+@pytest.mark.parametrize("kind", ["dynamic", "curated", "no_picks", "empty"])
+def test_direction_contract_and_valid_empty(desk, kind):
+    d = desk
+    if kind in ("dynamic", "empty"):
+        d.receipt(strong=False)
+    if kind in ("curated", "empty"):
+        d.db.execute("UPDATE sector_universe_daily SET avg_pct=0,rs_1d_pct=0")
+    if kind == "no_picks":
+        d.db.execute("UPDATE daily_valuation SET circ_mv_yi=1")
+    d.scheduler._refresh(d.at)
+    versions = d.db.fetchall_tuples(SQL)
+    assert len(versions) == 1
+    payload = json.loads(versions[0][1])
+    assert payload["directions"] == d.rt.cache[d.key]
+    assert payload["pool_status"] == ("valid_empty" if kind in ("empty", "no_picks") else "ok")
+    d.rt.cache[d.key] = [dict(code="bad", name="bad", members=SEC, picks=[dict(symbol=SEC[0])])]
+    active = previous_pool(d.db, d.rt, d.morning)
+    if kind in ("empty", "no_picks"):
+        assert not active
+        assert bool(payload["directions"]) == (kind == "no_picks")
+    else:
+        assert [r["source"] for r in active] == ["DYNAMIC_CONCEPT" if kind == "dynamic" else "SUBTHEME_18"]
+        assert set(active[0]["members"]) == set(GAS if kind == "dynamic" else SEC)
+    groups = d.db.fetchall_tuples("SELECT top_members_json FROM subtheme_daily_pulse WHERE trade_date=?", [d.day])
+    assert len(groups) == 18
+    for (group,) in groups:
+        for r in json.loads(group):
+            assert {"symbol", "name", "pct_chg", "amount_yi"} <= r.keys()
+            assert r.keys() <= {"symbol", "name", "pct_chg", "amount_yi", "latent_selected",
+                                "latent_score", "latent_wave", "latent_reason"}
+
+
+def test_version_retry_rollback_and_corruption(desk, monkeypatch, caplog):
+    d = desk
+    write = d.rt.set_json
+    d.rt.cache.clear()
+    d.rt.set_json = Mock(return_value=False)
+    d.scheduler._refresh(d.at)
+    versions = d.db.fetchall_tuples(SQL)
+    assert len(versions) == 1 and d.key not in d.rt.cache
+    assert "latent" in caplog.text.lower()
+    d.rt.set_json = write
+    d.scheduler._refresh(d.at)
+    assert d.db.fetchall_tuples(SQL) == versions and d.rt.cache[d.key]
+    rows = d.db.fetchall_tuples("SELECT * FROM subtheme_daily_pulse ORDER BY 1,2")
+    d.receipt(strong=False)
+    execute = d.db.execute
+
+    def reject(sql, params=None):
+        if "INSERT INTO sector_close_archive" in sql:
+            raise RuntimeError("archive")
+        execute(sql, params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(d.db, "execute", reject)
+        with pytest.raises(RuntimeError, match="archive"):
+            d.scheduler._refresh(d.at)
+    assert d.db.fetchall_tuples("SELECT * FROM subtheme_daily_pulse ORDER BY 1,2") == rows
+    assert d.db.fetchall_tuples(SQL) == versions
+    d.scheduler._refresh(d.at)
+    versions = d.db.fetchall_tuples(SQL)
+    assert [v[0] for v in versions] == ["LP:000001", "LP:000002"]
+    assert previous_pool(d.db, d.rt, d.morning) == d.rt.cache[d.key]
+    for expr in ("ruleset='wrong'", "payload='{}', ruleset='latent_pool_v1'"):
+        caplog.clear()
+        execute(f"UPDATE sector_close_archive SET {expr} WHERE level='LP:000002'")
+        assert not previous_pool(d.db, d.rt, d.morning)
+        assert "latent" in caplog.text.lower()
+
+
+@pytest.mark.parametrize("reason", ["early", "partial", "zero", "missing", "unrelated", "changed", "tomorrow", "weekend"])
+def test_no_legacy_revival_after_cutover(desk, reason, monkeypatch):
+    d = desk
+    if reason == "early":
+        d.receipt(minute=4)
+    if reason == "partial":
+        d.receipt(symbols=SEC)
+    if reason == "zero":
+        d.receipt(symbols=[])
+    if reason == "missing":
+        d.db.execute("DELETE FROM daily_valuation")
+    if reason == "unrelated":
+        d.db.execute("DELETE FROM daily_valuation WHERE symbol IN (SELECT unnest(?::VARCHAR[]))", [SEC + GAS])
+    if reason in ("tomorrow", "changed"):
+        refresh = sync.refresh_pulses
+
+        def race(*args, **kwargs):
+            result = refresh(*args, **kwargs)
+            if reason == "tomorrow":
+                monkeypatch.setattr(sessions, "now_cn", lambda: d.morning)
+            else:
+                d.db.execute("UPDATE daily_valuation SET circ_mv_yi=1")
+            return result
+
+        monkeypatch.setattr(sync, "refresh_pulses", race)
+    at = d.at if reason != "weekend" else d.at + timedelta(days=5)
+    d.scheduler._refresh(at)
+    assert not d.db.fetchall_tuples(SQL) and d.key not in d.rt.cache
+    d.rt.cache[d.key] = [dict(code="bad", name="bad", members=SEC, picks=[dict(symbol=SEC[0])])]
+    assert not previous_pool(d.db, d.rt, d.morning)
+    d.rt.cache.pop(d.key)
+    assert not previous_pool(d.db, d.rt, d.morning)
+
+
+@pytest.mark.parametrize("main_first", [True, False])
+def test_main_archive_both_orders(desk, monkeypatch, main_first):
+    d = desk
+    monkeypatch.setattr("app.domains.sector.inputs._load_sector_inputs_from_db", lambda *a, **kw: {"dates": [d.day]})
+    monkeypatch.setattr(archive, "_capture_universe", lambda *a: {"stocks": {}})
+    monkeypatch.setattr(archive, "close_facts", lambda *a, **kw: {"x": {"score": 1}})
+    monkeypatch.setattr(archive, "imported_returns", Mock(return_value=None))
+    monkeypatch.setattr(archive, "style_at_close", Mock(return_value=None))
+    if main_first:
+        assert archive.capture_close(d.db, d.at, set(SYMS)) == 3
+    d.scheduler._refresh(d.at)
+    assert len(d.db.fetchall_tuples(SQL)) == 1
+    assert not archive.read_closes(d.db, d.day, d.day, "LP:000001")
+    if not main_first:
+        check = archives(SimpleNamespace(clock=d.at, db=d.db, tables={"sector_close_archive"}))
+        assert "主线" in check.examples[0].note
+        assert archive.capture_close(d.db, d.at, set(SYMS)) == 3
+    assert archive.read_closes(d.db, d.day, d.day, "CONCEPT")[d.day]["x"] == {"score": 1}
+    assert not archive.capture_close(d.db, d.at, set(SYMS))
+
+
+def test_quality_empty_then_pool_then_real_concept(desk):
+    from app.domains.admin.quality.local import Context
+
+    d = desk
+    context = Context.read(d.db, d.at)
+
+    def missing():
+        try:
+            check = archives(context)
+        except duckdb.ConversionException as exc:
+            pytest.fail(f"Archive coverage must accept nonempty JSON rows: {exc}")
+        return next((e.note for e in check.examples if e.label == d.day), "")
+
+    assert "主线" in missing()
+    stamp = d.at.astimezone(UTC).replace(tzinfo=None)
+    insert = "INSERT INTO sector_close_archive VALUES (?,?,?,?,?)"
+    d.db.execute(insert, [d.day, "LP:000001", "latent_pool_v1", '{"directions":[]}', stamp])
+    assert "主线" in missing()
+    # Even a mislabeled LP must never satisfy the coverage rule.
+    d.db.execute("UPDATE sector_close_archive SET ruleset=?", [archive.RULESET])
+    assert "主线" in missing()
+    d.db.execute(insert, [d.day, "CONCEPT", archive.RULESET, '{"gas":{"score":80}}', stamp])
+    assert "主线" not in missing() and "策略" in missing()
+
+
+@pytest.mark.parametrize("desk", ["2027-01-08"], indirect=True)
+def test_failed_first_version_and_saturday_recompute_do_not_create_authority(desk, monkeypatch):
+    d = desk
+    execute = d.db.execute
+
+    def abort_first(sql, params=None):
+        if "INSERT INTO sector_close_archive" in sql:
+            raise RuntimeError("interrupted")
+        return execute(sql, params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(d.db, "execute", abort_first)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            d.scheduler._refresh(d.at)
+    assert not d.db.fetchall_tuples(SQL) and d.key not in d.rt.cache
+    saturday = d.at + timedelta(days=1)
+    monkeypatch.setattr(sessions, "now_cn", lambda: saturday)
+    d.scheduler._refresh(saturday)
+    assert d.db.fetch_scalar("SELECT count(*) FROM subtheme_daily_pulse WHERE trade_date=?", [d.day]) == 18
+    assert not d.db.fetchall_tuples(SQL) and not previous_pool(d.db, d.rt, d.morning)
+
+
+@pytest.mark.parametrize("desk", ["2026-12-18"], indirect=True)
+def test_legacy_malformed_cache_does_not_hide_marked_members(desk):
+    d = desk
+    subtheme_pulse.refresh_pulses(d.db, d.day, cutoff_cn=d.at)
+    d.rt.cache[d.key] = [{"code": 2, "picks": "malformed"}]
+    recovered = previous_pool(d.db, d.rt, d.morning)
+    assert recovered and len(recovered[0]["picks"]) == 3
+    assert set(recovered[0]["members"]) == set(SEC)
+    d.rt.cache[d.key] = []
+    assert not previous_pool(d.db, d.rt, d.morning)

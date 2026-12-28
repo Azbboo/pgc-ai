@@ -31,8 +31,13 @@ CREATE TABLE IF NOT EXISTS subtheme_daily_pulse (
 
 
 def ensure_tables(db: DuckDBClient) -> None:
+    present = {name for name, in db.fetchall_tuples(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema='main' "
+        "AND table_name IN ('us_sector_etf_daily','subtheme_daily_pulse')"
+    )}
     for sql in DDL.strip().strip(";").split(";"):
-        db.execute(sql)
+        if sql.split()[5] not in present:
+            db.execute(sql)
 
 
 def rows(db, sql, params=()):
@@ -42,18 +47,42 @@ def rows(db, sql, params=()):
         return []
 
 
-def upsert(db: DuckDBClient, table: str, data: list[dict[str, Any]]) -> None:
+def _value(key, value):
+    if key.endswith("_json") and isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            pass
+    return value
+
+
+def upsert(db: DuckDBClient, table: str, data: list[dict[str, Any]]) -> int:
     if table not in ("us_sector_etf_daily", "subtheme_daily_pulse"):
         raise ValueError(table)
     if not data:
-        return
+        return 0
+    db = getattr(db, "olap", db)
     ensure_tables(db)
-    # One statement per batch so a publication never sees a partially updated universe.
-    payload = json.dumps(data, ensure_ascii=False, allow_nan=False, default=str)
     columns = DDL.split(f"{table} (", 1)[1].split("PRIMARY KEY", 1)[0]
     shape = dict(re.findall(r"(\w+) (\w+)", columns))
-    db.execute(
-        f"""INSERT OR REPLACE INTO {table}
-        SELECT unnest(json_transform(value, ?)) FROM json_each(?)""",
-        [json.dumps(shape), payload],
-    )
+    us = table == "us_sector_etf_daily"
+    identity = "symbol" if us else "subtheme_code"
+    fields = [k for k in shape if k != "updated_at" or not us]
+    # US updated_at is download time. Pulse updated_at is the historical visibility cutoff.
+    payload = json.dumps(data, allow_nan=False, default=str)
+    cast = "SELECT unnest(json_transform(value, ?)) FROM json_each(?)"
+    with db._lock:
+        candidates = db.fetchall_tuples(
+            f"""WITH incoming AS ({cast}) SELECT i, t FROM incoming i
+                LEFT JOIN {table} t USING (trade_date, {identity})""",
+            [json.dumps(shape), payload],
+        )
+        delta = [row for row, old in candidates if not old or any(
+            _value(k, row[k]) != _value(k, old[k]) for k in fields
+        )]
+        if delta:
+            db.execute(
+                f"INSERT OR REPLACE INTO {table} {cast}",
+                [json.dumps(shape), json.dumps(delta, allow_nan=False, default=str)],
+            )
+        return len(delta)

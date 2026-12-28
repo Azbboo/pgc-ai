@@ -1,16 +1,19 @@
-"""Atomic DuckDB snapshot publisher for single-writer Worker -> read-only API distribution."""
+"""Atomically publish one stable checkpoint per committed generation and target."""
 
 from __future__ import annotations
 
-import logging
+import errno
 import os
 import shutil
 import threading
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-logger = logging.getLogger("pgc_ai.snapshot_publisher")
+from app.storage.snapshot_generation import PublicationState
+
+Publication = Literal["copied", "up_to_date", "not_due", "failed", "disabled"]
+READY = ("copied", "up_to_date")
 
 
 def _fsync_file(path: Path) -> None:
@@ -21,72 +24,90 @@ def _fsync_file(path: Path) -> None:
 def _fsync_dir(directory: Path) -> None:
     try:
         fd = os.open(str(directory), os.O_RDONLY)
-    except OSError:
-        return
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        if exc.errno not in (errno.EINVAL, errno.ENOTSUP, errno.ENOSYS):
+            raise
+
+
+def _signature(path):
     try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns) if st.st_size else None
+
+
+def _publish(conn, lock, source_path, target_path, state=None) -> Publication:
+    if str(source_path) == ":memory:" or not str(target_path).strip():
+        return "disabled"
+    with lock:
+        src = source_path.resolve()
+        dst = Path(target_path).absolute()
+        dst = dst.parent.resolve() / dst.name
+        wal = Path(f"{dst}.wal")
+        tracked = isinstance(state, PublicationState)
+        previous = state.targets.pop(dst, None) if tracked else None
+        protected = (src, Path(f"{src}.wal"))
+        if dst.is_symlink() or wal.is_symlink() or dst in protected or wal in protected:
+            return "failed"
+        if any(path.exists() and original.exists() and original.samefile(path)
+               for path in (dst, wal) for original in protected):
+            return "failed"
+        if tracked:
+            if state.pending is not None:
+                return "failed"
+            generation = state.generation
+            signature = _signature(dst)
+            if signature and previous == (generation, signature) and not _signature(wal):
+                state.targets[dst] = previous
+                return "up_to_date"
+
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.parent / f".{dst.name}.tmp.{os.getpid()}.{uuid.uuid4().hex}"
+        try:
+            conn.execute("CHECKPOINT")
+            if not _signature(src):
+                return "failed"
+            shutil.copy2(src, tmp)
+            _fsync_file(tmp)
+            expected = _signature(tmp)
+            if not expected or expected[1] != src.stat().st_size:
+                return "failed"
+            # Only the publisher-owned, read-only destination can have a stale WAL.
+            wal.unlink(missing_ok=True)
+            os.replace(tmp, dst)
+            _fsync_dir(dst.parent)
+            if _signature(dst) != expected or _signature(wal):
+                return "failed"
+            if tracked:
+                state.targets[dst] = (generation, expected)
+            return "copied"
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def publish_duckdb_file(
-    *,
-    conn: Any,
-    lock: threading.RLock,
-    source_path: Path,
-    target_path: str | Path,
+    *, conn: Any, lock: threading.RLock, source_path: Path, target_path: str | Path,
 ) -> bool:
-    """Checkpoint WAL on writer `conn` and atomically publish `source_path` to `target_path`."""
-    dst = Path(target_path)
-    if str(source_path) == ":memory:" or not str(target_path).strip():
-        return False
-    try:
-        if source_path.resolve() == dst.resolve():
-            return False
-    except OSError:
-        if str(source_path) == str(dst):
-            return False
-
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.parent / f".{dst.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-    dst_wal = Path(f"{dst}.wal")
-
-    try:
-        with lock:
-            try:
-                conn.execute("CHECKPOINT")
-            except Exception as exc:
-                logger.warning("DuckDB CHECKPOINT before snapshot publish failed (%s): %s", source_path, exc)
-            if not source_path.is_file() or source_path.stat().st_size <= 0:
-                return False
-            shutil.copy2(source_path, tmp)
-            _fsync_file(tmp)
-
-        # Remove any stale WAL adjacent to the read-only snapshot before readers reopen it.
-        dst_wal.unlink(missing_ok=True)
-        os.replace(tmp, dst)
-        dst_wal.unlink(missing_ok=True)
-        _fsync_dir(dst.parent)
-        return True
-    finally:
-        tmp.unlink(missing_ok=True)
+    return _publish(conn, lock, source_path, target_path) == "copied"
 
 
-def publish_duckdb_snapshot(db: Any, target_path: str | Path) -> bool:
-    """Publish A-share DuckDBClient (or DualLayerStorageClient.olap) atomically to `target_path`."""
+def publish_snapshot_result(db: Any, target_path: str | Path) -> Publication:
     olap = getattr(db, "olap", db)
     if getattr(olap, "read_only", False):
-        return False
+        return "disabled"
     src = getattr(olap, "db_path", None)
     conn = getattr(olap, "_conn", None)
     lock = getattr(olap, "_lock", None)
     if src is None or conn is None or lock is None:
-        return False
-    return publish_duckdb_file(
-        conn=conn,
-        lock=lock,
-        source_path=Path(src),
-        target_path=target_path,
-    )
+        return "failed"
+    return _publish(conn, lock, Path(src), target_path, getattr(olap, "_publication", None))
+
+
+def publish_duckdb_snapshot(db: Any, target_path: str | Path) -> bool:
+    """Compatibility for auction and manual callers which require a ready file."""
+    return publish_snapshot_result(db, target_path) in READY

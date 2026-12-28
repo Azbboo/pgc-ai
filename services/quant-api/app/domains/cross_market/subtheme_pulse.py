@@ -330,10 +330,11 @@ def latent_directions(db, day, data, cutoff_cn=None):
     return selected
 
 
-def refresh_pulses(db, day, *, cutoff_cn=None, latent_out=None):
+def refresh_pulses(db, day, *, cutoff_cn=None, latent_out=None, commit=True):
     data = compute_pulses(db, day, cutoff_cn=cutoff_cn)
     selected = latent_directions(db, day, data, cutoff_cn)
     if latent_out is not None:
         latent_out.extend(selected)
-    upsert(db, "subtheme_daily_pulse", data)
+    if commit:
+        upsert(db, "subtheme_daily_pulse", data)
     return data

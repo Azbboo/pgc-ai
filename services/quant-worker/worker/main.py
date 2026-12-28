@@ -31,6 +31,8 @@ from worker.ops_watchdog import OpsWatchdog
 from worker.research_checks import evaluate_research_tracking
 from worker.research_queue import ResearchScheduler, check_once
 from worker.rule_evaluator import evaluate_all_active_rules_from_latest_snapshot
+from worker.snapshot_schedule import Schedule, attempt
+from worker.snapshot_schedule import should_publish_duckdb_snapshot as should_publish_duckdb_snapshot
 from worker.strategy_scheduler import build_strategy_scheduler, run_strategy_verify_once
 from worker.thesis_notices import check_releases
 
@@ -91,15 +93,6 @@ def _effective_poll_seconds(
         if (9 * 60 + 25) <= hhmm <= (15 * 60 + 15):
             return min(worker_settings.intraday_poll_seconds, worker_settings.market_poll_seconds)
     return worker_settings.market_poll_seconds
-
-
-def should_publish_duckdb_snapshot(
-    now_ts: float,
-    last_pub_ts: float,
-    worker_settings: WorkerSettings,
-) -> bool:
-    """Throttle heavy full-file DuckDB snapshot publishing (default 300s vs 60s intraday Redis ticks)."""
-    return (now_ts - last_pub_ts) >= float(worker_settings.duckdb_publish_interval_seconds)
 
 
 def _handle_worker_command(
@@ -222,23 +215,24 @@ def _handle_worker_command(
         return
 
     published = None
+    manual = Schedule(worker_settings, publish_duckdb_snapshot, time.monotonic)
     if publish_path and state in ("done", "partial"):
         try:
             if already_published:
-                published = bool((result or {}).get("duckdb_published"))
+                published = bool((result or {}).get("duckdb_ready", (result or {}).get("duckdb_published")))
             elif action == "auction_run":
                 td = (result or {}).get("trade_date") or cmd.get("trade_date")
                 published = publish_auction_snapshot(
-                    db, publish_path, rt, td, action, publisher=publish_duckdb_snapshot
+                    db, publish_path, rt, td, action, publisher=manual.ready
                 )
             else:
-                published = publish_duckdb_snapshot(db, publish_path)
+                published = manual.ready(db, publish_path)
         except Exception:
             published = False
         if not published:
             state = "partial"
             note += " · 快照未发布"
-    if state in ("done", "partial") and not already_published and published is not False:
+    if state in ("done", "partial") and not already_published and manual.status == "copied":
         rt.publish_event({"type": "snapshot_updated", "action": action}, channel=INTRADAY_EVENTS_CHANNEL)
     rt.record_command(cmd, state, note, published=published)
     logger.info("Worker command %s result %s", action, state)
@@ -285,16 +279,12 @@ def run_once(
     summary["lhb_seat_repair"] = repair_and_retag_local_lhb_seats(db, api_settings)
     CrossMarketSync(db, api_settings).refresh_once()
     if publish_path:
-        summary["snapshot_published"] = publish_duckdb_snapshot(db, publish_path)
+        summary["snapshot_published"] = _safe_publish_duckdb(db, publish_path)
     return summary
 
 
 def _safe_publish_duckdb(db: DuckDBClient, publish_path: str) -> bool:
-    try:
-        return publish_duckdb_snapshot(db, publish_path)
-    except OSError as exc:
-        logger.warning("DuckDB publish failed (disk/IO error), deferring retry: %s", exc)
-        return False
+    return attempt(db, publish_path, publish_duckdb_snapshot) in ("copied", "up_to_date")
 
 
 def run_daemon(
@@ -339,7 +329,8 @@ def run_daemon(
                     logger.info("Startup LHB 60D backfill summary: %s", bf)
             except Exception as exc:
                 logger.warning("Startup LHB backfill skipped: %s", exc)
-        startup_published = bool(publish_path) and _safe_publish_duckdb(db, publish_path)
+        schedule = Schedule(worker_settings, publish_duckdb_snapshot, time.monotonic)
+        startup_published = schedule.ready(db, publish_path)
 
         if worker_settings.enable_market_ingestor:
             watchdog.ingest(
@@ -348,7 +339,7 @@ def run_daemon(
                 screener_days=worker_settings.screener_window_days,
                 publish_path=publish_path,
                 publish_duckdb=startup_published,
-                publisher=_safe_publish_duckdb,
+                publisher=schedule.publish,
             )
         if api_settings.has_meoz_api_key():
             if worker_settings.enable_intel_scheduler:
@@ -383,13 +374,11 @@ def run_daemon(
         last_poll_ts = time.monotonic()
         last_timeline_minute = -1
         last_discovery_ts = 0.0
-        last_pub_ts = time.monotonic()
         while not stop_event.is_set():
             pop_t0 = time.monotonic()
             cmd = rt.pop_worker_command(timeout_seconds=1.0)
             if cmd:
                 _handle_worker_command(cmd, db, api_settings, worker_settings, watchdog)
-                last_pub_ts = time.monotonic()
             elif (time.monotonic() - pop_t0) < 0.5 and stop_event.wait(timeout=1.0):
                 break
 
@@ -397,23 +386,14 @@ def run_daemon(
             poll_due = (now_m - last_poll_ts) >= _effective_poll_seconds(worker_settings)
             if poll_due:
                 last_poll_ts = now_m
-                due_for_publish = bool(publish_path) and should_publish_duckdb_snapshot(
-                    now_m, last_pub_ts, worker_settings
-                )
                 if worker_settings.enable_market_ingestor:
                     watchdog.ingest(
-                        db,
-                        api_settings,
-                        screener_days=worker_settings.screener_window_days,
-                        publish_path=publish_path,
-                        publish_duckdb=due_for_publish,
-                        publisher=_safe_publish_duckdb,
+                        db, api_settings, screener_days=worker_settings.screener_window_days,
+                        publish_path=publish_path, publish_duckdb=schedule.due(), publisher=schedule.publish,
                     )
-                elif due_for_publish:
-                    _safe_publish_duckdb(db, publish_path)
-                if due_for_publish:
-                    # Count attempts, including disk failures, to avoid immediate retries.
-                    last_pub_ts = time.monotonic()
+            # Failed commands and exceptions before the ingest callback cannot postpone this check.
+            if schedule.due():
+                schedule.publish(db, publish_path)
 
             watchdog.tick(db, api_settings, now_m)
 
@@ -444,9 +424,6 @@ def run_daemon(
                         evaluate_research_tracking(db)
                     except Exception:
                         logger.warning("Research checks unavailable, retrying on the next poll")
-            elif publish_path and should_publish_duckdb_snapshot(now_m, last_pub_ts, worker_settings):
-                _safe_publish_duckdb(db, publish_path)
-                last_pub_ts = time.monotonic()
 
     finally:
         cross_market.close()

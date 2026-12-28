@@ -16,6 +16,7 @@ import duckdb
 
 from app.config import Settings, get_settings
 from app.infra.oltp_store import DualLayerStorageClient, PostgresOLTPStore
+from app.storage.snapshot_generation import PublicationState, PublicationTracking
 
 logger = logging.getLogger("pgc_ai.duckdb_client")
 _RO_STAT_POLL_SECONDS = 1.0
@@ -55,7 +56,7 @@ def configure_duckdb_connection(
     return conn
 
 
-class DuckDBClient:
+class DuckDBClient(PublicationTracking):
     """Singleton-friendly thread-safe DuckDB wrapper for PGC-AI (supports auto-reloading read-only snapshots)."""
 
     def __init__(
@@ -79,6 +80,7 @@ class DuckDBClient:
         self._snapshot_sig: tuple[int, int, int] | None = None
         self._last_stat_check: float = 0.0
         self._write_gen = 0
+        self._publication = PublicationState(self._lock)
         self._closed = False
         self._active_readers: dict[duckdb.DuckDBPyConnection, int] = {}
         self._slots: dict[duckdb.DuckDBPyConnection, int] = {}
@@ -233,6 +235,7 @@ class DuckDBClient:
             raise FileNotFoundError(f"Schema SQL not found: {self.schema_sql_path}")
         ddl = self.schema_sql_path.read_text(encoding="utf-8")
         with self._lock:
+            self._publication.record(["schema:initialize"])
             self._conn.execute(ddl)
             self._migrate_legacy_user_watchlists_pk()
             self._migrate_ai_usage_events_metering_cols()
@@ -379,24 +382,10 @@ class DuckDBClient:
             self._conn.execute("ROLLBACK")
             raise
 
-    @contextmanager
-    def oltp_transaction(self) -> Iterator[DuckDBClient]:
-        """Serialize local writes across all statements, including the optimistic revision check."""
-        with self._lock:
-            self._conn.execute("BEGIN TRANSACTION")
-            try:
-                yield self
-                self._conn.execute("COMMIT")
-            except BaseException:
-                self._conn.execute("ROLLBACK")
-                raise
-            finally:
-                self._write_gen += 1
-
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
         with self._lock:
             self._reload_locked()
-            self._conn.execute(sql, list(params) if params is not None else None)
+            self._publication.run(self._conn, sql, list(params) if params is not None else None)
             self._write_gen += 1
 
     def executemany(self, sql: str, rows: Sequence[Sequence[Any]]) -> None:
@@ -405,19 +394,19 @@ class DuckDBClient:
         with self._lock:
             self._reload_locked()
             try:
-                self._conn.executemany(sql, [list(r) for r in rows])
+                self._publication.run(self._conn, sql, [list(r) for r in rows], many=True)
             finally:
                 self._write_gen += 1
 
     def fetchall_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         with self._reader() as conn:
-            cursor = conn.execute(sql, list(params) if params is not None else None)
+            cursor = self._query(conn, sql, params)
             cols = [desc[0] for desc in cursor.description or ()]
             return [dict(zip(cols, row, strict=False)) for row in cursor.fetchall()]
 
     def fetchall_tuples(self, sql: str, params: Sequence[Any] | None = None) -> list[tuple[Any, ...]]:
         with self._reader() as conn:
-            cursor = conn.execute(sql, list(params) if params is not None else None)
+            cursor = self._query(conn, sql, params)
             return list(cursor.fetchall())
 
     def fetchone_dict(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
@@ -426,14 +415,14 @@ class DuckDBClient:
 
     def fetch_scalar(self, sql: str, params: Sequence[Any] | None = None) -> Any:
         with self._reader() as conn:
-            cursor = conn.execute(sql, list(params) if params is not None else None)
+            cursor = self._query(conn, sql, params)
             row = cursor.fetchone()
             return row[0] if row else None
 
     def execute_returning_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         with self._lock:
             self._reload_locked()
-            cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
+            cursor = self._query(self._conn, sql, params)
             self._write_gen += 1
             cols = [desc[0] for desc in cursor.description or ()]
             return [dict(zip(cols, row, strict=False)) for row in cursor.fetchall()]
@@ -445,6 +434,8 @@ class DuckDBClient:
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            if self._publication.pending is not None:
+                self._publication.record(["rollback"])
             self._retire(self._conn)
 
 

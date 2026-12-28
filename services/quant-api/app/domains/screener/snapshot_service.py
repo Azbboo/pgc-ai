@@ -10,11 +10,13 @@ import json
 import logging
 import threading
 import time
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
+from app.domains.market.marks import receipt_binding
 from app.domains.market.theme_observations import symbols as theme_symbols
 from app.domains.screener.daily_batch import daily_batch, matching_day, save_batch
 from app.domains.screener.day_batches import fetch_days
@@ -251,7 +253,7 @@ def ensure_screener_window(
         if not force and settle_limit_today and latest_td not in missing_limit:
             missing_limit.append(latest_td)
 
-        def _fetch_daily_day(td_iso: str) -> tuple[str, list[dict[str, Any]], float, float]:
+        def _fetch_daily_day(td_iso: str) -> tuple[str, list[dict[str, Any]], float, float, bool]:
             started = time.time()
             ad = get_meoz_adapter(cfg)
             try:
@@ -261,38 +263,49 @@ def ensure_screener_window(
                     params={"tradedate": td_iso.replace("-", "")},
                     task_id=f"scr-daily-{td_iso}",
                 )
-                return td_iso, rows, started, time.time()
+                return td_iso, rows, started, time.time(), False
             except MeoZError:
-                return td_iso, [], started, time.time()
+                return td_iso, [], started, time.time(), True
             finally:
                 ad.close()
 
         verified_symbols: set[str] = set()
         batch_receipt_id: str | None = None
         daily_synced = 0
-        received_at = 0.0
+        requested_at = responded_at = None
+        submitted = receipt_count = 0
+        shared = False
+        latest_requested = latest_td in missing_daily
+        reason = "history_only" if missing_daily else "not_requested"
         quotes_observed_at = None
         if missing_daily:
             # Invalidate the previous batch even if this refresh fails or returns no rows.
             if latest_td in missing_daily:
                 _last_today_sync_meta.clear()
                 get_redis_runtime(cfg).delete_key(f"pgc:screener:last_sync:{latest_td}")
-            for td_iso, rows, started, received in fetch_days(_fetch_daily_day, missing_daily):
+            for td_iso, rows, started, received, failed in fetch_days(_fetch_daily_day, missing_daily):
                 daily = daily_batch(td_iso, rows)
-                receipt_id = save_batch(
-                    db, daily, started=started, received=received,
-                    is_close=mark_closed_final if td_iso == latest_td else True,
-                )
+                history = getattr(db, "olap", db)
+                # No other commit can intervene between save_batch and the daily receipt count.
+                with history._lock if isinstance(history, DuckDBClient) else nullcontext():
+                    receipt_id = save_batch(
+                        db, daily, started=started, received=received,
+                        is_close=mark_closed_final if td_iso == latest_td else True,
+                    )
+                    if td_iso == latest_td:
+                        receipt_count = history.fetch_scalar(
+                            "SELECT count(*) FROM market_feed_receipts WHERE trade_date=?", [latest_td]
+                        )
+                if td_iso == latest_td:
+                    batch_receipt_id, requested_at, submitted = receipt_id, started, daily.submitted
+                    responded_at = None if failed else received
+                    reason = "upstream_error" if failed else "no_valid_quotes"
+                    verified_symbols = daily.verified
+                    if verified_symbols:
+                        reason = "accepted"
+                        quotes_observed_at = datetime.fromtimestamp(received, UTC).isoformat()
                 if not daily.rows:
                     continue
-                if td_iso == latest_td:
-                    # Alert expiry starts at request time, before slow secondary backfills.
-                    batch_receipt_id = receipt_id
-                    received_at = started
-                    verified_symbols = daily.verified
-                    # Use the upstream response time even if other fetches or backfills finish much later.
-                    if verified_symbols:
-                        quotes_observed_at = datetime.fromtimestamp(received, UTC).isoformat()
                 daily_synced += 1
 
         limit_summary = refresh_limit_pool_dates(db, missing_limit, settings=cfg)
@@ -385,20 +398,27 @@ def ensure_screener_window(
         if verified_symbols:
             sync_meta = {
                 "trade_date": latest_td,
-                "ts": received_at,
+                "ts": requested_at,
+                "quotes_observed_at": quotes_observed_at,
+                "receipt_count": receipt_count,
+                "accepted": len(verified_symbols),
                 "receipt_id": batch_receipt_id,
                 "verified_symbols": sorted(verified_symbols),
                 "is_closed_final": bool(mark_closed_final),
                 "is_settled_final": latest_limit_settled or (bool(mark_settled_final) and was_settled_before),
             }
+            sync_meta["receipt_binding"] = receipt_binding(sync_meta)
             _last_today_sync_meta.update(sync_meta)
-            get_redis_runtime(cfg).set_json(
+            runtime = get_redis_runtime(cfg)
+            stored = runtime.set_json(
                 f"pgc:screener:last_sync:{latest_td}",
                 sync_meta,
                 ttl_seconds=86400.0,
+                shared=True,
             )
+            shared = stored is True and runtime.is_redis_enabled is True
         elif latest_limit_settled:
-            prev_meta = _read_sync_meta(latest_td, cfg)
+            prev_meta = {} if latest_requested else _read_sync_meta(latest_td, cfg)
             daily_closed_final = (
                 False
                 if latest_td in missing_daily
@@ -407,20 +427,30 @@ def ensure_screener_window(
             merged_meta = {
                 **prev_meta,
                 "trade_date": latest_td,
-                "ts": safe_float(prev_meta.get("ts"), time.time()),
+                "ts": safe_float(prev_meta.get("ts"), 0.0),
                 "is_closed_final": daily_closed_final,
                 "is_settled_final": True,
             }
             _last_today_sync_meta.update(merged_meta)
-            get_redis_runtime(cfg).set_json(
-                f"pgc:screener:last_sync:{latest_td}",
-                merged_meta,
-                ttl_seconds=86400.0,
+            runtime = get_redis_runtime(cfg)
+            stored = runtime.set_json(
+                f"pgc:screener:last_sync:{latest_td}", merged_meta, ttl_seconds=86400.0, shared=True,
             )
+            shared = stored is True and runtime.is_redis_enabled is True
 
         return {
             "synced": latest_td not in missing_daily or bool(verified_symbols),
             "latest_trade_date": latest_td,
+            "latest_requested": latest_requested,
+            "reason": reason,
+            "receipt_id": batch_receipt_id,
+            "receipt_count": receipt_count,
+            "requested_at": requested_at,
+            "responded_at": responded_at,
+            "submitted": submitted,
+            "accepted": len(verified_symbols),
+            "is_closed_final": bool(mark_closed_final),
+            "screener_shared": shared,
             "quotes_observed_at": quotes_observed_at,
             "daily_days_fetched": daily_synced,
             "limit_days_fetched": len(limit_summary["refreshed_dates"]),

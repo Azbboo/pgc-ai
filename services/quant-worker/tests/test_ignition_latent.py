@@ -124,7 +124,7 @@ def test_two_intraday_hits_require_non_defensive(db):
     assert monitor.scan_ignition(db, rt, AT) == 1
 
 
-def test_close_degrades_and_publishes_pool(db, monkeypatch):
+def test_close_without_receipt_retains_pulses_only(db, monkeypatch):
     rt = Runtime()
     client = Mock()
     monkeypatch.setattr(sync, "MeoZAdapter", lambda _: client)
@@ -139,7 +139,8 @@ def test_close_degrades_and_publishes_pool(db, monkeypatch):
     scheduler._refresh(AT.replace(hour=17))
     assert failing.call_count == 1 and client.close.called
     assert db.fetch_scalar("SELECT count(*) FROM subtheme_daily_pulse") == 18
-    write.assert_called_once_with("pgc:cross_market:latent_pool:" + DAY, [], ttl_seconds=100800, shared=True)
+    write.assert_not_called()
+    assert not db.fetch_scalar("SELECT count(*) FROM sector_close_archive WHERE level LIKE 'LP:%'")
 
 
 def test_confirmation_time_speed_and_wide_open(db):
