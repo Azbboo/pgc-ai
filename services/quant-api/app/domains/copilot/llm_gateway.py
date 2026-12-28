@@ -94,6 +94,20 @@ def _failure_info(out, status=None, exc=None):
     return message
 
 
+def _provider_counts(data):
+    """Reported totals are independent of estimates and can cover an absent breakdown."""
+    p, c, total = extract_usage_from_response(data, prompt_chars=0, completion_chars=0)
+    raw = (data.get("usage") or data.get("usageMetadata")) if isinstance(data, dict) else None
+    if isinstance(raw, dict) and total >= p + c:
+        has_input = any(raw.get(k) is not None for k in ("prompt_tokens", "input_tokens", "promptTokenCount"))
+        has_output = any(raw.get(k) is not None for k in ("completion_tokens", "output_tokens", "candidatesTokenCount"))
+        if has_input and not has_output:
+            c = total - p
+        elif has_output and not has_input:
+            p = total - c
+    return p, c, max(total, p + c)
+
+
 async def call_openai_chat_metered(
     *,
     base_url: str,
@@ -133,9 +147,9 @@ async def call_openai_chat_metered(
     for route in attempts:
         status = None
         t_route = time.perf_counter()
-        attempt = dict(model=route[1], used_llm=False, provider_usage=False, prompt_tokens=0, completion_tokens=0)
+        attempt = dict(model=route[1], used_llm=False, provider_usage=False, prompt_tokens=0, completion_tokens=0, total_tokens=0)
         attempts_log.append(attempt)
-        out.update(model=route[1], provider_usage=False, provider_prompt_tokens=0, provider_completion_tokens=0)
+        out.update(model=route[1], provider_usage=False, provider_prompt_tokens=0, provider_completion_tokens=0, provider_total_tokens=0)
         try:
             url, headers, payload = build_request(
                 route, messages, temperature=temperature, max_tokens=max_tokens
@@ -149,12 +163,13 @@ async def call_openai_chat_metered(
                 reason = _failure_info(out, status)
                 continue
             data = resp.json()
-            real_p, real_c, _ = extract_usage_from_response(data, prompt_chars=0, completion_chars=0)
+            real_p, real_c, real_total = _provider_counts(data)
             # Protocol parsing may reject filtered, tool-only or malformed content.
             # Retain the receipt on this route independently of the terminal outcome.
-            attempt.update(provider_usage=real_p + real_c > 0, prompt_tokens=real_p, completion_tokens=real_c)
+            attempt.update(provider_usage=real_total > 0, prompt_tokens=real_p, completion_tokens=real_c,
+                           total_tokens=real_total)
             out.update(provider_usage=attempt["provider_usage"], provider_prompt_tokens=real_p,
-                       provider_completion_tokens=real_c)
+                       provider_completion_tokens=real_c, provider_total_tokens=real_total)
             reply = parse_reply(route.protocol, data)
             text = reply.content.replace(route[2], REDACTED_VALUE).strip()
             if not text or reply.tool_calls or (reply.truncated and len(text) < min_truncated_chars):
@@ -163,9 +178,11 @@ async def call_openai_chat_metered(
                     failure(out, "truncated_empty")
                 attempt["error_code"] = "truncated_empty" if reply.truncated else "empty_reply"
                 continue
-            p_tok, c_tok, _ = extract_usage_from_response(
-                data, prompt_chars=prompt_chars, completion_chars=len(text)
-            )
+            p_tok, c_tok = real_p, real_c
+            if not real_total:
+                p_tok, c_tok, _ = extract_usage_from_response(
+                    data, prompt_chars=prompt_chars, completion_chars=len(text)
+                )
             _LAST_LLM_USAGE.set((p_tok, c_tok))
             out.update(
                 truncated=reply.truncated, used_llm=True, degraded=False, prompt_tokens=p_tok,

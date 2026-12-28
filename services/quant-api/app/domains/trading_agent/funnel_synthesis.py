@@ -195,6 +195,7 @@ def _finish_usage(diag, usage, model, elapsed, delivered, p_tok, c_tok, degraded
             model=usage.get("model") or model,
             prompt_tokens=usage.get("provider_prompt_tokens", 0 if attempts else p_tok),
             completion_tokens=usage.get("provider_completion_tokens", 0 if attempts else c_tok),
+            total_tokens=usage.get("provider_total_tokens", 0),
         )
     if receipt:
         name = str(receipt["model"])
@@ -203,9 +204,12 @@ def _finish_usage(diag, usage, model, elapsed, delivered, p_tok, c_tok, degraded
     else:
         status, engine, name = _classify_terminal_failure(usage, model)
         prompt = completion = 0
-    fields = dict(attempted=True, status_str=status, engine_mode=engine[:32], model_name=name,
-                  prompt_tokens=prompt, completion_tokens=completion, latency_ms=elapsed,
-                  content_degraded=degraded, attempts=attempts)
+    total = max(prompt + completion, (receipt or {}).get("total_tokens", 0))
+    fields = dict(
+        attempted=True, total_tokens=total, usage_degraded=total > prompt + completion,
+        status_str=status, engine_mode=engine[:32], model_name=name, prompt_tokens=prompt,
+        completion_tokens=completion, latency_ms=elapsed, content_degraded=degraded, attempts=attempts,
+    )
     try:
         _record_diag(diag, **fields)
     except Exception:

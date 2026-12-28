@@ -151,3 +151,49 @@ def _commit_hotstock(
         else:
             _put(store, sk, now + ttl, raw)
         return True
+
+
+# The permission pause spans every kind and trading day. Republish an absolute
+# deadline after failover, never another six hours for simply observing a pause.
+_CAP_MS = 6 * 3600 * 1000
+_CAP_LUA = """
+local now = tonumber(ARGV[1])
+local deadline = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local shared = redis.call('GET', KEYS[1])
+local existing = 0
+if shared then
+    local row = cjson.decode(shared)
+    if row.blocked then
+        existing = tonumber(row.until_ms) or (now + redis.call('PTTL', KEYS[1]))
+    end
+end
+deadline = math.min(now + limit, math.max(existing, deadline))
+if deadline > now and (deadline > existing or existing > now + limit) then
+    redis.call('SET', KEYS[1], cjson.encode({blocked=true,until_ms=deadline}), 'PX', deadline-now)
+end
+return deadline
+"""
+
+
+def permission_paused(rt, key, now, *, denied=False):
+    """Keep one local deadline per runtime even when Redis comes back empty."""
+    stamp = int(now * 1000)
+    with rt._mem_lock:
+        expiry, _ = rt._mem_cache.get(key, (0, None))
+        deadline = min(stamp + _CAP_MS, round(expiry * 1000))
+        if denied:
+            deadline = stamp + _CAP_MS
+    if rt.is_redis_enabled:
+        try:
+            deadline = int(rt.eval_shared(_CAP_LUA, (key,), (stamp, deadline, _CAP_MS)))
+        except _UNAVAILABLE:
+            pass
+    with rt._mem_lock:
+        current = rt._mem_cache.get(key, (0, None))[0]
+        deadline = min(stamp + _CAP_MS, max(deadline, round(current * 1000)))
+        if deadline <= stamp:
+            rt._mem_cache.pop(key, None)
+            return False
+        rt._mem_cache[key] = (deadline / 1000, json.dumps({"blocked": True, "until_ms": deadline}))
+        return True

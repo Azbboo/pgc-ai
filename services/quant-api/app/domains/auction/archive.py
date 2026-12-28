@@ -8,6 +8,7 @@ from app.engines.call_auction import apply_tail_guard_to_candidate, compute_sect
 from app.utils.math_safe import safe_float
 
 from .case_evidence import decode_routing, verified_cases
+from .frozen_quotes import frozen_quote
 from .hot_cache import AI_MODES, QUANT, auction_context, matrix_engine
 from .pipeline_service import _load_or_fetch_tick_features
 from .sector_members_helper import load_theme_members_for_date
@@ -156,19 +157,28 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
             [td],
         )
     }
+    trace_map = {}
+    if cand_rows:
+        for trace in db.fetchall_dicts("SELECT * FROM auction_ai_score_traces WHERE trade_date=?", [td]):
+            sym = trace["symbol"].upper()
+            stamp = trace.get("created_at")
+            if originals and not frozen_at_call(td, stamp, at):
+                auc_map.pop(sym, None)
+            elif stamp and _utc(stamp) <= at:
+                trace_map[sym] = trace
+
+    # The daily slice can have been replaced or removed since the auction.
+    # Restore the observed copy before filtering, ranking or producing cache metadata.
+    if originals:
+        for row in originals:
+            sym = row["symbol"].upper()
+            trace = trace_map.get(sym)
+            if quote := frozen_quote(td, at, row, trace):
+                auc_map[sym] = quote
+            elif trace and "frozen_match" in _decode(trace, "model_routing_json", {}):
+                auc_map.pop(sym, None)
     cand_rows = [r for r in cand_rows if str(r["symbol"]).upper() in auc_map]
     is_frozen = bool(originals and cand_rows)
-    trace_map = (
-        {
-            str(r["symbol"]).upper(): r
-            for r in db.fetchall_dicts(
-                "SELECT * FROM auction_ai_score_traces WHERE trade_date = ? AND created_at<=?", [td, until]
-            )
-            if not is_frozen or frozen_at_call(td, r.get("created_at"), at)
-        }
-        if cand_rows
-        else {}
-    )
 
     candidates: list[dict[str, Any]] = []
     bellwethers: list[dict[str, Any]] = []

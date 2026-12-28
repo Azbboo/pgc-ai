@@ -6,12 +6,12 @@ from app.utils.auction_observations import value_of
 from app.utils.math_safe import safe_pct_change
 
 
-def merge_next_bar(existing: dict | None, bar: dict | None, previous_close: float) -> tuple:
+def merge_next_bar(existing: dict | None, bar: dict | None) -> tuple:
     bar = bar or {}
     existing = existing or {}
     base = value_of(bar.get("prev_close")) or 0
-    if base <= 0:
-        base = previous_close
+    # An ex-rights reference can differ from the previous session close.
+    # Without it no incoming numerator can establish a new return.
     merged = []
     for field in ("open", "high", "close"):
         current = value_of(bar.get(field))

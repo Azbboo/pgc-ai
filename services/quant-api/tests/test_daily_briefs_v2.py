@@ -337,6 +337,13 @@ async def test_auction_replay_rejects_late_freeze_and_uses_previous_close(db, mo
 
     local_schedule(monkeypatch)
     monkeypatch.setattr(sessions, "now_cn", lambda: datetime(2026, 12, 4, 18, tzinfo=sessions.CN))
+    # Independently attest the same match on both sides of the revision cutoff.
+    match = json.dumps({"frozen_match": {"m_price": 10.1, "auc_pct_chg": 1, "auc_vol": 200, "auc_amt": 2000}})
+    db.executemany(
+        """INSERT INTO auction_ai_score_traces(trace_id,trade_date,symbol,created_at,model_routing_json)
+           VALUES (?,?,?,?,?)""",
+        [(sym, DAY, sym, DAY + " 01:25:00", match) for sym in ("600410.SH", LEADER)],
+    )
     for i, stamp in enumerate(("01:26:00", "01:26:01")):
         sym = ("600410.SH", LEADER)[i]
         db.execute(

@@ -72,6 +72,8 @@ def _record_brief_llm_usage(db: DuckDBClient, diag: dict[str, Any], *, settings:
     status_str = str(diag.get("status_str") or "ERROR")
     if status_str not in ("OK", "ERROR", "RATE_LIMITED"):
         status_str = "ERROR"
+    if diag.get("usage_degraded"):
+        logger.info("daily_briefing usage_degraded status=%s total_only=True", status_str)
     if diag.get("content_degraded"):
         logger.info("daily_briefing content_degraded status=%s attempts=%d",
                     status_str, len(diag.get("attempts") or ()))
@@ -81,6 +83,7 @@ def _record_brief_llm_usage(db: DuckDBClient, diag: dict[str, Any], *, settings:
             model_name=str(diag.get("model_name") or ""),
             prompt_tokens=int(diag.get("prompt_tokens") or 0) if status_str == "OK" else 0,
             completion_tokens=int(diag.get("completion_tokens") or 0) if status_str == "OK" else 0,
+            total_tokens=diag.get("total_tokens") if status_str == "OK" else 0,
             status_str=status_str, latency_ms=diag.get("latency_ms"), settings=settings,
         )
     except Exception as exc:

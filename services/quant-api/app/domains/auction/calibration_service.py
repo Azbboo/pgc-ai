@@ -187,13 +187,17 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                     t0_m += int(td == t0_day)
                     t1_m += int(td == t1_due_day)
                     continue
-                t1_open, t1_high, t1_close = merge_next_bar(existing, b1, c0)
+                t1_open, t1_high, t1_close = merge_next_bar(existing, b1)
                 complete = None not in (t1_open, t1_high, t1_close)
                 if t1_due and not complete:
                     pending += 1
                     t1_m += int(td == t1_due_day)
                 t0_s += int(td == t0_day)
                 t1_s += int(td == t1_due_day and complete)
+                if t1_due and complete and (value_of((b1 or {}).get("prev_close")) or 0) <= 0:
+                    # A missing denominator cannot revise a complete settlement, even a legacy one.
+                    unchanged += 1
+                    continue
                 if not base_observed and all(prior.get(k) == v for k, v in (
                     ("t1_open_pct", t1_open), ("t1_high_pct", t1_high), ("t1_close_pct", t1_close)
                 )):

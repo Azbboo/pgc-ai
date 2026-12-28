@@ -10,6 +10,7 @@ from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from app.domains.auction.time_rules import creation_end
 from app.domains.market.sessions import CN, CONFIRMED, domestic_day
 from app.storage.duckdb_client import DuckDBClient
 
@@ -70,7 +71,7 @@ def _prices(
                 day,
                 *symbols,
                 start,
-                start + timedelta(minutes=1),
+                creation_end(day),
                 now,
                 start,
                 start + timedelta(minutes=5),

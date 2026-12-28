@@ -23,10 +23,10 @@ from .hot_cache import (
     save_hot_auction_matrix,
     visible_at,
 )
-from .input_rows import get_last_input_meta, reset_last_input_meta
+from .input_rows import freeze_start, get_last_input_meta, reset_last_input_meta
 from .lease import AI_SLOT, QUANT_SLOT, renew_active, run_leased
 from .time_rules import AI_CUTOFF as _AI_CUTOFF
-from .time_rules import created_at_call, in_freeze_window, require_run_day, session_day
+from .time_rules import created_at_call, in_commit_window, in_freeze_window, require_run_day, session_day
 from .time_rules import in_ai_window as _can_score
 
 
@@ -173,10 +173,12 @@ def _quant(db, cfg, td, expect_ai):
     if hot and not hot["candidates"] and hot["themes"] and visible_at(hot, at):
         return {**_summary(td, hot, True)[0], "unchanged": True}
 
+    token = freeze_start.set(at)
     reset_last_input_meta()
     try:
         data = pipeline.run_matrix_computation(db, cfg, td, is_frozen=True, run_dual_ai=False, samples=1)
     finally:
+        freeze_start.reset(token)
         input_meta = get_last_input_meta()
         reset_last_input_meta()
     t_compute = _time.monotonic()
@@ -199,8 +201,8 @@ def _quant(db, cfg, td, expect_ai):
             if not tx_raw_frozen:
                 want_freeze = (
                     in_freeze_window(td, at)
-                    and in_freeze_window(td, after_compute)
-                    and in_freeze_window(td, before_write)
+                    and in_commit_window(td, after_compute)
+                    and in_commit_window(td, before_write)
                     and created_at_call(td, now, now)
                     and fresh_ok
                     and bool(data["candidates"] or data["themes"])
@@ -208,7 +210,7 @@ def _quant(db, cfg, td, expect_ai):
                 if not want_freeze:
                     if not in_freeze_window(td, at):
                         missed_reason = "outside_first_freeze_window"
-                    elif not (in_freeze_window(td, after_compute) and in_freeze_window(td, before_write)):
+                    elif not (in_commit_window(td, after_compute) and in_commit_window(td, before_write)):
                         missed_reason = "window_crossed"
                     elif not fresh_ok:
                         missed_reason = "stale_or_empty_input"
@@ -223,10 +225,33 @@ def _quant(db, cfg, td, expect_ai):
                 renew_active()
                 after_write = pipeline._cst_now()
                 if recorded and (
-                    not in_freeze_window(td, after_write)
+                    not in_commit_window(td, after_write)
                     or not created_at_call(td, after_write.astimezone(UTC), after_write)
                 ):
                     raise _WindowCrossed
+                while recorded and after_write > before_write:
+                    # Visibility starts after the batch was written, not when scoring began.
+                    previous = now.replace(tzinfo=None)
+                    now = after_write.astimezone(UTC)
+                    stamp = now.replace(tzinfo=None)
+                    tx.execute(
+                        """UPDATE auction_candidates_daily SET created_at=?, updated_at=?
+                           WHERE trade_date=? AND is_frozen=TRUE AND created_at=?""",
+                        [stamp, stamp, td, previous],
+                    )
+                    tx.execute(
+                        "UPDATE auction_ai_score_traces SET created_at=? WHERE trade_date=? AND created_at=?",
+                        [stamp, td, previous],
+                    )
+                    for candidate in data["candidates"]:
+                        candidate["_original_updated_at"] = now.isoformat()
+                    renew_active()
+                    before_write, after_write = after_write, pipeline._cst_now()
+                    if not in_commit_window(td, after_write):
+                        raise _WindowCrossed
+                    # Restamp once if the visibility update itself crossed the 09:26 brief.
+                    if not in_freeze_window(td, before_write) or in_freeze_window(td, after_write):
+                        break
     except _WindowCrossed:
         recorded = False
         missed_reason = "window_crossed"

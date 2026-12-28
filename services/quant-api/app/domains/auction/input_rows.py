@@ -13,8 +13,9 @@ from app.utils.math_safe import safe_float
 
 from .auction_writes import write_slice
 from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts
-from .time_rules import in_freeze_window, now_cn, opening_limit, prior_session
+from .time_rules import in_commit_window, in_freeze_window, now_cn, opening_limit, prior_session
 
+freeze_start = ContextVar("auction_start", default=None)
 _LAST_INPUT_META: ContextVar[dict[str, Any] | None] = ContextVar("pgc_auction_input_meta", default=None)
 
 
@@ -36,7 +37,7 @@ def _fetch_live_auction_inputs(
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     now = now_cn()
     preview = date.fromisoformat(td) > opening_limit(now)
-    require_remote = persist_olap and fetch_remote and in_freeze_window(td, now)
+    require_remote = persist_olap and fetch_remote and in_freeze_window(td, freeze_start.get() or now)
     auc_rows = []
     fresh_matches = False
     fd_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction_fd_frames WHERE trade_date = ?", [td])
@@ -170,7 +171,7 @@ def _fetch_live_auction_inputs(
         frozen = {str(row["symbol"]).upper() for row in db.fetchall_dicts(
             "SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE", [td]
         )}
-        replace = not frozen and require_remote and in_freeze_window(td, now_cn())
+        replace = not frozen and require_remote and in_commit_window(td, now_cn())
         merged = write_slice(
             db,
             """
@@ -204,7 +205,7 @@ def _fetch_live_auction_inputs(
             replace_day="daily_auction" if replace else "",
             read_merged_auction=not replace,
         )
-        if replace and in_freeze_window(td, now_cn()):
+        if replace and in_commit_window(td, now_cn()):
             fresh_freeze_eligible = True
         elif merged is not None:
             auc_rows = merged
@@ -217,7 +218,7 @@ def _fetch_live_auction_inputs(
             "fresh_freeze_eligible": bool(fresh_freeze_eligible and valid_rows),
             "fresh_matches": fresh_matches,
             "observed_matches": {
-                r["symbol"]: {k: safe_float(r[k]) for k in ("m_price", "auc_pct_chg", "auc_vol", "auc_amt")}
+                r["symbol"]: dict(r)
                 for r in valid_rows
             } if fresh_freeze_eligible else {},
             "require_remote": require_remote,

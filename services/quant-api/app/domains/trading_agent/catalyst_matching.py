@@ -19,8 +19,16 @@ from app.domains.trading_agent.mapper_service import (
     map_text_to_atlas_tracks,
 )
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.market_symbols import normalize_symbol
 
-from .catalyst_subjects import directory, industry_text, split_subjects
+from .catalyst_subjects import (
+    directory,
+    industry_report,
+    industry_text,
+    news_text,
+    qualified_event,
+    split_subjects,
+)
 
 Row = dict[str, Any]
 
@@ -99,6 +107,8 @@ def _articles(rec: RawIntelRecord, codes, names) -> list[Row]:
             if isolated
             else rec.atlas_tracks or ([track] if track else []),
         )
+        if qualified_event(text) and direction != "BEAR":
+            direction = "MIXED"
         # Preserve news prominence separately from eligibility to nominate a stock.
         bonus = {"公告订单": 14 if syms or rec.symbols else 8, "政策催化": 9, "涨价周期": 7, "龙虎榜席位": 6}
         score = 48 + round(max(0, imp - 30) * 0.30) + (bonus.get(event, 2) if domestic else 0)
@@ -125,10 +135,17 @@ def _articles(rec: RawIntelRecord, codes, names) -> list[Row]:
         }
 
     if subjects:
-        return [make_row("ENTITY", [sym], [], [], *parts) for sym, parts in subjects.items()]
+        rows = []
+        for sym, parts in subjects.items():
+            event_text = " ".join(parts)
+            if "中标" in event_text and qualified_event(event_text):
+                rows.append(make_row("MARKET", [], [], [], parts[1] or parts[0], parts[1]))
+            else:
+                rows.append(make_row("ENTITY", [sym], [], [], *parts))
+        return rows
     if subjects is not None:
         return [make_row("MARKET", [], [], [])]
-    text = f"{rec.title} {rec.summary}"
+    text = f"{news_text(rec.title)} {news_text(rec.summary)}"
     if not domestic:
         text = industry_text(text)
     explicit_subthemes = [c for c in match_codes(text) if c in BY_CODE]
@@ -138,11 +155,22 @@ def _articles(rec: RawIntelRecord, codes, names) -> list[Row]:
     grounded_themes = list(
         dict.fromkeys(t.strip() for t in rec.themes if t and t.strip() and t.strip() in text)
     )
+    if domestic and (sector := industry_report(rec.title)):
+        grounded_themes.append(sector)
     # A translated industry noun still requires the corresponding dated local membership.
     if not domestic and re.search(r"\b(?:humanoid robot[s]?|robotics)\b", text, re.I):
         grounded_themes.append("机器人")
     if explicit_subthemes or grounded_themes:
-        return [make_row("INDUSTRY", [], explicit_subthemes, grounded_themes)]
+        return [
+            make_row(
+                "INDUSTRY",
+                [],
+                explicit_subthemes,
+                grounded_themes,
+                news_text(rec.title),
+                news_text(rec.summary),
+            )
+        ]
     return [make_row("MARKET", [], [], [])]
 
 
@@ -158,6 +186,7 @@ def build_structured_catalysts(
     focus: QueryFocus | None = None,
 ) -> list[Row]:
     """Count independent sources once. Never merge distinct companies or diffuse entity stories."""
+    query_syms, tracks = focus or query_focus(db, query)
     groups: dict[tuple[str, object, bool], list[Row]] = {}
     seen = set()
     upper = observation_time(cutoff_cn)
@@ -205,6 +234,10 @@ def build_structured_catalysts(
                     or rec.item_id
                 )
             else:
+                # An internal index tag can retrieve background for a search.
+                # It cannot nominate a stock or change the evidence score.
+                if query_syms and rec.source_tier == "INTERNAL" and rec.category == "FLASH":
+                    article["index_hit"] = any(normalize_symbol(s) in query_syms for s in rec.symbols)
                 # Aggregate repeated coverage as background only, never as a stock nomination.
                 key = (
                     (tuple(sorted(rec.symbols)), tuple(match_codes(article["title"])))
@@ -213,7 +246,6 @@ def build_structured_catalysts(
                 )
             groups.setdefault((scope, key, article["direction"] == "BEAR"), []).append(article)
 
-    query_syms, tracks = focus or query_focus(db, query)
     result = []
     confirmed = (
         confirmed_themes(db, trade_date, cutoff_cn)
@@ -229,6 +261,7 @@ def build_structured_catalysts(
             (tracks or query_syms)
             and lead["atlas_track_key"] not in tracks
             and not query_syms.intersection(symbols)
+            and not lead.get("index_hit")
         ):
             continue
         sources, contents = set(), set()

@@ -30,6 +30,7 @@ from app.config import Settings, get_settings
 from app.connectors.intel_cooldown import (
     _claim_hotstock,
     _hot_keys,
+    permission_paused,
 )
 from app.connectors.intel_cooldown import _commit_hotstock as commit_hotstock
 from app.connectors.intel_cooldown import (
@@ -39,6 +40,7 @@ from app.connectors.lhb_bundle import _pick_first, parse_lhb_bundle
 from app.connectors.lhb_bundle import _to_yi as _to_yi
 from app.connectors.lhb_bundle import classify_lhb_seat as classify_lhb_seat
 from app.connectors.meoz_adapter import MeoZError, MeoZForbiddenError, get_meoz_adapter
+from app.connectors.meoz_hotstock_validate import ranked_row
 from app.domains.market.sessions import now_cn
 from app.domains.review.seat_registry import aliases_for_day, normalize_seat_pattern
 from app.infra.redis_client import get_redis_runtime
@@ -75,7 +77,7 @@ class MeoZIntelFetcher:
             return []
         td_compact = trade_date.replace("-", "")
         rt, blocked = get_redis_runtime(self.settings), _cap_block_key("hotstock")
-        if rt.get_json(blocked):
+        if permission_paused(rt, blocked, time.time()):
             return []
         ad, rows, mode_lbl = get_meoz_adapter(self.settings), [], "hist" if historical else "live"
 
@@ -101,8 +103,9 @@ class MeoZIntelFetcher:
                 params = {"type": kind, **({"tradedate": td_compact} if kind == "wc&renqi" else {})}
                 try:
                     page = ad.query("hotstock", params=params, task_id=f"intel-hot-{td_compact}")
+                    valid_page = [row for n, item in enumerate(page, 1) if (row := ranked_row(item, n))]
                 except MeoZForbiddenError:
-                    rt.set_json(blocked, {"blocked": True}, ttl_seconds=6 * 3600)
+                    permission_paused(rt, blocked, time.time(), denied=True)
                     logger.warning("hotstock returned 403, pausing refresh for six hours")
                     break
                 except (httpx.TransportError, httpx.DecodingError, UnicodeError, ValueError, OverflowError) as exc:
@@ -112,13 +115,6 @@ class MeoZIntelFetcher:
                 except MeoZError as exc:
                     _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, exc.error_kind or f"http_{exc.status_code}", exc.biz_code, exc.status_code)
                     continue
-                valid_page = [
-                    {**item, "_position": n}
-                    for n, item in enumerate(page, 1)
-                    if isinstance(item, dict)
-                    and len(sym := normalize_symbol(str(_pick_first(item, ("s", "symbol", "ts_code", "code", "stock_code"), "")))) >= 6
-                    and _extract_6digit_code(sym.split(".")[0])
-                ]
                 if page and not valid_page:
                     _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, "all_filtered", None, 200)
                     continue
@@ -133,26 +129,15 @@ class MeoZIntelFetcher:
 
         dedup: dict[str, dict[str, Any]] = {}
         for r in rows:
-            sym = normalize_symbol(str(_pick_first(r, ("s", "symbol", "ts_code", "code", "stock_code"), "")))
-            if len(sym) < 6 or not _extract_6digit_code(sym.split(".")[0]):
-                continue
-            code = sym.split(".")[0]
-            name = str(_pick_first(r, ("n", "name", "stock_name", "sec_name"), code))[:32]
-            raw_rank = max(1, int(safe_float(_pick_first(r, ("rank", "hot_rank", "rank_num", "order"), r["_position"]), r["_position"])))
-            rank_chg = int(safe_float(_pick_first(r, ("rank_change", "change", "rank_chg", "chg_rank"), 0), 0))
-            heat_score = round(safe_float(_pick_first(r, ("value", "heat_score", "hot_value", "heat", "score", "popularity"), 0), 0.0), 1)
-            tag = str(_pick_first(r, ("tag", "concept", "reason", "hot_tag", "source"), ""))[:64]
+            sym, code = r["symbol"], r["code"]
             prev = dedup.get(sym)
             if prev:
-                if name == code:
-                    name = prev["name"]
+                if r["name"] == code:
+                    r["name"] = prev["name"]
                 elif prev["name"] == code:
-                    prev["name"] = name
-            if prev is None or (raw_rank, -heat_score) < (prev["_raw_rank"], -prev["heat_score"]):
-                dedup[sym] = {
-                    "source": "meoz_hot", "source_label": "全网人气榜", "symbol": sym, "code": code,
-                    "name": name, "_raw_rank": raw_rank, "rank_change": rank_chg, "heat_score": heat_score, "heat_tag": tag,
-                }
+                    prev["name"] = r["name"]
+            if prev is None or (r["_raw_rank"], -r["heat_score"]) < (prev["_raw_rank"], -prev["heat_score"]):
+                dedup[sym] = r
         ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:60]
         return [
             {k: item[k] for k in ("source", "source_label", "symbol", "code", "name", "rank_change", "heat_score", "heat_tag")}

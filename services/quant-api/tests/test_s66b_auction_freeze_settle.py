@@ -102,7 +102,7 @@ def test_a1_first_freeze_strict_0926_cutoff_and_write_rollback(auction_desk, mon
     assert payload["is_frozen"] is False
     assert payload["ai_status"] == "recomputed"
 
-    # Crossing 09:26:00 DURING transaction write rolls back the frozen write cleanly.
+    # Crossing 09:27:30 DURING transaction write rolls back the frozen write cleanly.
     db.execute("DELETE FROM auction_candidates_daily")
     db.execute("DELETE FROM auction_ai_score_traces")
     db.execute("DELETE FROM daily_auction")
@@ -112,7 +112,7 @@ def test_a1_first_freeze_strict_0926_cutoff_and_write_rollback(auction_desk, mon
 
     def slow_write(tx, td, data, now, recorded):
         orig_write(tx, td, data, now, recorded)
-        clock.at = datetime(2026, 12, 4, 9, 26, 1, tzinfo=sessions.CN)
+        clock.at = datetime(2026, 12, 4, 9, 27, 30, tzinfo=sessions.CN)
 
     monkeypatch.setattr(stage_runner, "write_candidates", slow_write)
     res_cross = stage_runner.run_0925_quant_freeze(db, cfg)
@@ -123,12 +123,12 @@ def test_a1_first_freeze_strict_0926_cutoff_and_write_rollback(auction_desk, mon
 
 def test_a1_092559_crossing_and_stale_local_inputs_cannot_freeze(auction_desk):
     db, cfg, clock, adapter, rt = auction_desk
-    # 09:25:59 fetch returns at 09:26:02 -> must not freeze.
+    # 09:25:59 fetch returns at 09:27:31 -> must not freeze.
     clock.at = datetime(2026, 12, 4, 9, 25, 59, tzinfo=sessions.CN)
     orig_rows = list(adapter.fetch_daily_auc.return_value)
 
     def cross_fetch(*_a, **_kw):
-        clock.at = datetime(2026, 12, 4, 9, 26, 2, tzinfo=sessions.CN)
+        clock.at = datetime(2026, 12, 4, 9, 27, 31, tzinfo=sessions.CN)
         return orig_rows
 
     adapter.fetch_daily_auc.side_effect = cross_fetch
@@ -201,10 +201,10 @@ def test_a2_created_vs_updated_separation_and_true_row_protection(auction_desk):
     settled = calibration_service.settle_auction_outcomes(db, trade_date=DAY)
     assert settled["settled"] == 1
 
-    # Late-created (09:27:00) is_frozen=TRUE row is rejected by archive, hot_cache, settlement, and opening_book.
+    # Late-created (09:30:00) is_frozen=TRUE row is rejected by archive, hot_cache, settlement, and opening_book.
     db.execute("DELETE FROM auction_ai_outcomes")
     db.execute(
-        "UPDATE auction_candidates_daily SET created_at='2026-12-04 01:27:00', updated_at='2026-12-04 01:27:00' WHERE candidate_id='f1'"
+        "UPDATE auction_candidates_daily SET created_at='2026-12-04 01:30:00', updated_at='2026-12-04 01:30:00' WHERE candidate_id='f1'"
     )
     assert archive.read_archive(db, cfg, DAY, clock.at, is_live_today=False)["is_frozen"] is False
     assert calibration_service.settle_auction_outcomes(db, trade_date=DAY)["settled"] == 0
@@ -213,7 +213,7 @@ def test_a2_created_vs_updated_separation_and_true_row_protection(auction_desk):
         "is_frozen": True,
         "ai_status": "quant_only",
         "engine_mode": hot_cache.QUANT,
-        "recorded_at_utc": "2026-12-04T01:27:00+00:00",
+        "recorded_at_utc": "2026-12-04T01:30:00+00:00",
         "emotion": {},
         "candidates": [],
         "themes": [{"theme_code": "T", "theme_name": "板块", "stock_count": 1, "strong_cnt": 1, "avg_chg": 2.0, "avg_vr": 2.0, "auc_net": 1.0, "sector_score": 15}],

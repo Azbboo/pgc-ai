@@ -5,7 +5,7 @@ import unicodedata
 
 from app.utils.market_symbols import normalize_symbol
 
-from .catalyst_subjects import directory
+from .catalyst_subjects import directory, qualified_event
 
 # Market commentary is deliberately a limited language. A factual assertion
 # outside it must quote a verified fragment for this subject, in the same order.
@@ -86,6 +86,8 @@ def _grounded(clause, guard, linked):
     cat = guard["cat"]
     if not cat or not guard["ids"] or _NEGATION.search(clause):
         return False
+    if any(qualified_event(cat.get(k) or "") for k in ("title", "summary")):
+        return False
     if cat.get("direction") == "BEAR" and _POSITIVE.search(clause):
         return False
     if cat.get("direction") == "BULL" and _NEGATIVE.search(clause):
@@ -94,12 +96,16 @@ def _grounded(clause, guard, linked):
         for source in _SEPARATORS.split(_compact(cat.get(key))):
             if not source or _NEGATION.search(source):
                 continue
-            if linked and clause in source and len(clause) >= 2:
+            if linked and clause == source and len(clause) >= 2:
                 return True
             # Older completions provide an event label in the four-element
             # review without repeating the ids. Only allow a verified label.
             label = clause.removesuffix("与板块共振")
-            if label in ("中标", "回购", "获批", "预增") and label in source:
+            if (
+                label in ("中标", "回购", "获批", "预增")
+                and label in source
+                and cat.get("direction") == "BULL"
+            ):
                 return True
     return False
 
