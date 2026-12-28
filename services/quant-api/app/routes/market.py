@@ -8,9 +8,9 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from app.auth.security import AuthUser, require_admin
+from app.auth.security import AuthUser, get_current_user, require_admin
 from app.config import Settings, get_settings
-from app.connectors.meoz_flagship import fetch_minute_emotion_curve
+from app.connectors.meoz_live_enrichment import fetch_minute_emotion_curve_live
 from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
@@ -22,6 +22,14 @@ from app.domains.market.directory_service import (
 )
 from app.domains.market.fundamentals_checklist import get_stock_fundamentals_checklist
 from app.domains.market.fundamentals_schemas import StockFundamentalsResponse
+from app.domains.market.live_enrichment_schemas import (
+    StockLiveEnrichmentResponse,
+    ThemeHotLiveResponse,
+)
+from app.domains.market.live_enrichment_service import (
+    get_stock_live_enrichment,
+    get_theme_hot_live,
+)
 from app.domains.market.replay import ReplayQuery, ReplayWindow, replay_window
 from app.infra.redis_client import get_redis_runtime
 from app.infra.worker_commands import dispatch
@@ -169,8 +177,44 @@ def market_emotion_minute(
 ) -> dict[str, Any]:
     """Return minute-level A-share market emotion curve from MeoZ Flagship (`emoindic_minute`)."""
     td = trade_date or get_latest_real_trade_date(settings, db=db)
-    curve = fetch_minute_emotion_curve(td, settings=settings)
+    curve = fetch_minute_emotion_curve_live(td, settings=settings)
     return {"trade_date": td, "points": curve, "count": len(curve)}
+
+
+@router.get("/enrichment/{symbol}", response_model=StockLiveEnrichmentResponse)
+def market_stock_enrichment(
+    symbol: str,
+    as_of: str | None = Query(default=None),
+    qa_limit: int = Query(default=15, ge=1, le=50),
+    ex_limit: int = Query(default=10, ge=1, le=30),
+    _user: AuthUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> StockLiveEnrichmentResponse:
+    """Return read-only top-10 float holders, interactive Q&A, and ex-rights records with strict as_of causality."""
+    return get_stock_live_enrichment(
+        symbol,
+        as_of=as_of,
+        qa_limit=qa_limit,
+        ex_limit=ex_limit,
+        settings=settings,
+    )
+
+
+@router.get("/themes/hot-live", response_model=ThemeHotLiveResponse)
+def market_themes_hot_live(
+    as_of: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=50),
+    _user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ThemeHotLiveResponse:
+    """Return live intraday hot theme rankings (`theme_hot_kp`); strictly disabled for historical dates."""
+    return get_theme_hot_live(
+        as_of=as_of,
+        limit=limit,
+        db=db,
+        settings=settings,
+    )
 
 
 @router.get("/index-history")

@@ -1931,6 +1931,20 @@ export interface components {
       mode?: "intraday" | "postmarket" | "all";
       trade_date?: string | null;
     };
+    InteractiveQaItem: {
+      answer: string;
+      answer_time?: string | null;
+      event_date?: string | null;
+      published_at?: string | null;
+      qa_id: string;
+      question: string;
+      question_time?: string | null;
+    };
+    InteractiveQaSection: {
+      items?: components["schemas"]["InteractiveQaItem"][];
+      note?: string | null;
+      status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
+    };
     IntradayFlowPoint: {
       main_net_wan?: number;
       price?: number;
@@ -4093,6 +4107,24 @@ export interface components {
       title: string;
       when: string;
     };
+    StockExRightsItem: {
+      ann_date?: string | null;
+      bonus_per_10?: number;
+      cash_div_per_10?: number;
+      days_from_ref?: number | null;
+      dr?: number | null;
+      ex_date: string;
+      phase?: "upcoming" | "today" | "past";
+      plan_summary: string;
+      rights_per_10?: number;
+      rights_price?: number | null;
+      transfer_per_10?: number;
+    };
+    StockExRightsSection: {
+      items?: components["schemas"]["StockExRightsItem"][];
+      note?: string | null;
+      status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
+    };
     StockFundamentalsResponse: {
       as_of?: string | null;
       auction_ticks?: components["schemas"]["AuctionTickPoint"][];
@@ -4118,6 +4150,17 @@ export interface components {
       symbol: string;
       trade_date: string;
       up_limit_price?: number | null;
+    };
+    StockLiveEnrichmentResponse: {
+      as_of?: string | null;
+      ex_rights: components["schemas"]["StockExRightsSection"];
+      ex_rights_status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
+      holders_status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
+      interactive_qa: components["schemas"]["InteractiveQaSection"];
+      is_historical?: boolean;
+      qa_status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
+      symbol: string;
+      top10_holders: components["schemas"]["Top10HoldersSection"];
     };
     StockObservation: {
       [key: string]: unknown;
@@ -4522,6 +4565,26 @@ export interface components {
       points: number;
       title: string;
     };
+    ThemeHotLiveItem: {
+      board_date?: string | null;
+      heat_score?: number | null;
+      lead_stock_name?: string | null;
+      lead_stock_pct?: number | null;
+      lead_stock_symbol?: string | null;
+      pct_chg?: number | null;
+      rank: number;
+      theme_name: string;
+      theme_symbol: string;
+      updated_at?: string | null;
+    };
+    ThemeHotLiveResponse: {
+      as_of?: string | null;
+      is_historical?: boolean;
+      items?: components["schemas"]["ThemeHotLiveItem"][];
+      note?: string | null;
+      status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
+      updated_at?: string | null;
+    };
     TimelineEvent: {
       at: string;
       pct_chg: number;
@@ -4641,6 +4704,25 @@ export interface components {
     };
     ToggleRuleRequest: {
       enabled: boolean;
+    };
+    Top10FloatHolderItem: {
+      change_label?: string | null;
+      change_shares?: number | null;
+      hold_ratio_pct?: number | null;
+      hold_shares?: number | null;
+      holder_name: string;
+      holder_type?: string | null;
+      nature?: string | null;
+      rank: number;
+      tag?: "state" | "institution" | "individual" | "other";
+    };
+    Top10HoldersSection: {
+      announce_date?: string | null;
+      items?: components["schemas"]["Top10FloatHolderItem"][];
+      note?: string | null;
+      report_date?: string | null;
+      status?: "ok" | "empty" | "unavailable" | "historical_unavailable";
+      total_ratio_pct?: number | null;
     };
     TrackRequest: {
       active: boolean;
@@ -6121,6 +6203,12 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/market/enrichment/{symbol}": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["StockLiveEnrichmentResponse"];
+    };
+  };
   "/api/v1/market/fundamentals/{symbol}": {
     get: {
       requestBody: never;
@@ -6173,6 +6261,12 @@ export interface paths {
     post: {
       requestBody: never;
       response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/market/themes/hot-live": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["ThemeHotLiveResponse"];
     };
   };
   "/api/v1/markets/links": {
@@ -7602,6 +7696,8 @@ export type ApiImportRequest = components["schemas"]["ImportRequest"];
 export type ApiImportSource = components["schemas"]["ImportSource"];
 export type ApiImportTotals = components["schemas"]["ImportTotals"];
 export type ApiIntelRefreshRequest = components["schemas"]["IntelRefreshRequest"];
+export type ApiInteractiveQaItem = components["schemas"]["InteractiveQaItem"];
+export type ApiInteractiveQaSection = components["schemas"]["InteractiveQaSection"];
 export type ApiIntradayFlowPoint = components["schemas"]["IntradayFlowPoint"];
 export type ApiIntradayFreshnessStatus = components["schemas"]["IntradayFreshnessStatus"];
 export type ApiIntradayTimelineMeta = components["schemas"]["IntradayTimelineMeta"];
@@ -7846,7 +7942,10 @@ export type ApiStart = components["schemas"]["Start"];
 export type ApiStartAssessment = components["schemas"]["StartAssessment"];
 export type ApiStatement = components["schemas"]["Statement"];
 export type ApiStatementEntry = components["schemas"]["StatementEntry"];
+export type ApiStockExRightsItem = components["schemas"]["StockExRightsItem"];
+export type ApiStockExRightsSection = components["schemas"]["StockExRightsSection"];
 export type ApiStockFundamentalsResponse = components["schemas"]["StockFundamentalsResponse"];
+export type ApiStockLiveEnrichmentResponse = components["schemas"]["StockLiveEnrichmentResponse"];
 export type ApiStockObservation = components["schemas"]["StockObservation"];
 export type ApiStrategyArenaResponse = components["schemas"]["StrategyArenaResponse"];
 export type ApiStrategyClusterItem = components["schemas"]["StrategyClusterItem"];
@@ -7887,6 +7986,8 @@ export type ApiSummaryFeed = components["schemas"]["SummaryFeed"];
 export type ApiTarget = components["schemas"]["Target"];
 export type ApiTask = components["schemas"]["Task"];
 export type ApiTaskCost = components["schemas"]["TaskCost"];
+export type ApiThemeHotLiveItem = components["schemas"]["ThemeHotLiveItem"];
+export type ApiThemeHotLiveResponse = components["schemas"]["ThemeHotLiveResponse"];
 export type ApiTimelineEvent = components["schemas"]["TimelineEvent"];
 export type ApiTimelineSectorScope = components["schemas"]["TimelineSectorScope"];
 export type ApiTimelineSegment = components["schemas"]["TimelineSegment"];
@@ -7899,6 +8000,8 @@ export type ApiTodayPlanMutationReceipt = components["schemas"]["TodayPlanMutati
 export type ApiTodayPlanQuickAdd = components["schemas"]["TodayPlanQuickAdd"];
 export type ApiTodayPlanSummary = components["schemas"]["TodayPlanSummary"];
 export type ApiToggleRuleRequest = components["schemas"]["ToggleRuleRequest"];
+export type ApiTop10FloatHolderItem = components["schemas"]["Top10FloatHolderItem"];
+export type ApiTop10HoldersSection = components["schemas"]["Top10HoldersSection"];
 export type ApiTrackRequest = components["schemas"]["TrackRequest"];
 export type ApiTradeCaseRef = components["schemas"]["TradeCaseRef"];
 export type ApiTradeJournal = components["schemas"]["TradeJournal"];

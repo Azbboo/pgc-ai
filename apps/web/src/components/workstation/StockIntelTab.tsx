@@ -9,6 +9,8 @@ import { reviewApi } from "@/lib/reviewApi";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { StockIntelSeats } from "./StockIntelSeats";
 import { StockRiskChecklistCard } from "./StockRiskChecklistCard";
+import { StockExRightsStrip } from "./StockExRightsStrip";
+import { StockHoldersQaCard } from "./StockHoldersQaCard";
 import { StockKolReviewsCard } from "@/components/workstation/StockKolReviewsCard";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 function crowdingBadgeCls(tone: string) {
@@ -192,6 +194,8 @@ export function StockIntelTab({
         asOfDay={asOfDay}
         onAskDeepCheck={onAskIntelDiagnose}
       />
+      <StockExRightsStrip symbol={activeSymbol} asOfDay={asOfDay} />
+      <StockHoldersQaCard symbol={activeSymbol} stockName={dossier.name} asOfDay={asOfDay} />
       {/* Latest Intelligence Agent Verdict & Evidence Card */}
       {agentVerdict?.has_verdict && agentVerdict.pick && (
         <div className="space-y-2 bg-optic/5 px-4 py-3">

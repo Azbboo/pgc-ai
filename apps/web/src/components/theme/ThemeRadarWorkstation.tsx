@@ -10,6 +10,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
 import { useSectorActions } from "./useSectorActions";
 import { SubthemeCrossMarketView, SubthemeToggle } from "./SubthemeCrossMarketView";
+import { EmotionMinuteCard } from "./EmotionMinuteCard";
+import { ThemeHotLiveStrip } from "./ThemeHotLiveStrip";
 import { ThemeMainlineBar } from "./ThemeMainlineBar";
 import { sectorResonanceApi, type SectorTrack, type SectorResonanceSortKey } from "@/lib/sectorResonanceApi";
 import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
@@ -300,6 +302,12 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
             onReset={() => changeSearch("")}
             onSelect={jumpToSector}
           />
+        )}
+        {!mapOpen && (
+          <>
+            <ThemeHotLiveStrip day={day} onSelectTheme={changeSearch} onOpenStock={openStock} />
+            <EmotionMinuteCard tradeDate={day || scope} />
+          </>
         )}
         {showCompare && (
           <div inert={comparison.isPlaceholderData} className="mt-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-card border border-hairline bg-panel sm:max-h-[53%]">
