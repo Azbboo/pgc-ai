@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.domains.market.kline_service import _KNOWN_INDEX_NAMES
+from app.utils.market_symbols import normalize_symbol
 
 _PREFIXED_RE = re.compile(r"^(SH|SZ|BJ)([0-9]{6})$")
 _SUFFIXED_RE = re.compile(r"^([0-9]{6})\.(SH|SZ|BJ)$")
@@ -37,21 +38,15 @@ def canonicalize_refresh_symbol(raw: str) -> str:
     if not isinstance(raw, str) or not (s := raw.strip()) or not s.isascii():
         raise ChanRefreshInvalidSymbolError("证券代码格式无效")
     u = s.upper()
-    if m_pre := _PREFIXED_RE.fullmatch(u):
-        u = f"{m_pre.group(2)}.{m_pre.group(1)}"
+    if not (_BARE_RE.fullmatch(u) or _PREFIXED_RE.fullmatch(u) or _SUFFIXED_RE.fullmatch(u)):
+        raise ChanRefreshInvalidSymbolError("证券代码格式无效")
+    u = normalize_symbol(u)
     if u in _KNOWN_INDEX_NAMES:
         return u
-    if m_suf := _SUFFIXED_RE.fullmatch(u):
-        code6, exch = m_suf.group(1), m_suf.group(2)
-        exch = "BJ" if (code6.startswith("92") and exch == "SH") else ("SZ" if (code6.startswith("20") and exch == "BJ") else exch)
-        if code6 == "000000" or not code6.startswith(_EXCHANGE_PREFIXES[exch]):
-            raise ChanRefreshInvalidSymbolError("证券代码格式无效")
-        return f"{code6}.{exch}"
-    if _BARE_RE.fullmatch(u) and u != "000000":
-        for exch, prefixes in _EXCHANGE_PREFIXES.items():
-            if u.startswith(prefixes):
-                return f"{u}.{exch}"
-    raise ChanRefreshInvalidSymbolError("证券代码格式无效")
+    code6, exch = u.split(".")
+    if code6 == "000000" or not code6.startswith(_EXCHANGE_PREFIXES[exch]):
+        raise ChanRefreshInvalidSymbolError("证券代码格式无效")
+    return u
 
 
 def is_live_refresh_success(pack: dict[str, Any]) -> bool:

@@ -433,3 +433,35 @@ def test_p1_02_non_ascii_and_invalid_prefix_rejected_422_before_budget(client, m
         assert client.get(ROOT + f"{bad}/chan", params={"adjust": "none"}).status_code == 200, bad
     assert raw_spy.call_count == 6  # Only the 6 ordinary reads touched upstream; 0 refresh calls!
     assert len(g._budget_hits) == 0
+
+
+@pytest.mark.parametrize("code", ["399001", "399005", "399006", "399300", "899050"])
+def test_r2_bare_index_aliases_share_budget_and_cooldown(client, monkeypatch, fake_clock, guard_factory, code):
+    exchange = "BJ" if code == "899050" else "SZ"
+    canonical = f"{code}.{exchange}"
+    rows = [dict(b, vol=100, amount_yi=10, prev_close=b["close"], pct_chg=0) for b in waves()]
+    raw = Mock(return_value=rows)
+    monkeypatch.setattr(kline_service, "get_settings", lambda: SimpleNamespace(has_meoz_api_key=lambda: True))
+    monkeypatch.setattr(kline_service, "get_redis_runtime", lambda _: RedisRuntime(""))
+    monkeypatch.setattr(kline_service, "_ashare_session_meta", lambda: (False, True, "2026-12-09"))
+    monkeypatch.setattr(kline_service, "_fetch_real_meoz_kline_uncached", raw)
+    guard = guard_factory()
+
+    def refresh(symbol):
+        return client.get(ROOT + f"{symbol}/chan", params={"adjust": "none", "refresh": "true"})
+
+    first = refresh(code)
+    assert first.status_code == 200
+    assert first.json()["symbol"] == canonical
+    for alias in (exchange.lower() + code, canonical):
+        blocked = refresh(alias)
+        assert (blocked.status_code, blocked.headers.get("Retry-After")) == (429, "5")
+    for bad in ("399999", "899999", f"{code}.SH"):
+        assert refresh(bad).status_code == 422
+    assert len(guard._budget_hits) == raw.call_count == 1
+    fake_clock.advance(5)
+    assert refresh(canonical).status_code == 200
+    assert refresh(code).status_code == 429
+    assert len(guard._budget_hits) == raw.call_count == 2
+    assert refresh("000001").json()["symbol"] == "000001.SZ"
+    assert refresh("000001.SH").json()["symbol"] == "000001.SH"

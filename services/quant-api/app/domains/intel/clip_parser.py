@@ -337,64 +337,77 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
     # Match longer names first to avoid partial shadowing
     name_rows.sort(key=lambda x: -len(x[0]))
 
+    # Group adjacent references before assigning opinions. Keep the original
+    # code-first output order and the bounded evidence window for each stock.
+    codes = [(m.start(), m.end(), *code_map[m[1]]) for m in _CODE.finditer(text) if m[1] in code_map]
+    names = [
+        (pos, pos + len(name), sym, name) for name, sym, code in name_rows
+        if (pos := _name_position(name, code, text)) >= 0
+    ]
+    positions = sorted(codes + names)
+    if not positions:
+        return []
+    clause_sep = re.compile(r"[，,、：:]|(?<![0-9A-Za-z])\.(?![0-9A-Za-z])")
+    list_filler = re.compile(r"[ \t，,、：:和与及跟()（）\[\]【】$A-Za-z0-9.]*")
+    groups: list[list[tuple[int, int, str, str]]] = []
+    cuts: list[int] = []
+    for hit in positions:
+        if groups:
+            _, prev_end, prev_sym, _ = groups[-1][-1]
+            gap = text[prev_end:hit[0]]
+            hard = re.search(r"[。！？；;\r\n]", gap)
+            if not hard and (prev_sym == hit[2] or list_filler.fullmatch(gap)):
+                groups[-1].append(hit)
+                continue
+            # “A，这个别建仓，B” attaches the interposed opinion to A.
+            seps = list(clause_sep.finditer(gap))
+            cut = hard.end() if hard else seps[-1].end() if seps else len(gap)
+            cuts.append(prev_end + cut)
+        groups.append([hit])
+
+    contexts: dict[int, str] = {}
+    for group, lower, upper in zip(groups, [0, *cuts], [*cuts, len(text)], strict=True):
+        first, last = group[0][0], group[-1][1]
+        left, right = _clause_bounds(text, first, last - first)
+        lower, upper = max(lower, left), min(upper, right)
+        # With both a leading and trailing predicate, a comma separates
+        # opinions (“看好A，B别建仓”). Keep “A、B” together on either side.
+        split = None
+        if len(group) > 1 and _infer_local_stance(text[lower:first]) != "WATCH" and (
+            _infer_local_stance(text[last:upper]) != "WATCH"
+        ):
+            for a, b in zip(group, group[1:], strict=False):
+                if a[2] == b[2]:
+                    continue
+                gap = text[a[1]:b[0]]
+                if sep := clause_sep.search(gap):
+                    split = a[1] + sep.end()
+                    if sep[0] != "、":
+                        break
+        for pos, end, _, _ in group:
+            start, stop = _clause_bounds(text, pos, end - pos)
+            start = max(start, split if split and pos >= split else lower)
+            stop = min(stop, split if split and pos < split else upper)
+            contexts[pos] = text[start:stop].strip(" \t，,、：:.")
+
     found: dict[str, dict[str, Any]] = {}
 
-    # Keep adjacent opinions from crossing a stock change at clause punctuation,
-    # while preserving shared recommendations like “A、B今日分别建仓”.
-    mentions = {name for name, _, _ in name_rows if name in text}
-    mentions.update(m[1] for m in _CODE.finditer(text) if m[1] in code_map)
-    clause_sep = re.compile(r"[，,、：:]|(?<![0-9A-Za-z])\.(?![0-9A-Za-z])")
-    list_filler = re.compile(r"[\s，,、：:和与及跟()（）\[\]【】$A-Za-z0-9.]+")
+    def record(pos: int, sym: str, name: str) -> None:
+        snippet = contexts[pos]
+        found[sym] = {
+            "symbol": sym,
+            "name": name,
+            "stance": _infer_local_stance(snippet),
+            "logic": snippet[:120],
+        }
 
-    def context(pos: int, length: int, name: str, code: str) -> str:
-        start, end = _clause_bounds(text, pos, length)
-        left, right = text[start:pos], text[pos + length:end]
-        others = mentions - {name, code, text[pos:pos + length]}
-        prev_end = max((left.rfind(o) + len(o) for o in others if o in left), default=-1)
-        next_start = min((right.index(o) for o in others if o in right), default=len(right))
-        if prev_end >= 0:
-            between = left[prev_end:]
-            if list_filler.sub("", between):
-                seps = list(clause_sep.finditer(between))
-                if seps:
-                    left = between[seps[-1].end():]
-        if next_start < len(right):
-            between = right[:next_start]
-            if list_filler.sub("", between):
-                seps = list(clause_sep.finditer(between))
-                if seps:
-                    right = between[:seps[-1].start()]
-        return (left + text[pos:pos + length] + right).strip()
-
-    # 1. Explicit 6-digit stock codes
-    for m in _CODE.finditer(text):
-        code = m.group(1)
-        if code in code_map:
-            sym, name = code_map[code]
-            snippet = context(m.start(), m.end() - m.start(), name, code)
-            found[sym] = {
-                "symbol": sym,
-                "name": name,
-                "stance": _infer_local_stance(snippet),
-                "logic": snippet[:120],
-            }
-
-    # 2. Chinese stock short names (skip ultra-generic 2-char words unless bounded cleanly)
-    for name, sym, code in name_rows:
-        if sym in found:
-            continue
-        pos = _name_position(name, code, text)
-        if pos != -1:
-            snippet = context(pos, len(name), name, code)
-            found[sym] = {
-                "symbol": sym,
-                "name": name,
-                "stance": _infer_local_stance(snippet),
-                "logic": snippet[:120],
-            }
+    for pos, _, sym, name in codes:
+        record(pos, sym, name)
+    for pos, _, sym, name in names:
+        if sym not in found:
+            record(pos, sym, name)
             if len(found) >= 18:
                 break
-
     return list(found.values())
 
 

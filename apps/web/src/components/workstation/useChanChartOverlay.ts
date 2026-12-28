@@ -8,6 +8,7 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 import { useChanOverlayStore } from "@/stores/chanOverlayStore";
 import { getThemeColors, type ThemePalette } from "@/lib/themeColors";
 import { matchesChanPrices, resolveChanFocus } from "@/lib/chanAnchors";
+import { tradeDay } from "./chanSyncHelpers";
 import { useChanSync } from "./useChanSync";
 import { chanBarLocator, paintChanOverlay, prepareCanvas, type ChanHit } from "./chanCanvas";
 
@@ -58,7 +59,7 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
   const latest = props.rawLatestDate ?? bars.at(-1)?.iso;
   const sameSeries = data && data.symbol === symbolKey && data.period === period && data.adjust_mode === adjust &&
     data.range === range && data.bar_count === props.rawBarCount &&
-    data.latest_trade_date === latest &&
+    tradeDay(data.latest_trade_date) === tradeDay(latest) &&
     (adjusted == null || adjusted === data.adj_applied);
   const pricesMatch = useMemo(() => !!data && matchesChanPrices(data, bars), [data, bars]);
   const match = sameSeries && pricesMatch;

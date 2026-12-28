@@ -9,6 +9,7 @@ import { getThemeColors } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { defaultChanLayers, useChanOverlayStore } from "@/stores/chanOverlayStore";
 import { chanBarLocator, paintChanOverlay, prepareCanvas, type ChanHit } from "../workstation/chanCanvas";
+import { tradeDay } from "../workstation/chanSyncHelpers";
 import { useChanSync } from "../workstation/useChanSync";
 import { ChanAnchorBar } from "./ChanAnchorBar";
 
@@ -29,16 +30,17 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
   const data = overlay.data, chart = candles.data;
   const [hover, setHover] = useState<number | null>(null);
   const bars = useMemo(() => sanitizeAshareBars(chart?.bars ?? []), [chart]);
-  const sameSeries = chart?.symbol === symbol && chart.period === period && chart.adjust_mode === adjustMode &&
+  const comparable = chart?.symbol === symbol && chart.period === period && chart.adjust_mode === adjustMode &&
     data?.symbol === symbol && data.period === period && data.adjust_mode === adjustMode &&
-    chart.range === "6m" && data.range === "6m" && data.bar_count === chart.bars.length &&
-    chart.adj_applied === data.adj_applied && chart.latest_trade_date === data.latest_trade_date &&
-    !!chart.latest_trade_date && chart.latest_trade_date === chart.bars.at(-1)?.iso && bars.length > 0;
+    chart.range === "6m" && data.range === "6m" && !!chart.latest_trade_date && !!data.latest_trade_date && bars.length > 0;
+  const sameSeries = comparable && data.bar_count === chart.bars.length && bars.length === chart.bars.length &&
+    chart.adj_applied === data.adj_applied && tradeDay(chart.latest_trade_date) === tradeDay(data.latest_trade_date) &&
+    tradeDay(chart.latest_trade_date) === bars.at(-1)?.iso;
   const pricesMatch = useMemo(() => !!data && matchesChanPrices(data, bars), [data, bars]);
   const aligned = sameSeries && pricesMatch;
   const mismatch = sameSeries && !pricesMatch;
   const retry = useChanSync({
-    mismatch, priceMismatch: mismatch, mini: true, refetch: overlay.refetch, symbol, period, range: "6m",
+    mismatch: comparable && !aligned, priceMismatch: mismatch, mini: true, refetch: overlay.refetch, symbol, period, range: "6m",
     adjust: adjustMode, count: chart?.bars.length ?? 0, latest: chart?.latest_trade_date, adjusted: chart?.adj_applied, bars,
   });
   const bar = !aligned || hover == null ? null : bars[hover];

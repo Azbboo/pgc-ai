@@ -166,3 +166,38 @@ def test_p1_08_multi_stock_clause_slicing_and_collector_persistence(db, text, ex
         [post.source_url],
     )
     assert {r["symbol"]: r["stance"] for r in saved} == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "ningde", "maotai", "huasheng"),
+    [
+        ("看好宁德时代，贵州茅台这个别建仓", "BULL", "BEAR", None),
+        ("不要买入宁德时代，贵州茅台继续持有", "BEAR", "BULL", None),
+        ("看好宁德时代、贵州茅台这个别建仓", "BULL", "BEAR", None),
+        ("看好宁德时代、贵州茅台，华胜天成这个别建仓", "BULL", "BULL", "BEAR"),
+        ("不要买入华胜天成，宁德时代、贵州茅台继续持有", "BULL", "BULL", "BEAR"),
+        ("华胜天成这个别建仓，宁德时代、贵州茅台今日分别建仓一成", "BULL", "BULL", "BEAR"),
+        ("宁德时代、贵州茅台今日分别建仓一成，华胜天成这个别建仓", "BULL", "BULL", "BEAR"),
+    ],
+)
+def test_r2_group_predicates_and_ingest_payload(db, monkeypatch, text, ningde, maotai, huasheng):
+    from app.domains.kol import collector_service
+
+    db.execute(
+        "INSERT OR REPLACE INTO stock_directory (symbol, code, name) VALUES "
+        "('300750.SZ','300750','宁德时代'), ('600519.SH','600519','贵州茅台'), "
+        "('600410.SH','600410','华胜天成')"
+    )
+    expected = {"300750.SZ": ningde, "600519.SH": maotai}
+    if huasheng:
+        expected["600410.SH"] = huasheng
+    rows = _extract_mentions_from_text_offline(db, text)
+    payloads = []
+    monkeypatch.setattr(collector_service, "insert_review_if_new", lambda _, row: payloads.append(row) or True)
+    post = KolRawPost(
+        source_platform="淘股吧", source_url="https://example.invalid/r2", author_name="复盘样本",
+        author_handle="sample", title="早盘计划", content=text, published_at=f"{DAY} 09:30:00",
+    )
+    result = ingest_kol_posts(db, [post], trade_date_iso=DAY, force_admit=True)
+    assert result["saved_reviews"] == len(payloads) == len(expected)
+    assert [{r["symbol"]: r["stance"] for r in batch} for batch in (rows, payloads)] == [expected, expected]
