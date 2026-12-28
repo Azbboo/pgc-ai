@@ -20,16 +20,27 @@ import hashlib
 import logging
 import re
 import time
+import uuid
 from typing import Any
 
 import certifi
 import httpx
 
 from app.config import Settings, get_settings
+from app.connectors.intel_cooldown import (
+    _claim_hotstock,
+    _hot_keys,
+    permission_paused,
+)
+from app.connectors.intel_cooldown import _commit_hotstock as commit_hotstock
+from app.connectors.intel_cooldown import (
+    reset_hotstock_local_cooldowns as reset_hotstock_local_cooldowns,
+)
 from app.connectors.lhb_bundle import _pick_first, parse_lhb_bundle
 from app.connectors.lhb_bundle import _to_yi as _to_yi
 from app.connectors.lhb_bundle import classify_lhb_seat as classify_lhb_seat
 from app.connectors.meoz_adapter import MeoZError, MeoZForbiddenError, get_meoz_adapter
+from app.connectors.meoz_hotstock_validate import ranked_row
 from app.domains.market.sessions import now_cn
 from app.domains.review.seat_registry import aliases_for_day, normalize_seat_pattern
 from app.infra.redis_client import get_redis_runtime
@@ -41,6 +52,13 @@ logger = logging.getLogger("pgc_ai.intel_sources")
 
 def _cap_block_key(apiname: str) -> str:
     return f"pgc:meoz:cap:blocked:{apiname}"
+
+
+_HOT_COOL_STEPS = (900, 1800, 3600)
+
+
+def _commit_hotstock(rt, sk, pk, *, now=None, **kwargs):
+    return commit_hotstock(rt, sk, pk, now=time.time() if now is None else now, **kwargs)
 
 
 def _extract_6digit_code(raw: str) -> str:
@@ -58,73 +76,72 @@ class MeoZIntelFetcher:
         if not self.settings.has_meoz_api_key():
             return []
         td_compact = trade_date.replace("-", "")
-        rt = get_redis_runtime(self.settings)
-        blocked = _cap_block_key("hotstock")
-        if rt.get_json(blocked):
+        rt, blocked = get_redis_runtime(self.settings), _cap_block_key("hotstock")
+        if permission_paused(rt, blocked, time.time()):
             return []
-        ad = get_meoz_adapter(self.settings)
-        rows = []
+        ad, rows, mode_lbl = get_meoz_adapter(self.settings), [], "hist" if historical else "live"
+
+        def _record_fail(sk: str, pk: str, kind: str, tok: str, prev_st: int, prev_u: str | float, is_p: bool, sh: bool, err_kind: str, biz: Any = None, sc: Any = None) -> None:
+            streak = prev_st + 1
+            cd = _HOT_COOL_STEPS[min(streak - 1, len(_HOT_COOL_STEPS) - 1)]
+            if not _commit_hotstock(rt, sk, pk, ok=False, tok=tok, exp_upd=prev_u, is_probe=is_p,
+                                    shared=sh, next_streak=streak, cooldown_s=cd):
+                return
+            (logger.warning if streak == 1 else logger.debug)(
+                "hotstock %s (%s) failed kind=%s biz=%s status=%s streak=%d cooldown=%ds",
+                kind, mode_lbl, err_kind, biz, sc, streak, cd,
+            )
+
         try:
             for kind in (("wc&renqi",) if historical else ("wc&renqi", "dfcf&guba", "xq&resou")):
-                params = {"type": kind}
-                if kind == "wc&renqi":
-                    params["tradedate"] = td_compact
+                sk, pk = _hot_keys(kind, historical, td_compact)
+                tok, now = uuid.uuid4().hex, time.time()
+                claim, prev_st, prev_u, sh = _claim_hotstock(rt, sk, pk, now, tok)
+                if claim in ("cooling", "busy"):
+                    continue
+                is_p = claim == "probe"
+                params = {"type": kind, **({"tradedate": td_compact} if kind == "wc&renqi" else {})}
                 try:
                     page = ad.query("hotstock", params=params, task_id=f"intel-hot-{td_compact}")
+                    valid_page = [row for n, item in enumerate(page, 1) if (row := ranked_row(item, n))]
                 except MeoZForbiddenError:
-                    rt.set_json(blocked, {"blocked": True}, ttl_seconds=6 * 3600)
+                    permission_paused(rt, blocked, time.time(), denied=True)
                     logger.warning("hotstock returned 403, pausing refresh for six hours")
                     break
-                except MeoZError as exc:
-                    logger.warning("hotstock %s failed (status %s)", kind, exc.status_code)
+                except (httpx.TransportError, httpx.DecodingError, UnicodeError, ValueError, OverflowError) as exc:
+                    category = "transport" if isinstance(exc, httpx.TransportError) else "decode"
+                    _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, category)
                     continue
-                rows.extend({**item, "_position": n} for n, item in enumerate(page, 1))
+                except MeoZError as exc:
+                    _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, exc.error_kind or f"http_{exc.status_code}", exc.biz_code, exc.status_code)
+                    continue
+                if page and not valid_page:
+                    _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, "all_filtered", None, 200)
+                    continue
+                if prev_st > 0 or is_p:
+                    committed = _commit_hotstock(rt, sk, pk, ok=True, tok=tok, exp_upd=prev_u,
+                                                is_probe=is_p, shared=sh)
+                    if committed and prev_st > 0:
+                        logger.info("hotstock %s (%s) recovered after %d failures", kind, mode_lbl, prev_st)
+                rows.extend(valid_page)
         finally:
             ad.close()
 
         dedup: dict[str, dict[str, Any]] = {}
         for r in rows:
-            raw_sym = str(_pick_first(r, ("s", "symbol", "ts_code", "code", "stock_code"), ""))
-            sym = normalize_symbol(raw_sym)
-            if len(sym) < 6 or not _extract_6digit_code(sym.split(".")[0]):
-                continue
-            code = sym.split(".")[0]
-            name = str(_pick_first(r, ("n", "name", "stock_name", "sec_name"), code))[:32]
-            raw_rank = max(1, int(safe_float(_pick_first(r, ("rank", "hot_rank", "rank_num", "order"), r["_position"]), r["_position"])))
-            rank_chg = int(safe_float(_pick_first(r, ("rank_change", "change", "rank_chg", "chg_rank"), 0), 0))
-            heat_score = round(safe_float(_pick_first(r, ("value", "heat_score", "hot_value", "heat", "score", "popularity"), 0), 0.0), 1)
-            tag = str(_pick_first(r, ("tag", "concept", "reason", "hot_tag", "source"), ""))[:64]
+            sym, code = r["symbol"], r["code"]
             prev = dedup.get(sym)
             if prev:
-                if name == code:
-                    name = prev["name"]
+                if r["name"] == code:
+                    r["name"] = prev["name"]
                 elif prev["name"] == code:
-                    prev["name"] = name
-            if prev is None or (raw_rank, -heat_score) < (prev["_raw_rank"], -prev["heat_score"]):
-                dedup[sym] = {
-                    "source": "meoz_hot",
-                    "source_label": "全网人气榜",
-                    "symbol": sym,
-                    "code": code,
-                    "name": name,
-                    "_raw_rank": raw_rank,
-                    "rank_change": rank_chg,
-                    "heat_score": heat_score,
-                    "heat_tag": tag,
-                }
+                    prev["name"] = r["name"]
+            if prev is None or (r["_raw_rank"], -r["heat_score"]) < (prev["_raw_rank"], -prev["heat_score"]):
+                dedup[sym] = r
         ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:60]
         return [
-            {
-                "source": item["source"],
-                "source_label": item["source_label"],
-                "symbol": item["symbol"],
-                "code": item["code"],
-                "name": item["name"],
-                "rank_num": rank_idx,
-                "rank_change": item["rank_change"],
-                "heat_score": item["heat_score"],
-                "heat_tag": item["heat_tag"],
-            }
+            {k: item[k] for k in ("source", "source_label", "symbol", "code", "name", "rank_change", "heat_score", "heat_tag")}
+            | {"rank_num": rank_idx}
             for rank_idx, item in enumerate(ordered, start=1)
         ]
 
@@ -222,18 +239,13 @@ class MeoZIntelFetcher:
                         continue
                     title = f"{name or theme}：{reason_txt[:80]}" if (name or theme) else reason_txt[:90]
                     nid = f"tr-{hashlib.sha1(f'{trade_date_iso}:{sym}:{title}'.encode()).hexdigest()[:16]}"
-                    items.append(
-                        {
-                            "news_id": nid,
-                            "pub_time": str(_pick_first(r, ("time", "pub_time", "first_time"), "15:00"))[:16],
-                            "source": "涨停逻辑",
-                            "title": title[:256],
-                            "summary": reason_txt[:1000],
-                            "symbols": [sym] if len(sym) >= 6 else [],
-                            "themes": [t.strip() for t in re.split(r"[+、,/；;]", theme) if t.strip()][:6],
-                            "sentiment_tag": "主线催化",
-                        }
-                    )
+                    items.append({
+                        "news_id": nid, "pub_time": str(_pick_first(r, ("time", "pub_time", "first_time"), "15:00"))[:16],
+                        "source": "涨停逻辑", "title": title[:256], "summary": reason_txt[:1000],
+                        "symbols": [sym] if len(sym) >= 6 else [],
+                        "themes": [t.strip() for t in re.split(r"[+、,/；;]", theme) if t.strip()][:6],
+                        "sentiment_tag": "主线催化",
+                    })
             except MeoZError:
                 pass
 
@@ -269,18 +281,11 @@ class MeoZIntelFetcher:
                     "风险提示" if any(k in title for k in ("减持", "立案", "问询", "异动", "停牌", "业绩预亏", "跌停")) else "盘中快讯"
                 )
                 nid = f"nw-{hashlib.sha1(f'{trade_date_iso}:{pub_t}:{title}'.encode()).hexdigest()[:16]}"
-                items.append(
-                    {
-                        "news_id": nid,
-                        "pub_time": pub_t[-8:] if len(pub_t) >= 8 else (pub_t or "实时"),
-                        "source": str(_pick_first(r, ("src", "source", "channel"), "盘中电报"))[:32],
-                        "title": title[:256],
-                        "summary": content[:1000],
-                        "symbols": syms,
-                        "themes": themes,
-                        "sentiment_tag": sent,
-                    }
-                )
+                items.append({
+                    "news_id": nid, "pub_time": pub_t[-8:] if len(pub_t) >= 8 else (pub_t or "实时"),
+                    "source": str(_pick_first(r, ("src", "source", "channel"), "盘中电报"))[:32],
+                    "title": title[:256], "summary": content[:1000], "symbols": syms, "themes": themes, "sentiment_tag": sent,
+                })
         finally:
             ad.close()
         return items
@@ -321,18 +326,10 @@ class MeoZIntelFetcher:
             note = str(_pick_first(r, ("note", "desc", "forecast_note"), ""))[:256]
             if not note:
                 note = f"10日偏离 {dev10:.1f}% / 30日偏离 {dev30:.1f}%，距监管红线剩余空间约 {room:.1f}%"
-            out.append(
-                {
-                    "symbol": sym,
-                    "name": name,
-                    "anomaly_type": atype,
-                    "dev_10d_pct": dev10,
-                    "dev_30d_pct": dev30,
-                    "room_to_trigger_pct": room,
-                    "risk_level": risk,
-                    "forecast_note": note,
-                }
-            )
+            out.append({
+                "symbol": sym, "name": name, "anomaly_type": atype, "dev_10d_pct": dev10,
+                "dev_30d_pct": dev30, "room_to_trigger_pct": room, "risk_level": risk, "forecast_note": note,
+            })
         return out
 
 
@@ -351,11 +348,7 @@ class _PublicCommunityCircuitBreaker:
 
 
 class TaogubaPublicAdapter(_PublicCommunityCircuitBreaker):
-    """Lightweight read-only adapter for Taoguba public hot-stock popularity ranking.
-
-    Strictly accesses public ranking JSON with 4.5s timeout and 180s error cooldown.
-    Never uses auth cookies, never solves/bypasses CAPTCHAs, returns [] on any failure.
-    """
+    """Lightweight read-only adapter for Taoguba public hot-stock popularity ranking."""
 
     PUBLIC_HOT_URL = "https://www.tgb.cn/new/nrnt/getNoticeStock?type=H"
 
@@ -398,28 +391,12 @@ class TaogubaPublicAdapter(_PublicCommunityCircuitBreaker):
             gn = str(item.get("gn") or item.get("concept") or item.get("reason") or "")[:64]
             if sym not in dedup or raw_rank < dedup[sym]["_raw_rank"]:
                 dedup[sym] = {
-                    "source": "taoguba",
-                    "source_label": "淘股吧人气",
-                    "symbol": sym,
-                    "code": code,
-                    "name": name,
-                    "_raw_rank": raw_rank,
-                    "rank_change": rank_chg,
-                    "heat_score": heat,
-                    "heat_tag": gn,
+                    "source": "taoguba", "source_label": "淘股吧人气", "symbol": sym, "code": code,
+                    "name": name, "_raw_rank": raw_rank, "rank_change": rank_chg, "heat_score": heat, "heat_tag": gn,
                 }
         ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:30]
         return [
-            {
-                "source": x["source"],
-                "source_label": x["source_label"],
-                "symbol": x["symbol"],
-                "code": x["code"],
-                "name": x["name"],
-                "rank_num": rank_idx,
-                "rank_change": x["rank_change"],
-                "heat_score": x["heat_score"],
-                "heat_tag": x["heat_tag"],
-            }
+            {k: x[k] for k in ("source", "source_label", "symbol", "code", "name", "rank_change", "heat_score", "heat_tag")}
+            | {"rank_num": rank_idx}
             for rank_idx, x in enumerate(ordered, start=1)
         ]

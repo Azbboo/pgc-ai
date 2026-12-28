@@ -99,7 +99,7 @@ def extract_list_from_payload(payload: Any, keys: tuple[str, ...]) -> list[Any]:
 
 
 class SourceResilience:
-    """Per-platform rate limit + 180s failure cooldown circuit breaker."""
+    """Per-source rate limit + failure cooldown circuit breaker with single-probe recovery."""
 
     def __init__(
         self,
@@ -107,40 +107,78 @@ class SourceResilience:
         *,
         min_interval_sec: float = 0.8,
         cooldown_seconds: float = 180.0,
+        max_cooldown_seconds: float | None = None,
         failure_threshold: int = 2,
     ) -> None:
         self.platform_name = platform_name
         self._min_interval = min_interval_sec
         self._cooldown_seconds = cooldown_seconds
+        self._max_cooldown_seconds = max_cooldown_seconds
         self._failure_threshold = max(1, failure_threshold)
         self._lock = threading.Lock()
         self._last_req_ts: float = 0.0
         self._consecutive_failures: int = 0
+        self._open_count: int = 0
         self._cooldown_until: float = 0.0
+        self._probing: bool = False
+        self._generation = 0
+        self._invalid_through = 0
+        self._rate_lock = threading.Lock()
 
     def is_open(self) -> bool:
         with self._lock:
             return time.time() < self._cooldown_until
 
+    def try_enter(self) -> tuple[int, bool] | None:
+        with self._lock:
+            if time.time() < self._cooldown_until or self._probing:
+                return None
+            self._generation += 1
+            self._probing = self._cooldown_until > 0
+            return self._generation, self._probing
+
+    def valid(self, generation: int) -> bool:
+        with self._lock:
+            return generation > self._invalid_through and time.time() >= self._cooldown_until
+
     def reset(self) -> None:
         with self._lock:
+            self._invalid_through = self._generation
             self._consecutive_failures = 0
+            self._open_count = 0
             self._cooldown_until = 0.0
             self._last_req_ts = 0.0
+            self._probing = False
 
-    def record_success(self) -> None:
+    def record_success(self, generation: int) -> None:
         with self._lock:
+            if generation != self._generation or generation <= self._invalid_through:
+                return
             self._consecutive_failures = 0
+            self._open_count = 0
             self._cooldown_until = 0.0
+            self._probing = False
 
-    def record_failure(self, *, immediate_open: bool = False) -> None:
+    def record_failure(self, generation: int, *, immediate_open: bool = False) -> None:
         with self._lock:
+            if generation <= self._invalid_through:
+                return
+            self._probing = False
             self._consecutive_failures += 1
             if immediate_open or self._consecutive_failures >= self._failure_threshold:
-                self._cooldown_until = time.time() + self._cooldown_seconds
+                self._invalid_through = self._generation
+                self._open_count += 1
+                if self._max_cooldown_seconds is not None:
+                    cd = min(
+                        self._max_cooldown_seconds,
+                        self._cooldown_seconds * (2 ** min(30, self._open_count - 1)),
+                    )
+                else:
+                    cd = self._cooldown_seconds
+                self._cooldown_until = time.time() + cd
 
     def wait_rate_slot(self) -> None:
-        with self._lock:
+        with self._rate_lock:
             now = time.monotonic()
             wait_s = self._min_interval - (now - self._last_req_ts)
             if wait_s > 0:
@@ -164,10 +202,17 @@ class BasePublicForumAdapter:
         params: dict[str, Any] | None = None,
         accept: str = "text/html,application/json,text/plain,*/*",
         follow_redirects: bool = True,
-    ) -> str | None:
-        if self.resilience.is_open():
+        resilience: SourceResilience | None = None,
+        decode_json: bool = False,
+    ) -> Any | None:
+        res = resilience or self.resilience
+        entry = res.try_enter()
+        if entry is None:
             return None
-        self.resilience.wait_rate_slot()
+        generation, probing = entry
+        res.wait_rate_slot()
+        if not res.valid(generation):
+            return None
         headers = {"User-Agent": _BROWSER_UA, "Accept": accept, "Referer": self.referer}
         try:
             with httpx.Client(
@@ -175,33 +220,38 @@ class BasePublicForumAdapter:
             ) as client:
                 resp = client.get(url, params=params, headers=headers)
                 if resp.status_code in (401, 403, 429):
-                    self.resilience.record_failure(immediate_open=True)
+                    res.record_failure(generation, immediate_open=True)
                     return None
                 if resp.status_code != 200:
-                    self.resilience.record_failure()
+                    res.record_failure(generation, immediate_open=probing)
                     return None
                 head_low = resp.text[:400].lower()
                 if any(m in head_low for m in _CHALLENGE_MARKERS) and not head_low.lstrip().startswith("{"):
                     if "<!doctype html" in head_low and "article_list" not in resp.text[:60000]:
-                        self.resilience.record_failure(immediate_open=True)
+                        res.record_failure(generation, immediate_open=True)
                         return None
-                self.resilience.record_success()
-                return resp.text
+                data = json.loads(resp.text) if decode_json else resp.text
+                if decode_json and not isinstance(data, (dict, list)):
+                    res.record_failure(generation, immediate_open=probing)
+                    return None
+                res.record_success(generation)
+                return data
         except Exception as exc:
-            logger.debug("%s public fetch failed safely: %s", self.source_platform, type(exc).__name__)
-            self.resilience.record_failure()
+            logger.debug("%s public fetch failed safely: %s", res.platform_name, type(exc).__name__)
+            res.record_failure(generation, immediate_open=probing)
             return None
 
-    def _get_json(self, url: str, *, params: dict[str, Any] | None = None) -> Any | None:
-        raw = self._get_text(
-            url, params=params, accept="application/json, text/plain, */*", follow_redirects=False
+    def _get_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        resilience: SourceResilience | None = None,
+    ) -> Any | None:
+        return self._get_text(
+            url, params=params, accept="application/json, text/plain, */*",
+            follow_redirects=False, resilience=resilience, decode_json=True,
         )
-        if not raw:
-            return None
-        try:
-            return json.loads(raw)
-        except Exception:
-            return None
 
     def fetch_stock_posts(self, symbol: str, stock_name: str, *, limit: int = 6) -> list[KolRawPost]:
         raise NotImplementedError

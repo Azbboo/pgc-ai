@@ -4,9 +4,34 @@ import json
 from typing import Any
 
 from app.engines.strategy_arena.board_scale import board_scale_for_symbol
+from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
 _GRADE_ORDER = {"S": 0, "A": 1, "B": 2, "AVOID": 3}
+
+
+def visible_picks(db, rows, *, user_id: str | None = None, symbol: str = "", market: str = "CN_A"):
+    """Input is ordered by run recency, grade, score and pick_id. Keep that precedence."""
+    if not rows:
+        return []
+    hidden = set()
+    if user_id is not None:
+        dates = [r["trade_date"] for r in rows]
+        hidden = {
+            (str(r["trade_date"])[:10], normalize_symbol(r["symbol"], market))
+            for r in db.fetchall_dicts(
+                """SELECT trade_date, symbol FROM user_agent_sync_log
+                   WHERE user_id=? AND status='DISMISSED' AND trade_date BETWEEN ? AND ?""",
+                [user_id.strip(), min(dates), max(dates)],
+            )
+        }
+    unique = {}
+    for row in rows:
+        sym = normalize_symbol(row["symbol"], market)
+        key = str(row["trade_date"])[:10], sym
+        if sym and (not symbol or symbol == sym) and key not in hidden:
+            unique.setdefault(key, {**row, "symbol": sym})
+    return list(unique.values())
 
 
 def best_picks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

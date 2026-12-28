@@ -103,9 +103,8 @@ def normalize_limit_pool_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]
 class MeoZError(Exception):
     """Base redacted exception for MeoZ calls."""
 
-    def __init__(self, message: str, status_code: int | None = None, apiname: str | None = None) -> None:
-        self.status_code = status_code
-        self.apiname = apiname
+    def __init__(self, message: str, status_code: int | None = None, apiname: str | None = None, *, error_kind: str | None = None, biz_code: int | None = None) -> None:
+        self.status_code, self.apiname, self.error_kind, self.biz_code = status_code, apiname, error_kind, biz_code
         super().__init__(message)
 
 
@@ -434,7 +433,14 @@ class MeoZAdapter:
         try:
             body = resp.json()
         except Exception:
-            raise MeoZError(f"MeoZ 响应非合法 JSON (apiname={apiname})", status_code=200, apiname=apiname) from None
+            raise MeoZError(f"MeoZ 响应非合法 JSON (apiname={apiname})", status_code=200, apiname=apiname, error_kind="non_json") from None
+
+        if apiname == "hotstock":
+            from .meoz_hotstock_validate import hotstock_problem
+
+            if problem := hotstock_problem(body):
+                kind, biz = problem
+                raise MeoZError("人气榜暂不可用", status_code=200, apiname=apiname, error_kind=kind, biz_code=biz)
 
         # Handle both tabular {fields, items} and record-list {data: [...]} or direct list formats
         if isinstance(body, list):

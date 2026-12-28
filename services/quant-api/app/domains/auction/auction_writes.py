@@ -44,11 +44,20 @@ def write_slice(
     return merged
 
 
-def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None) -> None:
+def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None, match=None) -> None:
     tp = c.get("trace_payload")
     if not isinstance(tp, dict):
-        return
+        if not match:
+            return
+        # Locked limits have no scoring payload. Their observed quote still belongs to the batch.
+        tp = {
+            "briefs_json": {"symbol": c["symbol"], "trade_date": td},
+            "model_routing_json": {"quote_only": True},
+        }
     routing = {**(tp.get("model_routing_json") or {}), "quant_rank": rank}
+
+    if match:
+        routing["frozen_match"] = match
 
     cases = checked_inputs(td, tp.get("fewshot_ids_json", []), c.get("similar_cases", []))
     if cases is None:
@@ -159,10 +168,24 @@ def write_scores(db, td: str, candidates: list[dict], now: datetime, members=Non
         )
         if not updated:
             raise BatchChanged("Frozen candidate changed during scoring")
-        _write_trace(db, td, c, now, rank, members)
+        # The scoring pass replaces the trace, never the first observation.
+        trace = db.fetchone_dict(
+            "SELECT model_routing_json FROM auction_ai_score_traces WHERE trade_date=? AND symbol=?",
+            [td, c["symbol"]],
+        )
+        routing = decode_routing(trace["model_routing_json"]) if trace else None
+        _write_trace(db, td, c, now, rank, members, (routing or {}).get("frozen_match"))
 
 
 def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> None:
+    # Protect any existing is_frozen=TRUE rows & traces regardless of query clock visibility.
+    protected = {
+        str(r["symbol"]).upper()
+        for r in db.fetchall_dicts(
+            "SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE",
+            [td],
+        )
+    }
     if res.get("matched_auctions"):
         # Replace derived rows together, including symbols that left the ranked set.
         db.execute("DELETE FROM auction_candidates_daily WHERE trade_date=? AND is_frozen IS NOT TRUE", [td])
@@ -171,13 +194,15 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
                (SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE)""",
             [td, td],
         )
+    if protected:
+        return
     for rank, c in enumerate(res["candidates"] + res["bellwethers"]):
         if c.get("trace_payload"):
             c["_original_updated_at"] = now.replace(tzinfo=UTC).isoformat()
             c["_original_hunter_score"] = c["hunter_score"]
         cid = f"auc_{td}_{c['symbol']}"
         db.execute(
-            "DELETE FROM auction_candidates_daily WHERE candidate_id = ? OR (trade_date = ? AND symbol = ?)",
+            "DELETE FROM auction_candidates_daily WHERE (candidate_id = ? OR (trade_date = ? AND symbol = ?)) AND is_frozen IS NOT TRUE",
             [cid, td, c["symbol"]],
         )
         db.execute(
@@ -215,4 +240,5 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
                 now,
             ],
         )
-        _write_trace(db, td, c, now, rank, res.get("theme_members"))
+        match = res.get("observed_matches", {}).get(c["symbol"]) if recorded else None
+        _write_trace(db, td, c, now, rank, res.get("theme_members"), match)

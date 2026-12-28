@@ -10,6 +10,9 @@ from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from app.domains.auction.case_evidence import decode_routing
+from app.domains.auction.frozen_quotes import frozen_quote
+from app.domains.auction.time_rules import creation_end
 from app.domains.market.sessions import CN, CONFIRMED, domestic_day
 from app.storage.duckdb_client import DuckDBClient
 
@@ -52,29 +55,56 @@ def _prices(
     if not symbols:
         return {}
     slots = ",".join("?" for _ in symbols)
-    rows = db.fetchall_dicts(
-        f"""SELECT q.symbol, q.m_price, q.auc_amt,q.auc_vol,
-        s.open AS day_open FROM daily_auction q
-        LEFT JOIN screener_daily_snapshot s ON q.symbol=s.symbol AND s.trade_date=q.trade_date
-        WHERE q.trade_date=? AND q.symbol IN ({slots})""",
-        [day, *symbols],
-    )
-    # Read the transaction store separately. Auction quotes are read-only snapshots.
-    frozen_symbols = {
-        r["symbol"] for r in db.fetchall_dicts(
-            f"""SELECT symbol FROM auction_candidates_daily
-            WHERE trade_date=? AND is_frozen=TRUE AND symbol IN ({slots})
-            AND updated_at>=? AND updated_at<? AND updated_at<=?""",
-            [day, *symbols, start, start + timedelta(minutes=5), now],
+    # Keep analytical quotes separate from the transactional candidate and trace revision.
+    quotes = {
+        r["symbol"]: r
+        for r in db.fetchall_dicts(
+            f"""SELECT symbol, m_price, auc_amt, auc_vol FROM daily_auction
+                WHERE trade_date=? AND symbol IN ({slots})""",
+            [day, *symbols],
         )
     }
+    opening_prices = {}
+    if now >= start + timedelta(minutes=5):
+        opening_prices = {
+            r["symbol"]: _price(r["open"])
+            for r in db.fetchall_dicts(
+                f"SELECT symbol, open FROM screener_daily_snapshot WHERE trade_date=? AND symbol IN ({slots})",
+                [day, *symbols],
+            )
+        }
+    frozen_symbols = set()
     result = {}
-    for row in rows:
+    for row in db.fetchall_dicts(
+        f"""SELECT c.symbol, c.created_at, c.updated_at, t.created_at AS trace_at,
+                   t.model_routing_json, t.briefs_json
+            FROM auction_candidates_daily c LEFT JOIN auction_ai_score_traces t
+              ON c.trade_date=t.trade_date AND c.symbol=t.symbol
+            WHERE c.trade_date=? AND c.is_frozen=TRUE AND c.symbol IN ({slots})
+              AND c.created_at>=? AND c.created_at<? AND c.created_at<=c.updated_at AND c.created_at<=?
+              AND c.updated_at>=? AND c.updated_at<? AND c.updated_at<=?""",
+        [day, *symbols, start, creation_end(day), now, start, start + timedelta(minutes=5), now],
+    ):
         code = row["symbol"]
+        routing = decode_routing(row["model_routing_json"])
+        # Only legacy records with no copy may compare against the daily match.
+        if routing is not None and "frozen_match" in routing:
+            quote = frozen_quote(day.isoformat(), now, row, dict(row, created_at=row["trace_at"]))
+            if quote is None:
+                quotes.pop(code, None)
+                result[code] = ("unverified", None)
+                continue
+            quotes[code] = quote
+        elif row["trace_at"] and routing is None:
+            quotes.pop(code, None)
+            result[code] = ("unverified", None)
+            continue
+        frozen_symbols.add(code)
+    for code, row in quotes.items():
         px = _price(row["m_price"])
         if px is None:
             continue
-        opening = _price(row["day_open"]) if now >= start + timedelta(minutes=5) else None
+        opening = opening_prices.get(code)
         frozen = code in frozen_symbols
         traded = _price(row["auc_amt"]) is not None and _price(row["auc_vol"]) is not None
         if opening is not None and abs(px - opening) > 0.005:

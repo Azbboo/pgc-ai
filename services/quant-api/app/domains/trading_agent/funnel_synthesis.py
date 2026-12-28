@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import inspect
 import json
+import logging
 import re
+import time
 import unicodedata
 
-from app.domains.copilot.llm_gateway import LENGTH_NOTE, call_openai_chat_metered, llm_timeout
+from app.domains.copilot.llm_gateway import (
+    LENGTH_NOTE,
+    call_openai_chat_metered,
+    llm_timeout,
+    reset_last_llm_usage,
+)
 from app.domains.copilot.metering import is_current_request_llm_allowed, should_degrade_llm_for_budget
 from app.domains.cross_market.subtheme_catalog import display_text
 from app.domains.market.minute_quotes import minute_snapshot
@@ -14,6 +22,7 @@ from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.llm_route import route_metadata
 from app.services.market_data_service import normalize_symbol
 
+from .catalyst_validator import _build_pick_guards, _narrative_ok, _section_ok
 from .tool_readers_structure import (
     capital_evidence,
     compact_tool_payload,
@@ -24,6 +33,7 @@ from .tool_readers_structure import (
 
 OFFLINE = ("量化规则视图", "ENGINE_B", None, None)
 FIELDS = ("core_catalyst", "structure_entry", "capital_verify", "fatal_counterpoint")
+logger = logging.getLogger(__name__)
 
 
 def parse_report(text):
@@ -149,48 +159,114 @@ def _brief_title(value, catalysts):
     return shown
 
 
+def _classify_terminal_failure(usage: dict, default_model: str) -> tuple[str, str, str]:
+    status_code = usage.get("status_code")
+    error_code = str(usage.get("error_code") or "")
+    reason_code = str(usage.get("reason_code") or "")
+    model = str(usage.get("model") or default_model or "")
+    if status_code == 403:
+        return "ERROR", "量化规则视图·403", model
+    if status_code == 401:
+        return "ERROR", "量化规则视图·401", model
+    if status_code == 429 or error_code == "rate_limit":
+        return "RATE_LIMITED", "量化规则视图·限流", model
+    if error_code == "timeout" or reason_code == "timeout" or status_code in (408, 504):
+        return "ERROR", "量化规则视图·超时", model
+    if error_code == "network_error":
+        return "ERROR", "量化规则视图·网络异常", model
+    if isinstance(status_code, int) and status_code >= 500:
+        return "ERROR", "量化规则视图·服务异常", model
+    return "ERROR", "量化规则视图·异常", model
+
+
+def _record_diag(diag: dict | None, **fields) -> None:
+    if diag is not None:
+        diag.update(**fields)
+
+
+def _finish_usage(diag, usage, model, elapsed, delivered, p_tok, c_tok, degraded):
+    attempts = usage.get("attempts") or []
+    receipt = next((a for a in reversed(attempts) if a.get("provider_usage")), None)
+    legacy_metered = not attempts and "provider_usage" not in usage and (p_tok or c_tok)
+    if delivered or legacy_metered or (not attempts and usage.get("provider_usage")):
+        # A gateway receipt is authoritative even when only one count is present.
+        # Older metered callables return their actual counts directly.
+        receipt = dict(
+            model=usage.get("model") or model,
+            prompt_tokens=usage.get("provider_prompt_tokens", 0 if attempts else p_tok),
+            completion_tokens=usage.get("provider_completion_tokens", 0 if attempts else c_tok),
+            total_tokens=usage.get("provider_total_tokens", 0),
+        )
+    if receipt:
+        name = str(receipt["model"])
+        status, engine = "OK", f"大模型证据链研判({name})"
+        prompt, completion = receipt["prompt_tokens"], receipt["completion_tokens"]
+    else:
+        status, engine, name = _classify_terminal_failure(usage, model)
+        prompt = completion = 0
+    total = max(prompt + completion, (receipt or {}).get("total_tokens", 0))
+    fields = dict(
+        attempted=True, total_tokens=total, usage_degraded=total > prompt + completion,
+        status_str=status, engine_mode=engine[:32], model_name=name, prompt_tokens=prompt,
+        completion_tokens=completion, latency_ms=elapsed, content_degraded=degraded, attempts=attempts,
+    )
+    try:
+        _record_diag(diag, **fields)
+    except Exception:
+        if diag is not None:
+            diag.update(fields)
+        logger.warning("daily_briefing diagnostic_failed")
+    return engine
+
+
 async def _optional_llm_refine_picks(
-    db,
-    picks,
-    catalysts,
-    market_gate,
-    *,
-    tier="reasoning",
-    user_id=None,
-    settings=None,
-    context=None,
-    report=None,
+    db, picks, catalysts, market_gate, *,
+    tier="reasoning", user_id=None, settings=None, context=None, report=None, diag=None,
 ):
     for p in picks:
         if p.get("_has_hard_veto") or p.get("has_hard_veto") or p["quant_facts"].get("has_hard_veto"):
             p.update(grade="AVOID", auto_sync_eligible=False)
-    if (not picks and not context) or (context or {}).get("offline_only"):
+
+    def _skip(reason: str):
+        _record_diag(diag, attempted=False, skip_reason=reason, latency_ms=0, status_str="", engine_mode="", model_name="", prompt_tokens=0, completion_tokens=0)
         return OFFLINE
+
+    if (not picks and not context) or (context or {}).get("offline_only"):
+        return _skip("offline" if (context or {}).get("offline_only") else "empty")
     chain = resolve_llm_route_chain(tier, settings=settings, db=db)
     if not chain or not any(key for _, _, key in chain):
-        return OFFLINE
+        return _skip("no_api_key")
     if user_id:
         if not is_current_request_llm_allowed():
-            return OFFLINE
+            return _skip("quota_budget")
     elif should_degrade_llm_for_budget(db, plan_code="vip", is_background=True, settings=settings)[0]:
-        return OFFLINE
-    rows = [
-        dict(
-            symbol=p["symbol"],
-            name=p["name"],
-            grade=p["grade"],
-            has_hard_veto=p.get("_has_hard_veto") or p["grade"] == "AVOID",
-            facts=json.loads(compact_tool_payload(p["quant_facts"], 2600)),
-            levels={k: p.get(k) for k in ("strike_low", "strike_high", "stop_price", "target_price")},
+        return _skip("quota_budget")
+
+    by_id = {cid: c for c in catalysts if (cid := c.get("catalyst_id"))}
+    rows = []
+    for p in picks:
+        facts = p["quant_facts"]
+        own_cat = by_id.get(p.get("catalyst_id") or "") if facts.get("has_catalyst_resonance") else None
+        approved_ev = (
+            {"scope": own_cat.get("catalyst_scope"), "catalyst_id": own_cat["catalyst_id"], "title": own_cat["title"], "summary": own_cat["summary"],
+             "direction": own_cat.get("direction", "BULL"), "evidence_item_ids": own_cat.get("evidence_item_ids") or []}
+            if own_cat
+            else {"catalyst_id": p.get("catalyst_id") or "", "status": "暂无独立消息", "evidence_item_ids": []}
         )
-        for p in picks
-    ]
+        rows.append(dict(
+            symbol=p["symbol"], name=p["name"], grade=p["grade"],
+            has_hard_veto=p.get("_has_hard_veto") or p["grade"] == "AVOID",
+            approved_evidence=approved_ev,
+            facts=json.loads(compact_tool_payload(facts, 2600)),
+            levels={k: p.get(k) for k in ("strike_low", "strike_high", "stop_price", "target_price")},
+        ))
     prompt = (
         "你是A股实战主裁。按时段任务，基于给定事实用纯股民中文写战报。标题综合主线和情绪，禁止照抄单条公告。"
+        "严格区分市场宏观背景(catalysts/slot.events)与逐股获准证据(picks[].approved_evidence)：严禁将他股公告、他股研报或全局新闻归因给无独立催化的个股；无独立催化须明示暂无独立消息。"
         "区分隔夜美股对照与本地初动，策略集中出现不能替代独立消息。标明数据日期，缺失直说。严守仓位上限，禁止修改评级、价位、代码或建议买入被否决标的。"
         "对每只股票提炼催化与主线、结构和低吸止损、席位与竞价验证、唯一致命反证。只输出对象："
         '{"brief_title":"标题","market_thesis":"市场判断","sector_playbook":"主线剧本","watch_triggers":"观察触发条件",'
-        '"refinements":[{"symbol":"代码","summary":"结论","extra_risk":"反证","four_elements":'
+        '"refinements":[{"symbol":"代码","catalyst_id":"获准催化ID","evidence_item_ids":[],"summary":"结论","extra_risk":"反证","four_elements":'
         '{"core_catalyst":"","structure_entry":"","capital_verify":"","fatal_counterpoint":""}}]}'
     )
     content = dict(
@@ -199,47 +275,92 @@ async def _optional_llm_refine_picks(
         picks=rows,
         catalysts=[{k: c.get(k) for k in ("title", "summary", "themes")} for c in catalysts[:8]],
     )
-    usage = {}
+    usage: dict = {}
     url, model, key = chain[0]
-    text, _, _ = await call_openai_chat_metered(
-        **route_metadata(chain[0]),
-        base_url=url,
-        model=model,
-        api_key=key,
-        temperature=0.25,
-        timeout=llm_timeout(),
-        bypass_request_guard=not user_id,
-        fallback_routes=chain[1:],
-        usage_out=usage,
-        messages=[
-            dict(role="system", content=prompt),
-            dict(role="user", content=json.dumps(content, ensure_ascii=False, default=str)),
-        ],
-    )
+    t0 = time.perf_counter()
+    text, p_tok, c_tok = None, 0, 0
+    try:
+        params = inspect.signature(call_openai_chat_metered).parameters
+        accepts_usage = "usage_out" in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
+        text, p_tok, c_tok = await call_openai_chat_metered(
+            **route_metadata(chain[0]), base_url=url, model=model, api_key=key, temperature=0.25,
+            timeout=llm_timeout(), bypass_request_guard=not user_id, fallback_routes=chain[1:],
+            **({"usage_out": usage} if accepts_usage else {}),
+            messages=[dict(role="system", content=prompt), dict(role="user", content=json.dumps(content, ensure_ascii=False, default=str))],
+        )
+    except Exception:
+        logger.warning("daily_briefing call_failed")
+    finally:
+        reset_last_llm_usage()
+    elapsed = max(0, round((time.perf_counter() - t0) * 1000))
+    accepted = None
+    if text:
+        try:
+            accepted = _apply_report(db, picks, catalysts, text, report, usage)
+        except Exception:
+            # Validation is local. A broken response must never restart the external chain.
+            logger.warning("daily_briefing validation_failed")
+    if usage.get("reason_code") in ("quota_budget", "no_api_key") and not usage.get("attempts"):
+        return _skip(usage["reason_code"])
+    received = bool(text) or any(a.get("status_code") == 200 for a in usage.get("attempts", ()))
+    degraded = received and (not accepted or accepted[2])
+    engine = _finish_usage(diag, usage, model, elapsed, accepted is not None, p_tok, c_tok, degraded)
+    if not accepted:
+        return OFFLINE
+    return engine, tier.upper(), accepted[0], accepted[1]
+
+
+def _apply_report(db, picks, catalysts, text, report, usage):
     parsed = parse_report(text)
+    guards = _build_pick_guards(db, picks, catalysts) if picks else {}
     by_sym = {p["symbol"]: p for p in picks}
-    applied = False
+    updates, rejected = {}, False
     refs = parsed.get("refinements")
     for ref in refs if isinstance(refs, list) else []:
-        if not isinstance(ref, dict) or not (p := by_sym.get(normalize_symbol(clean(ref.get("symbol"))))):
+        if not isinstance(ref, dict) or not (p := by_sym.get(normalize_symbol(clean(ref.get("symbol"))))) or p["grade"] == "AVOID":
+            rejected = True
             continue
-        if p["grade"] == "AVOID":
+        guard = guards[p["symbol"]]
+        cid, ids = ref.get("catalyst_id"), ref.get("evidence_item_ids")
+        if ("catalyst_id" in ref and cid != p.get("catalyst_id")) or (
+            "evidence_item_ids" in ref and (not isinstance(ids, list)
+                or not all(isinstance(i, str) and i in guard["ids"] for i in ids))
+        ):
+            rejected = True
             continue
-        if summary := clean(ref.get("summary")):
-            p["conviction_summary"] = summary
-            applied = True
-        if risk := clean(ref.get("extra_risk"), 200):
-            p["risk_counterpoints"].insert(0, risk)
-        fields = ref.get("four_elements")
-        if isinstance(fields, dict) and all(clean(fields.get(k)) for k in FIELDS):
-            p["quant_facts"]["four_elements"] = {k: clean(fields[k], 240) for k in FIELDS}
-            applied = True
+        linked = bool(cid and ids and set(ids) == guard["ids"])
+        changes = updates.setdefault(p["symbol"], {})
+        for key, limit in (("summary", 400), ("extra_risk", 200)):
+            if val := clean(ref.get(key), limit):
+                if _narrative_ok(val, guard, linked=linked):
+                    changes[key] = val
+                else:
+                    rejected = True
+        if isinstance(fields := ref.get("four_elements"), dict):
+            proposed = {k: clean(fields.get(k), 240) for k in FIELDS}
+            if all(_narrative_ok(v, guard, linked=linked) for v in proposed.values()):
+                changes["four_elements"] = proposed
+            else:
+                rejected = True
     title = _brief_title(parsed.get("brief_title"), catalysts)
+    if title and not _section_ok(title, guards):
+        title, rejected = "", True
     sections = {k: clean(parsed.get(k), 800) for k in ("market_thesis", "sector_playbook", "watch_triggers")}
     sections["market_thesis"] = sections["market_thesis"] or clean(parsed.get("brief_summary"), 800)
+    for k, val in sections.items():
+        if val and not _section_ok(val, guards):
+            sections[k], rejected = "", True
     summary = "\n\n".join(v for v in sections.values() if v)
-    if not applied and not summary:
-        return OFFLINE
+    if not any(updates.values()) and not summary:
+        return None
+    for symbol, changes in updates.items():
+        pick = by_sym[symbol]
+        if "summary" in changes:
+            pick["conviction_summary"] = changes["summary"]
+        if "extra_risk" in changes:
+            pick["risk_counterpoints"].insert(0, changes["extra_risk"])
+        if "four_elements" in changes:
+            pick["quant_facts"]["four_elements"] = changes["four_elements"]
     if report is not None:
         report.update(**sections, truncated=bool(usage.get("truncated")))
-    return f"大模型证据链研判({usage.get('model', model)})", tier.upper(), title or None, summary or None
+    return title or None, summary or None, rejected

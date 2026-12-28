@@ -42,6 +42,7 @@ from app.utils.auction_observations import session_symbol
 from app.utils.math_safe import safe_float
 
 from .auction_writes import write_slice
+from .frozen_quotes import LOCKED_DISPLAY
 from .hot_cache import auction_context, matrix_engine
 from .input_rows import _fetch_live_auction_inputs
 from .time_rules import (
@@ -390,7 +391,7 @@ def run_matrix_computation(
         if cand.get("verdict_tier") == "CORE_MEAT" and observation_only(cand):
             cand["verdict_tier"] = "WATCH"
     scored_bellwethers = [
-        {**b, "strategy_tags": ["auction_hunter"], "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", "engine_mode": "一字封单风向标", "pro_thesis": "竞价已封死一字板，仅作板块高度风向标。", "risk_reason": "一字封死买不进，不占可买候选名额"}
+        {**b, "strategy_tags": ["auction_hunter"], "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", **LOCKED_DISPLAY}
         for b in bellwethers[:10]
     ]
     matched_symbols = {r["symbol"] for r in auc_rows}

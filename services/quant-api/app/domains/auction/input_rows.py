@@ -1,5 +1,6 @@
 """Collect the requested auction only. Never fall back to a pre-loaded close during preview."""
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from datetime import date
 from typing import Any
 
@@ -12,7 +13,18 @@ from app.utils.math_safe import safe_float
 
 from .auction_writes import write_slice
 from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts
-from .time_rules import in_freeze_window, now_cn, opening_limit, prior_session
+from .time_rules import in_commit_window, in_freeze_window, now_cn, opening_limit, prior_session
+
+freeze_start = ContextVar("auction_start", default=None)
+_LAST_INPUT_META: ContextVar[dict[str, Any] | None] = ContextVar("pgc_auction_input_meta", default=None)
+
+
+def reset_last_input_meta() -> None:
+    _LAST_INPUT_META.set(None)
+
+
+def get_last_input_meta() -> dict[str, Any] | None:
+    return _LAST_INPUT_META.get()
 
 
 def _fetch_live_auction_inputs(
@@ -25,7 +37,7 @@ def _fetch_live_auction_inputs(
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     now = now_cn()
     preview = date.fromisoformat(td) > opening_limit(now)
-    require_remote = persist_olap and fetch_remote and in_freeze_window(td, now)
+    require_remote = persist_olap and fetch_remote and in_freeze_window(td, freeze_start.get() or now)
     auc_rows = []
     fresh_matches = False
     fd_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction_fd_frames WHERE trade_date = ?", [td])
@@ -149,11 +161,17 @@ def _fetch_live_auction_inputs(
     if preview:
         for fd in fd_map.values():
             fd["ztwme_0925"]=0
+    fresh_freeze_eligible = False
     if persist_olap and not preview and not getattr(db, "read_only", False) and fresh_matches:
         d_obj = date.fromisoformat(td)
-        # Only a live freeze owns the full date. Recomputations patch valid symbols
-        # and derive every downstream row from the union read in that transaction.
-        replace = require_remote and in_freeze_window(td, now_cn())
+        # Only a live first-freeze window [09:25, 09:26) owns the full date.
+        # Recomputations or crossed-window fetches patch valid symbols and never upgrade to first freeze.
+        # daily_auction has no observation stamp. A frozen row attests only to
+        # the original match, so a later recomputation cannot replace or fill it.
+        frozen = {str(row["symbol"]).upper() for row in db.fetchall_dicts(
+            "SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE", [td]
+        )}
+        replace = not frozen and require_remote and in_commit_window(td, now_cn())
         merged = write_slice(
             db,
             """
@@ -182,13 +200,30 @@ def _fetch_live_auction_inputs(
                     safe_float(r.get("auc_sell"), 0.0),
                     bool(r.get("kp_nuke_flag")),
                 )
-                for r in auc_rows
+                for r in auc_rows if r["symbol"] not in frozen
             ],
             replace_day="daily_auction" if replace else "",
             read_merged_auction=not replace,
         )
-        if merged is not None:
+        if replace and in_commit_window(td, now_cn()):
+            fresh_freeze_eligible = True
+        elif merged is not None:
             auc_rows = merged
-    return [row for row in auc_rows if has_match(row)], fd_map, kpl_members, live_fallback_members, burst_themes
+        elif frozen:
+            auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date=?", [td])
+    valid_rows = [row for row in auc_rows if has_match(row)]
+    _LAST_INPUT_META.set(
+        {
+            "td": td,
+            "fresh_freeze_eligible": bool(fresh_freeze_eligible and valid_rows),
+            "fresh_matches": fresh_matches,
+            "observed_matches": {
+                r["symbol"]: dict(r)
+                for r in valid_rows
+            } if fresh_freeze_eligible else {},
+            "require_remote": require_remote,
+        }
+    )
+    return valid_rows, fd_map, kpl_members, live_fallback_members, burst_themes
 
 

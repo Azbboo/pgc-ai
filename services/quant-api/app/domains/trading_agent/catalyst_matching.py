@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC
 from typing import Any, NamedTuple
@@ -13,11 +14,49 @@ from app.domains.cross_market.us_trends import confirmed_themes
 from app.domains.market import sessions
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.domains.trading_agent.archive_reads import dated_public_items
-from app.domains.trading_agent.mapper_service import enrich_item_mappings, map_text_to_atlas_tracks
+from app.domains.trading_agent.mapper_service import (
+    enrich_item_mappings,
+    map_text_to_atlas_tracks,
+)
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
 
+from .catalyst_subjects import (
+    directory,
+    industry_report,
+    industry_text,
+    news_text,
+    qualified_event,
+    split_subjects,
+    unconfirmed_claim,
+)
+
 Row = dict[str, Any]
+
+_PUBLIC_CATALYST_KEYS = frozenset(
+    (
+        "catalyst_id",
+        "run_id",
+        "market",
+        "trade_date",
+        "title",
+        "summary",
+        "event_type",
+        "direction",
+        "atlas_track_key",
+        "atlas_part_id",
+        "strength",
+        "themes",
+        "candidate_symbols",
+        "subtheme_codes",
+        "evidence_item_ids",
+        "score",
+    )
+)
+
+
+def public_catalyst(row):
+    return {key: value for key, value in row.items() if key in _PUBLIC_CATALYST_KEYS}
 
 
 class QueryFocus(NamedTuple):
@@ -49,39 +88,92 @@ def _infer_event_type(text: str, category: str) -> str:
     return "主线题材"
 
 
-def _article(rec: RawIntelRecord) -> Row:
-    text = f"{rec.title} {rec.summary}"
-    matches = map_text_to_atlas_tracks(text)
-    track = matches[0]["track_key"] if matches else next(iter(rec.atlas_tracks), "")
+def _articles(rec: RawIntelRecord, codes, names) -> list[Row]:
     domestic = rec.category != "OVERSEAS"
-    symbols = list(dict.fromkeys(normalize_symbol(s) for s in rec.symbols if s))
-    imp, _, direction = evaluate_materiality(
-        rec.title,
-        rec.summary,
-        category=rec.category,
-        source_tier=rec.source_tier,
-        symbols=symbols if domestic else [],
-        atlas_tracks=rec.atlas_tracks or ([track] if track else []),
+    subjects = split_subjects(rec, codes, names)
+
+    def make_row(scope, syms, sub_codes, grounded, title=rec.title, summary=rec.summary):
+        text = f"{title} {summary}"
+        matches = map_text_to_atlas_tracks(text)
+        track = matches[0]["track_key"] if matches else ""
+        event = _infer_event_type(text, rec.category)
+        isolated = (title, summary) != (rec.title, rec.summary)
+        imp, _, direction = evaluate_materiality(
+            title,
+            summary,
+            category=rec.category,
+            source_tier=rec.source_tier,
+            symbols=syms if domestic else [],
+            atlas_tracks=([track] if track else [])
+            if isolated
+            else rec.atlas_tracks or ([track] if track else []),
+        )
+        if qualified_event(text) and direction != "BEAR":
+            direction = "MIXED"
+        # Preserve news prominence separately from eligibility to nominate a stock.
+        bonus = {"公告订单": 14 if syms or rec.symbols else 8, "政策催化": 9, "涨价周期": 7, "龙虎榜席位": 6}
+        score = 48 + round(max(0, imp - 30) * 0.30) + (bonus.get(event, 2) if domestic else 0)
+        return {
+            "title": display_text(title[:140]),
+            "subtheme_codes": sub_codes,
+            "grounded_themes": grounded,
+            "catalyst_scope": scope,
+            "summary": display_text(summary[:500] or title),
+            "event_type": event,
+            "direction": direction,
+            "atlas_track_key": track,
+            "atlas_part_id": matches[0]["part_id"] if matches else "",
+            "themes": [
+                *(t for t in rec.themes if not isolated or t in text),
+                *(m["track_name"] for m in matches),
+            ],
+            "candidate_symbols": syms,
+            "score": min(83, score),
+            "domestic": domestic,
+            "source": rec.source_name.strip(),
+            "item": rec.item_id,
+            "content": rec.content_hash,
+        }
+
+    if subjects:
+        rows = []
+        for sym, parts in subjects.items():
+            if unconfirmed_claim(*parts):
+                # Keep the entire qualification, including a denial in a later sentence.
+                body = parts[1] if parts[0] in parts[1] else "。".join(parts)
+                rows.append(make_row("MARKET", [], [], [], body, body))
+            else:
+                rows.append(make_row("ENTITY", [sym], [], [], *parts))
+        return rows
+    if subjects is not None:
+        return [make_row("MARKET", [], [], [])]
+    text = f"{news_text(rec.title)} {news_text(rec.summary)}"
+    if not domestic:
+        text = industry_text(text)
+    explicit_subthemes = [c for c in match_codes(text) if c in BY_CODE]
+    if not domestic and re.search(r"\b(?:servers?|datacenter rack)\b", text, re.I):
+        if "SUB:AI_COMPUTE" not in explicit_subthemes:
+            explicit_subthemes.append("SUB:AI_COMPUTE")
+    grounded_themes = list(
+        dict.fromkeys(t.strip() for t in rec.themes if t and t.strip() and t.strip() in text)
     )
-    event = _infer_event_type(text, rec.category)
-    bonus = {"公告订单": 14 if symbols else 8, "政策催化": 9, "涨价周期": 7, "龙虎榜席位": 6}
-    score = 48 + round(max(0, imp - 30) * 0.30) + (bonus.get(event, 2) if domestic else 0)
-    return {
-        "title": display_text(rec.title[:140]),
-        "subtheme_codes": rec.subtheme_codes or match_codes(text),
-        "summary": display_text(rec.summary[:500] or rec.title),
-        "event_type": event,
-        "direction": direction,
-        "atlas_track_key": track,
-        "atlas_part_id": matches[0]["part_id"] if matches else "",
-        "themes": [*rec.themes, *(m["track_name"] for m in matches)],
-        "candidate_symbols": symbols,
-        "score": min(83, score),
-        "domestic": domestic,
-        "source": rec.source_name.strip(),
-        "item": rec.item_id,
-        "content": rec.content_hash,
-    }
+    if domestic and (sector := industry_report(rec.title, rec.summary)):
+        grounded_themes.append(sector)
+    # A translated industry noun still requires the corresponding dated local membership.
+    if not domestic and re.search(r"\b(?:humanoid robot[s]?|robotics)\b", text, re.I):
+        grounded_themes.append("机器人")
+    if explicit_subthemes or grounded_themes:
+        return [
+            make_row(
+                "INDUSTRY",
+                [],
+                explicit_subthemes,
+                grounded_themes,
+                news_text(rec.title),
+                news_text(rec.summary),
+            )
+        ]
+    return [make_row("MARKET", [], [], [])]
 
 
 def build_structured_catalysts(
@@ -95,12 +187,14 @@ def build_structured_catalysts(
     cutoff_cn=None,
     focus: QueryFocus | None = None,
 ) -> list[Row]:
-    """Count independent sources once. Never turn repeated copies into a stronger signal."""
-    groups: dict[tuple[str, bool], list[Row]] = {}
+    """Count independent sources once. Never merge distinct companies or diffuse entity stories."""
+    query_syms, tracks = focus or query_focus(db, query)
+    groups: dict[tuple[str, object, bool], list[Row]] = {}
     seen = set()
     upper = observation_time(cutoff_cn)
     replay = cutoff_cn is not None and sessions.now_cn() > cn_time(cutoff_cn)
     archived = None
+    directory_codes, names = directory(db)
     for rec in raw_items:
         if rec.source_tier != "INTERNAL" and cutoff_cn is not None:
             if rec.observed_utc is not None:
@@ -130,16 +224,30 @@ def build_structured_catalysts(
         ):
             continue
         seen.add(rec.item_id)
-        article = _article(rec)
-        key = (
-            next(iter(article["subtheme_codes"]), "")
-            or article["atlas_track_key"]
-            or next(iter(rec.themes), "")
-            or rec.item_id
-        )
-        groups.setdefault((key, article["direction"] == "BEAR"), []).append(article)
+        for article in _articles(rec, directory_codes, names):
+            scope = article["catalyst_scope"]
+            if scope == "ENTITY":
+                key = article["candidate_symbols"][0]
+            elif scope == "INDUSTRY":
+                key = (
+                    next(iter(article["subtheme_codes"]), "")
+                    or next(iter(article["grounded_themes"]), "")
+                    or article["atlas_track_key"]
+                    or rec.item_id
+                )
+            else:
+                # An internal index tag can retrieve background for a search.
+                # It cannot nominate a stock or change the evidence score.
+                if query_syms and rec.source_tier == "INTERNAL" and rec.category == "FLASH":
+                    article["index_hit"] = any(normalize_symbol(s) in query_syms for s in rec.symbols)
+                # Aggregate repeated coverage as background only, never as a stock nomination.
+                key = (
+                    (tuple(sorted(rec.symbols)), tuple(match_codes(article["title"])))
+                    if (len(rec.symbols) > 1 and rec.category == "ANNOUNCEMENT")
+                    else rec.item_id
+                )
+            groups.setdefault((scope, key, article["direction"] == "BEAR"), []).append(article)
 
-    query_syms, tracks = focus or query_focus(db, query)
     result = []
     confirmed = (
         confirmed_themes(db, trade_date, cutoff_cn)
@@ -149,11 +257,13 @@ def build_structured_catalysts(
     for group in groups.values():
         group.sort(key=lambda a: (a["domestic"], a["score"]), reverse=True)
         lead = group[0]
+        scope = lead["catalyst_scope"]
         symbols = list(dict.fromkeys(s for a in group for s in a["candidate_symbols"]))
         if (
             (tracks or query_syms)
             and lead["atlas_track_key"] not in tracks
             and not query_syms.intersection(symbols)
+            and not lead.get("index_hit")
         ):
             continue
         sources, contents = set(), set()
@@ -162,7 +272,10 @@ def build_structured_catalysts(
                 sources.add(a["source"])
                 contents.add(a["content"])
         bonus = (0, 3, 5)[min(2, max(0, len(sources) - 1))]
-        codes = [code for code in lead["subtheme_codes"] if code in BY_CODE]
+        codes = [code for code in lead["subtheme_codes"] if code in BY_CODE] if scope == "INDUSTRY" else []
+        grounded = (
+            list(dict.fromkeys(t for a in group for t in a["grounded_themes"])) if scope == "INDUSTRY" else []
+        )
         supported = bool(
             codes and ((not lead["domestic"] and confirmed.intersection(codes)) or len(sources) >= 2)
         )
@@ -191,6 +304,8 @@ def build_structured_catalysts(
                 ),
                 "candidate_symbols": symbols,
                 "subtheme_codes": codes,
+                "grounded_themes": grounded,
+                "catalyst_scope": scope,
                 "evidence_item_ids": [a["item"] for a in group],
                 "score": score,
                 "_domestic": lead["domestic"],
@@ -209,16 +324,32 @@ def _themes(ctx: Row) -> tuple[set[str], set[str]]:
     return themes, tracks
 
 
-def _match(ctx: Row, catalysts: list[Row], themes: set[str], tracks: set[str]) -> Row | None:
-    direct = [c for c in catalysts if ctx["symbol"] in c["candidate_symbols"]]
-    related = [
-        c for c in catalysts if set(ctx.get("subtheme_codes", ())).intersection(c.get("subtheme_codes", ()))
+def _match(ctx: Row, catalysts: list[Row], themes: set[str]) -> Row | None:
+    direct = [c for c in catalysts if ctx["symbol"] in (c.get("candidate_symbols") or ())]
+    if direct:
+        # Direct entity evidence always outranks indirect industry stories; own BEAR still overrides own BULL.
+        return max(direct, key=lambda c: (c["direction"] == "BEAR", c["score"]))
+
+    industry_cats = [
+        c
+        for c in catalysts
+        if not c.get("candidate_symbols") and c.get("catalyst_scope", "INDUSTRY") == "INDUSTRY"
     ]
-    if direct or related:
-        return max(direct + related, key=lambda c: (c["direction"] == "BEAR", c in direct, c["score"]))
-    for cat in catalysts:
-        if cat["atlas_track_key"] in tracks or any(normalize_theme_key(t) in themes for t in cat["themes"]):
-            return cat
+    sub_hits = [
+        c
+        for c in industry_cats
+        if set(ctx.get("subtheme_codes") or ()).intersection(c.get("subtheme_codes") or ())
+    ]
+    if sub_hits:
+        return max(sub_hits, key=lambda c: (c["direction"] == "BEAR", c["score"]))
+
+    theme_hits = [
+        c
+        for c in industry_cats
+        if any(normalize_theme_key(t) in themes for t in (c.get("grounded_themes") or ()))
+    ]
+    if theme_hits:
+        return max(theme_hits, key=lambda c: (c["direction"] == "BEAR", c["score"]))
     return None
 
 
@@ -232,12 +363,12 @@ def match_candidates(
 ) -> list[tuple[Row, Row]]:
     """Never reuse a market-only bucket as independent evidence for another name."""
     pairs = []
-    buckets: dict[str, Row] = {}
+    buckets: dict[tuple[str, tuple[str, ...]], Row] = {}
     for ctx in candidates:
         if focus and focus.symbols and ctx["symbol"] not in focus.symbols:
             continue
         themes, tracks = _themes(ctx)
-        cat = _match(ctx, catalysts, themes, tracks)
+        cat = _match(ctx, catalysts, themes)
         ctx["has_catalyst_resonance"] = cat is not None
         if cat is None:
             if not ctx["is_market_strong"]:
@@ -245,8 +376,22 @@ def match_candidates(
             if focus and not focus.symbols and focus.tracks and tracks.isdisjoint(focus.tracks):
                 continue
             sector = ctx["resonance_sector"] or ctx["industry"] or "个股强势"
-            if sector not in buckets:
-                buckets[sector] = {
+            # Existing market-only selections may link a sector headline for reference.
+            # Never count it as resonance, pass its direction, or use it to expand the pool.
+            background = tuple(
+                item
+                for c in catalysts
+                if c.get("catalyst_scope") == "MARKET"
+                and any(
+                    normalize_theme_key(t) in themes and c["title"] == t + suffix
+                    for t in c["themes"]
+                    for suffix in ("扩产", "走强", "回暖", "承压")
+                )
+                for item in c["evidence_item_ids"]
+            )
+            key = sector, background
+            if key not in buckets:
+                buckets[key] = {
                     "catalyst_id": f"cat_{uuid.uuid4().hex[:12]}",
                     "run_id": run_id,
                     "market": "CN_A",
@@ -260,9 +405,9 @@ def match_candidates(
                     "themes": [sector] if sector != "个股强势" else [],
                     "atlas_track_key": "",
                     "atlas_part_id": "",
-                    "evidence_item_ids": [],
+                    "evidence_item_ids": list(background),
                     "candidate_symbols": [],
                 }
-            cat = buckets[sector]
+            cat = buckets[key]
         pairs.append((ctx, cat))
     return pairs

@@ -322,7 +322,7 @@ def db():
 
 @pytest.fixture
 def frozen_clock(monkeypatch):
-    at = datetime(2026, 12, 4, 9, 26, tzinfo=CN)
+    at = datetime(2026, 12, 4, 9, 25, 30, tzinfo=CN)
     class Frozen(datetime):
         @classmethod
         def now(cls, tz=None):

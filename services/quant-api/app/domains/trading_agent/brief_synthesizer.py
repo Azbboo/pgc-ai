@@ -210,5 +210,18 @@ def render_brief(context, funnel):
             + "、".join(filter(None, s.get("core_leaders") or []))
         )
     if data["degraded"]:
-        lines.extend("- " + c["title"] for c in funnel["catalysts"][:4])
+        market_cats, stock_cats = [], []
+        for cat in funnel["catalysts"]:
+            if cat.get("event_type") == "盘面主线驱动":
+                continue
+            direct = cat.get("candidate_symbols") and cat.get("catalyst_scope", "ENTITY") == "ENTITY"
+            (stock_cats if direct else market_cats).append(cat)
+        if market_cats:
+            lines.append("### 【市场与行业背景快讯】")
+            lines.extend("- " + c["title"] for c in market_cats[:4])
+        if stock_cats:
+            lines.append("### 【个股直接催化】")
+            lines.extend("- " + c["title"] for c in stock_cats[:4])
+        elif not market_cats:
+            lines.extend("- " + c["title"] for c in funnel["catalysts"][:4])
     return "\n\n".join(lines), data

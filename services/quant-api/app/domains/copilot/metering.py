@@ -444,6 +444,7 @@ def record_background_llm_usage(
     db: DuckDBClient | None, *, agent_role: str, symbol: str = "", engine_mode: str = "大模型",
     model_name: str = "", prompt_tokens: int = 0, completion_tokens: int = 0,
     status_str: str = "OK", latency_ms: int | None = None, settings: Settings | None = None,
+    total_tokens: int | None = None,
 ) -> None:
     """Track platform/background LLM tokens & cost against daily budget without charging user credits."""
     cfg = settings or get_settings()
@@ -451,7 +452,7 @@ def record_background_llm_usage(
     policy = get_ai_metering_policy(db)
     p_tok = max(0, int(prompt_tokens))
     c_tok = max(0, int(completion_tokens))
-    t_tok = p_tok + c_tok
+    t_tok = max(p_tok + c_tok, int(total_tokens or 0))
     est_cost = estimate_cost_cny(model_name, p_tok, c_tok, policy) if status_str == "OK" else 0.0
     if est_cost > 0 or t_tok > 0:
         rt.record_ai_budget_spend(_today_utc_iso(), cost_cny=est_cost, total_tokens=t_tok)

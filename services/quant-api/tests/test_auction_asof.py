@@ -32,8 +32,8 @@ def db():
         [DAY, STOCK],
     )
     store.execute(
-        """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,updated_at)
-       VALUES ('a',?,?,'测试',TRUE,'2026-12-04 01:27:00')""",
+        """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,created_at,updated_at)
+       VALUES ('a',?,?,'测试',TRUE,'2026-12-04 01:25:05','2026-12-04 01:27:00')""",
         [DAY, STOCK],
     )
     store.execute(

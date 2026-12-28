@@ -10,6 +10,7 @@ Stage 4: Evidence-chain bull/bear synthesis via fast/reasoning LLM (with Engine 
 
 from __future__ import annotations
 
+import inspect
 import json
 import uuid
 from datetime import UTC, date, datetime
@@ -33,6 +34,7 @@ from app.domains.trading_agent.candidate_review import _evaluate_candidate_quant
 from app.domains.trading_agent.catalyst_matching import (
     build_structured_catalysts,
     match_candidates,
+    public_catalyst,
     query_focus,
 )
 from app.domains.trading_agent.funnel_synthesis import _optional_llm_refine_picks, enrich_picks
@@ -128,6 +130,7 @@ async def run_hybrid_funnel(
     settings: Settings | None = None,
     offline_only: bool = False,
     live_only: bool = False,
+    on_llm_done=None,
 ) -> dict[str, Any]:
     """Execute full 4-stage hybrid funnel and persist `intel_agent_catalysts` + `intel_agent_picks`."""
     market_gate = (context or {}).get("gate") or get_current_market_gate(
@@ -183,24 +186,42 @@ async def run_hybrid_funnel(
 
     enrich_picks(db, picks, catalysts, evidence_day, camps, intraday=slot == "INTRADAY_ALERT")
     report = {}
+    llm_diag: dict[str, Any] = {}
     reset_last_llm_usage()
-    engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
-        db,
-        picks,
-        catalysts,
-        market_gate,
-        tier=model_tier,
-        context=context,
-        report=report,
-        user_id=owner_user_id or None,
-        settings=settings,
-    )
-    p_tok, c_tok = pop_last_llm_usage()
+    try:
+        params = inspect.signature(_optional_llm_refine_picks).parameters
+        accepts_diag = "diag" in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
+        engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
+            db, picks, catalysts, market_gate, tier=model_tier, context=context, report=report,
+            user_id=owner_user_id or None, settings=settings, **({"diag": llm_diag} if accepts_diag else {}),
+        )
+        p_tok, c_tok = pop_last_llm_usage()
+    finally:
+        reset_last_llm_usage()
+    if llm_diag.get("attempted"):
+        p_tok = int(llm_diag.get("prompt_tokens") or 0)
+        c_tok = int(llm_diag.get("completion_tokens") or 0)
     model_name = (
-        engine_mode[len("大模型证据链研判(") : -1]
-        if engine_mode.startswith("大模型证据链研判(") and engine_mode.endswith(")")
-        else ""
+        str(llm_diag.get("model_name") or "")
+        if llm_diag.get("attempted")
+        else (
+            engine_mode[len("大模型证据链研判(") : -1]
+            if engine_mode.startswith("大模型证据链研判(") and engine_mode.endswith(")")
+            else ""
+        )
     )
+    if on_llm_done is not None:
+        if not llm_diag and resolved_tier != "ENGINE_B":
+            llm_diag.update(
+                attempted=True,
+                status_str="OK",
+                engine_mode=engine_mode,
+                model_name=model_name,
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                latency_ms=None,
+            )
+        on_llm_done(llm_diag)
 
     # Persist catalysts & picks
     now = datetime.now(UTC).replace(tzinfo=None)
@@ -296,7 +317,7 @@ async def run_hybrid_funnel(
     return {
         "market_gate": market_gate,
         "report": report,
-        "catalysts": catalysts,
+        "catalysts": [public_catalyst(c) for c in catalysts],
         "picks": picks,
         "engine_mode": engine_mode,
         "model_tier": resolved_tier,

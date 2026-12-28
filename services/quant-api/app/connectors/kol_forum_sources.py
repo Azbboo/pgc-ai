@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from app.connectors.kol_forum_base import (
     BasePublicForumAdapter,
     KolRawPost,
+    SourceResilience,
     clean_forum_text,
     extract_list_from_payload,
     format_ts_cn,
@@ -294,6 +295,13 @@ class JiuyanPublicAdapter(BasePublicForumAdapter):
 
     def __init__(self) -> None:
         super().__init__()
+        self.search_resilience = SourceResilience(
+            f"{self.source_platform}:search",
+            min_interval_sec=0.8,
+            cooldown_seconds=1800.0,
+            max_cooldown_seconds=21600.0,
+            failure_threshold=1,
+        )
         self._cache_lock = threading.Lock()
         self._cached_home: tuple[float, list[KolRawPost]] = (0.0, [])
 
@@ -382,7 +390,11 @@ class JiuyanPublicAdapter(BasePublicForumAdapter):
         kw = stock_name or code
         if not kw:
             return []
-        payload = self._get_json(self.SEARCH_URL, params={"keyword": kw, "limit": limit})
+        payload = self._get_json(
+            self.SEARCH_URL,
+            params={"keyword": kw, "limit": limit},
+            resilience=self.search_resilience,
+        )
         rows = extract_list_from_payload(payload, ("data", "list", "articles"))
         out: list[KolRawPost] = []
         for item in rows[:limit]:
@@ -581,6 +593,7 @@ def reset_kol_source_breakers() -> None:
     """Reset per-platform rate limits, caches & circuit breakers."""
     for adapter in (*ALL_PUBLIC_KOL_ADAPTERS, _THS_HOT):
         adapter.resilience.reset()
+    _JIUYAN.search_resilience.reset()
     with _TAOGUBA._cache_lock:
         _TAOGUBA._cached_essence = (0.0, [])
         _TAOGUBA._cached_bbs = (0.0, [])
