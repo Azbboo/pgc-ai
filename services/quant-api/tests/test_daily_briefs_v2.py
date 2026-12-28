@@ -340,9 +340,9 @@ async def test_auction_replay_rejects_late_freeze_and_uses_previous_close(db, mo
     for i, stamp in enumerate(("01:26:00", "01:26:01")):
         sym = ("600410.SH", LEADER)[i]
         db.execute(
-            """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,updated_at,verdict_tier)
-            VALUES (?,?,?,'测试',TRUE,?,'CORE_MEAT')""",
-            [str(i), DAY, sym, DAY + " " + stamp],
+            """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,created_at,updated_at,verdict_tier)
+            VALUES (?,?,?,'测试',TRUE,?,?,'CORE_MEAT')""",
+            [str(i), DAY, sym, DAY + " 01:25:00", DAY + " " + stamp],
         )
         db.execute(
             """INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_vol,auc_amt,auc_pct_chg)

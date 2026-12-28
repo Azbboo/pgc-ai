@@ -64,8 +64,18 @@ def _prices(
         r["symbol"] for r in db.fetchall_dicts(
             f"""SELECT symbol FROM auction_candidates_daily
             WHERE trade_date=? AND is_frozen=TRUE AND symbol IN ({slots})
+            AND created_at>=? AND created_at<? AND created_at<=updated_at AND created_at<=?
             AND updated_at>=? AND updated_at<? AND updated_at<=?""",
-            [day, *symbols, start, start + timedelta(minutes=5), now],
+            [
+                day,
+                *symbols,
+                start,
+                start + timedelta(minutes=1),
+                now,
+                start,
+                start + timedelta(minutes=5),
+                now,
+            ],
         )
     }
     result = {}

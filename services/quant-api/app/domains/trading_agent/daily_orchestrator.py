@@ -10,6 +10,7 @@ Coordinates:
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from datetime import UTC, datetime
@@ -17,7 +18,7 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting, set_setting
-from app.domains.copilot.llm_gateway import pop_last_llm_usage, reset_last_llm_usage
+from app.domains.copilot.llm_gateway import reset_last_llm_usage
 from app.domains.copilot.metering import record_background_llm_usage
 from app.domains.cross_market.llm_theme_tagger import tag_breaking_news
 from app.domains.cross_market.service import search_terms
@@ -53,6 +54,8 @@ from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL, agent_job_lock_key, ag
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
+logger = logging.getLogger("pgc_ai.daily_orchestrator")
+
 DEFAULT_AGENT_POLICY: dict[str, Any] = {
     "max_daily_auto_picks": 5,
     "intraday_poll_minutes": 20,
@@ -61,6 +64,24 @@ DEFAULT_AGENT_POLICY: dict[str, Any] = {
     "enable_intraday": True,
     "enable_postmarket": True,
 }
+
+
+def _record_brief_llm_usage(db: DuckDBClient, diag: dict[str, Any], *, settings: Settings | None = None) -> None:
+    if not diag or not diag.get("attempted"):
+        return
+    status_str = str(diag.get("status_str") or "ERROR")
+    if status_str not in ("OK", "ERROR", "RATE_LIMITED"):
+        status_str = "ERROR"
+    try:
+        record_background_llm_usage(
+            db, agent_role="daily_briefing", engine_mode=str(diag.get("engine_mode") or "量化规则视图")[:32],
+            model_name=str(diag.get("model_name") or ""),
+            prompt_tokens=int(diag.get("prompt_tokens") or 0) if status_str == "OK" else 0,
+            completion_tokens=int(diag.get("completion_tokens") or 0) if status_str == "OK" else 0,
+            status_str=status_str, latency_ms=diag.get("latency_ms"), settings=settings,
+        )
+    except Exception as exc:
+        logger.warning("Failed to record daily_briefing LLM usage safely: %s", type(exc).__name__)
 
 
 def get_agent_policy(db: DuckDBClient) -> dict[str, Any]:
@@ -229,57 +250,28 @@ async def run_scheduled_slot(
                                    live_only=live_only, cutoff_cn=cutoff_cn)
             context["cutoff_cn"] = cutoff_cn.isoformat()
             report = {}
+            llm_diag: dict[str, Any] = {}
             reset_last_llm_usage()
-            engine, tier, headline, body = await _optional_llm_refine_picks(
-                db, [], [], market_gate, tier="brief", settings=settings, context=context, report=report
-            )
-            if tier != "ENGINE_B":
-                pt, ct = pop_last_llm_usage()
-                record_background_llm_usage(
-                    db,
-                    agent_role="daily_briefing",
-                    engine_mode=engine,
-                    model_name=engine.partition("(")[2].rstrip(")"),
-                    prompt_tokens=pt,
-                    completion_tokens=ct,
-                    status_str="OK",
-                    settings=settings,
+            try:
+                engine, tier, headline, body = await _optional_llm_refine_picks(
+                    db, [], [], market_gate, tier="brief", settings=settings, context=context, report=report, diag=llm_diag
                 )
+            finally:
+                reset_last_llm_usage()
+            _record_brief_llm_usage(db, llm_diag, settings=settings)
             title = headline or title
             summary_md, structured = render_brief(
                 context,
-                dict(
-                    report=report,
-                    picks=[],
-                    catalysts=[],
-                    market_gate=market_gate,
-                    brief_title=title,
-                    brief_summary=body or summary_md,
-                ),
+                dict(report=report, picks=[], catalysts=[], market_gate=market_gate, brief_title=title, brief_summary=body or summary_md),
             )
             brief_id = _persist_daily_brief(
-                db,
-                trade_date=td_iso,
-                slot_kind=slot_kind,
-                run_id=run_id,
-                market_gate=market_gate,
-                engine_mode=engine,
-                title=title,
-                summary_md=summary_md,
-                structured=structured,
+                db, trade_date=td_iso, slot_kind=slot_kind, run_id=run_id,
+                market_gate=market_gate, engine_mode=engine, title=title, summary_md=summary_md, structured=structured,
             )
             _persist_scheduled_run(
-                db,
-                run_id=run_id,
-                trade_date=td_iso,
-                run_kind="SCHEDULED_AUCTION",
-                style_mode=style_mode,
-                engine_mode=engine,
-                model_tier=tier,
-                brief_title=title,
-                brief_summary=summary_md[:600],
-                market_gate=market_gate,
-                steps=[{"step": "09:26竞价强度与一致陷阱核验", "ok": True}],
+                db, run_id=run_id, trade_date=td_iso, run_kind="SCHEDULED_AUCTION", style_mode=style_mode,
+                engine_mode=engine, model_tier=tier, brief_title=title, brief_summary=summary_md[:600],
+                market_gate=market_gate, steps=[{"step": "09:26竞价强度与一致陷阱核验", "ok": True}],
                 source_stats={"confirmed": len(auc_res["confirmed"]), "aborted": len(auc_res["aborted"])},
                 latency_ms=int((time.perf_counter() - t0) * 1000),
             )
@@ -368,22 +360,12 @@ async def run_scheduled_slot(
             context=context,
             camps=camps,
             settings=settings,
+            on_llm_done=lambda d: _record_brief_llm_usage(db, d, settings=settings),
         )
 
         picks = funnel["picks"]
         catalysts = funnel["catalysts"]
         gate = funnel["market_gate"]
-        if funnel.get("model_tier") != "ENGINE_B":
-            record_background_llm_usage(
-                db,
-                agent_role="daily_briefing",
-                engine_mode=str(funnel.get("engine_mode") or "大模型"),
-                model_name=str(funnel.get("model_name") or ""),
-                prompt_tokens=int(funnel.get("prompt_tokens") or 0),
-                completion_tokens=int(funnel.get("completion_tokens") or 0),
-                status_str="OK",
-                settings=settings,
-            )
 
         # Record S/A/AVOID decisions into immutable decision ledger for T+1/T+3 verification
         demo = (settings or get_settings()).allow_market_demo_seed()
@@ -465,10 +447,12 @@ async def run_scheduled_slot(
             and slot_effects.during_session(td_iso)
         ):
             top_p = picks[0]
+            has_cat = bool((top_p.get("quant_facts") or {}).get("has_catalyst_resonance"))
+            alert_prefix = "盘中突发催化" if has_cat else "盘中异动观察"
             emit_intraday_sentinel_alert(
                 top_p["symbol"],
                 "CATALYST_ALERT",
-                f"盘中突发催化 · {top_p['name']} ({top_p['grade']}级)",
+                f"{alert_prefix} · {top_p['name']} ({top_p['grade']}级)",
                 top_p["conviction_summary"],
             )
 

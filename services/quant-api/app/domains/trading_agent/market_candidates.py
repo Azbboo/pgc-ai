@@ -281,11 +281,18 @@ def build_market_candidates(
                 lhb_profile=row["seat_profile"],
             )
 
+    # Separate direct entity nominations from diffusible dual-proof industry evidence
+    # before entering subtheme pool expansion, so entity stories never broadcast to peers.
     for cat in catalysts:
         for symbol in cat.get("candidate_symbols") or []:
             add(symbol)
+    industry_catalysts = [
+        cat
+        for cat in catalysts
+        if not cat.get("candidate_symbols") and cat.get("catalyst_scope", "INDUSTRY") == "INDUSTRY"
+    ]
     add_subtheme_candidates(
-        db, trade_date, catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=at,
+        db, trade_date, industry_catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=at,
         unsealed=unsealed, live_only=live_only,
     )
     allowed = _rows(

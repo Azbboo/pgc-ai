@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import ssl
+import time
 from collections.abc import AsyncIterator, Callable
 from contextvars import ContextVar
 from typing import Any
@@ -126,9 +127,12 @@ async def call_openai_chat_metered(
 
     prompt_chars = _estimate_messages_chars(messages)
     out = usage_out if usage_out is not None else {}
+    attempts_log: list[dict[str, Any]] = []
+    out["attempts"] = attempts_log
     reason = requested_unavailable_reason
     for route in attempts:
         status = None
+        t_route = time.perf_counter()
         try:
             url, headers, payload = build_request(
                 route, messages, temperature=temperature, max_tokens=max_tokens
@@ -138,27 +142,73 @@ async def call_openai_chat_metered(
             ) as client:
                 resp = await client.post(url, headers=headers, json=payload)
             status = resp.status_code
+            route_ms = max(0, int(round((time.perf_counter() - t_route) * 1000)))
             if status != 200:
                 reason = _failure_info(out, status)
+                out["model"] = route[1]
+                attempts_log.append(
+                    {
+                        "model": route[1],
+                        "status_code": status,
+                        "error_code": out.get("error_code", ""),
+                        "latency_ms": route_ms,
+                        "used_llm": False,
+                    }
+                )
                 continue
             data = resp.json()
+            real_p, real_c, _ = extract_usage_from_response(data, prompt_chars=0, completion_chars=0)
+            has_provider_usage = (real_p + real_c) > 0
             reply = parse_reply(route.protocol, data)
             text = reply.content.replace(route[2], REDACTED_VALUE).strip()
             if not text or reply.tool_calls or (reply.truncated and len(text) < min_truncated_chars):
                 reason = _failure_info(out, status)
                 if reply.truncated:
                     failure(out, "truncated_empty")
+                out.update(
+                    model=route[1],
+                    provider_usage=has_provider_usage,
+                    provider_prompt_tokens=real_p,
+                    provider_completion_tokens=real_c,
+                )
+                attempts_log.append(
+                    {
+                        "model": route[1],
+                        "status_code": status,
+                        "error_code": "truncated_empty" if reply.truncated else "empty_reply",
+                        "latency_ms": route_ms,
+                        "used_llm": False,
+                        "provider_usage": has_provider_usage,
+                        "prompt_tokens": real_p,
+                        "completion_tokens": real_c,
+                    }
+                )
                 continue
             p_tok, c_tok, _ = extract_usage_from_response(
                 data, prompt_chars=prompt_chars, completion_chars=len(text)
             )
             _LAST_LLM_USAGE.set((p_tok, c_tok))
+            attempts_log.append(
+                {
+                    "model": route[1],
+                    "status_code": 200,
+                    "error_code": "",
+                    "latency_ms": route_ms,
+                    "used_llm": True,
+                    "provider_usage": has_provider_usage,
+                    "prompt_tokens": p_tok,
+                    "completion_tokens": c_tok,
+                }
+            )
             out.update(
                 truncated=reply.truncated,
                 used_llm=True,
                 degraded=False,
                 prompt_tokens=p_tok,
                 completion_tokens=c_tok,
+                provider_usage=has_provider_usage,
+                provider_prompt_tokens=real_p,
+                provider_completion_tokens=real_c,
                 reason_code="",
                 error_code="",
                 message_cn="",
@@ -167,7 +217,18 @@ async def call_openai_chat_metered(
             )
             return text + (LENGTH_NOTE if reply.truncated else ""), p_tok, c_tok
         except Exception as exc:
+            route_ms = max(0, int(round((time.perf_counter() - t_route) * 1000)))
             reason = _failure_info(out, status, exc)
+            out["model"] = route[1]
+            attempts_log.append(
+                {
+                    "model": route[1],
+                    "status_code": status,
+                    "error_code": out.get("error_code", ""),
+                    "latency_ms": route_ms,
+                    "used_llm": False,
+                }
+            )
     return None, 0, 0
 
 

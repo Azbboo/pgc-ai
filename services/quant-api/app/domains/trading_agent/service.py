@@ -174,6 +174,7 @@ def get_atlas_catalyst_overlays(db: DuckDBClient, *, trade_date: str | None = No
     latest_td = trade_date or db.fetch_scalar(
         """SELECT MAX(c.trade_date) FROM intel_agent_catalysts c JOIN agent_runs r ON r.run_id=c.run_id
            WHERE r.owner_user_id='' AND r.market='CN_A' AND c.market=r.market AND r.status='COMPLETED'
+             AND r.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
              AND c.trade_date=r.trade_date AND c.trade_date<=?""", [today],
     )
     if not latest_td:
@@ -184,18 +185,24 @@ def get_atlas_catalyst_overlays(db: DuckDBClient, *, trade_date: str | None = No
         SELECT c.* FROM intel_agent_catalysts c
         JOIN agent_runs r ON r.run_id = c.run_id
         WHERE r.owner_user_id='' AND r.market='CN_A' AND c.market=r.market AND r.status='COMPLETED'
+          AND r.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
           AND c.trade_date=r.trade_date AND c.trade_date = ? AND COALESCE(c.atlas_track_key, '') <> ''
         ORDER BY c.created_at DESC
         """,
         [str(latest_td)[:10]],
     )
+    # Select the latest public completed version per (trade_date, symbol) BEFORE filtering empty tracks,
+    # so a later run clearing a stock's track assignment cannot resurrect an older track.
     picks = db.fetchall_dicts(
         """
         SELECT p.* FROM intel_agent_picks p
         JOIN agent_runs r ON r.run_id = p.run_id
         WHERE r.owner_user_id='' AND r.market='CN_A' AND p.market=r.market AND r.status='COMPLETED'
-          AND p.trade_date=r.trade_date AND p.trade_date = ? AND COALESCE(p.atlas_track_key, '') <> ''
-        ORDER BY p.composite_score DESC
+          AND r.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
+          AND p.trade_date=r.trade_date AND p.trade_date = ?
+        ORDER BY r.finished_at DESC NULLS LAST, r.started_at DESC NULLS LAST, r.run_id DESC,
+                 CASE p.grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
+                 p.composite_score DESC, p.pick_id ASC
         """,
         [str(latest_td)[:10]],
     )
@@ -223,7 +230,13 @@ def get_atlas_catalyst_overlays(db: DuckDBClient, *, trade_date: str | None = No
         if pid and pid not in entry["part_ids"]:
             entry["part_ids"].append(pid)
 
-    for p in best_picks(picks):
+    latest_by_sym: dict[str, dict[str, Any]] = {}
+    for p in picks:
+        sym = str(p.get("symbol") or "").strip().upper()
+        if sym and sym not in latest_by_sym:
+            latest_by_sym[sym] = {**p, "symbol": sym}
+    tracked = [p for p in latest_by_sym.values() if str(p.get("atlas_track_key") or "").strip()]
+    for p in best_picks(tracked):
         tk = str(p["atlas_track_key"])
         if tk not in tracks:
             continue
@@ -249,7 +262,8 @@ def get_review_ai_picks(db: DuckDBClient, *, user_id: str, trade_date: str | Non
     td = trade_date or db.fetch_scalar(
         """SELECT MAX(p.trade_date) FROM intel_agent_picks p JOIN agent_runs r ON r.run_id=p.run_id
            WHERE r.owner_user_id='' AND r.market='CN_A' AND p.market=r.market AND r.status='COMPLETED'
-             AND p.trade_date=r.trade_date AND p.grade IN ('S', 'A') AND p.trade_date<=?""", [today],
+             AND r.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
+             AND p.trade_date=r.trade_date AND p.trade_date<=?""", [today],
     )
     if not td:
         return {"trade_date": "", "items": []}
@@ -259,18 +273,20 @@ def get_review_ai_picks(db: DuckDBClient, *, user_id: str, trade_date: str | Non
         SELECT p.* FROM intel_agent_picks p
         JOIN agent_runs r ON r.run_id = p.run_id
         WHERE r.owner_user_id='' AND r.market='CN_A' AND p.market=r.market AND r.status='COMPLETED'
+          AND r.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
           AND p.trade_date=r.trade_date AND p.trade_date = ? AND p.grade IN ('S', 'A')
           AND r.run_id = (
               SELECT latest.run_id FROM agent_runs latest
               WHERE latest.market='CN_A' AND latest.owner_user_id='' AND latest.status='COMPLETED'
+                AND latest.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
                 AND latest.trade_date=p.trade_date
                 AND EXISTS (SELECT 1 FROM intel_agent_picks ip WHERE ip.run_id=latest.run_id
                             AND ip.market=latest.market AND ip.trade_date=latest.trade_date)
-              ORDER BY latest.finished_at DESC NULLS LAST, latest.started_at DESC, latest.run_id DESC LIMIT 1
+              ORDER BY latest.finished_at DESC NULLS LAST, latest.started_at DESC NULLS LAST, latest.run_id DESC LIMIT 1
           )
           AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s
               WHERE s.user_id=? AND s.trade_date=p.trade_date AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
-        ORDER BY CASE p.grade WHEN 'S' THEN 0 ELSE 1 END, p.composite_score DESC, p.created_at DESC
+        ORDER BY CASE p.grade WHEN 'S' THEN 0 ELSE 1 END, p.composite_score DESC, p.pick_id ASC
         """,
         [str(td)[:10], user_id.strip()],
     )
@@ -333,7 +349,9 @@ def get_agent_run_detail(db: DuckDBClient, run_id: str, *, user_id: str = "") ->
     params = [run_id, row["trade_date"], row["market"]]
     cats = db.fetchall_dicts("SELECT * FROM intel_agent_catalysts WHERE run_id=? AND trade_date=? AND market=?", params)
     picks = db.fetchall_dicts(
-        "SELECT * FROM intel_agent_picks WHERE run_id=? AND trade_date=? AND market=? ORDER BY CASE grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END, composite_score DESC",
+        """SELECT * FROM intel_agent_picks WHERE run_id=? AND trade_date=? AND market=?
+           ORDER BY CASE grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
+                    composite_score DESC, pick_id ASC""",
         params,
     )
     return {

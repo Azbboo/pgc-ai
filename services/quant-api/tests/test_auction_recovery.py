@@ -37,7 +37,7 @@ def test_lease_expiry_during_computation_cannot_replace_successor(desk, monkeypa
         data = original(*args, **kwargs)
         monkeypatch.setattr(pipeline_service, "run_matrix_computation", original)
         now[0] += 121
-        clock.at += timedelta(seconds=121)
+        clock.at += timedelta(seconds=15)
         adapter.fetch_daily_auc.return_value = [
             dict(r, m_price=11) for r in adapter.fetch_daily_auc.return_value
         ]
@@ -60,9 +60,9 @@ def test_transaction_checks_freeze_again(desk, monkeypatch):
     def race(*args, **kwargs):
         data = original(*args, **kwargs)
         db.execute(
-            """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,hunter_score,is_frozen,updated_at)
-                    VALUES ('already',?,?,11,TRUE,?)""",
-            [DAY, SYM, clock.at.astimezone(UTC).replace(tzinfo=None)],
+            """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,hunter_score,is_frozen,created_at,updated_at)
+                    VALUES ('already',?,?,11,TRUE,?,?)""",
+            [DAY, SYM, clock.at.astimezone(UTC).replace(tzinfo=None), clock.at.astimezone(UTC).replace(tzinfo=None)],
         )
         return data
 

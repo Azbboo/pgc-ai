@@ -156,7 +156,7 @@ def get_latest_briefings_bundle(
         WHERE market = ? AND trade_date <= ? AND status = 'COMPLETED'
           AND (owner_user_id = '' OR owner_user_id = ?)
           AND run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
-        ORDER BY trade_date DESC, finished_at DESC
+        ORDER BY trade_date DESC, finished_at DESC NULLS LAST, started_at DESC NULLS LAST, run_id DESC
         LIMIT 1
         """,
         [market, end, user_id.strip()],
@@ -185,7 +185,8 @@ def get_latest_briefings_bundle(
             """SELECT p.* FROM intel_agent_picks p WHERE p.run_id = ? AND p.trade_date = ? AND p.market=?
                AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s WHERE s.user_id=? AND s.trade_date=p.trade_date
                                AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
-               ORDER BY CASE grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END, composite_score DESC""",
+               ORDER BY CASE grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
+                        composite_score DESC, pick_id ASC""",
             [rid, latest_run["trade_date"], market, user_id.strip()],
         )
         catalysts = [_format_catalyst(c) for c in cat_rows]
@@ -219,12 +220,14 @@ def get_stock_agent_verdict(
         JOIN agent_runs r ON r.run_id = p.run_id
         WHERE UPPER(p.symbol) = ? AND p.trade_date <= ? AND r.trade_date = p.trade_date
           AND r.status = 'COMPLETED' AND r.market = 'CN_A' AND p.market = r.market
+          AND r.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
           AND (r.owner_user_id = '' OR r.owner_user_id = ?)
           AND (? = '' OR p.pick_id = ?)
           AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s WHERE s.user_id=? AND s.trade_date=p.trade_date
                           AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
-        ORDER BY p.trade_date DESC, CASE p.grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
-                 p.composite_score DESC, p.created_at DESC
+        ORDER BY p.trade_date DESC, r.finished_at DESC NULLS LAST, r.started_at DESC NULLS LAST, r.run_id DESC,
+                 CASE p.grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
+                 p.composite_score DESC, p.pick_id ASC
         LIMIT 1
         """,
         [sym.upper(), now.date(), user_id.strip(), pick_id, pick_id, user_id.strip()],

@@ -128,6 +128,7 @@ async def run_hybrid_funnel(
     settings: Settings | None = None,
     offline_only: bool = False,
     live_only: bool = False,
+    on_llm_done=None,
 ) -> dict[str, Any]:
     """Execute full 4-stage hybrid funnel and persist `intel_agent_catalysts` + `intel_agent_picks`."""
     market_gate = (context or {}).get("gate") or get_current_market_gate(
@@ -183,24 +184,62 @@ async def run_hybrid_funnel(
 
     enrich_picks(db, picks, catalysts, evidence_day, camps, intraday=slot == "INTRADAY_ALERT")
     report = {}
+    llm_diag: dict[str, Any] = {}
     reset_last_llm_usage()
-    engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
-        db,
-        picks,
-        catalysts,
-        market_gate,
-        tier=model_tier,
-        context=context,
-        report=report,
-        user_id=owner_user_id or None,
-        settings=settings,
-    )
-    p_tok, c_tok = pop_last_llm_usage()
+    try:
+        try:
+            engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
+                db,
+                picks,
+                catalysts,
+                market_gate,
+                tier=model_tier,
+                context=context,
+                report=report,
+                user_id=owner_user_id or None,
+                settings=settings,
+                diag=llm_diag,
+            )
+        except TypeError:
+            # Backward-compatible with test monkeypatches of `_optional_llm_refine_picks` without `diag`.
+            engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
+                db,
+                picks,
+                catalysts,
+                market_gate,
+                tier=model_tier,
+                context=context,
+                report=report,
+                user_id=owner_user_id or None,
+                settings=settings,
+            )
+        p_tok, c_tok = pop_last_llm_usage()
+    finally:
+        reset_last_llm_usage()
+    if llm_diag.get("attempted"):
+        p_tok = int(llm_diag.get("prompt_tokens") or 0)
+        c_tok = int(llm_diag.get("completion_tokens") or 0)
     model_name = (
-        engine_mode[len("大模型证据链研判(") : -1]
-        if engine_mode.startswith("大模型证据链研判(") and engine_mode.endswith(")")
-        else ""
+        str(llm_diag.get("model_name") or "")
+        if llm_diag.get("attempted")
+        else (
+            engine_mode[len("大模型证据链研判(") : -1]
+            if engine_mode.startswith("大模型证据链研判(") and engine_mode.endswith(")")
+            else ""
+        )
     )
+    if on_llm_done is not None:
+        if not llm_diag and resolved_tier != "ENGINE_B":
+            llm_diag.update(
+                attempted=True,
+                status_str="OK",
+                engine_mode=engine_mode,
+                model_name=model_name,
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                latency_ms=None,
+            )
+        on_llm_done(llm_diag)
 
     # Persist catalysts & picks
     now = datetime.now(UTC).replace(tzinfo=None)

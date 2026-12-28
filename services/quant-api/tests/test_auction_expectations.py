@@ -72,9 +72,9 @@ def test_price_comparison_requires_volume_and_corroboration(desk, price, positio
     assert get(20).source == "mismatch" and get(20).difference_pct is None
     db.execute("DELETE FROM screener_daily_snapshot WHERE trade_date=?", [DAY])
     db.execute(
-        """INSERT INTO auction_candidates_daily(candidate_id,symbol,trade_date,is_frozen,updated_at)
-                  VALUES ('frozen',?,?,TRUE,?)""",
-        [SYMBOL, DAY, CALL.replace(tzinfo=None) + timedelta(minutes=12)],
+        """INSERT INTO auction_candidates_daily(candidate_id,symbol,trade_date,is_frozen,created_at,updated_at)
+                  VALUES ('frozen',?,?,TRUE,?,?)""",
+        [SYMBOL, DAY, CALL.replace(tzinfo=None) + timedelta(minutes=10), CALL.replace(tzinfo=None) + timedelta(minutes=12)],
     )
     assert get(11).price is None and get(12).source == "frozen"
     db.execute("UPDATE daily_auction SET auc_amt=0")

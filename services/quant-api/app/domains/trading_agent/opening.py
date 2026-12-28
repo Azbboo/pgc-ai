@@ -3,7 +3,7 @@
 from datetime import date, datetime, time
 from typing import Any
 
-from app.domains.auction.time_rules import frozen_at_call
+from app.domains.auction.time_rules import frozen_row_at_call
 from app.domains.market import sessions
 from app.domains.trading_agent.ledger_memory_service import record_decision_ledger_entry
 from app.storage.duckdb_client import DuckDBClient
@@ -12,12 +12,12 @@ from app.utils.auction_observations import has_match
 
 def _call_rows(db: DuckDBClient, td: str, at: datetime) -> tuple[list[dict], bool]:
     candidates = db.fetchall_dicts(
-        """SELECT symbol, name, dual_veto, verdict_tier, updated_at
+        """SELECT symbol, name, dual_veto, verdict_tier, created_at, updated_at
            FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE
            ORDER BY dual_ai_prob DESC, hunter_score DESC, symbol""",
         [td],
     )
-    rows = [r for r in candidates if frozen_at_call(td, r["updated_at"], at)]
+    rows = [r for r in candidates if frozen_row_at_call(td, r.get("created_at"), r.get("updated_at"), at)]
     if rows:
         return rows[:24], True
     previous = sessions.prior_session(td)
@@ -48,6 +48,11 @@ def evaluate_auction_verdicts(
     rows, frozen = _call_rows(db, trade_date, at)
     if not rows:
         return empty
+    live_opening = day == now.date() and time(9, 25) <= now.time() < time(9, 30)
+    # Without a frozen 09:25 archive, post-hoc daily_auction rows lack arrival proof
+    # and must never leak into a point-in-time cutoff brief or forward decision ledger.
+    if cutoff_cn is not None and not frozen and not live_opening:
+        return empty
     codes = [r["symbol"].upper() for r in rows]
     ph = ",".join("?" for _ in codes)
     observed = {
@@ -62,7 +67,7 @@ def evaluate_auction_verdicts(
     if not observed:
         return empty
     # No decision may be added to the forward ledger from a late rule reconstruction.
-    record = frozen or (day == now.date() and time(9, 25) <= now.time() < time(9, 30))
+    record = frozen or live_opening
     confirmed: list[dict] = []
     aborted: list[dict] = []
     for row in rows:

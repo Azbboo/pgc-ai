@@ -24,7 +24,7 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import session_symbol
 from app.utils.math_safe import safe_float, safe_pct_change
 
-from .time_rules import frozen_at_call, next_session, now_cn, opening_limit, request_day
+from .time_rules import frozen_row_at_call, next_session, now_cn, opening_limit, request_day
 
 
 def get_auction_dates_payload(db: DuckDBClient, *, limit: int = 60) -> dict[str, Any]:
@@ -45,10 +45,10 @@ def get_auction_dates_payload(db: DuckDBClient, *, limit: int = 60) -> dict[str,
         return {"dates": [], "latest_date": ""}
 
     frozen_rows = db.fetchall_dicts(
-        """SELECT CAST(trade_date AS VARCHAR) AS td,updated_at FROM auction_candidates_daily
+        """SELECT CAST(trade_date AS VARCHAR) AS td, created_at, updated_at FROM auction_candidates_daily
            WHERE is_frozen = TRUE AND trade_date>=? AND trade_date<=?""",[date_rows[-1]["td"], bound]
     )
-    frozen={r["td"] for r in frozen_rows if frozen_at_call(r["td"],r["updated_at"],now)}
+    frozen={r["td"] for r in frozen_rows if frozen_row_at_call(r["td"],r.get("created_at"),r.get("updated_at"),now)}
 
     top_sec_rows = db.fetchall_dicts(
         """

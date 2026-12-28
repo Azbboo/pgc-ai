@@ -11,7 +11,7 @@ from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import auction_frozen_matrix_key
 from app.utils.auction_observations import value_of
 
-from .time_rules import frozen_at_call
+from .time_rules import created_at_call, frozen_at_call
 
 QUANT = "量化规则视图"
 AI_MODES = ("大模型双通道", "大模型单通道降级")
@@ -71,6 +71,9 @@ def visible_at(payload: dict, at: datetime) -> bool:
         return False
     recorded = _utc(payload["recorded_at_utc"])
     revision = _utc(payload.get("ai_updated_at_utc") or payload["recorded_at_utc"])
+    td = payload.get("trade_date")
+    if isinstance(td, str) and td and not created_at_call(td, recorded, at):
+        return False
     return recorded <= revision <= at.astimezone(UTC)
 
 
@@ -201,7 +204,7 @@ def _valid(td: str, data: Any) -> bool:
         return False
     recorded = _utc(data["recorded_at_utc"])
     revision = _utc(data.get("ai_updated_at_utc") or data["recorded_at_utc"])
-    return frozen_at_call(td, recorded, revision) and (
+    return created_at_call(td, recorded, revision) and (
         data["ai_status"] != "ready" or frozen_at_call(td, revision, revision)
     )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time as _time
 from datetime import UTC, datetime, time
 
 from app.config import get_settings
@@ -11,7 +12,7 @@ from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL
 
 from . import pipeline_service as pipeline
-from .archive import committed_revision, frozen_rows, read_archive
+from .archive import any_frozen_rows, committed_revision, frozen_rows, read_archive
 from .auction_writes import BatchChanged, write_candidates, write_degradation, write_scores
 from .calibration_service import get_latest_calibration_map
 from .hot_cache import (
@@ -22,10 +23,15 @@ from .hot_cache import (
     save_hot_auction_matrix,
     visible_at,
 )
+from .input_rows import get_last_input_meta, reset_last_input_meta
 from .lease import AI_SLOT, QUANT_SLOT, renew_active, run_leased
 from .time_rules import AI_CUTOFF as _AI_CUTOFF
-from .time_rules import frozen_at_call, require_run_day, session_day
-from .time_rules import in_freeze_window as _can_score
+from .time_rules import created_at_call, in_freeze_window, require_run_day, session_day
+from .time_rules import in_ai_window as _can_score
+
+
+class _WindowCrossed(RuntimeError):
+    pass
 
 
 def _notify(cfg, td, status, **fields):
@@ -50,18 +56,30 @@ def _recover(db, cfg, td, at, rows, expect_ai):
     return committed_revision(db, td, at, batch) or batch
 
 
-def _summary(td, data, recorded):
+def _summary(td, data, recorded, *, missed_reason="", timings=None):
     cores = [
         c["symbol"]
         for c in data["candidates"]
         if c.get("verdict_tier") == "CORE_MEAT" and not observation_only(c)
     ]
     any_data = bool(data["candidates"] or data["bellwethers"] or data["themes"])
+    if recorded and data["candidates"]:
+        outcome_state = "frozen_candidates"
+    elif recorded and data["themes"]:
+        outcome_state = "themes_only_unsettleable"
+    elif data["candidates"] or data["themes"]:
+        outcome_state = "recomputed"
+    elif data["bellwethers"]:
+        outcome_state = "bellwethers_only_unsettleable"
+    else:
+        outcome_state = "empty"
     message = "竞价已定格" if recorded else "已按历史资料复算，保留与原始记录的区别"
-    return {
+    payload = {
         "ok": True,
         "trade_date": td,
-        "is_frozen": recorded and any_data,
+        "is_frozen": recorded and bool(data["candidates"] or data["themes"]),
+        "outcome_state": outcome_state,
+        "settleable_candidate_count": len(data["candidates"]) if recorded else 0,
         "message": message if any_data else "暂无符合条件的竞价记录",
         "candidate_count": len(data["candidates"]),
         "theme_count": len(data["themes"]),
@@ -69,7 +87,12 @@ def _summary(td, data, recorded):
         "core_count": len(cores),
         "engine_mode": data["engine_mode"],
         "ai_status": data["ai_status"],
-    }, cores
+    }
+    if missed_reason:
+        payload["freeze_missed_reason"] = missed_reason
+    if timings:
+        payload["stage_timings_ms"] = timings
+    return payload, cores
 
 
 def run_0925_quant_freeze(db, settings=None, *, trade_date=None, expect_ai=True):
@@ -127,36 +150,102 @@ def _preserve(db, cfg, td, at, existing, expect_ai):
 
 
 def _quant(db, cfg, td, expect_ai):
+    t_start = _time.monotonic()
     at = pipeline._cst_now()
     require_run_day(td, True, at)
     existing = frozen_rows(db, td, at)
     if existing:
         return _preserve(db, cfg, td, at, existing, expect_ai)
+    if any_frozen_rows(db, td):
+        return {
+            "ok": True,
+            "trade_date": td,
+            "is_frozen": False,
+            "unchanged": True,
+            "preserved_readonly": True,
+            "outcome_state": "preserved_readonly",
+            "message": "已只读保留既有定格记录，拒绝重写",
+        }
 
     hot = load_hot_auction_matrix(cfg, td) if td == at.date().isoformat() else None
     if hot and not hot["candidates"] and hot["themes"] and visible_at(hot, at):
         return {**_summary(td, hot, True)[0], "unchanged": True}
 
-    data = pipeline.run_matrix_computation(db, cfg, td, is_frozen=True, run_dual_ai=False, samples=1)
+    reset_last_input_meta()
+    try:
+        data = pipeline.run_matrix_computation(db, cfg, td, is_frozen=True, run_dual_ai=False, samples=1)
+    finally:
+        input_meta = get_last_input_meta()
+        reset_last_input_meta()
+    t_compute = _time.monotonic()
+    after_compute = pipeline._cst_now()
+    fresh_ok = True if input_meta is None else (
+        input_meta.get("td") == td and bool(input_meta.get("fresh_freeze_eligible"))
+    )
     renew_active()
-    with db.oltp_transaction() as tx:
-        now = pipeline._cst_now().astimezone(UTC)
-        existing = frozen_rows(tx, td, now)
-        recorded = (
-            _can_score(td, at)
-            and _can_score(td, now.astimezone(at.tzinfo))
-            and frozen_at_call(td, now, now)
-            and bool(data["candidates"] or data["themes"])
-        )
-        if not existing:
-            renew_active()
-            write_candidates(tx, td, data, now.replace(tzinfo=None), recorded)
-            renew_active()
-    if existing:
-        return _preserve(db, cfg, td, now.astimezone(at.tzinfo), existing, expect_ai)
-    status = "pending" if expect_ai and recorded else "quant_only"
+    missed_reason = ""
+    tx_existing: list[dict] = []
+    tx_raw_frozen: list[dict] = []
+    recorded = False
+    now = after_compute.astimezone(UTC)
+    try:
+        with db.oltp_transaction() as tx:
+            before_write = pipeline._cst_now()
+            now = before_write.astimezone(UTC)
+            tx_existing = frozen_rows(tx, td, now)
+            tx_raw_frozen = any_frozen_rows(tx, td)
+            if not tx_raw_frozen:
+                want_freeze = (
+                    in_freeze_window(td, at)
+                    and in_freeze_window(td, after_compute)
+                    and in_freeze_window(td, before_write)
+                    and created_at_call(td, now, now)
+                    and fresh_ok
+                    and bool(data["candidates"] or data["themes"])
+                )
+                if not want_freeze:
+                    if not in_freeze_window(td, at):
+                        missed_reason = "outside_first_freeze_window"
+                    elif not (in_freeze_window(td, after_compute) and in_freeze_window(td, before_write)):
+                        missed_reason = "window_crossed"
+                    elif not fresh_ok:
+                        missed_reason = "stale_or_empty_input"
+                    elif not (data["candidates"] or data["themes"]):
+                        missed_reason = "bellwethers_only" if data["bellwethers"] else "empty_candidates"
+                recorded = want_freeze
+                renew_active()
+                write_candidates(tx, td, data, now.replace(tzinfo=None), recorded)
+                renew_active()
+                after_write = pipeline._cst_now()
+                if recorded and (
+                    not in_freeze_window(td, after_write)
+                    or not created_at_call(td, after_write.astimezone(UTC), after_write)
+                ):
+                    raise _WindowCrossed
+    except _WindowCrossed:
+        recorded = False
+        missed_reason = "window_crossed"
+    t_write = _time.monotonic()
+    if tx_existing:
+        return _preserve(db, cfg, td, now.astimezone(at.tzinfo), tx_existing, expect_ai)
+    if tx_raw_frozen:
+        return {
+            "ok": True,
+            "trade_date": td,
+            "is_frozen": False,
+            "unchanged": True,
+            "preserved_readonly": True,
+            "outcome_state": "preserved_readonly",
+            "message": "已只读保留既有定格记录，拒绝重写",
+        }
+    status = "pending" if expect_ai and recorded and bool(data["candidates"]) else "quant_only"
     data.update(is_frozen=recorded, recorded_at_utc=now.isoformat(), ai_status=status)
-    result, cores = _summary(td, data, recorded)
+    timings = {
+        "compute_ms": round((t_compute - t_start) * 1000),
+        "write_ms": round((t_write - t_compute) * 1000),
+        "total_ms": round((t_write - t_start) * 1000),
+    }
+    result, cores = _summary(td, data, recorded, missed_reason=missed_reason, timings=timings)
     if recorded and (data["candidates"] or data["themes"]):
         return (
             _publish(cfg, td, data, type="auction_matrix_ready", core_count=len(cores), top_symbols=cores[:5])

@@ -323,8 +323,11 @@ def test_calibration_settle_and_band_adjust_threshold(tmp_path) -> None:
 
     # Add 22 synthetic outcomes into 70_80 band so sample_count >= 20 activates band_adjust
     for idx in range(22):
-        db.execute("""INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,updated_at)
-            VALUES (?,?,?,'样本',TRUE,?)""",[f"c_{idx}",d0,f"6001{idx:02d}.SH",datetime(2026,12,7,1,26)])
+        db.execute(
+            """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,created_at,updated_at)
+            VALUES (?,?,?,'样本',TRUE,?,?)""",
+            [f"c_{idx}", d0, f"6001{idx:02d}.SH", datetime(2026, 12, 7, 1, 25), datetime(2026, 12, 7, 1, 26)],
+        )
         db.execute(
             """
             INSERT INTO auction_ai_outcomes

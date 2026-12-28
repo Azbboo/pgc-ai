@@ -23,7 +23,7 @@ from .archive import committed_revision, read_archive
 from .hot_cache import AI_MODES, QUANT, format_ai_status_label, load_hot_auction_matrix, visible_at
 from .outcomes import get_auction_outcomes_summary as get_auction_outcomes_summary
 from .pipeline_service import opening_context
-from .time_rules import opening_limit, request_day, session_day
+from .time_rules import FREEZE_CUTOFF, opening_limit, request_day, session_day
 
 _STRATEGY_META = {
     "r08_weak_to_strong": "主线分歧弱转强",
@@ -276,7 +276,7 @@ def get_auction_matrix_payload(
     ):
         live = realtime(f"pgc:auction:live_fallback:v1:{td}", 20.0)
         if nonempty(live):
-            if at.time() >= time(9, 30):
+            if at.time() >= FREEZE_CUTOFF:
                 return render({**live, "is_frozen": False}, "当日实时复算 · 无开盘前定格", "recomputed")
             return render(
                 {**live, "is_frozen": False}, "09:25 实时量化 · 等待定格", "pending", "量化秒出 · 等待定格"

@@ -7,7 +7,7 @@ from app.domains.market.sessions import closed_through
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import value_of
 
-from .time_rules import frozen_at_call, next_session, now_cn
+from .time_rules import frozen_row_at_call, next_session, now_cn
 
 
 def get_auction_outcomes_summary(db:DuckDBClient, *, days:int=30, until: date | None = None)->dict[str,Any]:
@@ -22,7 +22,7 @@ def get_auction_outcomes_summary(db:DuckDBClient, *, days:int=30, until: date | 
             SELECT CAST(o.trade_date AS VARCHAR) AS trade_date, o.symbol, o.entry_strategy,
                o.ai_prob, o.hunter_score, o.sector_score, o.t0_o2c_pct, o.t1_open_pct,
                o.t1_high_pct, o.t1_close_pct, o.is_t0_zt, o.is_big_meat,
-               c.updated_at, DENSE_RANK() OVER (ORDER BY o.trade_date DESC) AS position_day
+               c.created_at, c.updated_at, DENSE_RANK() OVER (ORDER BY o.trade_date DESC) AS position_day
             FROM auction_ai_outcomes o
             JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
             WHERE o.trade_date<? AND o.audited_at<=? AND o.t1_close_pct IS NOT NULL
@@ -33,11 +33,11 @@ def get_auction_outcomes_summary(db:DuckDBClient, *, days:int=30, until: date | 
     for row in rows:
         td=str(row["trade_date"])[:10]
         following=next_session(td)
-        if not following or following>end.isoformat() or not frozen_at_call(td,row.get("updated_at"),now):
+        if not following or following>end.isoformat() or not frozen_row_at_call(td,row.get("created_at"),row.get("updated_at"),now):
             continue
         if any(value_of(row.get(key)) is None for key in ("t1_close_pct","t0_o2c_pct")):
             continue
-        records.append({k:v for k,v in row.items() if k not in ("position_day","updated_at")})
+        records.append({k:v for k,v in row.items() if k not in ("position_day","created_at","updated_at")})
     count=len(records)
     bands=db.fetchall_dicts("""
         SELECT band_key,sample_count,empirical_win_rate,band_adjust

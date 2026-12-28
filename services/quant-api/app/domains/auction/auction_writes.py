@@ -163,6 +163,14 @@ def write_scores(db, td: str, candidates: list[dict], now: datetime, members=Non
 
 
 def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> None:
+    # Protect any existing is_frozen=TRUE rows & traces regardless of query clock visibility.
+    protected = {
+        str(r["symbol"]).upper()
+        for r in db.fetchall_dicts(
+            "SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE",
+            [td],
+        )
+    }
     if res.get("matched_auctions"):
         # Replace derived rows together, including symbols that left the ranked set.
         db.execute("DELETE FROM auction_candidates_daily WHERE trade_date=? AND is_frozen IS NOT TRUE", [td])
@@ -171,13 +179,15 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
                (SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE)""",
             [td, td],
         )
+    if protected:
+        return
     for rank, c in enumerate(res["candidates"] + res["bellwethers"]):
         if c.get("trace_payload"):
             c["_original_updated_at"] = now.replace(tzinfo=UTC).isoformat()
             c["_original_hunter_score"] = c["hunter_score"]
         cid = f"auc_{td}_{c['symbol']}"
         db.execute(
-            "DELETE FROM auction_candidates_daily WHERE candidate_id = ? OR (trade_date = ? AND symbol = ?)",
+            "DELETE FROM auction_candidates_daily WHERE (candidate_id = ? OR (trade_date = ? AND symbol = ?)) AND is_frozen IS NOT TRUE",
             [cid, td, c["symbol"]],
         )
         db.execute(

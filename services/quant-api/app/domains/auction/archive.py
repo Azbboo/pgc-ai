@@ -11,7 +11,7 @@ from .case_evidence import decode_routing, verified_cases
 from .hot_cache import AI_MODES, QUANT, auction_context, matrix_engine
 from .pipeline_service import _load_or_fetch_tick_features
 from .sector_members_helper import load_theme_members_for_date
-from .time_rules import frozen_at_call
+from .time_rules import created_at_call, frozen_at_call, frozen_row_at_call
 
 
 def _decode(row, key, default):
@@ -35,14 +35,16 @@ def committed_revision(db, td, at, batch, *, verify_inputs=False):
     """Recover a committed score using only transactional rows plus the original hot quotes."""
     until = at.astimezone(UTC).replace(tzinfo=None)
     rows = db.fetchall_dicts(
-        """SELECT c.symbol,c.updated_at,c.hunter_score,c.dual_ai_prob,c.dual_ai_raw,c.pro_score,
+        """SELECT c.symbol,c.created_at,c.updated_at,c.hunter_score,c.dual_ai_prob,c.dual_ai_raw,c.pro_score,
                   c.k3_risk,c.dual_veto,c.verdict_tier,t.model_routing_json,t.fewshot_ids_json
            FROM auction_candidates_daily c JOIN auction_ai_score_traces t
              ON c.trade_date=t.trade_date AND c.symbol=t.symbol
            WHERE c.trade_date=? AND c.is_frozen=TRUE AND c.updated_at<=? AND t.created_at<=?""",
         [td, until, until],
     )
-    by_symbol = {r["symbol"]: r for r in rows if frozen_at_call(td, r["updated_at"], at)}
+    by_symbol = {
+        r["symbol"]: r for r in rows if frozen_row_at_call(td, r.get("created_at"), r.get("updated_at"), at)
+    }
     result = []
     latest = None
     failure = None
@@ -112,12 +114,19 @@ def committed_revision(db, td, at, batch, *, verify_inputs=False):
     return None
 
 
+def any_frozen_rows(db, td: str) -> list[dict]:
+    return db.fetchall_dicts(
+        "SELECT * FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE",
+        [td],
+    )
+
+
 def frozen_rows(db, td: str, at: datetime) -> list[dict]:
     rows = db.fetchall_dicts(
         "SELECT * FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE AND updated_at<=?",
         [td, at.astimezone(UTC).replace(tzinfo=None)],
     )
-    return [r for r in rows if frozen_at_call(td, r["updated_at"], at)]
+    return [r for r in rows if frozen_row_at_call(td, r.get("created_at"), r.get("updated_at"), at)]
 
 
 def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, originals=None) -> dict:
@@ -130,7 +139,9 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
             [td, until],
         )
         originals = [
-            r for r in cand_rows if r.get("is_frozen") and frozen_at_call(td, r.get("updated_at"), at)
+            r
+            for r in cand_rows
+            if r.get("is_frozen") and frozen_row_at_call(td, r.get("created_at"), r.get("updated_at"), at)
         ]
     if originals:
         cand_rows = originals
@@ -253,15 +264,15 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
     }
     if is_frozen:
         latest = max(r["updated_at"] for r in cand_rows)
-        original = max(
-            (
-                r["created_at"]
-                for r in cand_rows
-                if frozen_at_call(td, r.get("created_at"), at) and r["created_at"] <= r["updated_at"]
-            ),
-            default=latest,
-        )
-        result["recorded_at_utc"] = _stamp(original)
-        if result["engine_mode"] in AI_MODES:
-            result["ai_updated_at_utc"] = _stamp(latest)
+        originals_created = [
+            r["created_at"]
+            for r in cand_rows
+            if created_at_call(td, r.get("created_at"), at) and r["created_at"] <= r["updated_at"]
+        ]
+        if not originals_created:
+            result["is_frozen"] = False
+        else:
+            result["recorded_at_utc"] = _stamp(max(originals_created))
+            if result["engine_mode"] in AI_MODES:
+                result["ai_updated_at_utc"] = _stamp(latest)
     return result
