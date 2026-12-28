@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from contextlib import contextmanager
@@ -28,20 +29,44 @@ def _tokens(sql):
                 word = word[1:-1]
             yield word
         else:
-            yield ""
+            yield "<identifier>" if kind.name == "identifier" else ""
 
 
 def _nested_write(tokens):
-    # An outer Count (even zero) says nothing about side effects of a CTE.
+    # A CTE body begins after '(' or after its own WITH list. Column names
+    # like q(update) and sum(merge) have no DML target or clause.
     depth = 0
-    for i, word in enumerate(tokens):
-        if word == "(":
-            depth += 1
-        elif word == ")":
-            depth -= 1
-        elif depth and word in {"INSERT", "UPDATE", "DELETE", "MERGE"} and tokens[i-1] != "AS":
+    for i in range(1, len(tokens) - 1):
+        previous = tokens[i - 1]
+        depth += (previous == "(") - (previous == ")")
+        if not depth or previous not in ("(", ")"):
+            continue
+        word, following = tokens[i:i + 2]
+        if word == "UPDATE" and following not in ("", "(", ")") and "SET" in tokens[i + 2:]:
+            return True
+        if word == "DELETE" and following == "FROM":
+            return True
+        if word in ("INSERT", "MERGE") and following in ("INTO", "OR"):
             return True
     return False
+
+
+def _nested_empty(conn):
+    # DuckDB's DML CTEs have RETURNING semantics. Inspect the actual write
+    # operators, never the outer SELECT (which may filter or aggregate them).
+    try:
+        pending = json.loads(conn.get_profiling_information())["operator"]
+        seen = False
+        while pending:
+            node = pending.pop()
+            if node["type"] in {"UPDATE", "DELETE_OPERATOR", "INSERT", "MERGE_INTO"}:
+                if node["intermediate_rows"] != 0:
+                    return False
+                seen = True
+            pending.extend(node.get("children", []))
+        return seen
+    except (AttributeError, duckdb.Error, KeyError, TypeError, ValueError):
+        return False
 
 
 def _export(sql):
@@ -75,7 +100,9 @@ def _effect(statement):
         return "nested:write"
     if kind in {"SET", "VARIABLE_SET", "PRAGMA", "SHOW", "RESET"}:
         return ""
-    if kind == "CALL" and tuple(t for t in tokens if t) in {("CHECKPOINT",), ("FORCE", "CHECKPOINT")}:
+    if kind == "CALL" and tuple(t for t in tokens if t) in {
+        ("CHECKPOINT",), ("FORCE", "CHECKPOINT"), ("CALL", "CHECKPOINT", "(", ")"),
+    }:
         return ""
     if kind == "SELECT" or (kind == "COPY" and _export(sql)):
         return ""
@@ -114,6 +141,37 @@ class _Prefetched:
         return [] if self.first is None else [self.first, *self._cursor.fetchall()]
 
 
+class _Buffered:
+    """Preserve a result while querying the same transaction's sequence state."""
+
+    def __init__(self, cursor):
+        self.description = cursor.description
+        self.rows = iter(cursor.fetchall())
+
+    def fetchone(self):
+        return next(self.rows, None)
+
+    def fetchall(self):
+        return list(self.rows)
+
+
+def _sequences(conn):
+    return conn.execute(
+        "SELECT sequence_oid, start_value, last_value FROM duckdb_sequences() WHERE NOT temporary ORDER BY 1"
+    ).fetchall()
+
+
+def _matched(conn, sql, args):
+    # DuckDB executemany only exposes the last count. A match in an earlier
+    # parameter set is still a committed change even if the last one misses.
+    returning = "RETURNING" in _tokens(sql)
+    changed = 0
+    for params in args:
+        first = conn.execute(sql, params).fetchone()
+        changed += int(first is not None) if returning else first[0]
+    return changed
+
+
 class PublicationState:
     def __init__(self, lock):
         self._lock = lock
@@ -121,6 +179,8 @@ class PublicationState:
         self.changes = Counter()
         self.pending = None
         self.targets = {}
+        self._has_sequences = None
+        self._sequence_ddl = False
 
     def _advance(self, changes):
         if changes:
@@ -135,6 +195,9 @@ class PublicationState:
                 self._lock.acquire()
                 self.pending = Counter()
             elif effect in ("rollback", "commit"):
+                if self._sequence_ddl:
+                    self._has_sequences = None
+                    self._sequence_ddl = False
                 if effect == "commit" and self.pending:
                     changes.update(self.pending)
                 if self.pending is not None:
@@ -164,8 +227,40 @@ class PublicationState:
             raise
 
     def _one(self, conn, sql, effect, args, many):
+        if effect in ("begin", "commit", "rollback"):
+            return self._execute(conn, sql, effect, args, many, None)
+        # One discovery per catalog. Ordinary OLAP reads and inserts on the
+        # sequence-free business schema need no additional metadata queries.
+        before = _sequences(conn) if self._has_sequences is not False else None
+        if before is not None:
+            self._has_sequences = bool(before)
+        if effect.startswith("other:") and "SEQUENCE" in _tokens(sql):
+            self._has_sequences = None
+            self._sequence_ddl = self.pending is not None
+        return self._execute(conn, sql, effect, args, many, before)
+
+    def _execute(self, conn, sql, effect, args, many, before):
+        kind = effect.partition(":")[2].upper()
+        count = len(args) if many else 1
+        profile = False
         try:
-            result = conn.executemany(sql, args) if many else conn.execute(sql, args)
+            if many and kind in {"UPDATE", "DELETE", "MERGE_INTO"}:
+                count = _matched(conn, sql, args)
+                result = None
+            else:
+                # Use DuckDB's in-memory profiling only for nested writes.
+                # Leave any caller-owned profiling settings in place.
+                if effect == "nested:write" and not many:
+                    if conn.execute("SELECT current_setting('enable_profiling')").fetchone()[0] is None:
+                        conn.execute("SET enable_profiling='no_output'")
+                        profile = True
+                try:
+                    result = conn.executemany(sql, args) if many else conn.execute(sql, args)
+                    if profile and _nested_empty(conn):
+                        effect = ""
+                finally:
+                    if profile:
+                        conn.disable_profiling()
         except BaseException:
             if effect in ("commit", "rollback"):
                 self.record(["rollback", "uncertain:transaction"])
@@ -185,20 +280,26 @@ class PublicationState:
             elif many or effect in ("dynamic", "nested:write"):
                 self.record(["uncertain:batch" if many else "uncertain:dynamic"])
             raise
-        if not many and effect.partition(":")[2].upper() in _DML:
-            try:
+        try:
+            sequence_changed = False
+            if before:
+                if not many:
+                    result = _Buffered(result)
+                sequence_changed = before != _sequences(conn)
+            if not many and kind in _DML:
                 returning = "RETURNING" in _tokens(sql)
                 result = _Prefetched(result)
-                if result.first is None and returning:
-                    return result
-                if not returning and result.first and isinstance(result.first[0], int):
-                    if result.first[0] > 0:
-                        self.record([effect], result.first[0])
-                    return result
-            except BaseException:
-                self.record(["uncertain:result"])
-                raise
-        self.record([effect], len(args) if many else 1)
+                if returning:
+                    count = int(result.first is not None)
+                elif result.first and isinstance(result.first[0], int):
+                    count = result.first[0]
+            if sequence_changed and (not effect or not count):
+                effect, count = "sequence:advance", 1
+            if count:
+                self.record([effect], count)
+        except BaseException:
+            self.record(["uncertain:result"])
+            raise
         return result
 
 

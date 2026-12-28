@@ -111,8 +111,8 @@ def _handle_worker_command(
     rt.record_command(cmd, "running", "后台已接收，正在执行")
     result: dict[str, Any] | None = None
     already_published = False
-    manual = Schedule(worker_settings, publish_duckdb_snapshot, time.monotonic).bind(db, publish_path)
     try:
+        manual = Schedule(worker_settings, publish_duckdb_snapshot, time.monotonic).bind(db, publish_path)
         if action == "sync_directory":
             result = sync_full_ashare_directory(db, settings=api_settings)
         elif action == "screener_refresh":

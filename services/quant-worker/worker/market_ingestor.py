@@ -89,7 +89,9 @@ def _observe(db, settings, path, publish, due, *, action=None, **options):
 def _heartbeat(settings, window, outcome, fetch_started, *, action=None, target_days=None):
     now = datetime.now(UTC)
     day = window.get("latest_trade_date")
-    observed = window.get("quotes_observed_at") if batch_metadata(window) else fetch_started.isoformat()
+    observed = window.get("quotes_observed_at")
+    if not batch_metadata(window) and fetch_started is not None:
+        observed = fetch_started.isoformat()
     fetched = int(window.get("daily_days_fetched") or 0)
     valid = bool(window.get("synced") and observed and fetched)
     if valid:

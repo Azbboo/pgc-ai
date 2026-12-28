@@ -96,25 +96,61 @@ def archived(db, day):
 
 
 def _receipt(db, day, at):
-    # save_batch appends a receipt in the same transaction as its symbol upserts.
-    # With one writer and no deletion, full coverage proves the entire day is this batch.
-    # Use insertion order only within this query, never persist a physical row id.
+    # The day table is a union of accepted batches. A shorter final batch must
+    # account for any retained rows within the same small rejection allowance.
     receipt = db.fetchone_dict(
-        """SELECT receipt_id,requested_at,received_at,is_close,submitted,accepted,rejected,conflicts,missing_fields,
-                  count(*) OVER () n,
-                  (SELECT count(*) FROM screener_daily_snapshot WHERE trade_date=?) AS total
-           FROM market_feed_receipts WHERE trade_date=? ORDER BY rowid DESC LIMIT 1""",
+        """WITH quotes AS (
+              SELECT count(*) AS total,
+                     count(*) FILTER (WHERE vol=0 AND amount_yi=0 AND close>0 AND prev_close>0
+                         AND ((open=0 AND high=0 AND low=0) OR (open=close AND high=close AND low=close))) AS halted,
+                     count(*) FILTER (WHERE least(open,high,low,vol,amount_yi,prev_close)<=0) AS incomplete
+              FROM screener_daily_snapshot WHERE trade_date=?
+           )
+           SELECT receipt_id,requested_at,received_at,is_close,submitted,accepted,rejected,conflicts,missing_fields,
+                  count(*) OVER () n, total, halted, incomplete
+           FROM market_feed_receipts r CROSS JOIN quotes WHERE trade_date=? ORDER BY r.rowid DESC LIMIT 1""",
         [day, day],
     )
-    if (not receipt or not receipt["is_close"] or not receipt["receipt_id"]
-            or receipt["accepted"] <= 0 or receipt["accepted"] != receipt["total"]
-            # The receipt does not distinguish duplicate aliases from dropped quotes.
-            or receipt["rejected"] != 0 or receipt["submitted"] != receipt["accepted"]
-            or receipt["missing_fields"] or receipt["conflicts"]
+    if (not receipt or not receipt["is_close"] or not receipt["receipt_id"].strip()
+            or not 0 < receipt["accepted"] <= receipt["total"] <= receipt["submitted"]
+            or receipt["submitted"] - receipt["rejected"] != receipt["accepted"]
+            or not 0 <= receipt["rejected"] * 200 <= receipt["submitted"]
+            or not 0 <= receipt["missing_fields"] <= receipt["halted"]
+            or receipt["incomplete"] > receipt["halted"] or receipt["conflicts"]
             or not datetime.combine(day, CLOSE, sessions.CN) <= receipt["requested_at"]
             <= receipt["received_at"] <= at):
         return None
     return receipt
+
+
+def _history_complete(db, dates, participants):
+    # New listings can have a shorter prefix. Once observed, every session must
+    # be accounted for, including explicit zero-volume suspensions.
+    return not db.fetch_scalar(
+        """WITH sessions AS (SELECT unnest(?::DATE[]) AS trade_date, unnest(range(20)) AS idx),
+           members AS (SELECT unnest(?::VARCHAR[]) AS symbol),
+           history AS (
+              SELECT s.*,idx,coalesce(a.adj_factor,s.adj_factor) AS factor
+              FROM screener_daily_snapshot s JOIN members USING(symbol) JOIN sessions USING(trade_date)
+              LEFT JOIN stock_adj_factors a USING(trade_date,symbol)
+           ), stats AS (
+              SELECT symbol,min(idx) AS first_idx,count(*) AS n,
+                     count(*) FILTER (WHERE isfinite(close) AND close>0 AND isfinite(prev_close) AND prev_close>0
+                       AND isfinite(factor) AND factor>0 AND isfinite(pct_chg)
+                       AND ((vol=0 AND amount_yi=0 AND idx<19)
+                         OR (vol>0 AND isfinite(vol) AND amount_yi>0 AND isfinite(amount_yi)
+                             AND isfinite(open) AND isfinite(high) AND isfinite(low) AND open>0 AND low>0
+                             AND high>=greatest(open,close) AND low<=least(open,close)))) AS usable
+              FROM history GROUP BY symbol
+           )
+           SELECT 1 FROM stats WHERE n<>usable OR n+first_idx<>20 OR (first_idx>0 AND EXISTS (
+               SELECT 1 FROM screener_daily_snapshot s WHERE s.symbol=stats.symbol AND s.trade_date<?))
+           LIMIT 1""", [dates, sorted(participants), dates[0]],
+    )
+
+
+def _selectable(symbol):
+    return not symbol.endswith(".BJ") and not symbol.startswith(("4", "8", "92", "200", "900"))
 
 
 def _sources(db, day, pulses, directions):
@@ -124,9 +160,7 @@ def _sources(db, day, pulses, directions):
     if not _REQUIRED <= tables:
         return False
     dates = sessions.recent_sessions(str(day), 20)
-    if len(dates) != 20:
-        return False
-    if db.fetch_scalar(
+    if len(dates) != 20 or db.fetch_scalar(
         """SELECT count(DISTINCT trade_date) FROM screener_daily_snapshot
            WHERE trade_date IN (SELECT unnest(?::DATE[])) AND isfinite(vol) AND vol>0
            AND isfinite(close) AND close>0 AND isfinite(amount_yi) AND amount_yi>0 AND isfinite(pct_chg)
@@ -134,45 +168,47 @@ def _sources(db, day, pulses, directions):
     ) != 20:
         return False
 
-    # Use the selector's dated, alias-aware definitions. Missing flow can prevent
-    # a direction from reaching the shortlist, so check the input pools as well.
     concepts = dated_concepts(db, str(day), dates[-2])
     if not concepts:
         return False
     quotes = db.fetchall_tuples(
-        f"""SELECT q.symbol, isfinite(circ_mv_yi) AND circ_mv_yi>0, ({CLEAN_MAIN_NET_SQL}) IS NOT NULL
+        f"""SELECT q.symbol, upper(q.name) NOT LIKE '%ST%' AND q.name NOT LIKE '%退%', ({TRADABLE_SQL}),
+                   isfinite(circ_mv_yi) AND circ_mv_yi>0, main_net_yi IS NOT NULL, ({CLEAN_MAIN_NET_SQL}) IS NOT NULL
             FROM screener_daily_snapshot q LEFT JOIN daily_valuation USING(trade_date,symbol)
-            LEFT JOIN stock_capital_flow_daily USING(trade_date,symbol)
-            WHERE trade_date=? AND {TRADABLE_SQL} AND isfinite(q.amount_yi) AND q.amount_yi>0
-              AND isfinite(q.pct_chg)""", [day],
+            LEFT JOIN stock_capital_flow_daily USING(trade_date,symbol) WHERE trade_date=?""", [day],
     )
-    eligible = {symbol for symbol, _, _ in quotes}
-    valued = {symbol for symbol, valid, _ in quotes if valid}
-    clean = {symbol for symbol, _, valid in quotes if valid}
-    participants = set()
+    # Sector counts exclude ST/delisting names but include halted and newly
+    # flagged names. Only apply the selector's narrower universe after matching.
+    mapped = {row[0] for row in quotes if row[1]}
+    eligible = {row[0] for row in quotes if row[2]}
+    participants, curated = set(), set()
     for concept in concepts:
         if not allowed_concept(concept["sector_name"], concept["member_count"]):
             continue
-        active = eligible.intersection(concept["members"])
-        if len(active) < concept["member_count"]:
+        if len(mapped.intersection(concept["members"])) < concept["member_count"]:
             return False
-        participants.update(active)
+        participants.update(eligible.intersection(concept["members"]))
     for pulse in pulses:
         active = {m["symbol"] for m in json.loads(pulse["top_members_json"])}
         if len(active) != pulse["member_count"] or not active <= eligible:
             return False
-        participants.update(active)
-    if not participants or not participants <= clean:
+        curated.update(active)
+    participants = {s for s in participants | curated if _selectable(s)}
+    if not participants or any(s in participants and present and not clean for s, _, _, _, present, clean in quotes):
         return False
-    # The stock selector only uses valuations in shortlisted directions. With
-    # no shortlist, require evidence across the actual candidate pools.
-    required = set()
+    valued = {row[0] for row in quotes if row[3]}
+    flows = {row[0] for row in quotes if row[5]}
+
+    def covered(pool):
+        return all(len(pool & source) * 100 >= len(pool) * 98 for source in (valued, flows))
+
+    if not covered(participants) or not covered(participants & curated):
+        return False
     for direction in directions:
-        active = eligible.intersection(direction["members"])
-        if not active or not active <= participants:
+        active = {s for s in direction["members"] if s in eligible and _selectable(s)}
+        if not active <= participants or not covered(active):
             return False
-        required.update(active)
-    return (required or participants) <= valued
+    return _history_complete(db, dates, participants)
 
 
 @dataclass(frozen=True)

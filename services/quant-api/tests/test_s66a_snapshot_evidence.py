@@ -358,3 +358,125 @@ def test_r1_05_freshness_observes_the_later_committed_receipt(desk):
     assert freshness.intraday_freshness(db, cfg).status == "stale"
     rt.set_json(MARKET, {**failure, "receipt_count": 2})
     assert freshness.intraday_freshness(db, cfg).status == "stale"
+
+
+@pytest.mark.parametrize("sql", [
+    "WITH q(update) AS (VALUES(1)) SELECT * FROM q", "WITH q(merge) AS (VALUES(1)) SELECT * FROM q",
+    "SELECT sum(merge) FROM (SELECT 1 AS merge)", "SELECT sum(update) FROM (SELECT 1 AS update)",
+    "SELECT sum(insert) FROM (SELECT 1 AS insert)", "SELECT count(delete) FROM (SELECT 1 AS delete)",
+    "WITH q AS (UPDATE x SET i=2 WHERE false RETURNING *) SELECT * FROM q",
+    "WITH q AS (UPDATE x SET i=2 WHERE i>5 RETURNING *) SELECT count(*) FROM q",
+    "UPDATE x SET i=0 WHERE i=?",
+])
+def test_r2_02_no_phantom_dml(desk, tmp_path, sql):
+    db, target = desk[0], tmp_path / "snapshot"
+    db.execute("CREATE TABLE x(i INT PRIMARY KEY); INSERT INTO x VALUES (1)")
+    assert publish_snapshot_result(db, target) == "copied"
+    before = db.publish_generation
+    if "?" in sql:
+        db.executemany(sql, [(2,), (3,)])
+    else:
+        db.fetchall_tuples(sql)
+    assert db.publish_generation == before
+    assert publish_snapshot_result(db, target) == "up_to_date"
+    assert db.fetchall_tuples("WITH q AS (UPDATE x SET i=2 RETURNING *) SELECT * FROM q WHERE false") == []
+    assert publish_snapshot_result(db, target) == "copied"
+    db.executemany("UPDATE x SET i=8 WHERE i=?", [(2,), (3,)])
+    assert publish_snapshot_result(db, target) == "copied"
+    with duckdb.connect(str(target), read_only=True) as reader:
+        assert reader.execute("SELECT * FROM x").fetchall() == [(8,)]
+
+
+@pytest.mark.parametrize("sql", ["SELECT * FROM cause", "SELECT q()",
+                                 "INSERT INTO vals(k) VALUES (1) ON CONFLICT DO NOTHING"])
+def test_r2_13_implicit_sequence(desk, tmp_path, sql):
+    db, target = desk[0], tmp_path / "snapshot"
+    db.execute("""CREATE SEQUENCE sq; CREATE VIEW cause AS SELECT nextval('sq') AS n;
+               CREATE MACRO q() AS nextval('sq');
+               CREATE TABLE vals(k INT PRIMARY KEY,c BIGINT DEFAULT nextval('sq')); INSERT INTO vals(k) VALUES(1)""")
+    assert publish_snapshot_result(db, target) == "copied"
+    before = db.publish_generation
+    result = db.fetchall_tuples(sql)
+    assert result == ([(0,)] if "INSERT" in sql else [(2,)])
+    assert db.publish_generation == before + 1
+    assert publish_snapshot_result(db, target) == "copied"
+    state = "SELECT last_value FROM duckdb_sequences() WHERE sequence_name='sq'"
+    with duckdb.connect(str(target), read_only=True) as reader:
+        assert reader.execute(state).fetchone() == (2,)
+    db.execute("BEGIN; SELECT * FROM cause; ROLLBACK")
+    assert publish_snapshot_result(db, target) == "up_to_date"
+    db.close()
+    with duckdb.connect(str(db.db_path), read_only=True) as reopened:
+        assert reopened.execute(state).fetchone() == (2,)
+
+
+@pytest.mark.parametrize("keys", ["market", "none", "screener", "both"])
+def test_r2_05_published_failure_overrides_stale_cache(desk, ingestion, tmp_path, monkeypatch, keys):
+    db, cfg, rt, _ = desk
+    target = tmp_path / "reader"
+    adapter = svc.get_meoz_adapter(None)
+    rows = [dict(symbol=A, tradedate=DAY, close=10, vol=100)]
+    adapter.query.side_effect = lambda name, **kw: rows if name == "daily" else []
+    ingestion.run_market_ingest_once(db, cfg, publish_path=str(target))
+    old = {key: rt.get_json(key) for key in (MARKET, KEY)}
+    rows.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(rt, "set_json", Mock(return_value=False))
+        result = ingestion.run_wide_backfill_once(db, cfg, publish_path=str(target))
+        assert result["duckdb_published"] and not result["market_shared"]
+    for key, name in [(MARKET, "market"), (KEY, "screener")]:
+        if keys in ("both", name):
+            rt.set_json(key, old[key])
+        else:
+            rt.delete_key(key)
+    os.utime(target, (NOW.timestamp(), NOW.timestamp()))
+    reader = DuckDBClient(target, DEFAULT_SCHEMA_PATH, read_only=True)
+    try:
+        assert freshness.intraday_freshness(reader, cfg).status == "stale"
+        rows.append(dict(symbol=B, tradedate=DAY, close=11, vol=100))
+        ingestion.run_market_ingest_once(db, cfg, publish_path=str(target), publish_duckdb=False)
+        assert reader.fetch_scalar("SELECT count(*) FROM market_feed_receipts") == 2
+        assert freshness.intraday_freshness(reader, cfg).status == "live"
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("fields", [
+    {"publication": "failed"}, {"duckdb_ready": False}, {"is_closed_final": True},
+    {"submitted": 0, "quotes_observed_at": NOW.isoformat()},
+    {"submitted": 0, "accepted": 1, "quotes_observed_at": NOW.isoformat()},
+    {"submitted": 1, "accepted": 2, "quotes_observed_at": NOW.isoformat()},
+    {"updated_at": (NOW + timedelta(seconds=600)).isoformat()}, {"synced": False},
+])
+def test_r2_06_mixed_or_future_legacy(desk, fields):
+    db, cfg, rt, _ = desk
+    legacy = dict(trade_date=DAY, updated_at=NOW.isoformat(), synced=True, daily_days_fetched=1)
+    rt.set_json(MARKET, {**legacy, **fields})
+    if fields.get("synced") is False:
+        rt.set_json(KEY, dict(trade_date=DAY, ts=NOW.timestamp()-30))
+    assert freshness.intraday_freshness(db, cfg).status == "stale"
+    rt.set_json(MARKET, {**legacy, "publication": "failed", "quotes_observed_at": NOW.isoformat()})
+    assert freshness.intraday_freshness(db, cfg).status == "live"
+    rt.set_json(MARKET, {**legacy, "updated_at": (NOW - timedelta(seconds=10)).isoformat(), "synced": False})
+    rt.set_json(KEY, dict(trade_date=DAY, ts=NOW.timestamp()))
+    assert freshness.intraday_freshness(db, cfg).status == "live"
+
+
+def test_r2_06_screener_denied_sync(desk):
+    db, cfg, rt, _ = desk
+    rt.set_json(KEY, dict(trade_date=DAY, synced=False, ts=NOW.timestamp(), accepted=1, receipt_id="a",
+                          receipt_count=1, quotes_observed_at=NOW.isoformat(), verified_symbols=[A]))
+    assert freshness.intraday_freshness(db, cfg).status == "stale"
+
+
+@pytest.mark.parametrize("partial", [{"publication": "failed"}, {"duckdb_ready": True},
+                                     {"submitted": 0, "accepted": 1, "quotes_observed_at": NOW.isoformat()}])
+def test_r2_06_heartbeat_requires_evidence(desk, ingestion, partial):
+    db, cfg, rt, _ = desk
+    window = dict(synced=True, latest_trade_date=DAY, daily_days_fetched=1)
+    ingestion._heartbeat(cfg, {**window, **partial}, "failed", NOW)
+    assert rt.get_json(MARKET)["synced"] is False
+    assert freshness.intraday_freshness(db, cfg).status == "stale"
+    ingestion._heartbeat(cfg, {**window, "quotes_observed_at": NOW.isoformat()}, "failed", NOW)
+    assert rt.get_json(MARKET)["synced"] is True
+    assert freshness.intraday_freshness(db, cfg).status == "live"

@@ -369,3 +369,97 @@ def test_r1_10_intel_changed_at_same_cutoff_during_refresh(desk, monkeypatch, so
         assert len(d.db.fetchall_tuples(SQL)) == 1 and d.rt.cache[d.key]
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("rejected", [0, 1, 2])
+def test_r2_00_close_with_halts_and_rare_rejections(desk, rejected):
+    d = desk
+    rows = [dict(symbol=f"607{i:03}.SH", name="常态", trade_date=d.day, close=10, open=10, high=10,
+                 low=10, pre_close=10, vol=100, amount=1e8) for i in range(400)]
+    for row in rows[:10]:
+        row.update(open=0, high=0, low=0, vol=0, amount=0)
+    rows[10].update(vol=0, amount=0)
+    for i in range(rejected):
+        rows[-1-i].update(close=0)
+    rows.extend(dict(rows[11], symbol=s) for s in SYMS)
+
+    def close():
+        ts = d.at.timestamp()
+        save_batch(d.db, daily_batch(d.day, rows), started=ts, received=ts, is_close=True)
+        d.scheduler._refresh(d.at)
+
+    close()
+    assert len(d.db.fetchall_tuples(SQL)) == 1 and d.key in d.rt.cache
+    d.rt.cache.clear()
+    rows[11].update(open=0)
+    close()
+    assert d.key not in d.rt.cache
+    rows[11].update(open=10)
+    rows[20].update(close=0)
+    rows[21].update(close=0)
+    rows[22].update(close=0)
+    close()
+    assert d.key not in d.rt.cache
+
+
+def test_r2_00_bj_and_sparse_mainland_feed(desk):
+    d = desk
+    bj = [f"920{i:03}.BJ" for i in range(357)]
+    mainland = [f"607{i:03}.SH" for i in range(100)]
+    d.receipt(SYMS + bj + mainland)
+    for i, symbols in enumerate([bj[:180], bj[180:], mainland]):
+        code = f"other_{i}"
+        d.db.execute("""INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)
+                   SELECT ?,'CONCEPT',?,'精密机床',unnest(?::VARCHAR[])""", [d.day, code, symbols])
+        d.db.execute("""INSERT INTO sector_universe_daily(trade_date,level,sector_code,sector_name,parent_sector_id,
+                 member_count) SELECT trade_date,'CONCEPT',?,'精密机床','lag1-v1:',?
+                 FROM sector_universe_daily WHERE sector_code='gas'""", [code, len(symbols)])
+    for table, col in [("daily_valuation", "circ_mv_yi"), ("stock_capital_flow_daily", "main_net_yi")]:
+        d.db.execute(f"INSERT INTO {table}(trade_date,symbol,{col}) SELECT ?,unnest(?::VARCHAR[]),1",
+                     [d.day, mainland[1:]])
+    d.scheduler._refresh(d.at)
+    assert previous_pool(d.db, d.rt, d.morning)
+    d.rt.cache.clear()
+    d.db.execute("UPDATE stock_capital_flow_daily SET main_net_yi=999 WHERE symbol=?", [mainland[1]])
+    d.scheduler._refresh(d.at)
+    assert d.key not in d.rt.cache
+    d.db.execute("DELETE FROM stock_capital_flow_daily WHERE symbol IN (SELECT unnest(?::VARCHAR[]))", [mainland[:5]])
+    d.scheduler._refresh(d.at)
+    assert d.key not in d.rt.cache
+
+
+@pytest.mark.parametrize("gap", ["D1", "D3", "factor", "prev_close", "high"])
+def test_r2_09_continuous_history(desk, gap):
+    d = desk
+    d.scheduler._refresh(d.at)
+    saved = d.db.fetchall_tuples(SQL)
+    assert len(saved) == 1
+    d.rt.set_json = Mock(wraps=d.rt.set_json)
+    date = sessions.recent_sessions(d.day, 20)[-4 if gap == "D3" else -2]
+    where = " WHERE trade_date=? AND symbol IN (SELECT unnest(?::VARCHAR[]))"
+    action = {"factor": "adj_factor=NULL", "prev_close": "prev_close=0", "high": "high=0"}.get(gap)
+    stmt = f"UPDATE screener_daily_snapshot SET {action}" if action else "DELETE FROM screener_daily_snapshot"
+    d.db.execute(stmt + where, [date, SEC + GAS])
+    d.scheduler._refresh(d.at)
+    assert d.db.fetchall_tuples(SQL) == saved
+    d.rt.set_json.assert_not_called()
+    if gap == "factor":
+        d.db.execute("""INSERT INTO stock_adj_factors(trade_date,symbol,adj_factor)
+                     SELECT ?,unnest(?::VARCHAR[]),1""", [date, SEC + GAS])
+        d.scheduler._refresh(d.at)
+        d.rt.set_json.assert_called_once()
+
+
+@pytest.mark.parametrize("flag", ["is_st_official", "is_suspended"])
+def test_r2_12_new_risk_exclusion_updates_pool(desk, flag):
+    d = desk
+    d.scheduler._refresh(d.at)
+
+    def picks():
+        return [p["symbol"] for r in previous_pool(d.db, d.rt, d.morning) for p in r["picks"]]
+
+    assert GAS[0] in picks()
+    d.db.execute(f"INSERT INTO stock_fundamental_risk(as_of_date,symbol,{flag}) VALUES (?,?,true)", [d.day, GAS[0]])
+    d.scheduler._refresh(d.at)
+    assert len(d.db.fetchall_tuples(SQL)) == 2 and GAS[0] not in picks() and GAS[2] in picks()
+    assert d.rt.cache[d.key] == previous_pool(d.db, d.rt, d.morning)

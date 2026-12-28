@@ -309,7 +309,7 @@ def test_health_read_only_boundaries_and_clock(monkeypatch, workspace):
     monkeypatch.setattr(db, "execute", forbidden)
     write = rt.set_json
     monkeypatch.setattr(rt, "set_json", forbidden)
-    for age in (0, 180, 181, -1):
+    for age in (0, 180, 181):
         stamp = now.astimezone(UTC) - timedelta(seconds=age)
         write(SNAPSHOT, {"updated_at": stamp.isoformat(), "synced": True, "trade_date": "2026-12-17"})
         assert _health(client) == {
@@ -319,6 +319,14 @@ def test_health_read_only_boundaries_and_clock(monkeypatch, workspace):
             "stale_seconds": max(0, age),
             "source": "redis:market_snapshot",
         }
+    future = (now + timedelta(seconds=1)).isoformat()
+    write(SNAPSHOT, {"updated_at": future, "synced": True, "trade_date": "2026-12-17"})
+    assert _health(client) == {
+        "status": "stale", "is_trading_session": True, "last_snapshot_at": None,
+        "stale_seconds": None, "source": "redis:market_snapshot",
+    }
+    stamp = (now - timedelta(hours=1)).astimezone(UTC)
+    write(SNAPSHOT, {"updated_at": stamp.isoformat(), "synced": True, "trade_date": "2026-12-17"})
     for day, hour, minute in ((17, 9, 19), (17, 11, 36), (17, 12, 54), (17, 15, 6), (19, 10, 0)):
         now = now.replace(day=day, hour=hour, minute=minute)
         result = _health(client)

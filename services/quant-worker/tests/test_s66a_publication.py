@@ -473,3 +473,27 @@ def test_r1_04_successful_commands_share_enospc_cooldown(db, target, monkeypatch
     assert pub.publish_snapshot_result(db, target) == "up_to_date"
     with duckdb.connect(str(target), read_only=True) as reader:
         assert reader.execute("SELECT i FROM unpublished").fetchone() == (1,)
+
+
+def test_r2_11_path_recovery(db, target):
+    link = target.parent / "parent"
+    link.symlink_to(target.parent)
+    path = str(link / target.name)
+    ws = WorkerSettings(_env_file=None, DUCKDB_PUBLISH_PATH=path)
+    now = 0
+    schedule = main.Schedule(ws, pub.publish_duckdb_snapshot, lambda: now)
+    assert schedule.ready(db, path)
+    db.execute("CREATE TABLE pending AS SELECT 1 AS i")
+    link.unlink()
+    link.symlink_to(link)
+    now = 301
+    try:
+        result = schedule.publish(db, path)
+    except (RuntimeError, OSError):
+        result = "escaped"
+    assert result == "failed" and not schedule.due() and schedule.ready(db, str(target.with_suffix(".other")))
+    link.unlink()
+    link.symlink_to(target.parent)
+    assert schedule.publish(db, path) == "not_due"
+    now = 601
+    assert schedule.due() and schedule.publish(db, path) == "copied"

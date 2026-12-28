@@ -402,6 +402,7 @@ def ensure_screener_window(
                 "ts": requested_at,
                 "quotes_observed_at": quotes_observed_at,
                 "receipt_count": receipt_count,
+                "submitted": submitted,
                 "accepted": len(verified_symbols),
                 "receipt_id": batch_receipt_id,
                 "verified_symbols": sorted(verified_symbols),

@@ -4,6 +4,7 @@ import json
 from datetime import UTC, date, datetime, time
 from typing import Any
 
+import duckdb
 from redis import Redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
@@ -45,6 +46,7 @@ def _read_metadata(settings: Settings, keys: list[str]) -> dict[str, Any]:
 
 
 _BATCH_KEYS = frozenset({
+    "publication", "duckdb_ready", "duckdb_published", "is_closed_final", "is_settled_final",
     "quotes_observed_at", "latest_requested", "accepted", "submitted", "reason", "receipt_count",
     "receipt_id", "receipt_binding", "responded_at", "requested_at", "verified_symbols", "screener_shared",
 })
@@ -58,11 +60,13 @@ def valid_observation(row, stamp):
     """Validate explicit evidence, including partial records during a rolling upgrade."""
     if not stamp or not stamp.tzinfo or row.get("latest_requested", True) is not True:
         return False
-    if row.get("reason", "accepted") != "accepted":
+    if row.get("reason", "accepted") != "accepted" or row.get("synced") is False:
         return False
-    for key in ("accepted", "receipt_count"):
+    for key in ("submitted", "accepted", "receipt_count"):
         if key in row and (type(row[key]) is not int or row[key] <= 0):
             return False
+    if "submitted" in row and row["submitted"] < row.get("accepted", 0):
+        return False
     if "receipt_id" in row and not row["receipt_id"]:
         return False
     if "verified_symbols" in row:
@@ -105,6 +109,18 @@ def _timestamp(source: str, row: object, day: date) -> datetime | None:
         return None
 
 
+def _file_receipt(db, day):
+    # Count and outcome must be from one file generation. A cache write can
+    # fail even when a zero-acceptance batch has already been published.
+    try:
+        return getattr(db, "olap", db).fetchone_dict(
+            """SELECT count(*) OVER () AS n,accepted FROM market_feed_receipts
+               WHERE trade_date=? ORDER BY rowid DESC LIMIT 1""", [day],
+        )
+    except (AttributeError, duckdb.Error, OSError):
+        return None
+
+
 def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[datetime | None, str, bool]:
     day = now.date()
     # The full live_daily payload has no timestamp. Its bars are not evidence of freshness.
@@ -128,6 +144,8 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
             rows.pop(keys["screener"])
     observations = []
     failed_today = False
+    failure_at = None
+    latest_count = 0
     for source in ("market_snapshot", "screener"):
         row = rows.get(keys[source])
         if not isinstance(row, dict):
@@ -135,34 +153,41 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
         stamp = _timestamp(source, row, day)
         observed_day = str(stamp.astimezone(sessions.CN).date()) if stamp else None
         modern = batch_metadata(row)
+        if stamp and stamp > now:
+            return None, f"redis:{source}", True
         if source == "market_snapshot":
             invalid = row.get("synced") is False or row.get("daily_days_fetched") == 0
             if modern:
-                invalid |= (not stamp or stamp > now or observed_day != str(day)
+                invalid |= (not stamp or observed_day != str(day)
                             or row.get("trade_date") != observed_day or row.get("accepted") == 0
                             or row.get("latest_requested") is False)
                 if invalid:
                     return None, "redis:market_snapshot", True
             elif invalid:
-                failed_today = (observed_day or row.get("trade_date")) == str(day)
+                failed_today = (observed_day or row.get("trade_date", str(day))) == str(day)
+                failure_at = stamp
                 continue
-        else:
-            if modern or row.get("is_settled_final") or row.get("receipt_id"):
-                symbols = row.get("verified_symbols")
-                if (not stamp or stamp > now or observed_day != str(day)
-                        or row.get("trade_date") != observed_day or not isinstance(symbols, list) or not symbols
-                        or (modern and (len(symbols) != row.get("accepted") or not row.get("receipt_id")
-                                        or not isinstance(row.get("ts"), (int, float))
-                                        or not 0 < row["ts"] <= stamp.timestamp() + 0.000001))):
-                    return None, "redis:screener", True
-            elif stamp and stamp > now:
-                failed_today = True
-                continue
+        elif row.get("synced") is False:
+            return None, "redis:screener", True
+        elif modern:
+            symbols = row.get("verified_symbols")
+            if (not stamp or observed_day != str(day) or row.get("trade_date") != observed_day
+                    or not isinstance(symbols, list) or not symbols or len(symbols) != row.get("accepted")
+                    or not row.get("receipt_id") or not isinstance(row.get("ts"), (int, float))):
+                return None, "redis:screener", True
         if stamp and row.get("trade_date", observed_day) == observed_day:
             observations.append((stamp, f"redis:{source}"))
+            if observed_day == str(day) and row.get("receipt_id"):
+                latest_count = max(latest_count, row.get("receipt_count", 0))
     today = [item for item in observations if item[0].astimezone(sessions.CN).date() == day]
+    receipt = _file_receipt(db, day) if sessions.session_day(day) and _in_window(now) else None
+    if receipt and (not today or (receipt["accepted"] == 0 and receipt["n"] >= latest_count)):
+        return None, "duckdb_receipt", True
     if today:
-        return *max(today), False
+        latest = max(today)
+        # Keep the last known age for diagnostics even if a newer failure blocks live status.
+        blocked = failed_today and (failure_at is None or latest[0] <= failure_at)
+        return *latest, blocked
     if failed_today:
         return None, "redis:market_snapshot", True
 
@@ -189,8 +214,8 @@ def intraday_freshness(db: DuckDBClient, settings: Settings) -> IntradayFreshnes
     active = sessions.session_day(now.date()) and _in_window(now)
     age = None
     if active and last and last.astimezone(sessions.CN).date() == now.date():
-        age = max(0, int((now.astimezone(UTC) - last).total_seconds()))
-    fresh = age <= MAX_SYNC_AGE_SECONDS if age is not None else not failed_today and now.time() < time(9, 27)
+        age = int((now.astimezone(UTC) - last).total_seconds())
+    fresh = not failed_today and (age <= MAX_SYNC_AGE_SECONDS if age is not None else now.time() < time(9, 27))
     return IntradayFreshnessStatus(
         status="closed" if not active else "live" if fresh else "stale",
         is_trading_session=active,
