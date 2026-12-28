@@ -242,7 +242,7 @@ describe("PGC-S64 O3 R2 · 根治 Codex R1 全部 6 项 P1", () => {
     useTerminalStore.setState({ rightTab: "intel" });
     renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <RightCopilotPane externalQuestion={histPrompt} target="600519.SH" onConsumedQuestion={() => {}} />
+        <RightCopilotPane externalQuestion={histPrompt} target="600519.SH" externalQuestionDay="2026-11-27" onConsumedQuestion={() => {}} />
       </QueryClientProvider>
     );
     expect(capturedIntelAsk.fn).toBeTruthy();
@@ -267,7 +267,7 @@ describe("PGC-S64 O3 R2 · 根治 Codex R1 全部 6 项 P1", () => {
     const spyPane = vi.spyOn(React, "createElement");
     renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <RightCopilotPane externalQuestion={histPrompt} target="600519.SH" onConsumedQuestion={() => {}} />
+        <RightCopilotPane externalQuestion={histPrompt} target="600519.SH" externalQuestionDay="2026-11-27" onConsumedQuestion={() => {}} />
       </QueryClientProvider>
     );
     const confirmBtn = spyPane.mock.calls.find(([t, p, c]) => t === "button" && c === "确认提问" && typeof (p as { onClick?: unknown })?.onClick === "function");

@@ -261,7 +261,7 @@ describe("PGC-S64 O3 R1 · 根治 Codex R0 全部 1 P0 / 5 P1", () => {
     const spyPane = vi.spyOn(React, "createElement");
     renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <RightCopilotPane externalQuestion={historicalPrompt} target="600519.SH" onConsumedQuestion={() => {}} />
+        <RightCopilotPane externalQuestion={historicalPrompt} target="600519.SH" externalQuestionDay="2026-11-27" onConsumedQuestion={() => {}} />
       </QueryClientProvider>
     );
     const confirmBtn = spyPane.mock.calls.find(

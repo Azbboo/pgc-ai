@@ -317,16 +317,9 @@ export function RightCopilotPane({
   );
 
   const conflict = !!target && target !== symbol;
-  const lookedUpPendingDay = useCopilotPinStore((s) =>
-    externalQuestion && target
-      ? s.questionContextDays[`${target.trim().toUpperCase()}@@${externalQuestion.trim()}`] ?? null
-      : null
-  );
   const pendingContextDay =
     externalQuestion && target
-      ? externalQuestionDay?.trim()
-        ? normalizePinContextDay(externalQuestionDay)
-        : (lookedUpPendingDay ?? normalizePinContextDay(asOfDay))
+      ? normalizePinContextDay(externalQuestionDay ?? asOfDay)
       : null;
   const effectiveContextDay =
     pendingContextDay && !conflict ? pendingContextDay : normalizePinContextDay(asOfDay);
@@ -422,7 +415,6 @@ export function RightCopilotPane({
                   disabled={!!pending}
                   onClick={() => {
                     if (ask(externalQuestion, undefined, target, pendingContextDay)) {
-                      useCopilotPinStore.getState().clearQuestionContextDay(target, externalQuestion);
                       onConsumedQuestion();
                     }
                   }}
@@ -430,13 +422,7 @@ export function RightCopilotPane({
                   确认提问
                 </button>
               )}
-              <button
-                className="desk-button"
-                onClick={() => {
-                  useCopilotPinStore.getState().clearQuestionContextDay(target, externalQuestion);
-                  onConsumedQuestion();
-                }}
-              >
+              <button className="desk-button" onClick={onConsumedQuestion}>
                 {conflict ? "保留原对象" : "放弃提问"}
               </button>
             </div>
@@ -461,8 +447,10 @@ export function RightCopilotPane({
           onToggleLock={() => useTerminalStore.setState({ lockedCopilotSymbol: locked ? null : activeSymbol })}
           name={name}
           symbol={symbol}
-          onAsk={ask}
-          onRetry={(msg) => (msg.question ? ask(msg.question, msg) : void review())}
+          onAsk={(q) => ask(q, undefined, undefined, effectiveContextDay)}
+          onRetry={(msg) =>
+            msg.question ? ask(msg.question, msg, undefined, effectiveContextDay) : void review()
+          }
           onReview={() => void review()}
           onStop={() => request.current?.abort()}
           pending={pending}

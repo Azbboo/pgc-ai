@@ -55,6 +55,7 @@ export interface NavigationSlice {
   jumpToThemeSector: (themeName: string) => void;
   consumeTargetThemeQuery: () => void;
   returnToPreviousView: () => void;
+  setPendingAgentQuestion: (symbol: string, question: string, asOfDay?: string | null) => void;
   consumePendingAgentQuestion: () => void;
   recordRecentStock: (symbol: string, name?: string) => void;
 }
@@ -266,6 +267,13 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
       pickMode: null,
     });
   },
+
+  setPendingAgentQuestion: (symbol, question, asOfDay) =>
+    set({
+      questionSymbol: symbol.trim().toUpperCase(),
+      pendingAgentQuestion: question,
+      questionContextDay: asOfDay?.trim() || null,
+    }),
 
   consumePendingAgentQuestion: () =>
     set({ pendingAgentQuestion: null, questionSymbol: null, questionContextDay: null }),

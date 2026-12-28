@@ -186,7 +186,11 @@ export function MainlineAssistant({ symbol, busy }: { symbol: string; busy: bool
         disabled={busy}
         title="先核对问题，再发送"
         onClick={() => {
-          useTerminalStore.setState({ pendingAgentQuestion: mainlineQuestion(f), questionSymbol: f.symbol });
+          useTerminalStore.setState({
+            pendingAgentQuestion: mainlineQuestion(f),
+            questionSymbol: f.symbol,
+            questionContextDay: null,
+          });
         }}
       >
         对照主线

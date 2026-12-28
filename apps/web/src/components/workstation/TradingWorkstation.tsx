@@ -113,6 +113,7 @@ export function TradingWorkstation() {
               useTerminalStore.setState((s) => ({
                 questionSymbol: s.activeSymbol,
                 pendingAgentQuestion: question,
+                questionContextDay: archive ?? null,
                 rightTab: "copilot",
                 rightPaneCollapsed: false,
                 mobileWatchPane: "assistant",

@@ -63,16 +63,9 @@ function pinIdentityKey(kind: CopilotPinKind, id: string): string {
   return `${kind}::${id.trim()}`;
 }
 
-function questionContextKey(symbol: string, question: string): string {
-  const sym = normalizePinSymbol(symbol);
-  const q = (question || "").trim();
-  return sym && q ? `${sym}@@${q}` : "";
-}
-
 interface CopilotPinStoreState {
   ownerKey: string | null;
   byBucket: Record<string, CopilotPinItem[]>;
-  questionContextDays: Record<string, string>;
   syncOwner: (nextOwner: string | null) => void;
   getPins: (symbol: string, asOfDay?: string | null) => CopilotPinItem[];
   hasPin: (symbol: string, kind: CopilotPinKind, id: string, asOfDay?: string | null) => boolean;
@@ -83,9 +76,6 @@ interface CopilotPinStoreState {
   unpinItem: (symbol: string, kind: CopilotPinKind, id: string, asOfDay?: string | null) => void;
   clearSymbol: (symbol: string, asOfDay?: string | null) => void;
   clearAll: () => void;
-  registerQuestionContextDay: (symbol: string, question: string, asOfDay?: string | null) => void;
-  lookupQuestionContextDay: (symbol: string, question: string) => string | null;
-  clearQuestionContextDay: (symbol: string, question: string) => void;
 }
 
 function resolveActiveOwner(explicitOwner?: string | null): string | null {
@@ -100,23 +90,18 @@ function resolveActiveOwner(explicitOwner?: string | null): string | null {
 export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => ({
   ownerKey: resolveActiveOwner(),
   byBucket: {},
-  questionContextDays: {},
 
   syncOwner: (nextOwner) => {
     const normalized = nextOwner && !isReadOnlySession(nextOwner) ? nextOwner.trim() : null;
     const prev = get().ownerKey;
     if (normalized === null) {
-      if (
-        prev !== null ||
-        Object.keys(get().byBucket).length > 0 ||
-        Object.keys(get().questionContextDays).length > 0
-      ) {
-        set({ ownerKey: null, byBucket: {}, questionContextDays: {} });
+      if (prev !== null || Object.keys(get().byBucket).length > 0) {
+        set({ ownerKey: null, byBucket: {} });
       }
       return;
     }
     if (prev !== normalized) {
-      set({ ownerKey: normalized, byBucket: {}, questionContextDays: {} });
+      set({ ownerKey: normalized, byBucket: {} });
     }
   },
 
@@ -142,7 +127,7 @@ export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => (
       return { ok: false, reason: "readonly" };
     }
     if (get().ownerKey !== owner) {
-      set({ ownerKey: owner, byBucket: {}, questionContextDays: {} });
+      set({ ownerKey: owner, byBucket: {} });
     }
 
     const symbol = normalizePinSymbol(input.symbol);
@@ -223,38 +208,8 @@ export const useCopilotPinStore = create<CopilotPinStoreState>()((set, get) => (
   },
 
   clearAll: () => {
-    if (
-      Object.keys(get().byBucket).length === 0 &&
-      Object.keys(get().questionContextDays).length === 0
-    ) {
-      return;
-    }
-    set({ byBucket: {}, questionContextDays: {} });
-  },
-
-  registerQuestionContextDay: (symbol, question, asOfDay) => {
-    const key = questionContextKey(symbol, question);
-    if (!key) return;
-    const day = normalizePinContextDay(asOfDay);
-    set((state) => ({
-      questionContextDays: { ...state.questionContextDays, [key]: day },
-    }));
-  },
-
-  lookupQuestionContextDay: (symbol, question) => {
-    const key = questionContextKey(symbol, question);
-    if (!key) return null;
-    return get().questionContextDays[key] ?? null;
-  },
-
-  clearQuestionContextDay: (symbol, question) => {
-    const key = questionContextKey(symbol, question);
-    if (!key || !(key in get().questionContextDays)) return;
-    set((state) => {
-      const next = { ...state.questionContextDays };
-      delete next[key];
-      return { questionContextDays: next };
-    });
+    if (Object.keys(get().byBucket).length === 0) return;
+    set({ byBucket: {} });
   },
 }));
 
