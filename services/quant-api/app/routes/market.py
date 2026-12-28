@@ -14,6 +14,10 @@ from app.connectors.meoz_live_enrichment import fetch_minute_emotion_curve_live
 from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
+from app.domains.market.chan_refresh_guard import (
+    ChanRefreshInvalidSymbolError,
+    ChanRefreshRateLimitError,
+)
 from app.domains.market.chan_schemas import ChanOverlayResponse
 from app.domains.market.chan_service import get_chan_overlay
 from app.domains.market.directory_service import (
@@ -137,13 +141,28 @@ def market_kline(
     )
 
 
-@router.get("/kline/{symbol}/chan", response_model=ChanOverlayResponse)
+@router.get(
+    "/kline/{symbol}/chan",
+    response_model=ChanOverlayResponse,
+    responses={
+        429: {
+            "description": "刷新过于频繁，请按 Retry-After 秒后重试",
+            "headers": {
+                "Retry-After": {
+                    "description": "允许再次强制刷新的等待秒数（正整数）",
+                    "schema": {"type": "integer", "minimum": 1},
+                }
+            },
+        }
+    },
+)
 def market_chan(
     symbol: str,
     period: Literal["day", "week", "month"] = "day",
     range: Literal["6m", "1y", "3y", "all"] = "1y",
     adjust: Literal["qfq", "none"] = "qfq",
     as_of: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    refresh: bool = Query(default=False),
     db: DuckDBClient = Depends(get_db),
 ) -> ChanOverlayResponse:
     if as_of:
@@ -151,7 +170,16 @@ def market_chan(
             date.fromisoformat(as_of)
         except ValueError as exc:
             raise HTTPException(422, "截止日期无效") from exc
-    return get_chan_overlay(db, symbol, period, range, adjust, as_of)
+    try:
+        return get_chan_overlay(db, symbol, period, range, adjust, as_of, refresh=refresh)
+    except ChanRefreshInvalidSymbolError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ChanRefreshRateLimitError as exc:
+        raise HTTPException(
+            429,
+            detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
 
 
 @router.get("/fundamentals/{symbol}", response_model=StockFundamentalsResponse)

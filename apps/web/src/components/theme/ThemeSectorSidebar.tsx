@@ -92,6 +92,7 @@ interface ThemeSectorSidebarProps {
   onChangeSortBy: (s: SectorResonanceSortKey) => void;
   onChangeSearchQ: (q: string) => void;
   onSelectSector: (code: string) => void;
+  onReset?: () => void;
 }
 
 /** Left sector list pane for unified Theme & Industry Master-Detail workspace. */
@@ -116,11 +117,16 @@ export function ThemeSectorSidebar({
   onChangeSortBy,
   onChangeSearchQ,
   onSelectSector,
+  onReset,
 }: ThemeSectorSidebarProps) {
   const { element } = useScrollPlace(["sectors", dimension, sortBy, searchQ, track].join("/"));
   const filtered = Boolean(searchQ || track !== "all");
   const activeTrack = TRACKS.find((t) => t.id === track);
   const reset = () => {
+    if (onReset) {
+      onReset();
+      return;
+    }
     onTrack("all");
     onChangeSearchQ("");
   };

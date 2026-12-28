@@ -43871,6 +43871,16 @@
               ],
               "title": "As Of"
             }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -43893,6 +43903,18 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "刷新过于频繁，请按 Retry-After 秒后重试",
+            "headers": {
+              "Retry-After": {
+                "description": "允许再次强制刷新的等待秒数（正整数）",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [

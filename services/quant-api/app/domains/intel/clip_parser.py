@@ -130,11 +130,12 @@ _BULL_CUES = (
     "拉板", "转涨", "拉高", "飙升", "翻红", "突破口", "上行", "向上", "高看",
     "弹性标的", "低估", "翻倍", "业绩增长", "业绩预增", "订单大增", "供不应求", "涨价", "反转", "强于预期",
 )
-# “分别建仓” is an allocation, while “别再建仓” is a warning.
+# “分别建仓” is an allocation, while “别再建仓” / “这个别建仓” is a warning.
 _STANDALONE_BIE = r"(?<![分个区差特临离告道辞])别"
+_BUY_BIE = rf"(?:(?:这个|那个|两个|几个|哪个|每个)别|{_STANDALONE_BIE})"
 _NEGATIVE = re.compile(
-    rf"(?:不宜|不要|{_STANDALONE_BIE}|不再|切勿|避免|不建议|不能|不敢|不值得|不考虑|不适合|不应该|不打算|"
-    r"切忌|(?<!切)勿|暂不|(?<![谨审])慎重?|不)\s*(?:(?:再|继续|盲目|轻易|随意|去|乱|强行|追着)\s*)?"
+    rf"(?:不宜|不要|{_BUY_BIE}|不再|切勿|避免|不建议|不能|不敢|不值得|不考虑|不适合|不应该|不打算|"
+    r"切忌|(?<!切)勿|暂不|(?<![谨审])慎重?|不)[ \t]*(?:(?:再|继续|盲目|轻易|随意|去|乱|强行|追着)[ \t]*){0,2}"
     r"(?:推荐|持有|持仓|开仓|看多|看涨|看好|追高?|追涨|打板|接力|上车|加仓|买入|低吸|参与|做多|接盘|介入|建仓|抄底|进场)"
 )
 _NEGATED = re.compile(
@@ -301,7 +302,7 @@ def _infer_local_stance(context_snippet: str) -> str:
 
 def _clause_bounds(text: str, pos: int, length: int) -> tuple[int, int]:
     """Extract the local Chinese clause around a stock mention without bleeding across sentence boundaries."""
-    delimiters = "。！？；;\n"
+    delimiters = "。！？；;\r\n"
     left = pos
     while left > 0 and text[left - 1] not in delimiters and (pos - left) < 64:
         left -= 1
@@ -314,6 +315,43 @@ def _clause_bounds(text: str, pos: int, length: int) -> tuple[int, int]:
 def _extract_clause_around(text: str, pos: int, length: int) -> str:
     left, right = _clause_bounds(text, pos, length)
     return text[left:right].strip()
+
+
+def _shared_predicate(tail: str, size: int, names: str) -> bool:
+    """A plural subject governs its whole list, unlike “B这个别建仓”."""
+    subject = re.search(
+        r"(?:[这那]?[ \t]*(?P<count>[两二三四五六七八九几2-9])[ \t]*[只个支家]|"
+        r"(?:均|都)[ \t]*(?:别|不|勿|切勿|要|可|继续|看好|买入|建仓|低吸|持有))",
+        tail,
+    )
+    if not subject:
+        return False
+    prefix = tail[:subject.start()]
+    if re.search(r"[这那]一?[个只支]", prefix) or _infer_local_stance(prefix) != "WATCH":
+        return False
+    count = subject["count"]
+    if count:
+        # A classifier by itself does not identify the stocks. Require a
+        # predicate, optionally after a stock noun, so “两个交易日” cannot
+        # bind the list even when followed by “都不要买入”.
+        if not re.match(
+            r"[ \t]*(?:股票|个股|标的|公司)?[ \t，,]*(?:均|都|别|不|勿|切勿|要|可|继续|看好|买入|建仓|低吸|持有)",
+            tail[subject.end():],
+        ):
+            return False
+    elif re.search(
+        r"[一两二三四五六七八九十几\d][ \t]*(?:个[ \t]*)?"
+        r"(?:交易日|日|天|周|星期|月|季|年|小时|分钟|板|成|次|点|倍|亿|万|元|[%％])",
+        prefix,
+    ):
+        # In “B这两天都不要买入” 都 refers to the days, not the list.
+        return False
+    if count in (None, "几"):
+        # In “看好A，B、C都别建仓” the nearest list is just B and C.
+        return not re.search(r"[，,：:][^，,：:]*[、和与及跟]", names)
+    # “看好A，B、C两只都不要买入” retains the independent opinion on A.
+    number = int(count) if count.isdigit() else "零一二三四五六七八九".index(count.replace("两", "二"))
+    return number == size
 
 
 def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list[dict[str, Any]]:
@@ -336,57 +374,80 @@ def _extract_mentions_from_text_offline(db: DuckDBClient, raw_text: str) -> list
     # Match longer names first to avoid partial shadowing
     name_rows.sort(key=lambda x: -len(x[0]))
 
+    # Group adjacent references before assigning opinions. Keep the original
+    # code-first output order and the bounded evidence window for each stock.
+    codes = [(m.start(), m.end(), *code_map[m[1]]) for m in _CODE.finditer(text) if m[1] in code_map]
+    names = [
+        (pos, pos + len(name), sym, name) for name, sym, code in name_rows
+        if (pos := _name_position(name, code, text)) >= 0
+    ]
+    positions = sorted(codes + names)
+    if not positions:
+        return []
+    clause_sep = re.compile(r"[，,、：:]|(?<![0-9A-Za-z])\.(?![0-9A-Za-z])")
+    list_filler = re.compile(r"[ \t，,、：:和与及跟()（）\[\]【】$A-Za-z0-9.]*")
+    groups: list[list[tuple[int, int, str, str]]] = []
+    cuts: list[int] = []
+    for hit in positions:
+        if groups:
+            _, prev_end, prev_sym, _ = groups[-1][-1]
+            gap = text[prev_end:hit[0]]
+            hard = re.search(r"[。！？；;\r\n]", gap)
+            if not hard and (prev_sym == hit[2] or list_filler.fullmatch(gap)):
+                groups[-1].append(hit)
+                continue
+            # “A，这个别建仓，B” attaches the interposed opinion to A.
+            seps = list(clause_sep.finditer(gap))
+            cut = hard.end() if hard else seps[-1].end() if seps else len(gap)
+            cuts.append(prev_end + cut)
+        groups.append([hit])
+
+    contexts: dict[int, str] = {}
+    for group, lower, upper in zip(groups, [0, *cuts], [*cuts, len(text)], strict=True):
+        first, last = group[0][0], group[-1][1]
+        left, right = _clause_bounds(text, first, last - first)
+        lower, upper = max(lower, left), min(upper, right)
+        # With both a leading and trailing predicate, a comma separates
+        # opinions (“看好A，B别建仓”). Keep “A、B” together on either side.
+        split = None
+        tail = text[last:upper]
+        if (
+            len(group) > 1 and _infer_local_stance(text[lower:first]) != "WATCH"
+            and _infer_local_stance(tail) != "WATCH"
+            and not _shared_predicate(tail, len({hit[2] for hit in group}), text[first:last])
+        ):
+            for a, b in zip(group, group[1:], strict=False):
+                if a[2] == b[2]:
+                    continue
+                gap = text[a[1]:b[0]]
+                if sep := clause_sep.search(gap):
+                    split = a[1] + sep.end()
+                    if sep[0] != "、":
+                        break
+        for pos, end, _, _ in group:
+            start, stop = _clause_bounds(text, pos, end - pos)
+            start = max(start, split if split and pos >= split else lower)
+            stop = min(stop, split if split and pos < split else upper)
+            contexts[pos] = text[start:stop].strip(" \t，,、：:.")
+
     found: dict[str, dict[str, Any]] = {}
 
-    # Keep adjacent opinions from crossing a stock change at a comma.
-    mentions = {name for name, _, _ in name_rows if name in text}
-    mentions.update(m[1] for m in _CODE.finditer(text) if m[1] in code_map)
+    def record(pos: int, sym: str, name: str) -> None:
+        snippet = contexts[pos]
+        found[sym] = {
+            "symbol": sym,
+            "name": name,
+            "stance": _infer_local_stance(snippet),
+            "logic": snippet[:120],
+        }
 
-    def context(pos: int, length: int, name: str) -> str:
-        start, end = _clause_bounds(text, pos, length)
-        left, right = text[start:pos], text[pos + length:end]
-        others = mentions - {name, text[pos:pos + length]}
-        preceding = max((left.rfind(other) for other in others), default=-1)
-        following = min((right.index(other) for other in others if other in right), default=len(right))
-        if preceding >= 0:
-            boundary = re.search("[，,]", left[preceding:])
-            if boundary:
-                left = left[preceding + boundary.end():]
-        if following < len(right):
-            split = max(right.rfind(",", 0, following), right.rfind("，", 0, following))
-            if split >= 0:
-                right = right[:split]
-        return (left + text[pos:pos + length] + right).strip()
-
-    # 1. Explicit 6-digit stock codes
-    for m in _CODE.finditer(text):
-        code = m.group(1)
-        if code in code_map:
-            sym, name = code_map[code]
-            snippet = context(m.start(), m.end() - m.start(), name)
-            found[sym] = {
-                "symbol": sym,
-                "name": name,
-                "stance": _infer_local_stance(snippet),
-                "logic": snippet[:120],
-            }
-
-    # 2. Chinese stock short names (skip ultra-generic 2-char words unless bounded cleanly)
-    for name, sym, code in name_rows:
-        if sym in found:
-            continue
-        pos = _name_position(name, code, text)
-        if pos != -1:
-            snippet = context(pos, len(name), name)
-            found[sym] = {
-                "symbol": sym,
-                "name": name,
-                "stance": _infer_local_stance(snippet),
-                "logic": snippet[:120],
-            }
+    for pos, _, sym, name in codes:
+        record(pos, sym, name)
+    for pos, _, sym, name in names:
+        if sym not in found:
+            record(pos, sym, name)
             if len(found) >= 18:
                 break
-
     return list(found.values())
 
 
