@@ -153,7 +153,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   }, [generation, symbol]);
 
   const ask = useCallback(
-    (question: string, retry?: AdvisorThoughtState) => {
+    (question: string, retry?: AdvisorThoughtState, targetSymbol?: string) => {
       const q = question.trim();
       if (!q) return false;
       if (q.length > 400) {
@@ -168,6 +168,12 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         openGate("登录后即可使用 AI 副驾驶诊股");
         return false;
       }
+      const effectiveSymbol = (targetSymbol ?? symbol).trim().toUpperCase() || symbol;
+      if (locked && locked !== effectiveSymbol) {
+        useTerminalStore.setState({
+          lockedCopilotSymbol: effectiveSymbol === activeSymbol ? null : effectiveSymbol,
+        });
+      }
       const ts = nowTime();
       const replyId = `a-${Date.now()}`;
       const controller = new AbortController();
@@ -175,17 +181,23 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       request.current = controller;
       setPending("diagnose");
       setTab("copilot");
-      append({ id: `u-${Date.now()}`, agent: "我", role: "user", symbol, content: q, ts });
+      append({ id: `u-${Date.now()}`, agent: "我", role: "user", symbol: effectiveSymbol, content: q, ts });
       const options = { lens: retry?.lens ?? lens, deepConsult: retry?.deepConsult ?? deepConsult, question: q };
       if (options.lens === "trend_chan") syncChan();
-      const sessionId = retry?.sessionId ?? previous?.sessionId;
+      const prevForTarget =
+        effectiveSymbol === symbol
+          ? previous
+          : useTerminalStore
+              .getState()
+              .agentMessages.findLast((m) => m.symbol === effectiveSymbol && m.role === "assistant" && m.sessionId);
+      const sessionId = retry?.sessionId ?? prevForTarget?.sessionId;
       append({
         ...options,
         sessionId,
         id: replyId,
         agent: "个股诊股助手",
         role: "assistant",
-        symbol,
+        symbol: effectiveSymbol,
         content: "",
         ts,
       });
@@ -193,7 +205,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       async function diagnose() {
         const account = requestOwner();
         const body = {
-          symbol,
+          symbol: effectiveSymbol,
           question: q,
           session_id: sessionId,
           lens: options.lens,
@@ -258,7 +270,9 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       return true;
     },
     [
+      activeSymbol,
       append,
+      locked,
       openGate,
       pushToast,
       setTab,
@@ -270,7 +284,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       syncChan,
       deepConsult,
       modelId,
-      previous?.sessionId,
+      previous,
     ]
   );
 
@@ -404,7 +418,12 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           sourceLabel={copilotSourceLabel}
           bulletin={bulletin}
         />
-        {tab === "intel" && <StockIntelTab key={symbol} onAskIntelDiagnose={ask} />}
+        {tab === "intel" && (
+          <StockIntelTab
+            key={symbol}
+            onAskIntelDiagnose={(q) => ask(q, undefined, activeSymbol)}
+          />
+        )}
         {tab === "radar" && <CopilotRadar busy={Boolean(pending)} onAnalyze={(event) => void review(event)} />}
         {tab === "rules" && <CopilotRules name={name} symbol={symbol} />}
       </div>

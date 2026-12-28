@@ -8,6 +8,7 @@ import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { reviewApi } from "@/lib/reviewApi";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { StockIntelSeats } from "./StockIntelSeats";
+import { StockRiskChecklistCard } from "./StockRiskChecklistCard";
 import { StockKolReviewsCard } from "@/components/workstation/StockKolReviewsCard";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 function crowdingBadgeCls(tone: string) {
@@ -40,9 +41,11 @@ function crossGradeCls(grade: string) {
 export function StockIntelTab({
   onAskIntelDiagnose,
   symbol,
+  asOfDay,
 }: {
   onAskIntelDiagnose: (question: string) => void;
   symbol?: string;
+  asOfDay?: string;
 }) {
   const activeSymbol = useTerminalStore((s) => symbol ?? s.activeSymbol);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch);
@@ -181,6 +184,14 @@ export function StockIntelTab({
           刷新未完成，暂时保留上一次的结果
         </p>
       )}
+      <StockRiskChecklistCard
+        key={`risk-${activeSymbol}-${asOfDay ?? "live"}`}
+        symbol={activeSymbol}
+        stockName={dossier.name}
+        anomaly={dossier.anomaly}
+        asOfDay={asOfDay}
+        onAskDeepCheck={onAskIntelDiagnose}
+      />
       {/* Latest Intelligence Agent Verdict & Evidence Card */}
       {agentVerdict?.has_verdict && agentVerdict.pick && (
         <div className="space-y-2 bg-optic/5 px-4 py-3">

@@ -415,12 +415,12 @@ def fetch_stock_risk_and_fundamentals(
     if not cfg.has_meoz_api_key():
         return result
 
-    st_rows, _ = _safe_flagship_query("st", params={"symbols": code6, "tradedate": td}, settings=cfg)
+    st_rows, st_ok = _safe_flagship_query("st", params={"symbols": code6, "tradedate": td}, settings=cfg)
     if st_rows:
         result["is_st"] = True
         result["risk_alerts"].append("风险警示(ST/*ST)标的，注意退市与涨跌幅约束")
 
-    susp_rows, _ = _safe_flagship_query("suspend", params={"symbols": code6, "tradedate": td}, settings=cfg)
+    susp_rows, susp_ok = _safe_flagship_query("suspend", params={"symbols": code6, "tradedate": td}, settings=cfg)
     if susp_rows:
         result["is_suspended"] = True
         reason = str(susp_rows[0].get("suspend_reason") or susp_rows[0].get("reason") or "盘中停牌")
@@ -437,7 +437,7 @@ def fetch_stock_risk_and_fundamentals(
             result["down_limit_price"] = round(dn_p, 2)
 
     start_90d = (date.today() - timedelta(days=90)).strftime("%Y%m%d")
-    ind_rows, _ = _safe_flagship_query(
+    ind_rows, ind_ok = _safe_flagship_query(
         "finance_indicator",
         params={"symbols": code6, "startdate": start_90d},
         settings=cfg,
@@ -457,7 +457,7 @@ def fetch_stock_risk_and_fundamentals(
                     result[dst] = round(safe_float(val, 0.0), 2)
                     break
 
-    fc_rows, _ = _safe_flagship_query(
+    fc_rows, fc_ok = _safe_flagship_query(
         "finance_forecast",
         params={"symbols": code6, "startdate": start_90d},
         settings=cfg,
@@ -477,21 +477,22 @@ def fetch_stock_risk_and_fundamentals(
         if any(w in fc_type for w in ("预减", "首亏", "续亏", "略减")):
             result["risk_alerts"].append(f"业绩预警：{fc_type}")
 
-    ann_rows, _ = _safe_flagship_query(
+    ann_rows, ann_ok = _safe_flagship_query(
         "finance_announcement",
         params={"symbols": code6, "startdate": (date.today() - timedelta(days=30)).strftime("%Y%m%d")},
         settings=cfg,
     )
     if ann_rows:
         anns = []
-        for a in ann_rows[-5:]:
+        for a in ann_rows:
             title = str(a.get("title") or a.get("ann_title") or "").strip()
             if not title:
                 continue
-            anns.append({"date": _iso_td(a.get("ann_date") or a.get("tradedate")), "title": title[:140]})
-            if any(k in title for k in ("减持", "解禁", "立案", "问询函", "风险提示", "退市")):
+            summary = str(a.get("summary") or a.get("content") or "").strip()
+            anns.append({"date": _iso_td(a.get("ann_date") or a.get("tradedate")), "title": title, "summary": summary})
+            if any(k in f"{title} {summary}" for k in ("减持", "解禁", "立案", "处罚", "问询", "风险提示", "退市")):
                 result["risk_alerts"].append(f"公告排雷：{title[:60]}")
         result["recent_announcements"] = anns
-
+    result["feed_status"] = {"st": st_ok, "suspend": susp_ok, "indicator": ind_ok, "forecast": fc_ok, "announcements": ann_ok}
     rt.set_json(cache_key, result, ttl_seconds=4 * 3600.0)
     return result

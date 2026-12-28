@@ -156,7 +156,7 @@ export function TodayPlanDetailPane({
       </nav>
       {tab === 0 && <PlanChart key={day + ":" + plan.id} asOfDay={asOfDay} symbol={symbol} values={values} dirty={!!draft} />}
       {tab === 1 && <AuctionTrack row={effectiveRow} day={day} />}
-      {tab === 2 && <div className={css.intel}><StockIntelTab symbol={symbol}
+      {tab === 2 && <div className={css.intel}><StockIntelTab symbol={symbol} asOfDay={asOfDay}
         onAskIntelDiagnose={(question) => store().openFullWatch(symbol, { rightTab: "copilot", question })}/></div>}
       {tab === 3 && <Archive row={effectiveRow}/>}
     </section>
