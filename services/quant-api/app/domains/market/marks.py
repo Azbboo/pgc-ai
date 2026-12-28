@@ -174,13 +174,18 @@ def _verified_rows(db, day, symbols, meta, stamp, at, verified):
         SELECT upper(q.symbol) sym, q.name, q.close, q.pct_chg, q.vol, b.base
         FROM screener_daily_snapshot q LEFT JOIN bases b ON b.sym=upper(q.symbol)
         WHERE q.trade_date=? AND upper(q.symbol) IN (SELECT unnest(?::VARCHAR[])) AND {guard}"""
+    history = getattr(db, "olap", db)
+    version = None if modern else history.snapshot_version
     try:
         return db.fetchall_dicts(sql, [day, previous, symbols, day, symbols, *args])
     except duckdb.CatalogException:
         if modern:
             return []
         # A legacy file can lack the receipts table entirely.
-        return db.fetchall_dicts(sql.replace(receipts, "SELECT 1 WHERE false"), [previous, symbols, day, symbols])
+        return history.fetch_legacy_rows(
+            version, "market_feed_receipts", sql.replace(receipts, "SELECT 1 WHERE false"),
+            [previous, symbols, day, symbols],
+        )
 
 
 def verified_marks(db: DuckDBClient, symbols: list[str], at: datetime) -> dict[str, dict]:

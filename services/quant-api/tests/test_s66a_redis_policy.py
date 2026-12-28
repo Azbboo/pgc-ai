@@ -8,6 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import pytest
 import redis
 
 from app.infra.redis_client import RedisRuntime
@@ -109,27 +110,37 @@ def _verify(url):
         rt.close()
 
 
-def test_local_noeviction():
+def _local_command():
     compose = (ROOT / "docker-compose.yml").read_text()
     command = json.loads(next(s.split("command:", 1)[1] for s in compose.splitlines()
                               if 'command: ["redis-server"' in s))
-    assert command == ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb",
-                       "--maxmemory-policy", "noeviction"]
-    if executable := os.environ.get("S66A_REDIS_SERVER"):
-        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-            sock = Path(directory) / "redis.sock"
-            server = subprocess.Popen([executable, *command[1:], "--port", "0", "--unixsocket", str(sock),
-                                       "--dir", directory, "--save", ""], cwd=directory)
-            try:
-                for _ in range(100):
-                    if sock.exists():
-                        break
-                    time.sleep(0.02)
-                assert sock.exists() and server.poll() is None
-                _verify("unix://" + str(sock))
-            finally:
-                server.terminate()
-                server.wait(timeout=10)
+    return command
+
+
+def test_local_noeviction():
+    assert _local_command() == ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb",
+                               "--maxmemory-policy", "noeviction"]
+
+
+def test_isolated_redis7_two_process_rejection():
+    executable = os.environ.get("S66A_REDIS_SERVER")
+    if not executable:
+        pytest.skip("S66A_REDIS_SERVER required for the isolated Redis 7 probe")
+    command = _local_command()
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        sock = Path(directory) / "redis.sock"
+        server = subprocess.Popen([executable, *command[1:], "--port", "0", "--unixsocket", str(sock),
+                                   "--dir", directory, "--save", ""], cwd=directory)
+        try:
+            for _ in range(100):
+                if sock.exists():
+                    break
+                time.sleep(0.02)
+            assert sock.exists() and server.poll() is None
+            _verify("unix://" + str(sock))
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
 
 
 if __name__ == "__main__":

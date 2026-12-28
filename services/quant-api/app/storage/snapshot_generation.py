@@ -11,18 +11,37 @@ import duckdb
 
 _DML = {"INSERT", "UPDATE", "DELETE", "MERGE_INTO", "COPY"}
 _TARGET = re.compile(r'\b(?:into|update|delete\s+from|copy)\s+([\w."]+)', re.I)
-_SIDE_EFFECT = re.compile(r"\b(?:nextval|query|query_table|setval)\b", re.I)
+_SIDE_EFFECT = {"NEXTVAL", "QUERY", "QUERY_TABLE", "SETVAL"}
+_WORD = re.compile(rb'[\w]+|[()]|"(?:[^"]|"")*"')
 
 
 def _tokens(sql):
-    # DuckDB reports UTF-8 byte offsets. Quoted literals, identifiers and comments
-    # must not turn a COPY FROM into an export or a ROLLBACK into a COMMIT.
+    # UTF-8 byte offsets. Only actual calls and SQL keywords have meaning here.
     raw = sql.encode()
     for pos, kind in duckdb.tokenize(sql):
-        if kind.name in {"keyword", "identifier", "operator"}:
-            match = re.match(rb"[\w]+|[()]", raw[pos:])
-            if match:
-                yield match[0].decode().upper()
+        if kind.name == "comment":
+            continue
+        match = _WORD.match(raw, pos) if kind.name in {"keyword", "identifier", "operator"} else None
+        if match:
+            word = match[0].decode().upper()
+            if word.startswith('"') and word[1:-1] in _SIDE_EFFECT:
+                word = word[1:-1]
+            yield word
+        else:
+            yield ""
+
+
+def _nested_write(tokens):
+    # An outer Count (even zero) says nothing about side effects of a CTE.
+    depth = 0
+    for i, word in enumerate(tokens):
+        if word == "(":
+            depth += 1
+        elif word == ")":
+            depth -= 1
+        elif depth and word in {"INSERT", "UPDATE", "DELETE", "MERGE"} and tokens[i-1] != "AS":
+            return True
+    return False
 
 
 def _export(sql):
@@ -47,13 +66,16 @@ def _effect(statement):
             return "rollback"
         if head in {"COMMIT", "END"}:
             return "commit"
-    if _SIDE_EFFECT.search(sql):
+    tokens = tuple(_tokens(sql))
+    if kind == "EXPLAIN" and "ANALYZE" not in tokens:
+        return ""
+    if any(word in _SIDE_EFFECT and following == "(" for word, following in zip(tokens, tokens[1:], strict=False)):
         return "dynamic"
+    if _nested_write(tokens):
+        return "nested:write"
     if kind in {"SET", "VARIABLE_SET", "PRAGMA", "SHOW", "RESET"}:
         return ""
-    if kind == "CALL" and tuple(_tokens(sql)) in {("CHECKPOINT",), ("FORCE", "CHECKPOINT")}:
-        return ""
-    if kind == "EXPLAIN" and "ANALYZE" not in _tokens(sql):
+    if kind == "CALL" and tuple(t for t in tokens if t) in {("CHECKPOINT",), ("FORCE", "CHECKPOINT")}:
         return ""
     if kind == "SELECT" or (kind == "COPY" and _export(sql)):
         return ""
@@ -65,9 +87,16 @@ def _effect(statement):
 
 
 @lru_cache(maxsize=512)
+def _plan(sql):
+    # Use DuckDB's statement boundaries, including quoted semicolons and comments.
+    statements = duckdb.extract_statements(sql)
+    if any(stmt.named_parameters for stmt in statements[:-1]):
+        raise duckdb.NotImplementedException("Prepared parameters are only supported for the last statement")
+    return tuple((stmt.query, _effect(stmt)) for stmt in statements)
+
+
 def _effects(sql):
-    # Parse only. No connection to a database file and no execution of application SQL.
-    return tuple(_effect(s) for s in duckdb.extract_statements(sql))
+    return tuple(effect for _, effect in _plan(sql))
 
 
 class _Prefetched:
@@ -117,25 +146,46 @@ class PublicationState:
         self._advance(changes)
 
     def run(self, conn, sql, args=None, *, many=False):
-        effects = _effects(sql)
+        plan = _plan(sql)
+        if not plan:
+            return conn.execute(sql, args)
+        opened_here = False
+        try:
+            for index, (query, effect) in enumerate(plan):
+                last = index == len(plan) - 1
+                result = self._one(conn, query, effect, args if last else None, many and last)
+                if effect in ("begin", "commit", "rollback"):
+                    opened_here = effect == "begin"
+            return result
+        except BaseException:
+            if opened_here and self.pending is not None:
+                # Earlier autocommits are already recorded. Roll back only the open suffix.
+                self._one(conn, "ROLLBACK", "rollback", None, False)
+            raise
+
+    def _one(self, conn, sql, effect, args, many):
         try:
             result = conn.executemany(sql, args) if many else conn.execute(sql, args)
         except BaseException:
-            if len(effects) > 1 and any(effects):
-                if set(effects).intersection({"begin", "commit", "rollback"}):
-                    # A failed script may already have committed one part and left another open.
-                    try:
-                        conn.execute("ROLLBACK")
-                    except duckdb.Error:
-                        pass
-                    self.record(["rollback"])
-                self.record(["uncertain:multiple"])
-            elif effects in (("commit",), ("rollback",)):
+            if effect in ("commit", "rollback"):
                 self.record(["rollback", "uncertain:transaction"])
-            elif many or effects == ("dynamic",):
+            elif self.pending is not None:
+                # COMMIT on an aborted DuckDB transaction succeeds as a rollback.
+                # A client-side parameter error, however, may leave a valid transaction.
+                try:
+                    conn.execute("SELECT 1")
+                except duckdb.TransactionException as exc:
+                    if "aborted" in str(exc).lower():
+                        self.pending.clear()
+                except duckdb.Error:
+                    self.record(["uncertain:transaction"])
+                else:
+                    if many or effect == "dynamic":
+                        self.record(["uncertain:statement"])
+            elif many or effect in ("dynamic", "nested:write"):
                 self.record(["uncertain:batch" if many else "uncertain:dynamic"])
             raise
-        if not many and len(effects) == 1 and effects[0].partition(":")[2].upper() in _DML:
+        if not many and effect.partition(":")[2].upper() in _DML:
             try:
                 returning = "RETURNING" in _tokens(sql)
                 result = _Prefetched(result)
@@ -143,12 +193,12 @@ class PublicationState:
                     return result
                 if not returning and result.first and isinstance(result.first[0], int):
                     if result.first[0] > 0:
-                        self.record(effects, result.first[0])
+                        self.record([effect], result.first[0])
                     return result
             except BaseException:
                 self.record(["uncertain:result"])
                 raise
-        self.record(effects, len(args) if many else 1)
+        self.record([effect], len(args) if many else 1)
         return result
 
 

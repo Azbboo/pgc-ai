@@ -20,7 +20,7 @@ from app.domains.cross_market.us_trends import last_us_day  # noqa: E402
 from app.domains.market import sessions  # noqa: E402
 from app.infra.redis_client import get_redis_runtime  # noqa: E402
 
-from worker.latent_pool_store import cache_pool, commit_pulses  # noqa: E402
+from worker.latent_pool_store import cache_pool, commit_pulses, inputs_at  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -102,9 +102,11 @@ class CrossMarketSync:
                 if not closed:
                     refresh_pulses(self.db, day, cutoff_cn=at)
                     continue
-                version = getattr(self.db, "olap", self.db).publish_generation
+                version = inputs_at(self.db, day, at)
                 selected = []
-                data = refresh_pulses(self.db, day, cutoff_cn=at, latent_out=selected, commit=False)
+                data = refresh_pulses(
+                    self.db, day, cutoff_cn=at, latent_out=selected, commit=False, stories=version.stories,
+                )
                 pool = commit_pulses(self.db, day, at, version, data, selected)
                 if pool is not None:
                     cache_pool(get_redis_runtime(self.settings), day, pool)

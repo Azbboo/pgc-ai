@@ -279,3 +279,93 @@ def test_legacy_malformed_cache_does_not_hide_marked_members(desk):
     assert set(recovered[0]["members"]) == set(SEC)
     d.rt.cache[d.key] = []
     assert not previous_pool(d.db, d.rt, d.morning)
+
+
+def test_r1_08_partial_first_close_is_not_complete(desk):
+    d = desk
+    d.db.execute("DELETE FROM screener_daily_snapshot WHERE trade_date=?", [d.day])
+    d.db.execute("DELETE FROM market_feed_receipts")
+    rows = [dict(symbol=s, name="样本", trade_date=d.day, open=10, high=10.4, low=9.8, pre_close=10,
+                 close=0 if s in GAS+SEC else 10, vol=100, amount=1e8, pct_chg=0) for s in SYMS]
+    start = d.at.replace(hour=15, minute=6).timestamp()
+    save_batch(d.db, daily_batch(d.day, rows), started=start, received=start, is_close=True)
+    assert d.db.fetchall_tuples("SELECT submitted,accepted,rejected FROM market_feed_receipts") == [(32, 18, 14)]
+    d.scheduler._refresh(d.at)
+    assert not d.db.fetchall_tuples(SQL) and d.key not in d.rt.cache
+    d.receipt(minute=7)
+    d.scheduler._refresh(d.at)
+    assert len(d.db.fetchall_tuples(SQL)) == 1 and previous_pool(d.db, d.rt, d.morning)
+
+
+@pytest.mark.parametrize("gap", ["valuation", "flow", "invalid_flow", "member_map", "short_map"])
+def test_r1_09_incomplete_sources_keep_last_pool(desk, gap):
+    d = desk
+    if gap in ("member_map", "short_map"):
+        d.receipt(strong=False)
+    if gap == "valuation":
+        d.db.execute("UPDATE daily_valuation SET circ_mv_yi=1 WHERE symbol IN (?,?)", [SEC[0], GAS[0]])
+    d.scheduler._refresh(d.at)
+    versions, saved = d.db.fetchall_tuples(SQL), d.rt.cache[d.key]
+    assert sum(len(r["picks"]) for r in saved) == (3 if "map" in gap else 5)
+    if gap in ("valuation", "flow"):
+        table = "daily_valuation" if gap == "valuation" else "stock_capital_flow_daily"
+        d.db.execute(f"DELETE FROM {table} WHERE symbol NOT IN (?,?)", [SEC[0], GAS[0]])
+    if gap == "invalid_flow":
+        d.db.execute("UPDATE stock_capital_flow_daily SET main_net_yi=999")
+    if gap == "member_map":
+        d.db.execute("UPDATE sector_member_map SET sector_code='unrelated'")
+    if gap == "short_map":
+        d.db.execute("DELETE FROM sector_member_map WHERE symbol<>?", [GAS[0]])
+    d.rt.set_json = Mock(wraps=d.rt.set_json)
+    d.scheduler._refresh(d.at)
+    assert d.db.fetchall_tuples(SQL) == versions
+    d.rt.set_json.assert_not_called()
+    assert previous_pool(d.db, d.rt, d.morning) == saved
+    if gap == "valuation":
+        d.db.execute("""INSERT INTO daily_valuation(trade_date,symbol,circ_mv_yi)
+            SELECT ?,unnest(?::VARCHAR[]),1""", [d.day, [s for s in SYMS if s not in (SEC[0], GAS[0])]])
+        d.scheduler._refresh(d.at)
+        assert json.loads(d.db.fetchall_tuples(SQL)[-1][1])["pool_status"] == "valid_empty"
+
+
+@pytest.mark.parametrize("source", ["same", "peer", "generation_only"])
+def test_r1_10_intel_changed_at_same_cutoff_during_refresh(desk, monkeypatch, source):
+    from app.infra.oltp_store import DualLayerStorageClient
+
+    peer = source == "peer"
+
+    d = desk
+    store = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
+    mixed = d.scheduler.db = DualLayerStorageClient(d.db, store)
+    writer = DualLayerStorageClient(d.db, store) if peer else mixed
+    ts = d.at.astimezone(UTC).replace(tzinfo=None) - timedelta(seconds=1)
+    if source == "generation_only":
+        ts += timedelta(seconds=2)
+    refresh = sync.refresh_pulses
+
+    def update(*args, **kwargs):
+        data = refresh(*args, **kwargs)
+        if kwargs.get("commit", True):
+            return data
+        generation = d.db.publish_generation
+        with writer.oltp_transaction() as tx:
+            tx.execute("""INSERT INTO intel_raw_items(item_id,trade_date,title,content_hash,created_at,materiality_passed)
+                VALUES('n',?, '网络安全', 'news', ?,true)""", [d.day, ts])
+            tx.execute("INSERT INTO intel_release_times VALUES ('n','news',?,?)", [ts, ts])
+        assert mixed.oltp_write_gen == int(not peer)
+        assert d.db.publish_generation == generation
+        return data
+
+    try:
+        query = """SELECT catalyst_cnt_72h,early_ignition_score FROM subtheme_daily_pulse
+                   WHERE trade_date=? AND subtheme_code='SUB:CYBERSEC'"""
+        with monkeypatch.context() as patch:
+            patch.setattr(sync, "refresh_pulses", update)
+            d.scheduler._refresh(d.at)
+        assert d.db.fetchall_tuples(query, [d.day]) == []
+        assert not d.db.fetchall_tuples(SQL) and d.key not in d.rt.cache
+        d.scheduler._refresh(d.at)
+        assert d.db.fetchall_tuples(query, [d.day]) == ([(0, 60)] if source == "generation_only" else [(1, 70)])
+        assert len(d.db.fetchall_tuples(SQL)) == 1 and d.rt.cache[d.key]
+    finally:
+        store.close()

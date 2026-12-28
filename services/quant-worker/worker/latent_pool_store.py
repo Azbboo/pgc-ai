@@ -3,14 +3,20 @@
 import json
 import logging
 import re
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 
 import duckdb
+from app.domains.cross_market.flow_guard import CLEAN_MAIN_NET_SQL
+from app.domains.cross_market.members import dated_concepts
 from app.domains.cross_market.schemas import LatentDirection
 from app.domains.cross_market.store import upsert
 from app.domains.cross_market.subtheme_catalog import BY_CODE
+from app.domains.cross_market.subtheme_pulse import catalyst_snapshot, pulse_cutoff
+from app.domains.cross_market.theme_denylist import allowed_concept
 from app.domains.market import sessions
-from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
+from app.domains.market.tradability import TRADABLE_SQL
 
 logger = logging.getLogger(__name__)
 RULESET = "latent_pool_v1"
@@ -94,7 +100,7 @@ def _receipt(db, day, at):
     # With one writer and no deletion, full coverage proves the entire day is this batch.
     # Use insertion order only within this query, never persist a physical row id.
     receipt = db.fetchone_dict(
-        """SELECT receipt_id,requested_at,received_at,is_close,accepted,conflicts,missing_fields,
+        """SELECT receipt_id,requested_at,received_at,is_close,submitted,accepted,rejected,conflicts,missing_fields,
                   count(*) OVER () n,
                   (SELECT count(*) FROM screener_daily_snapshot WHERE trade_date=?) AS total
            FROM market_feed_receipts WHERE trade_date=? ORDER BY rowid DESC LIMIT 1""",
@@ -102,6 +108,8 @@ def _receipt(db, day, at):
     )
     if (not receipt or not receipt["is_close"] or not receipt["receipt_id"]
             or receipt["accepted"] <= 0 or receipt["accepted"] != receipt["total"]
+            # The receipt does not distinguish duplicate aliases from dropped quotes.
+            or receipt["rejected"] != 0 or receipt["submitted"] != receipt["accepted"]
             or receipt["missing_fields"] or receipt["conflicts"]
             or not datetime.combine(day, CLOSE, sessions.CN) <= receipt["requested_at"]
             <= receipt["received_at"] <= at):
@@ -118,44 +126,100 @@ def _sources(db, day, pulses, directions):
     dates = sessions.recent_sessions(str(day), 20)
     if len(dates) != 20:
         return False
-    # Other sectors having data cannot establish an empty result for this direction.
-    for direction in directions:
-        if not direction["picks"] and not db.fetch_scalar(
-            """SELECT EXISTS (SELECT 1 FROM daily_valuation JOIN stock_capital_flow_daily USING(trade_date,symbol)
-               JOIN screener_daily_snapshot USING(trade_date,symbol)
-               WHERE trade_date=? AND symbol IN (SELECT unnest(?::VARCHAR[]))
-               AND isfinite(circ_mv_yi) AND isfinite(main_net_yi))""",
-            [day, direction["members"]],
-        ):
-            return False
-    return db.fetch_scalar(
-        f"""WITH concepts AS (
-            SELECT trade_date, sector_code FROM sector_universe_daily
-            WHERE level='CONCEPT' AND {CAUSAL_SECTOR_SQL}
-        )
-        SELECT
-        (SELECT count(DISTINCT trade_date) FROM screener_daily_snapshot
+    if db.fetch_scalar(
+        """SELECT count(DISTINCT trade_date) FROM screener_daily_snapshot
            WHERE trade_date IN (SELECT unnest(?::DATE[])) AND isfinite(vol) AND vol>0
            AND isfinite(close) AND close>0 AND isfinite(amount_yi) AND amount_yi>0 AND isfinite(pct_chg)
-           AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%')=20
-        AND EXISTS (SELECT 1 FROM daily_valuation v JOIN stock_capital_flow_daily USING(trade_date,symbol)
-            JOIN screener_daily_snapshot USING(trade_date,symbol)
-            WHERE trade_date=? AND isfinite(v.circ_mv_yi) AND isfinite(main_net_yi))
-        AND EXISTS (SELECT 1 FROM concepts a JOIN concepts b USING(sector_code)
-            WHERE a.trade_date=? AND b.trade_date=?)
-        AND (EXISTS (SELECT 1 FROM sector_member_map WHERE trade_date<=? AND level='CONCEPT')
-             OR EXISTS (SELECT 1 FROM theme_members_cache WHERE trade_date<=?))""",
-        [dates, day, day, dates[-2], day, day],
+           AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'""", [dates],
+    ) != 20:
+        return False
+
+    # Use the selector's dated, alias-aware definitions. Missing flow can prevent
+    # a direction from reaching the shortlist, so check the input pools as well.
+    concepts = dated_concepts(db, str(day), dates[-2])
+    if not concepts:
+        return False
+    quotes = db.fetchall_tuples(
+        f"""SELECT q.symbol, isfinite(circ_mv_yi) AND circ_mv_yi>0, ({CLEAN_MAIN_NET_SQL}) IS NOT NULL
+            FROM screener_daily_snapshot q LEFT JOIN daily_valuation USING(trade_date,symbol)
+            LEFT JOIN stock_capital_flow_daily USING(trade_date,symbol)
+            WHERE trade_date=? AND {TRADABLE_SQL} AND isfinite(q.amount_yi) AND q.amount_yi>0
+              AND isfinite(q.pct_chg)""", [day],
     )
+    eligible = {symbol for symbol, _, _ in quotes}
+    valued = {symbol for symbol, valid, _ in quotes if valid}
+    clean = {symbol for symbol, _, valid in quotes if valid}
+    participants = set()
+    for concept in concepts:
+        if not allowed_concept(concept["sector_name"], concept["member_count"]):
+            continue
+        active = eligible.intersection(concept["members"])
+        if len(active) < concept["member_count"]:
+            return False
+        participants.update(active)
+    for pulse in pulses:
+        active = {m["symbol"] for m in json.loads(pulse["top_members_json"])}
+        if len(active) != pulse["member_count"] or not active <= eligible:
+            return False
+        participants.update(active)
+    if not participants or not participants <= clean:
+        return False
+    # The stock selector only uses valuations in shortlisted directions. With
+    # no shortlist, require evidence across the actual candidate pools.
+    required = set()
+    for direction in directions:
+        active = eligible.intersection(direction["members"])
+        if not active or not active <= participants:
+            return False
+        required.update(active)
+    return (required or participants) <= valued
+
+
+@dataclass(frozen=True)
+class Inputs:
+    olap: int
+    oltp: int | None
+    stories: list[dict] | None
+
+
+def inputs_at(db, day, at):
+    history = getattr(db, "olap", db)
+    generation = history.publish_generation
+    oltp = getattr(db, "oltp_write_gen", None)
+    stories = None
+    if oltp is not None:
+        stories = catalyst_snapshot(db, str(day), pulse_cutoff(day, at), required=True)
+    return Inputs(generation, oltp, stories)
+
+
+class _Changed(Exception):
+    pass
+
+
+@contextmanager
+def _stable_transaction(db, version):
+    history = getattr(db, "olap", db)
+    with history.oltp_transaction() as tx:
+        if history.publish_generation != version.olap or getattr(db, "oltp_write_gen", None) != version.oltp:
+            raise _Changed
+        yield tx
+        if getattr(db, "oltp_write_gen", None) != version.oltp:
+            raise _Changed
 
 
 def commit_pulses(db, day, at, version, pulses, directions):
-    """Compute externally, then verify the exact dependency generation before any local write."""
-    history = getattr(db, "olap", db)
-    with history.oltp_transaction() as tx:
-        if history.publish_generation != version:
-            logger.warning("Latent inputs changed for %s, deferring publication", day)
-            return None
+    """Compare visible external versions outside the source lock, then guard local commits."""
+    try:
+        if version.stories is not None and inputs_at(db, day, at) != version:
+            raise _Changed
+        return _commit(db, day, at, version, pulses, directions)
+    except _Changed:
+        logger.warning("Latent inputs changed for %s, deferring publication", day)
+        return None
+
+
+def _commit(db, day, at, version, pulses, directions):
+    with _stable_transaction(db, version) as tx:
         now = sessions.now_cn()
         eligible = day == at.date() == now.date() and at <= now and at.time() >= CLOSE and sessions.session_day(day)
         receipt = _receipt(tx, day, at) if eligible else None

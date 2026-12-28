@@ -42,7 +42,8 @@ logger = logging.getLogger("pgc_ai.snapshot_service")
 MIN_VALID_THEME_ROWS = 50
 SETTLE_LIMIT_POOL_MINUTE = 17 * 60 + 20
 
-_sync_lock = threading.Lock()
+# Worker entry points hold this across both metadata writes. Never a database writer lock.
+sync_lock = threading.RLock()
 _last_today_sync_meta: dict[str, Any] = {
     "trade_date": "",
     "ts": 0.0,
@@ -214,7 +215,7 @@ def ensure_screener_window(
     if not cfg.has_meoz_api_key():
         return {"synced": False, "reason": "offline"}
 
-    with _sync_lock:
+    with sync_lock:
         target_days = max(8, min(250, int(days)))
         trade_dates = get_recent_real_trade_dates(days=target_days, settings=cfg)
         if not trade_dates:

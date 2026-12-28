@@ -404,6 +404,17 @@ class DuckDBClient(PublicationTracking):
             cols = [desc[0] for desc in cursor.description or ()]
             return [dict(zip(cols, row, strict=False)) for row in cursor.fetchall()]
 
+    def fetch_legacy_rows(self, version, missing_table, sql, params):
+        """Confirm absence and read legacy rows on the same borrowed file generation."""
+        with self._reader() as conn:
+            if self.snapshot_version != version or conn.execute(
+                "SELECT 1 FROM information_schema.tables WHERE lower(table_name)=?", [missing_table]
+            ).fetchone():
+                return []
+            cursor = self._query(conn, sql, params)
+            cols, rows = [d[0] for d in cursor.description], cursor.fetchall()
+            return [dict(zip(cols, row, strict=True)) for row in rows] if self.snapshot_version == version else []
+
     def fetchall_tuples(self, sql: str, params: Sequence[Any] | None = None) -> list[tuple[Any, ...]]:
         with self._reader() as conn:
             cursor = self._query(conn, sql, params)

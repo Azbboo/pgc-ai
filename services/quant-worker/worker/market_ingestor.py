@@ -15,6 +15,8 @@ ensure_quant_api_importable()
 from app.config import Settings  # noqa: E402
 from app.domains.market import sessions  # noqa: E402
 from app.domains.market.directory_service import sync_directory_if_stale  # noqa: E402
+from app.domains.overview.freshness import batch_metadata, valid_observation  # noqa: E402
+from app.domains.screener.snapshot_service import sync_lock  # noqa: E402
 from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
 from app.services.market_data_service import ensure_starter_directory  # noqa: E402
@@ -53,16 +55,15 @@ def run_market_ingest_once(
             logger.info("Market skipped reason=meoz_key_missing publication=%s", outcome)
             return {"skipped": True, "reason": "meoz_key_missing", **details(outcome)}
         dir_res = sync_directory_if_stale(db, settings=settings)
-        fetch_started = datetime.now(UTC)
-        window = ensure_screener_window(db, days=screener_days, force=force, settings=settings)
     except Exception as exc:
         logger.warning("Market ingestion interrupted category=%s", type(exc).__name__)
         _heartbeat(settings, {"reason": "interrupted", "synced": False, "quotes_observed_at": None},
                    "not_due" if path else "disabled", None)
         raise
 
-    outcome = attempt(db, path, publish, publish_duckdb)
-    shared = _heartbeat(settings, window, outcome, fetch_started)
+    window, outcome, shared = _observe(
+        db, settings, path, publish, publish_duckdb, days=screener_days, force=force,
+    )
     return {
         "skipped": False,
         "directory_synced": bool(dir_res.get("synced", dir_res.get("source") == "meoz_live")),
@@ -70,20 +71,33 @@ def run_market_ingest_once(
     }
 
 
-def _heartbeat(settings, window, outcome, fetch_started):
+def _observe(db, settings, path, publish, due, *, action=None, **options):
+    # Keep the daily receipt metadata and heartbeat ordered across wide and normal workers.
+    with sync_lock:
+        started = datetime.now(UTC)
+        try:
+            window = ensure_screener_window(db, settings=settings, **options)
+        except Exception as exc:
+            logger.warning("Market ingestion interrupted category=%s", type(exc).__name__)
+            _heartbeat(settings, {"reason": "interrupted", "synced": False, "quotes_observed_at": None},
+                       "not_due" if path else "disabled", None, action=action, target_days=options["days"])
+            raise
+        outcome = attempt(db, path, publish, due)
+        return window, outcome, _heartbeat(settings, window, outcome, started, action=action, target_days=options["days"])
+
+
+def _heartbeat(settings, window, outcome, fetch_started, *, action=None, target_days=None):
     now = datetime.now(UTC)
     day = window.get("latest_trade_date")
-    legacy = "quotes_observed_at" not in window
-    observed = fetch_started.isoformat() if legacy else window["quotes_observed_at"]
+    observed = window.get("quotes_observed_at") if batch_metadata(window) else fetch_started.isoformat()
     fetched = int(window.get("daily_days_fetched") or 0)
-    valid = bool(window.get("synced") and observed and fetched and window.get("accepted", 1))
+    valid = bool(window.get("synced") and observed and fetched)
     if valid:
         try:
             stamp = now.fromisoformat(observed)
-            valid = (stamp <= now and str(stamp.astimezone(sessions.CN).date()) == day
-                     and str(now.astimezone(sessions.CN).date()) == day
-                     and window.get("latest_requested", True) is True)
-        except (TypeError, ValueError):
+            valid = (valid_observation(window, stamp) and stamp <= now
+                     and str(stamp.astimezone(sessions.CN).date()) == day == str(now.astimezone(sessions.CN).date()))
+        except (TypeError, ValueError, OverflowError, OSError):
             valid = False
     fields = ("reason", "latest_requested", "requested_at", "responded_at", "submitted", "accepted", "receipt_count",
               "receipt_id", "is_closed_final", "screener_shared")
@@ -91,9 +105,16 @@ def _heartbeat(settings, window, outcome, fetch_started):
     meta.update(trade_date=day, synced=valid, daily_days_fetched=fetched, quotes_observed_at=observed,
                 updated_at=now.isoformat(), **details(outcome))
     rt = get_redis_runtime(settings)
-    stored = rt.set_json(LIVE_SNAPSHOT_META_KEY, meta, ttl_seconds=180.0, shared=True)
+    stored = False
+    if window.get("latest_requested") is not False:
+        stored = rt.set_json(LIVE_SNAPSHOT_META_KEY, meta, ttl_seconds=180.0, shared=True)
     shared = stored is True and rt.is_redis_enabled is True
     logger.info("Market observation %s shared=%s", meta, shared)
+    if action:
+        rt.publish_event({"type": "snapshot_updated" if outcome == "copied" else "heartbeat",
+                          "action": action, "target_days": target_days,
+                          **details(outcome)}, channel=INTRADAY_EVENTS_CHANNEL)
+        return shared
     if outcome == "copied":
         rt.publish_event({"type": "snapshot_updated", "trade_date": day, "daily_days_fetched": fetched,
                           "duckdb_published": True}, channel=INTRADAY_EVENTS_CHANNEL)
@@ -120,30 +141,17 @@ def run_wide_backfill_once(
     if not settings.has_meoz_api_key():
         return {"skipped": True, "reason": "meoz_key_missing", "target_days": target_days}
     try:
-        window_res = ensure_screener_window(
-            db, days=target_days, force=force, settings=settings, refresh_latest=True,
+        window_res, outcome, shared = _observe(
+            db, settings, publish_path.strip(), publish_duckdb_snapshot, True,
+            action=action_label, days=target_days, force=force, refresh_latest=True,
         )
     finally:
         clear_bundle_cache()
         gc.collect()
-    outcome = attempt(db, publish_path.strip(), publish_duckdb_snapshot)
-    rt = get_redis_runtime(settings)
-    rt.publish_event(
-        {
-            "type": "snapshot_updated"
-            if outcome == "copied"
-            else "heartbeat",
-            "action": action_label,
-            "target_days": target_days,
-            "trade_date": window_res.get("latest_trade_date"),
-            **details(outcome),
-        },
-        channel=INTRADAY_EVENTS_CHANNEL,
-    )
     return {
         "skipped": False,
         "action": action_label,
         "target_days": target_days,
         **details(outcome),
-        "window": window_res,
+        "window": window_res, "market_shared": shared,
     }

@@ -44,15 +44,57 @@ def _read_metadata(settings: Settings, keys: list[str]) -> dict[str, Any]:
     return result
 
 
+_BATCH_KEYS = frozenset({
+    "quotes_observed_at", "latest_requested", "accepted", "submitted", "reason", "receipt_count",
+    "receipt_id", "receipt_binding", "responded_at", "requested_at", "verified_symbols", "screener_shared",
+})
+
+
+def batch_metadata(row):
+    return not _BATCH_KEYS.isdisjoint(row)
+
+
+def valid_observation(row, stamp):
+    """Validate explicit evidence, including partial records during a rolling upgrade."""
+    if not stamp or not stamp.tzinfo or row.get("latest_requested", True) is not True:
+        return False
+    if row.get("reason", "accepted") != "accepted":
+        return False
+    for key in ("accepted", "receipt_count"):
+        if key in row and (type(row[key]) is not int or row[key] <= 0):
+            return False
+    if "receipt_id" in row and not row["receipt_id"]:
+        return False
+    if "verified_symbols" in row:
+        symbols = row["verified_symbols"]
+        if (not isinstance(symbols, list) or not symbols or not all(isinstance(s, str) and s.strip() for s in symbols)
+                or len(set(symbols)) != len(symbols) or len(symbols) != row.get("accepted", len(symbols))):
+            return False
+    observed = stamp.timestamp()
+    for key in ("requested_at", "ts", "responded_at"):
+        if key not in row:
+            continue
+        t = row[key]
+        if not isinstance(t, (int, float)) or not 0 < t <= observed + 0.000001:
+            return False
+        if key == "responded_at" and abs(t - observed) > 0.000001:
+            return False
+        if datetime.fromtimestamp(t, sessions.CN).date() != stamp.astimezone(sessions.CN).date():
+            return False
+    return True
+
+
 def _timestamp(source: str, row: object, day: date) -> datetime | None:
     if not isinstance(row, dict):
         return None
     try:
-        if "quotes_observed_at" in row or source == "market_snapshot":
-            stamp = datetime.fromisoformat(row.get("quotes_observed_at", row.get("updated_at")))
+        if batch_metadata(row):
+            stamp = datetime.fromisoformat(row["quotes_observed_at"])
+            if not valid_observation(row, stamp):
+                return None
+        elif source == "market_snapshot":
+            stamp = datetime.fromisoformat(row["updated_at"])
             if stamp.tzinfo is None:
-                if "quotes_observed_at" in row:
-                    return None
                 stamp = stamp.replace(tzinfo=UTC)
         elif source == "screener":
             stamp = datetime.fromtimestamp(row["ts"], UTC)
@@ -72,6 +114,18 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
         "live_limit_pool": f"pgc:strategy:live_limit_pool:v2:{day}",
     }
     rows = _read_metadata(settings, list(keys.values()))
+    market, screener = rows.get(keys["market_snapshot"]), rows.get(keys["screener"])
+    if (isinstance(market, dict) and isinstance(screener, dict)
+            and market.get("trade_date") == screener.get("trade_date") == str(day)
+            and all(type(r.get("receipt_count")) is int and r["receipt_count"] > 0 for r in (market, screener))):
+        # MGET can observe the interval between two writes. Prefer the later daily receipt.
+        if market["receipt_count"] == screener["receipt_count"]:
+            if market.get("receipt_id") != screener.get("receipt_id"):
+                return None, "redis:market_snapshot", True
+        elif market["receipt_count"] < screener["receipt_count"]:
+            rows.pop(keys["market_snapshot"])
+        else:
+            rows.pop(keys["screener"])
     observations = []
     failed_today = False
     for source in ("market_snapshot", "screener"):
@@ -80,7 +134,7 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
             continue
         stamp = _timestamp(source, row, day)
         observed_day = str(stamp.astimezone(sessions.CN).date()) if stamp else None
-        modern = "quotes_observed_at" in row
+        modern = batch_metadata(row)
         if source == "market_snapshot":
             invalid = row.get("synced") is False or row.get("daily_days_fetched") == 0
             if modern:
@@ -88,11 +142,7 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
                             or row.get("trade_date") != observed_day or row.get("accepted") == 0
                             or row.get("latest_requested") is False)
                 if invalid:
-                    # An older screener timestamp cannot clear a failed or empty latest request.
-                    if row.get("latest_requested") is not False:
-                        return None, "redis:market_snapshot", True
-                    failed_today = True
-                    continue
+                    return None, "redis:market_snapshot", True
             elif invalid:
                 failed_today = (observed_day or row.get("trade_date")) == str(day)
                 continue
@@ -104,8 +154,7 @@ def _latest(db: DuckDBClient, settings: Settings, now: datetime) -> tuple[dateti
                         or (modern and (len(symbols) != row.get("accepted") or not row.get("receipt_id")
                                         or not isinstance(row.get("ts"), (int, float))
                                         or not 0 < row["ts"] <= stamp.timestamp() + 0.000001))):
-                    failed_today = True
-                    continue
+                    return None, "redis:screener", True
             elif stamp and stamp > now:
                 failed_today = True
                 continue

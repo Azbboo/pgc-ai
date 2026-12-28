@@ -402,3 +402,74 @@ def test_retry_after_failed_copy_and_historical_correction(db, target, monkeypat
     assert pub.publish_duckdb_snapshot(db, target)
     with duckdb.connect(str(target), read_only=True) as reader:
         assert reader.execute("SELECT close FROM us_sector_etf_daily").fetchone() == (10.01,)
+
+
+@pytest.mark.parametrize("operation", ["open", "fsync", "close"])
+@pytest.mark.parametrize("code", [errno.ENOTSUP, errno.EINVAL, errno.ENOSYS])
+def test_r1_03_directory_failure_never_confirms(db, target, monkeypatch, operation, code, caplog):
+    now = 0
+    settings = WorkerSettings(_env_file=None, DUCKDB_PUBLISH_PATH=str(target))
+    schedule = main.Schedule(settings, pub.publish_duckdb_snapshot, lambda: now)
+    original = getattr(pub.os, operation)
+    error = OSError(code, "directory")
+    calls = 0
+
+    def fault(*args):
+        nonlocal calls
+        calls += 1
+        if operation == "fsync" and calls == 1:
+            return original(*args)
+        if operation == "close":
+            original(*args)
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pub.os, operation, fault)
+        result = schedule.publish(db, str(target))
+    assert result == "failed" and target.exists()
+    assert str(code) in caplog.text and not schedule.due()
+    assert not list(target.parent.glob(".*.tmp.*"))
+    now = 300
+    assert schedule.due() and schedule.publish(db, str(target)) == "copied"
+    assert schedule.publish(db, str(target)) == "up_to_date"
+
+
+def test_r1_04_successful_commands_share_enospc_cooldown(db, target, monkeypatch):
+    cfg = Settings(_env_file=None)
+    settings = WorkerSettings(_env_file=None, DUCKDB_PUBLISH_PATH=str(target))
+    runtime = Mock()
+    attempts = []
+    now = 0
+
+    def clock():
+        return now
+
+    schedule = main.Schedule(settings, pub.publish_duckdb_snapshot, clock)
+    assert schedule.ready(db, str(target))
+    db.execute("CREATE TABLE unpublished AS SELECT 1 AS i")
+
+    def fail(*args):
+        attempts.append(now)
+        raise OSError(errno.ENOSPC, "full")
+
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(main, "get_redis_runtime", lambda _: runtime)
+    monkeypatch.setattr(main, "sync_full_ashare_directory", Mock(return_value={"synced": True}))
+    with monkeypatch.context() as patch:
+        patch.setattr(pub.shutil, "copy2", fail)
+        for instant in (300, 301, 302, 303, 599):
+            now = instant
+            main._handle_worker_command({"action": "sync_directory"}, db, cfg, settings)
+            assert runtime.record_command.call_args.kwargs["published"] is False
+            if schedule.due():
+                schedule.publish(db, str(target))
+    assert attempts == [300]
+    runtime.publish_event.assert_not_called()
+    assert not schedule.due()
+    assert schedule.ready(db, str(target.with_suffix(".other")))
+    assert not schedule.due()
+    now = 600
+    assert schedule.due() and schedule.publish(db, str(target)) == "copied"
+    assert pub.publish_snapshot_result(db, target) == "up_to_date"
+    with duckdb.connect(str(target), read_only=True) as reader:
+        assert reader.execute("SELECT i FROM unpublished").fetchone() == (1,)

@@ -88,14 +88,18 @@ def classify(p, previous_flow=None, *, rs5_pre=None):
     return "NEUTRAL", score, reasons or ["等待量价确认"]
 
 
-def catalyst_counts(db, day, at):
+def catalyst_snapshot(db, day, at, *, required=False):
+    """One ordered view of the version, visibility clocks and all fields used for matching."""
     end = at.astimezone(UTC).replace(tzinfo=None)
+    sql = f"""SELECT item_id,content_hash,released_at,first_seen,created_at,title,summary,themes_json
+              FROM ({VISIBLE_PUBLIC_SQL}) stories WHERE materiality_passed ORDER BY item_id"""
+    params = [day, end - timedelta(hours=72), end, end]
+    return db.fetchall_dicts(sql, params) if required else rows(db, sql, params)
+
+
+def catalyst_counts(db, day, at, *, stories=None):
     result = Counter()
-    for r in rows(
-        db,
-        f"SELECT title,summary,themes_json FROM ({VISIBLE_PUBLIC_SQL}) stories WHERE materiality_passed",
-        [day, end - timedelta(hours=72), end, end],
-    ):
+    for r in catalyst_snapshot(db, day, at) if stories is None else stories:
         result.update(match_codes(" ".join(str(r[k] or "") for k in ("title", "summary", "themes_json"))))
     return result
 
@@ -170,11 +174,15 @@ def recheck_pulse_hits(db, day, data, *, minute):
         p["strategy_cluster_symbols_json"] = json.dumps(sorted(remaining))
 
 
-def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
+def pulse_cutoff(day, at):
+    return min(cn_time(at), datetime.combine(date.fromisoformat(str(day)), time(17, 30), sessions.CN))
+
+
+def compute_pulses(db, day, *, cutoff_cn=None, live_only=False, stories=None):
     day = str(day)
     today = date.fromisoformat(day)
     now = cn_time()
-    at = min(now, cn_time(cutoff_cn or now), datetime.combine(today, time(17, 30), sessions.CN))
+    at = min(now, pulse_cutoff(day, cutoff_cn or now))
     if at.date() != today or at.time() < time(9, 30):
         return []
     live = at.time() < time(15)
@@ -185,7 +193,7 @@ def compute_pulses(db, day, *, cutoff_cn=None, live_only=False):
     dates, history, bench = _history(db, day, set().union(*members.values()), closed=not live)
     if not dates:
         return []
-    news = catalyst_counts(db, day, at)
+    news = catalyst_counts(db, day, at, stories=stories)
     hits = strategy_hits(db, day, at.strftime("%H:%M") if live else None, live_only=live_only)
     trends = {t["subtheme_code"]: t for t in us_trends(db, day, at)}
     output, prior, pre_rs5 = [], {}, {}
@@ -330,8 +338,8 @@ def latent_directions(db, day, data, cutoff_cn=None):
     return selected
 
 
-def refresh_pulses(db, day, *, cutoff_cn=None, latent_out=None, commit=True):
-    data = compute_pulses(db, day, cutoff_cn=cutoff_cn)
+def refresh_pulses(db, day, *, cutoff_cn=None, latent_out=None, commit=True, stories=None):
+    data = compute_pulses(db, day, cutoff_cn=cutoff_cn, stories=stories)
     selected = latent_directions(db, day, data, cutoff_cn)
     if latent_out is not None:
         latent_out.extend(selected)

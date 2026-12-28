@@ -111,6 +111,7 @@ def _handle_worker_command(
     rt.record_command(cmd, "running", "后台已接收，正在执行")
     result: dict[str, Any] | None = None
     already_published = False
+    manual = Schedule(worker_settings, publish_duckdb_snapshot, time.monotonic).bind(db, publish_path)
     try:
         if action == "sync_directory":
             result = sync_full_ashare_directory(db, settings=api_settings)
@@ -215,7 +216,6 @@ def _handle_worker_command(
         return
 
     published = None
-    manual = Schedule(worker_settings, publish_duckdb_snapshot, time.monotonic)
     if publish_path and state in ("done", "partial"):
         try:
             if already_published:
@@ -232,7 +232,7 @@ def _handle_worker_command(
         if not published:
             state = "partial"
             note += " · 快照未发布"
-    if state in ("done", "partial") and not already_published and manual.status == "copied":
+    if state in ("done", "partial") and not already_published and published and manual.status == "copied":
         rt.publish_event({"type": "snapshot_updated", "action": action}, channel=INTRADAY_EVENTS_CHANNEL)
     rt.record_command(cmd, state, note, published=published)
     logger.info("Worker command %s result %s", action, state)
