@@ -47,7 +47,13 @@ def write_slice(
 def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None, match=None) -> None:
     tp = c.get("trace_payload")
     if not isinstance(tp, dict):
-        return
+        if not match:
+            return
+        # Locked limits have no scoring payload. Their observed quote still belongs to the batch.
+        tp = {
+            "briefs_json": {"symbol": c["symbol"], "trade_date": td},
+            "model_routing_json": {"quote_only": True},
+        }
     routing = {**(tp.get("model_routing_json") or {}), "quant_rank": rank}
 
     if match:

@@ -5,7 +5,7 @@ import unicodedata
 
 from app.utils.market_symbols import normalize_symbol
 
-from .catalyst_subjects import directory, qualified_event
+from .catalyst_subjects import directory, qualified_event, unconfirmed_claim
 
 # Market commentary is deliberately a limited language. A factual assertion
 # outside it must quote a verified fragment for this subject, in the same order.
@@ -44,7 +44,12 @@ def _build_pick_guards(db, picks, catalysts):
         facts = pick["quant_facts"]
         cat = indexed.get(pick.get("catalyst_id")) if facts.get("has_catalyst_resonance") else None
         members = {normalize_symbol(s) for s in (cat or {}).get("candidate_symbols") or ()}
-        direct = bool(cat and members == {sym} and cat.get("catalyst_scope", "ENTITY") == "ENTITY")
+        direct = bool(
+            cat
+            and members == {sym}
+            and cat.get("catalyst_scope", "ENTITY") == "ENTITY"
+            and not unconfirmed_claim(cat.get("title"), cat.get("summary"))
+        )
         guards[sym] = dict(
             symbol=sym,
             name=_compact(pick.get("name")),

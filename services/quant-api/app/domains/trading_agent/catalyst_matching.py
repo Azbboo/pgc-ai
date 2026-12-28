@@ -28,6 +28,7 @@ from .catalyst_subjects import (
     news_text,
     qualified_event,
     split_subjects,
+    unconfirmed_claim,
 )
 
 Row = dict[str, Any]
@@ -137,9 +138,10 @@ def _articles(rec: RawIntelRecord, codes, names) -> list[Row]:
     if subjects:
         rows = []
         for sym, parts in subjects.items():
-            event_text = " ".join(parts)
-            if "中标" in event_text and qualified_event(event_text):
-                rows.append(make_row("MARKET", [], [], [], parts[1] or parts[0], parts[1]))
+            if unconfirmed_claim(*parts):
+                # Keep the entire qualification, including a denial in a later sentence.
+                body = parts[1] if parts[0] in parts[1] else "。".join(parts)
+                rows.append(make_row("MARKET", [], [], [], body, body))
             else:
                 rows.append(make_row("ENTITY", [sym], [], [], *parts))
         return rows
@@ -155,7 +157,7 @@ def _articles(rec: RawIntelRecord, codes, names) -> list[Row]:
     grounded_themes = list(
         dict.fromkeys(t.strip() for t in rec.themes if t and t.strip() and t.strip() in text)
     )
-    if domestic and (sector := industry_report(rec.title)):
+    if domestic and (sector := industry_report(rec.title, rec.summary)):
         grounded_themes.append(sector)
     # A translated industry noun still requires the corresponding dated local membership.
     if not domestic and re.search(r"\b(?:humanoid robot[s]?|robotics)\b", text, re.I):

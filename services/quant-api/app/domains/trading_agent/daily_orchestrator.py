@@ -34,6 +34,7 @@ from app.domains.trading_agent.brief_synthesizer import (
     render_brief,
     slot_context,
 )
+from app.domains.trading_agent.catalyst_subjects import unconfirmed_claim
 from app.domains.trading_agent.collector_service import (
     collect_multilayer_intel,
     slot_cutoff_cn,
@@ -454,14 +455,17 @@ async def run_scheduled_slot(
         ):
             top_p = picks[0]
             # Only reuse the resolved, persisted conclusion. Never interpolate raw model text.
-            has_cat = any(c["catalyst_id"] == top_p.get("catalyst_id")
-                          and top_p["symbol"] in (c.get("candidate_symbols") or ()) for c in catalysts)
-            alert_prefix = "盘中突发催化" if has_cat else "盘中异动观察"
+            direct = next((c for c in catalysts if c["catalyst_id"] == top_p.get("catalyst_id")
+                           and top_p["symbol"] in (c.get("candidate_symbols") or ())), None)
+            alert_prefix = "盘中突发催化" if direct else "盘中异动观察"
+            unsupported = direct and unconfirmed_claim(direct.get("title"), direct.get("summary"))
+            if unsupported:
+                alert_prefix = "盘中异动观察"
             emit_intraday_sentinel_alert(
                 top_p["symbol"],
                 "CATALYST_ALERT",
                 f"{alert_prefix} · {top_p['name']} ({top_p['grade']}级)",
-                top_p["conviction_summary"],
+                "相关消息尚未核实，仅观察盘面变化" if unsupported else top_p["conviction_summary"],
             )
 
         return {

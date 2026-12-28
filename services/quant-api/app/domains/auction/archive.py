@@ -8,7 +8,7 @@ from app.engines.call_auction import apply_tail_guard_to_candidate, compute_sect
 from app.utils.math_safe import safe_float
 
 from .case_evidence import decode_routing, verified_cases
-from .frozen_quotes import frozen_quote
+from .frozen_quotes import LOCKED_DISPLAY, frozen_quote
 from .hot_cache import AI_MODES, QUANT, auction_context, matrix_engine
 from .pipeline_service import _load_or_fetch_tick_features
 from .sector_members_helper import load_theme_members_for_date
@@ -243,6 +243,7 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
         }
         if row_out["verdict_tier"] == "LOCKED_LIMIT":
             row_out.pop("trace_payload")
+            row_out.update(LOCKED_DISPLAY)
             bellwethers.append(row_out)
         else:
             # The archived score already incorporates the one-time adjustment.

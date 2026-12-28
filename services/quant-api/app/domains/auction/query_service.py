@@ -318,6 +318,8 @@ def get_auction_trace_detail(
             pass
     routing = row.get("model_routing_json")
     if isinstance(routing, dict):
+        if routing.get("quote_only"):
+            return None
         for key in (
             "case_inputs",
             "case_inputs_sha256",

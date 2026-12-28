@@ -7,6 +7,12 @@ from app.utils.auction_observations import has_match, value_of
 from .case_evidence import decode_routing
 from .time_rules import frozen_row_at_call
 
+LOCKED_DISPLAY = {
+    "engine_mode": "一字封单风向标",
+    "pro_thesis": "竞价已封死一字板，仅作板块高度风向标。",
+    "risk_reason": "一字封死买不进，不占可买候选名额",
+}
+
 
 def _utc(stamp):
     return stamp.astimezone(UTC).replace(tzinfo=None) if stamp.tzinfo else stamp

@@ -75,6 +75,7 @@ def _calibration_needed(db: DuckDBClient, end: date, now: datetime) -> bool:
            JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
            WHERE o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
              AND o.t1_close_pct IS NOT NULL AND o.t0_o2c_pct IS NOT NULL AND o.trade_date<? AND o.audited_at<=?
+             AND o.t1_high_pct >= GREATEST(o.t1_open_pct, o.t1_close_pct) - 0.000001
              AND LEFT(o.outcome_id,3)<>'cs_' AND c.is_frozen=TRUE AND c.verdict_tier!='LOCKED_LIMIT'""",
         [end, now],
     )
@@ -114,7 +115,8 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                         WHERE o.trade_date=c.trade_date AND UPPER(o.symbol)=UPPER(c.symbol)
                           AND LEFT(o.outcome_id,3)<>'cs_' AND o.t0_o2c_pct IS NOT NULL
                           AND o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
-                          AND o.t1_close_pct IS NOT NULL))
+                          AND o.t1_close_pct IS NOT NULL
+                          AND o.t1_high_pct >= GREATEST(o.t1_open_pct, o.t1_close_pct) - 0.000001))
                 ORDER BY c.trade_date DESC, c.symbol""",
             [*due_days, end],
         )
@@ -187,15 +189,15 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                     t0_m += int(td == t0_day)
                     t1_m += int(td == t1_due_day)
                     continue
-                t1_open, t1_high, t1_close = merge_next_bar(existing, b1)
+                merged = merge_next_bar(existing, b1, td1)
+                t1_open, t1_high, t1_close = merged.returns
                 complete = None not in (t1_open, t1_high, t1_close)
                 if t1_due and not complete:
                     pending += 1
                     t1_m += int(td == t1_due_day)
                 t0_s += int(td == t0_day)
                 t1_s += int(td == t1_due_day and complete)
-                if t1_due and complete and (value_of((b1 or {}).get("prev_close")) or 0) <= 0:
-                    # A missing denominator cannot revise a complete settlement, even a legacy one.
+                if merged.preserve:
                     unchanged += 1
                     continue
                 if not base_observed and all(prior.get(k) == v for k, v in (
@@ -204,11 +206,14 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                     unchanged += 1
                     continue
                 is_t0_zt = (td, sym) in zt_set or bool(prior.get("is_t0_zt"))
-                fv_json = json.dumps(
-                    {"hunter_score": safe_float(c.get("hunter_score")), "sector_score": int(c.get("sector_score") or 10),
-                     "seal_state": str(c.get("seal_state") or "none"), "t0_o2c_pct": t0_o2c},
-                    ensure_ascii=False,
-                )
+                features = {
+                    "hunter_score": safe_float(c.get("hunter_score")), "sector_score": int(c.get("sector_score") or 10),
+                    "seal_state": str(c.get("seal_state") or "none"), "t0_o2c_pct": t0_o2c,
+                }
+                legacy_json = json.dumps(features, ensure_ascii=False)
+                if merged.observations:
+                    features["t1_bar"] = merged.observations
+                fv_json = json.dumps(features, ensure_ascii=False)
                 vals = {
                     "entry_strategy": str(tags[0]) if tags else "auction_hunter",
                     "ai_prob": safe_float(c.get("dual_ai_prob")), "hunter_score": safe_float(c.get("hunter_score")),
@@ -219,6 +224,11 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                     "feature_vector_json": fv_json,
                 }
                 if _same_outcome(existing, vals):
+                    unchanged += 1
+                elif merged.observations and _same_outcome(existing, dict(vals, feature_vector_json=legacy_json)):
+                    # Adding the first provenance to an unchanged legacy outcome is not a new audit.
+                    tx.execute("UPDATE auction_ai_outcomes SET feature_vector_json=? WHERE outcome_id=?",
+                               [fv_json, prior["outcome_id"]])
                     unchanged += 1
                 else:
                     tx.execute("DELETE FROM auction_ai_outcomes WHERE outcome_id = ? OR (trade_date = ? AND symbol = ?)", [oid, d_obj, sym])
@@ -256,6 +266,7 @@ def recompute_calibration_bands(db: DuckDBClient, *, as_of_date: str | None = No
         JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
         WHERE o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
              AND o.t1_close_pct IS NOT NULL AND o.t0_o2c_pct IS NOT NULL AND o.trade_date<? AND o.audited_at<=?
+             AND o.t1_high_pct >= GREATEST(o.t1_open_pct, o.t1_close_pct) - 0.000001
           AND LEFT(o.outcome_id,3)<>'cs_' AND c.is_frozen=TRUE AND c.verdict_tier!='LOCKED_LIMIT'
         ORDER BY o.trade_date DESC, o.outcome_id
         LIMIT 2000
@@ -428,18 +439,15 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
             if not b0 or not b1:
                 continue
             o0, c0 = safe_float(b0.get("open")), safe_float(b0.get("close"))
-            o1, h1, c1 = safe_float(b1.get("open")), safe_float(b1.get("high")), safe_float(b1.get("close"))
-            pc1 = safe_float(b1.get("prev_close"), 0.0)
-            t1_base = pc1 if pc1 > 0 else c0
-            if min(o0, c0, c1, h1, o1) <= 0:
+            merged = merge_next_bar(None, b1, next_td)
+            t1_open, t1_high, t1_close = merged.returns
+            if min(o0, c0) <= 0 or None in merged.returns:
                 continue
             t0_o2c = round(safe_pct_change(c0, o0), 2)
-            t1_open = round(safe_pct_change(o1, t1_base), 2) if o1 > 0 else 0.0
-            t1_high = round(safe_pct_change(h1, t1_base), 2) if h1 > 0 else 0.0
-            t1_close = round(safe_pct_change(c1, t1_base), 2) if c1 > 0 else 0.0
             is_zt = sym in zt_set
             is_meat = bool(is_zt or t1_high >= 5.0 or t1_close >= 4.0)
             fv = {
+                "t1_bar": merged.observations,
                 "auc_pct_chg": cand["auc_pct_chg"],
                 "hunter_score": cand["hunter_score"],
                 "sector_score": cand["sector_score"],
