@@ -5,17 +5,9 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from app.domains.kol.accounts import SYSTEM_AGGREGATOR_AUTHORS as SYSTEM_AGGREGATOR_AUTHORS
+from app.domains.kol.accounts import is_automated_kol_account
 from app.domains.kol.repository import count_authors, upsert_author
-
-SYSTEM_AGGREGATOR_AUTHORS: frozenset[str] = frozenset(
-    {
-        "淘股吧人气热榜",
-        "股吧高赞帖",
-        "淘股吧精华作者",
-        "社区精华",
-        "公社研选",
-    }
-)
 
 DEFAULT_SEED_KOL_AUTHORS: tuple[dict[str, Any], ...] = (
     {
@@ -107,13 +99,7 @@ LEGACY_SEED_AUTHOR_IDS: frozenset[str] = frozenset(
 
 
 def is_system_aggregator_author(author_name: str) -> bool:
-    """Return True for non-human system ranking / fallback aggregator names."""
-    clean = str(author_name or "").strip()
-    if not clean:
-        return True
-    if clean in SYSTEM_AGGREGATOR_AUTHORS:
-        return True
-    return any(tok in clean for tok in ("人气热榜", "高赞帖", "AI推演"))
+    return is_automated_kol_account(author_name)
 
 
 def make_live_author_id(author_name: str) -> str:

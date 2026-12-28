@@ -187,7 +187,7 @@ def evaluate_crowding_and_resonance(
 
     # 1. High-position crowded warning (consistency trap!)
     if (
-        (rk <= 15 and (boards >= 3 or vm >= 3.5 or clip_bull_cnt >= 2 or is_retail_lhb))
+        (rk <= 15 and (boards >= 3 or vm >= 3.5 or clip_bull_cnt >= 2))
         or (boards >= 4 and anomaly_risk == "DANGER")
         or (score >= 78 and (boards >= 2 or meta_pct >= 55))
     ):
@@ -267,7 +267,7 @@ def evaluate_clip_mention(
     if st == "BEAR":
         return "谨慎回避", f"原帖提示风险/兑现；盘面现涨 {pct_chg:+.2f}%，建议尊重风控信号、不盲目接飞刀。"
 
-    if crowding.signal_code == "CROWDED_WARN" or "拉萨" in lhb_profile or "兑现" in lhb_profile:
+    if crowding.signal_code == "CROWDED_WARN":
         return (
             "一致防坑",
             f"警惕吹票接盘！{crowding.verdict_text}",
@@ -278,6 +278,12 @@ def evaluate_clip_mention(
             "高位回避",
             f"监管异动红线逼近或纯玄学高位博弈（{boards}板），虽有帖子看多但盈亏比极差，严禁追高。",
         )
+
+    if "拉萨" in lhb_profile or "兑现" in lhb_profile:
+        return "分歧观察", f"龙虎榜提示「{lhb_profile}」，留意次日承接。{crowding.verdict_text}"
+
+    if crowding.signal_code == "UNAVAILABLE":
+        return "分歧观察", crowding.verdict_text
 
     if crowding.signal_code == "LOW_RESONANCE" or (
         lhb_profile in ("游资机构共振", "知名游资合力", "机构主力主导") and boards <= 2

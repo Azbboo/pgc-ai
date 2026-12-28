@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.domains.intel.baseline_seed import _latest_db_trade_date
+from app.domains.kol.accounts import is_automated_kol_account
 from app.domains.kol.repository import (
     bind_reviews_to_author,
     find_author_by_name_or_handle,
@@ -25,7 +26,6 @@ from app.domains.kol.repository import (
 from app.domains.kol.seed_authors import (
     LEGACY_SEED_AUTHOR_IDS,
     ensure_seed_kol_authors,
-    is_system_aggregator_author,
     make_live_author_id,
 )
 from app.services.market_data_service import normalize_symbol
@@ -153,7 +153,7 @@ def auto_enroll_active_review_authors(db: DuckDBClient) -> dict[str, int]:
     for row in unlinked:
         name = str(row.get("author_name") or "").strip()
         platform = str(row.get("source_platform") or "").strip() or "公开社区"
-        if is_system_aggregator_author(name):
+        if is_automated_kol_account(name, platform):
             skipped_system += 1
             continue
 

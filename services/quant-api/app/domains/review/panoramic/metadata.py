@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from app.domains.review.panoramic.lhb_loader import Row, aliases
+from app.domains.review.panoramic.lhb_loader import Row, alias_window
 from app.domains.review.seat_registry import review_day_cutoff
 from app.domains.strategy.activation import effective_versions
 from app.storage.duckdb_client import DuckDBClient
@@ -18,6 +18,7 @@ class ReviewMetadata:
     fingerprint: str
     aliases_available: bool
     versions_available: bool
+    prior_aliases: dict[str, list[Row]] = field(default_factory=dict)
 
     @property
     def cacheable(self) -> bool:
@@ -36,19 +37,26 @@ def _version_history(db: DuckDBClient) -> list[Row]:
 
 
 def review_metadata(db: DuckDBClient, day: str) -> ReviewMetadata:
-    # Include disabled rows so historical tags cannot reactivate a retired alias.
+    # Include the two earlier sessions used by the accumulation scanner. A
+    # later rename must neither change those identities nor poison the cache.
+    prior_days = []
     try:
-        rows = aliases(db, as_of=day, active_only=False)
+        prior_days = [str(r["trade_date"])[:10] for r in db.fetchall_dicts(
+            """SELECT DISTINCT trade_date FROM intel_lhb_seats
+               WHERE trade_date < ? ORDER BY trade_date DESC LIMIT 2""", [day],
+        )]
+        prior = alias_window(db, [day, *prior_days])
+        rows = prior.pop(day)
         aliases_available = True
     except Exception:
-        rows, aliases_available = [], False
+        rows, prior, aliases_available = [], {td: [] for td in prior_days}, False
     try:
         history = _version_history(db)
         versions_available = True
     except Exception:
         history, versions_available = [], False
     versions = effective_versions(history, review_day_cutoff(day))
-    evidence = [aliases_available, rows, versions_available, history]
+    evidence = [aliases_available, rows, prior, versions_available, history]
     serialized = json.dumps(evidence, sort_keys=True, default=str, separators=(",", ":"))
     fingerprint = hashlib.blake2s(serialized.encode(), digest_size=16).hexdigest()
-    return ReviewMetadata(rows, versions, fingerprint, aliases_available, versions_available)
+    return ReviewMetadata(rows, versions, fingerprint, aliases_available, versions_available, prior)

@@ -6,19 +6,14 @@ import math
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.domains.review.panoramic.helpers import _load_hotmoney_seat_dict
+from app.domains.market.sessions import now_cn
 from app.domains.review.seat_history_sync import (
     backfill_lhb_seat_history,
     repair_and_retag_local_lhb_seats,
 )
-from app.domains.review.seat_registry import (
-    DEFAULT_NEWGEN_SEAT_ALIASES,
-    ensure_seed_seat_aliases,
-    list_seat_aliases,
-    normalize_seat_pattern,
-    resolve_seat_identity,
-)
-from app.engines.seat_authenticity import TRADER_PROFILES, verify_seat_authenticity
+from app.domains.review.seat_registry import normalize_seat_pattern
+from app.domains.review.seat_window import SeatAmounts, _load_window_lhb_rows, seat_call
+from app.engines.seat_authenticity import TRADER_PROFILES
 from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -38,23 +33,25 @@ def _build_forward_perf_map(
     db: DuckDBClient,
     symbols: list[str],
     min_date: str,
+    as_of_day: str | None = None,
 ) -> dict[tuple[str, str], tuple[float | None, float | None, float | None]]:
     """Batch-compute (t1_open_pct, t1_close_pct, t3_close_pct) per (symbol, trade_date) cleanly."""
     clean_syms = list(dict.fromkeys(normalize_symbol(s) for s in symbols if s))
     if not clean_syms:
         return {}
     placeholders = ", ".join("?" for _ in clean_syms)
-    series: dict[str, list[tuple[str, float, float]]] = {}
+    series: dict[str, dict[str, tuple[float, float]]] = {}
+    cutoff = as_of_day or now_cn().date().isoformat()
 
     for tbl, extra in (("screener_daily_snapshot", ""), ("daily_quotes", ""), ("kline_cache", " AND period = 'day'")):
         rows = db.fetchall_dicts(
             f"""
             SELECT UPPER(symbol) AS symbol, CAST(trade_date AS VARCHAR) AS td, open, close
             FROM {tbl}
-            WHERE UPPER(symbol) IN ({placeholders}) AND CAST(trade_date AS VARCHAR) >= ?{extra}
+            WHERE UPPER(symbol) IN ({placeholders}) AND trade_date BETWEEN ? AND ?{extra}
             ORDER BY symbol ASC, trade_date ASC
             """,
-            [*clean_syms, min_date[:10]],
+            [*clean_syms, min_date[:10], cutoff],
         )
         for r in rows:
             sym = str(r["symbol"]).upper()
@@ -62,15 +59,11 @@ def _build_forward_perf_map(
             op = safe_float(r.get("open"), 0.0)
             cl = safe_float(r.get("close"), 0.0)
             if cl > 0 and math.isfinite(cl):
-                bucket = series.setdefault(sym, [])
-                if not bucket or bucket[-1][0] != td:
-                    bucket.append((td, op, cl))
-        if len(series) >= len(clean_syms):
-            break
+                series.setdefault(sym, {}).setdefault(td, (op, cl))
 
     out: dict[tuple[str, str], tuple[float | None, float | None, float | None]] = {}
-    for sym, bars in series.items():
-        bars.sort(key=lambda x: x[0])
+    for sym, by_day in series.items():
+        bars = [(td, *by_day[td]) for td in sorted(by_day)]
         for i, (td, _op, base_cl) in enumerate(bars):
             if base_cl <= 0:
                 continue
@@ -86,81 +79,6 @@ def _build_forward_perf_map(
                 t3_close = round(safe_pct_change(bars[i + 3][2], base_cl, 0.0), 2)
             out[(sym, td)] = (t1_open, t1_close, t3_close)
     return out
-
-
-def _load_window_lhb_rows(
-    db: DuckDBClient,
-    *,
-    days: int,
-    settings: Settings | None = None,
-    initialize_aliases: bool = True,
-) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
-    if initialize_aliases:
-        ensure_seed_seat_aliases(db)
-        alias_rows = list_seat_aliases(db, active_only=True)
-    else:
-        # A strategy read can run before the first import. Mirror the seed in memory
-        # while respecting both administrator overrides and explicitly disabled seats.
-        configured = list_seat_aliases(db)
-        existing = {row["normalized_pattern"] for row in configured}
-        alias_rows = [row for row in configured if row["is_active"]]
-        for item in DEFAULT_NEWGEN_SEAT_ALIASES:
-            pattern = normalize_seat_pattern(item["seat_pattern"])
-            if pattern not in existing:
-                alias_rows.append({**item, "normalized_pattern": pattern, "source": "BUILTIN", "is_active": True})
-        alias_rows.sort(key=lambda row: (
-            row["source"] != "ADMIN", {"S": 1, "A": 2}.get(row["tier"], 3), -len(row["normalized_pattern"]),
-        ))
-    cfg = settings or get_settings()
-    hm_entries = _load_hotmoney_seat_dict(cfg)
-
-    date_rows = db.fetchall_dicts(
-        "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM intel_lhb_seats ORDER BY td DESC LIMIT ?",
-        [max(1, min(90, days))],
-    )
-    allowed_dates = [str(x["td"])[:10] for x in date_rows if x.get("td")]
-    if not allowed_dates:
-        return [], 0, alias_rows
-    min_td = min(allowed_dates)
-
-    raw_rows = db.fetchall_dicts(
-        """
-        SELECT
-            CAST(s.trade_date AS VARCHAR) AS trade_date,
-            UPPER(s.symbol) AS symbol,
-            COALESCE(m.name, d.name, s.symbol) AS name,
-            COALESCE(d.industry, 'A股') AS industry,
-            s.side,
-            s.seat_name,
-            s.buy_yi,
-            s.sell_yi,
-            s.net_yi,
-            COALESCE(m.pct_chg, 0.0) AS stock_pct_chg,
-            COALESCE(m.close, 0.0) AS stock_close
-        FROM intel_lhb_seats s
-        LEFT JOIN intel_lhb_summary m ON s.trade_date = m.trade_date AND UPPER(s.symbol) = UPPER(m.symbol)
-        LEFT JOIN stock_directory d ON UPPER(s.symbol) = UPPER(d.symbol)
-        WHERE CAST(s.trade_date AS VARCHAR) >= ?
-        ORDER BY s.trade_date DESC
-        """,
-        [min_td],
-    )
-    for r in raw_rows:
-        r["trade_date"] = str(r["trade_date"])[:10]
-        sname = str(r.get("seat_name") or "").strip()
-        role_type, trader_label, _desc, meta = resolve_seat_identity(
-            sname, alias_rows=alias_rows, hm_entries=hm_entries
-        )
-        r["role_type"] = role_type
-        r["trader_name"] = trader_label
-        r["alias_meta"] = meta
-        buy = safe_float(r.get("buy_yi"), 0.0)
-        sell = safe_float(r.get("sell_yi"), 0.0)
-        net = safe_float(r.get("net_yi"), 0.0)
-        r["buy_yi"] = round(buy / 1e8, 4) if abs(buy) > 500.0 else buy
-        r["sell_yi"] = round(sell / 1e8, 4) if abs(sell) > 500.0 else sell
-        r["net_yi"] = round(r["buy_yi"] - r["sell_yi"], 4) if abs(net) > 500.0 else net
-    return raw_rows, len(allowed_dates), alias_rows
 
 
 def get_seat_leaderboard(
@@ -209,31 +127,9 @@ def get_seat_leaderboard(
             gkey = trader_lbl
             disp = trader_lbl
 
-        if search and (search.lower() not in disp.lower() and search.lower() not in sname.lower()):
-            continue
-
-        buy_wan = round(r["buy_yi"] * 10000.0, 1)
-        sell_wan = round(r["sell_yi"] * 10000.0, 1)
-        net_wan = round(r["net_yi"] * 10000.0, 1)
-        is_buy = str(r.get("side") or "").upper() == "BUY" or net_wan > 0
-
-        auth = verify_seat_authenticity(
-            role_type=role,
-            trader_name=trader_lbl or sname,
-            norm_seat_name=normalize_seat_pattern(sname),
-            buy_wan=buy_wan,
-            sell_wan=sell_wan,
-            net_wan=net_wan,
-            is_buy_side=is_buy,
-            is_buy1_solo=False,
-            buy1_ratio=0.0,
-            lasa_buy_seat_count=0,
-            stock_amount_yi=0.0,
-            stock_pct_chg=safe_float(r.get("stock_pct_chg"), 0.0),
-            stock_turnover_rate=0.0,
-        )
+        is_buy, auth = seat_call(r)
         is_verified = auth["auth_grade"] == "HIGH"
-        if verified_only and is_buy and not is_verified and role != "NORMAL":
+        if verified_only and is_buy and not is_verified and role not in ("NORMAL", "BRANCH"):
             continue
 
         meta = r.get("alias_meta") or {}
@@ -254,7 +150,7 @@ def get_seat_leaderboard(
                 "buy_count": 0,
                 "verified_buy_count": 0,
                 "total_buy_yi": 0.0,
-                "total_net_yi": 0.0,
+                "amounts": SeatAmounts(),
                 "t1_opens": [],
                 "t1_closes": [],
                 "t3_closes": [],
@@ -267,7 +163,7 @@ def get_seat_leaderboard(
         )
         g["appearances"] += 1
         g["total_buy_yi"] += r["buy_yi"]
-        g["total_net_yi"] += r["net_yi"]
+        g["amounts"].add(r, is_buy)
         ind = str(r.get("industry") or "A股")
         g["industries"][ind] = g["industries"].get(ind, 0) + 1
         br = g["branches"].setdefault(sname, {"seat_name": sname, "count": 0, "buy_yi": 0.0})
@@ -292,7 +188,13 @@ def get_seat_leaderboard(
                     g["t3_closes"].append(perf[2])
 
     items: list[dict[str, Any]] = []
+    query = search.strip().casefold()
     for g in groups.values():
+        # A branch search selects its entire trader, even beyond the six displayed branches.
+        if query and query not in g["display_name"].casefold() and not any(
+            query in branch.casefold() for branch in g["branches"]
+        ):
+            continue
         if g["appearances"] < min_appearances:
             continue
         t1_c = g["t1_closes"]
@@ -314,8 +216,8 @@ def get_seat_leaderboard(
                 "buy_count": g["buy_count"],
                 "verified_buy_count": g["verified_buy_count"],
                 "total_buy_yi": round(g["total_buy_yi"], 2),
-                "total_net_yi": round(g["total_net_yi"], 2),
-                "avg_buy_wan": round(safe_div(g["total_buy_yi"] * 10000.0, g["buy_count"], 0.0), 0),
+                "total_net_yi": g["amounts"].total_net_yi,
+                "avg_buy_wan": g["amounts"].avg_buy_wan,
                 "t1_open_avg_pct": round(safe_div(sum(t1_o), len(t1_o), 0.0), 2) if t1_o else None,
                 "t1_close_avg_pct": round(safe_div(sum(t1_c), len(t1_c), 0.0), 2) if t1_c else None,
                 "t1_win_rate": round(safe_div(win_cnt, len(t1_c), 0.0) * 100.0, 1) if t1_c else None,
@@ -345,10 +247,12 @@ def get_seat_leaderboard(
     else:
         items.sort(
             key=lambda x: (
+                x["tracked_calls"] < 3,
                 x["t1_win_rate"] is None,
                 -(x["t1_win_rate"] if x["t1_win_rate"] is not None else -1.0),
                 -x["tracked_calls"],
                 -x["total_buy_yi"],
+                x["key"],
             )
         )
 

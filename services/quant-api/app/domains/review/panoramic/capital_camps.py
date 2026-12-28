@@ -7,7 +7,6 @@ from typing import Any
 from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.lhb_loader import Row, local_lhb, unique_seats
-from app.domains.review.seat_registry import aliases_for_day
 from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.strategy.seat_profiles import is_dominant_fake_inst
 from app.storage.duckdb_client import DuckDBClient
@@ -106,19 +105,15 @@ def _top_by_net(rows: list[Row], limit: int) -> list[Row]:
 
 
 def _accumulations(
-    db: DuckDBClient, day: str, today: dict[str, Row],
-    alias_rows: list[Row], dir_map: dict[str, Row], snap: dict[str, Row], *, aliases_available: bool, signals: dict[str, Row] | None = None,
+    db: DuckDBClient, today: dict[str, Row],
+    prior_aliases: dict[str, list[Row]], dir_map: dict[str, Row], snap: dict[str, Row],
+    *, aliases_available: bool, signals: dict[str, Row] | None = None,
 ) -> list[Row]:
     if not today:
         return []
     days = [today]
-    for row in db.fetchall_dicts(
-        """SELECT DISTINCT trade_date FROM intel_lhb_seats
-           WHERE trade_date < ? ORDER BY trade_date DESC LIMIT 2""", [day],
-    ):
-        td = str(row["trade_date"])[:10]
+    for td, dated in prior_aliases.items():
         stocks, seats = local_lhb(db, td)
-        dated = aliases_for_day(alias_rows, td)
         detail = _build_dragon_tiger_section(
             td, stocks, seats, [], dir_map, dated, untrimmed=True, aliases_available=aliases_available,
         )
@@ -235,7 +230,7 @@ def _sectors(db: DuckDBClient, day: str) -> tuple[bool, list[Row]]:
 
 def build_capital_camps(
     db: DuckDBClient, target_td: str, flows: dict[str, Row],
-    alias_rows: list[Row], mainlines: list[Row], mem_map: dict[str, list[str]],
+    prior_aliases: dict[str, list[Row]], mainlines: list[Row], mem_map: dict[str, list[str]],
     dir_map: dict[str, Row], snap_by_sym: dict[str, Row], *, aliases_available: bool,
 ) -> dict[str, Any]:
     themes = {}
@@ -248,7 +243,7 @@ def build_capital_camps(
     signals: dict[str, Row] = {}
     locks, traps = _resonance_and_traps(flows,signals)
     accumulations = _accumulations(
-        db, target_td, flows, alias_rows, dir_map, snap_by_sym,
+        db, flows, prior_aliases, dir_map, snap_by_sym,
         aliases_available=aliases_available, signals=signals,
     )
     etf, sectors = _sectors(db, target_td)

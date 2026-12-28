@@ -3,6 +3,8 @@
 from datetime import date, datetime, timedelta
 from typing import Literal
 
+from duckdb import CatalogException
+
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 from app.storage.duckdb_client import DuckDBClient
@@ -51,13 +53,27 @@ def latest_from(
     until = until_day or sessions.closed_through(now or sessions.now_cn())
     first = date(min(sessions.CONFIRMED), 1, 1)
     end = min(until, date(max(sessions.CONFIRMED), 12, 31))
-    rows = db.fetchall_dicts(
-        f"""SELECT DISTINCT trade_date FROM {table}
-           WHERE trade_date BETWEEN ? AND ? AND isodow(trade_date) BETWEEN 1 AND 5
-           ORDER BY trade_date DESC LIMIT 24""",
-        [first, end],
-    )
+    try:
+        rows = db.fetchall_dicts(
+            f"""SELECT DISTINCT trade_date FROM {table}
+               WHERE trade_date BETWEEN ? AND ? AND isodow(trade_date) BETWEEN 1 AND 5
+               ORDER BY trade_date DESC LIMIT 24""",
+            [first, end],
+        )
+    except CatalogException:
+        # Standalone read-only snapshots may lack this source altogether.
+        return None
     return next((r["trade_date"] for r in rows if sessions.session_day(r["trade_date"])), None)
+
+
+def latest_intel_day(db: DuckDBClient, at: datetime) -> date | None:
+    """Find a local session without substituting a calendar date for absent observations."""
+    return (
+        latest(db, at)
+        or latest_from(db, "intel_hot_ranks", until_day=at.date())
+        or latest_from(db, "market_pulse_daily", at)
+        or latest_from(db, "daily_quotes", at)
+    )
 
 
 def quote_source(db: DuckDBClient, now: datetime | None = None) -> tuple[date | None, bool]:

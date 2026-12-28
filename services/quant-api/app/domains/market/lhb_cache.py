@@ -24,7 +24,8 @@ from typing import Any
 
 from app.config import Settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
-from app.domains.review.seat_registry import ensure_seed_seat_aliases, list_seat_aliases
+from app.domains.review.seat_registry import is_exchange_summary
+from app.domains.review.seat_window import _load_window_lhb_rows
 from app.services.hotmoney_review_service import (
     _classify_seat,
     _load_hotmoney_seat_dict,
@@ -113,7 +114,7 @@ def _fetch_lhb_day_rows(
         if not code6 or code6.startswith(("11", "12")) or "ST" in name.upper() or "退" in name:
             continue
         seat_name = str(r.get("seat_name") or "").strip()
-        if not seat_name:
+        if not seat_name or is_exchange_summary(seat_name):
             continue
         side_int = int(r.get("side") or 0)
         buy_wan = round(safe_float(r.get("buy"), 0.0) / 1e4, 1)
@@ -151,132 +152,51 @@ def _fetch_lhb_day_rows(
     return rows
 
 
-def _sanitize_yi(val: Any) -> float:
-    num = safe_float(val, 0.0)
-    if abs(num) > 500.0:
-        return round(num / 1e8, 4)
-    return num
-
-
 def _collect_recent_lhb_rows(
     db: DuckDBClient,
     cfg: Settings,
     days: int = 10,
     symbol_filter: str | None = None,
+    seat_name: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Combine local DuckDB `intel_lhb_seats` with recent live MeoZ LHB days."""
-    ensure_seed_seat_aliases(db)
-    try:
-        alias_rows = list_seat_aliases(db, active_only=True)
-    except Exception:
-        alias_rows = None
-    hm_entries = _load_hotmoney_seat_dict(cfg)
-    combined: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    scanned_dates: set[str] = set()
-
-    date_rows = db.fetchall_dicts(
-        "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM intel_lhb_seats ORDER BY td DESC LIMIT ?",
-        [max(5, days)],
+    db_rows, scanned_days, alias_rows = _load_window_lhb_rows(
+        db, settings=cfg, days=days, symbol_filter=symbol_filter, target=seat_name,
     )
-    allowed_dates = [str(x["td"])[:10] for x in date_rows if x.get("td")]
-    min_td = min(allowed_dates) if allowed_dates else ""
-
-    # 1. Local DuckDB rows first (always available offline & in unit tests)
-    params: list[Any] = []
-    clauses: list[str] = []
-    if symbol_filter:
-        clauses.append("UPPER(s.symbol) = ?")
-        params.append(symbol_filter.upper())
-    if min_td:
-        clauses.append("CAST(s.trade_date AS VARCHAR) >= ?")
-        params.append(min_td)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-
-    db_rows = db.fetchall_dicts(
-        f"""
-        SELECT
-            CAST(s.trade_date AS VARCHAR) AS trade_date,
-            UPPER(s.symbol) AS symbol,
-            COALESCE(m.name, d.name, s.symbol) AS name,
-            COALESCE(d.industry, 'A股') AS industry,
-            s.side,
-            s.seat_name,
-            s.hot_money_tag,
-            s.seat_category,
-            s.buy_yi,
-            s.sell_yi,
-            s.net_yi,
-            COALESCE(m.pct_chg, 0.0) AS stock_pct_chg,
-            COALESCE(m.close, 0.0) AS stock_close,
-            COALESCE(m.reason, '龙虎榜上榜') AS reason
-        FROM intel_lhb_seats s
-        LEFT JOIN intel_lhb_summary m ON s.trade_date = m.trade_date AND UPPER(s.symbol) = UPPER(m.symbol)
-        LEFT JOIN stock_directory d ON UPPER(s.symbol) = UPPER(d.symbol)
-        {where}
-        ORDER BY s.trade_date DESC
-        LIMIT 8000
-        """,
-        params,
-    )
+    local_dates = {r["trade_date"] for r in db_rows}
+    combined = []
     for r in db_rows:
-        td = str(r["trade_date"])[:10]
-        sym = str(r["symbol"]).upper()
-        seat_name = str(r.get("seat_name") or "").strip()
-        side = str(r.get("side") or "BUY").upper()
-        role_type, trader_label, _ = _classify_seat(seat_name, hm_entries, alias_rows=alias_rows)
-        hm_tag = str(r.get("hot_money_tag") or "").strip()
-        if hm_tag and role_type == "NORMAL":
-            role_type = "HOT"
-            trader_label = hm_tag
-        elif hm_tag and trader_label in ("", "普通席位", "活跃游资"):
-            trader_label = hm_tag
-        buy_wan = round(_sanitize_yi(r.get("buy_yi")) * 10000.0, 1)
-        sell_wan = round(_sanitize_yi(r.get("sell_yi")) * 10000.0, 1)
-        net_wan = round(buy_wan - sell_wan, 1) if abs(safe_float(r.get("net_yi"), 0.0)) > 500.0 else round(
-            _sanitize_yi(r.get("net_yi")) * 10000.0, 1
-        )
-        scanned_dates.add(td)
-        key = (td, sym, side, seat_name)
-        combined[key] = {
-            "trade_date": td,
-            "symbol": sym,
+        sym = r["symbol"]
+        combined.append({
+            **r,
             "code": sym.split(".")[0],
-            "name": str(r.get("name") or sym),
-            "industry": str(r.get("industry") or "A股"),
-            "side": side,
-            "seat_name": seat_name,
-            "norm_seat_name": _norm_seat_name(seat_name),
-            "role_type": role_type,
-            "trader_name": trader_label or hm_tag or "普通席位",
-            "buy_wan": buy_wan,
-            "sell_wan": sell_wan,
-            "net_wan": net_wan,
-            "stock_pct_chg": round(safe_float(r.get("stock_pct_chg"), 0.0), 2),
-            "stock_close": round(safe_float(r.get("stock_close"), 0.0), 2),
+            "norm_seat_name": _norm_seat_name(r["seat_name"]),
+            "trader_name": r["trader_name"] or "普通席位",
+            "buy_wan": round(r["buy_yi"] * 10000, 1),
+            "sell_wan": round(r["sell_yi"] * 10000, 1),
+            "net_wan": round(r["net_yi"] * 10000, 1),
             "stock_amount_yi": 0.0,
             "stock_turnover_rate": 0.0,
-            "reason": str(r.get("reason") or "龙虎榜上榜"),
-        }
+        })
 
-    # 2. Live MeoZ multi-day LHB enrichment (parallel + 30min cache)
-    if cfg.has_meoz_api_key():
-        recent_dates = get_recent_real_trade_dates(days=min(days, 20), settings=cfg)
+    # Only chart markers request live enrichment. Dossier and rankings use the
+    # same local archive, including multiple source rows with the same branch.
+    if symbol_filter and not seat_name and cfg.has_meoz_api_key():
+        recent_dates = [day for day in get_recent_real_trade_dates(days=min(days, 20), settings=cfg)
+                        if day not in local_dates]
         if recent_dates:
             with ThreadPoolExecutor(max_workers=min(5, len(recent_dates))) as pool:
                 futures = [pool.submit(_fetch_lhb_day_rows, td, cfg, alias_rows=alias_rows) for td in recent_dates]
-                for td, fut in zip(recent_dates, futures, strict=False):
+                for fut in futures:
                     try:
                         day_rows = fut.result()
                     except Exception:
                         day_rows = []
                     if day_rows:
-                        scanned_dates.add(td)
+                        scanned_days += 1
                     for row in day_rows:
                         if symbol_filter and row["symbol"].upper() != symbol_filter.upper():
                             continue
-                        key = (row["trade_date"], row["symbol"], row["side"], row["seat_name"])
-                        combined[key] = row
+                        combined.append(row)
 
-    return list(combined.values()), len(scanned_dates)
-
-
+    return combined, scanned_days

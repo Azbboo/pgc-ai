@@ -35,7 +35,7 @@ from app.domains.review.panoramic.ladder_and_noodles import (
     _format_space_dragons,
     _scan_noodles,
 )
-from app.domains.review.panoramic.lhb_loader import selected
+from app.domains.review.panoramic.lhb_loader import directory_at, selected
 from app.domains.review.panoramic.metadata import ReviewMetadata, review_metadata
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
 from app.domains.sector.membership import member_lists
@@ -117,10 +117,8 @@ def _load_session_evidence(
         lp_rows = db.fetchall_dicts(
             """
             SELECT lp.symbol, lp.name, lp.limit_type, lp.is_break, lp.limit_times,
-                   lp.fd_amount_yi, lp.first_time, lp.open_times, lp.close, lp.pct_chg, lp.amount_yi,
-                   COALESCE(d.industry, 'A股') AS industry
+                   lp.fd_amount_yi, lp.first_time, lp.open_times, lp.close, lp.pct_chg, lp.amount_yi
             FROM limit_pool_history lp
-            LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
             WHERE lp.trade_date = ? AND UPPER(lp.name) NOT LIKE '%ST%' AND lp.name NOT LIKE '%退%'
             """,
             [target_td],
@@ -232,24 +230,20 @@ def _build_panoramic(
 
     # Local DuckDB lookups (full-market daily snapshot, limit_pool_history, theme members, stock directory)
     quote_td = target_td
-    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS sym, name, industry FROM stock_directory")
-    dir_map = {str(r["sym"]): r for r in dir_rows}
+    dir_map, industries = directory_at(db, target_td)
 
     snap_rows: list[dict[str, Any]] = []
     if quote_td:
         snap_rows = db.fetchall_dicts(
             """
-            SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi,
-                   COALESCE(d.industry, 'A股') AS industry
+            SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi
             FROM screener_daily_snapshot s
-            LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
             WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
             """,
             [quote_td],
         )
-    for row in lp_rows:
-        if "industry" not in row:
-            row["industry"] = str(dir_map.get(row["symbol"], {}).get("industry") or "A股")
+    for row in [*lp_rows, *snap_rows]:
+        row["industry"] = industries.get(str(row["symbol"]).upper(), "A股")
 
     # Always merge real broken limit-up stocks from limit_pool(type="ub")
     existing_brk_syms = {
@@ -427,7 +421,7 @@ def _build_panoramic(
         ladder_gaps=ladder_gaps,
         gap_alert=gap_alert,
         **briefing_sections(
-            db, target_td, mainlines=mainlines, mem_map=mem_map, dir_map=dir_map,
+            db, target_td, industries=industries, mainlines=mainlines, mem_map=mem_map, dir_map=dir_map,
             snap_by_sym=snap_by_sym, sealed=zt_by_sym, stage_key=header["stage_key"],
             space_dragons=space_dragons, broken_board_watch=broken_board_watch, broken_boards=broken_boards,
             limit_downs_and_nukes=limit_downs_and_nukes, deep_retrace_traps=deep_retrace_traps,

@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.domains.intel.baseline_seed import _latest_db_trade_date
+from app.domains.kol.accounts import is_automated_kol_account
 from app.domains.kol.repository import (
     get_author,
     get_batch_stock_kol_counts,
@@ -15,7 +16,7 @@ from app.domains.kol.repository import (
     list_author_reviews,
     list_recent_reviews,
 )
-from app.domains.kol.seed_authors import ensure_seed_kol_authors, is_system_aggregator_author
+from app.domains.kol.seed_authors import ensure_seed_kol_authors
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -44,7 +45,7 @@ def get_kol_author_detail(
     """Return full profile, rolling 30d scorecard, and recent stock calls for one KOL."""
     ensure_seed_kol_authors(db)
     author = get_author(db, author_id)
-    if not author:
+    if not author or is_automated_kol_account(author["display_name"], author_id=author_id):
         return None
     scorecard = _normalize_scorecard(get_scorecards_map(db).get(author_id))
     reviews = list_author_reviews(db, author_id, limit=limit)
@@ -81,5 +82,5 @@ def get_recent_kol_reviews(
     for r in rows:
         aid = str(r.get("author_id") or "").strip()
         r["scorecard"] = _normalize_scorecard(cards.get(aid)) if aid else None
-        r["is_system_hot"] = is_system_aggregator_author(str(r.get("author_name") or ""))
+        r["is_system_hot"] = is_automated_kol_account(str(r.get("author_name") or ""))
     return {"reviews": rows, "total": len(rows)}

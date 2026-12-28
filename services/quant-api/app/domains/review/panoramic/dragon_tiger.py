@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from app.domains.review.panoramic.helpers import _classify_seat, _norm_seat_name
 from app.domains.review.panoramic.lhb_loader import eligible, local_tags, ranked_side, selected, unique_seats
+from app.domains.review.seat_registry import is_exchange_summary, review_branch
 from app.engines.seat_authenticity import verify_seat_authenticity
 from app.services.market_data_service import normalize_symbol
 from app.utils.math_safe import safe_div, safe_float
@@ -18,7 +20,7 @@ def _build_dragon_tiger_section(
     hm_entries: list[tuple[str, str, str]],
     dir_map: dict[str, dict[str, Any]],
     alias_rows: list[dict[str, Any]] | None = None,
-    *, untrimmed: bool = False, aliases_available: bool = True,
+    *, untrimmed: bool = False, aliases_available: bool = True, industries: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Join longhubang_stock + longhubang_seat + 121 hot-money traders with deduplicated net attribution."""
     # Filter out convertible bonds (11*, 12*) and ST stocks
@@ -35,7 +37,7 @@ def _build_dragon_tiger_section(
             "symbol": sym,
             "code": code6,
             "name": name,
-            "industry": str((dir_map.get(sym) or {}).get("industry") or st.get("industry") or "A股"),
+            "industry": industries.get(sym, "A股") if industries is not None else st.get("industry") or "A股",
             "close": round(safe_float(st.get("close"), 0.0), 2),
             "pct_chg": round(safe_float(st.get("pct_chg"), 0.0), 2),
             "turnover_rate": round(safe_float(st.get("turnover_rate"), 0.0), 1),
@@ -52,7 +54,7 @@ def _build_dragon_tiger_section(
     seats_by_code: dict[str, dict[str, list[dict[str, Any]]]] = {}
     trader_desc_map: dict[str, str] = {}
 
-    rows = selected(lhb_seats, target_td)
+    rows = [r for r in selected(lhb_seats, target_td) if not is_exchange_summary(r.get("seat_name"))]
     # Without the registry we cannot tell whether a tag has been disabled.
     # An explicit empty list also prevents the undated built-in fallback.
     alias_rows = (alias_rows or []) if aliases_available else []
@@ -65,6 +67,11 @@ def _build_dragon_tiger_section(
             continue
         seat_name = str(r.get("seat_name") or "").strip()
         role_type, trader_label, trader_desc = _classify_seat(seat_name, entries, alias_rows)
+        if role_type == "NORMAL" and aliases_available:
+            branch = review_branch(seat_name, target_td)
+            if branch:
+                role_type = "QUANT" if branch[0] == "QUANT" else "NORMAL"
+                trader_label = branch[1]
         buy_wan = round(safe_float(r.get("buy"), 0.0) / 1e4, 1)
         sell_wan = round(safe_float(r.get("sell"), 0.0) / 1e4, 1)
         net_wan = round(safe_float(r.get("net_buy"), buy_wan * 1e4 - sell_wan * 1e4) / 1e4, 1)
@@ -75,7 +82,7 @@ def _build_dragon_tiger_section(
                 "symbol": sym,
                 "code": code6,
                 "name": name,
-                "industry": str((dir_map.get(sym) or {}).get("industry") or "A股"),
+                "industry": industries.get(sym, "A股") if industries is not None else "A股",
                 "close": 0.0,
                 "pct_chg": 0.0,
                 "turnover_rate": 0.0,
@@ -111,10 +118,6 @@ def _build_dragon_tiger_section(
     # Run 4-dimension authenticity verification per stock & deduplicate trader aggregation
     trader_stock_seen: dict[tuple[str, str], dict[str, Any]] = {}
     listed_stocks: list[dict[str, Any]] = []
-    hotmoney_cnt = 0
-    inst_cnt = 0
-    lasa_cnt = 0
-    suspect_warn_cnt = 0
 
     for code6, st in clean_stocks.items():
         sb = seats_by_code.get(code6) or {"buy": [], "sell": []}
@@ -231,39 +234,28 @@ def _build_dragon_tiger_section(
         if has_seats:
             if spoof_buys and not unique_high_hot_names and high_inst_net < 2000:
                 cat, stag, stone = "suspect", "警惕套壳诱多", "down"
-                suspect_warn_cnt += 1
-                if lasa_cnt_local >= 2:
-                    lasa_cnt += 1
                 verdict = spoof_buys[0]["auth_reason"]
             elif lasa_cnt_local >= 2 and not unique_high_hot_names and high_inst_net < 1500:
                 cat, stag, stone = "lasa", "拉萨天团接盘警惕", "down"
-                lasa_cnt += 1
                 verdict = f"买方出现 {lasa_cnt_local} 个拉萨散户席位接盘（共{lasa_buy_wan:.0f}万），缺乏高可信主力合力，次日切忌无脑接力。"
             elif high_inst_net >= 3000 and len(unique_high_hot_names) >= 1:
                 cat, stag, stone = "inst", "真机构+游资共振", "up"
-                inst_cnt += 1
-                hotmoney_cnt += 1
                 verdict = f"高可信机构净买 {high_inst_net/10000:.2f} 亿叠加真主力「{unique_high_hot_names[0]}」合力主攻，资金成色硬，看趋势延续。"
             elif high_inst_net >= 2500:
                 cat, stag, stone = "inst", "机构主买趋势", "optic"
-                inst_cnt += 1
                 verdict = f"高可信机构席位单向净买入 {high_inst_net/10000:.2f} 亿主导盘面，更偏波段趋势承接，适合回踩均线低吸。"
             elif len(unique_high_hot_names) >= 2:
                 cat, stag, stone = "hotmoney", "真游资合力主封", "up"
-                hotmoney_cnt += 1
                 names = "+".join(unique_high_hot_names[:2])
                 verdict = f"{names} 等高可信一线游资均达常态体量合力主封，无对倒做T，明日盯紧早盘竞价能否弱转强。"
             elif len(unique_high_hot_names) == 1 and buy1_ratio >= 0.45:
                 cat, stag, stone = "hotmoney", "买一独大防核", "gold"
-                hotmoney_cnt += 1
                 verdict = f"真主力「{unique_high_hot_names[0]}」大额主买但买一占比偏高（{buy1_ratio*100:.0f}%），谨防次日独大兑现，先看承接再动手。"
             elif len(unique_high_hot_names) == 1:
                 cat, stag, stone = "hotmoney", "高可信游资主攻", "up"
-                hotmoney_cnt += 1
                 verdict = f"「{unique_high_hot_names[0]}」达常规体量单向主买，可信度高，配合板块持续性观察次日溢价。"
             elif len(unique_suspect_names) >= 1 and not unique_high_hot_names:
                 cat, stag, stone = "suspect", "疑似蹭席慎追", "gold"
-                suspect_warn_cnt += 1
                 verdict = f"虽出现「{'、'.join(unique_suspect_names[:2])}」同营业部，但动用金额远低于大佬常态或标的不符，大概率属蹭席小单，切勿盲目抬轿。"
             elif len(quant_buys) >= 1 and not unique_high_hot_names:
                 cat, stag, stone = "mixed", "量化/混居主导防砸", "gold"
@@ -271,8 +263,6 @@ def _build_dragon_tiger_section(
                 verdict = f"买榜由 {len(quant_buys)} 路量化/混居席位主导（买入 {q_sum/10000:.2f} 亿），次日竞价极易高开砸盘兑现，严禁盲目追高。"
             elif len(hot_sells) >= 1 and st["lhb_net_yi"] < 0:
                 cat, stag, stone = "lasa" if lasa_cnt_local >= 1 else "mixed", "游资兑现派发", "down"
-                if lasa_cnt_local >= 1:
-                    lasa_cnt += 1
                 verdict = f"{hot_sells[0]['trader_name']} 逢高兑现离场，净额转负，短期先规避高位派发风险。"
             elif st["lhb_net_yi"] >= 0.3:
                 cat, stag, stone = "mixed", "资金合力净买", "gold"
@@ -283,7 +273,6 @@ def _build_dragon_tiger_section(
         else:
             if st["lhb_net_yi"] >= 0.8:
                 cat, stag, stone = "hotmoney", "大额净买主攻", "up"
-                hotmoney_cnt += 1
                 verdict = f"龙虎榜大幅净买入 +{st['lhb_net_yi']:.2f} 亿（占成交 {st['lhb_ratio_pct']:.1f}%），资金抢筹意图明确。"
             elif st["lhb_net_yi"] <= -0.8:
                 cat, stag, stone = "mixed", "大额派发出逃", "down"
@@ -370,7 +359,6 @@ def _build_dragon_tiger_section(
             -(abs(x["net_buy_wan"]) + x["buy_wan"] * 0.3),
         )
     )
-    active_traders = active_traders[:14]
 
     # Sort listed stocks: prioritize high-confidence real hot-money / seats + big LHB turnover
     listed_stocks.sort(
@@ -380,18 +368,17 @@ def _build_dragon_tiger_section(
             -max(x["lhb_amount_yi"], abs(x["lhb_net_yi"])),
         )
     )
-    if not untrimmed:
-        listed_stocks = listed_stocks[:26]
+    counts = Counter(stock["category"] for stock in listed_stocks)
 
     return {
         "data_date": target_td,
         "has_seat_detail": any(x["has_seats"] for x in listed_stocks),
         "summary_stats": {
-            "total_stocks": len(clean_stocks),
-            "hotmoney_buy_stocks": hotmoney_cnt,
-            "inst_buy_stocks": inst_cnt,
-            "lasa_warn_stocks": lasa_cnt,
-            "suspect_warn_stocks": suspect_warn_cnt,
+            "total_stocks": len(listed_stocks),
+            "hotmoney_buy_stocks": counts["hotmoney"],
+            "inst_buy_stocks": counts["inst"],
+            "lasa_warn_stocks": counts["lasa"],
+            "suspect_warn_stocks": counts["suspect"],
             "active_traders_count": len(active_traders),
             "high_conf_traders_count": high_conf_traders_cnt,
         },

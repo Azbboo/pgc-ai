@@ -2,91 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.domains.market.lhb_cache import _collect_recent_lhb_rows
 from app.domains.review.panoramic.helpers import _norm_seat_name
 from app.domains.review.seat_analytics_service import _build_forward_perf_map
-from app.domains.review.seat_registry import ensure_seed_seat_aliases, list_seat_aliases
+from app.domains.review.seat_window import SeatAmounts, load_seat_window, seat_call
 from app.engines.seat_authenticity import (
     DEFAULT_HOT_PROFILE,
     TRADER_PROFILES,
     is_shared_quant_branch,
-    verify_seat_authenticity,
-)
-from app.services.market_data_service import (
-    ensure_starter_directory,
-    get_universal_kline,
-    normalize_symbol,
 )
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_div, safe_float, safe_pct_change
-
-
-def _lookup_next_day_perf(
-    db: DuckDBClient,
-    symbol: str,
-    trade_date: str,
-    event_close: float,
-    cfg: Settings,
-    allow_remote: bool = True,
-) -> tuple[float | None, float | None]:
-    """Return real (next_open_pct, next_close_pct) for `symbol` on the trading day immediately after `trade_date`."""
-    sym = normalize_symbol(symbol)
-    rows = db.fetchall_dicts(
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS td, open, close, prev_close
-        FROM kline_cache
-        WHERE UPPER(symbol) = ? AND period = 'day' AND CAST(trade_date AS VARCHAR) >= ?
-        ORDER BY trade_date ASC
-        LIMIT 3
-        """,
-        [sym, trade_date],
-    )
-    if len(rows) < 2 and allow_remote and cfg.has_meoz_api_key():
-        try:
-            kline = get_universal_kline(db, sym, "day", "6m", settings=cfg)
-            bars = kline.get("bars") or []
-            rows = [
-                {
-                    "td": str(b["iso"]),
-                    "open": safe_float(b["o"]),
-                    "close": safe_float(b["c"]),
-                    "prev_close": safe_float(b["prev"]),
-                }
-                for b in bars
-                if str(b.get("iso") or "") >= trade_date
-            ][:3]
-        except Exception:
-            rows = []
-
-    if not rows:
-        return None, None
-
-    # Find strictly next trading day after trade_date
-    base_close = event_close
-    nxt: dict[str, Any] | None = None
-    for r in rows:
-        r_td = str(r["td"])[:10]
-        if r_td == trade_date and base_close <= 0:
-            base_close = safe_float(r.get("close"), 0.0)
-        elif r_td > trade_date:
-            nxt = r
-            break
-
-    if not nxt:
-        return None, None
-
-    denom = base_close if base_close > 0 else safe_float(nxt.get("prev_close"), 0.0)
-    if denom <= 0:
-        return None, None
-
-    next_open = safe_float(nxt.get("open"), 0.0)
-    next_close = safe_float(nxt.get("close"), 0.0)
-    open_pct = round(safe_pct_change(next_open, denom, 0.0), 2) if next_open > 0 else None
-    close_pct = round(safe_pct_change(next_close, denom, 0.0), 2) if next_close > 0 else None
-    return open_pct, close_pct
+from app.utils.math_safe import safe_div
 
 
 def get_seat_dossier(
@@ -100,120 +29,31 @@ def get_seat_dossier(
 ) -> dict[str, Any]:
     """Build real multi-day Hot-Money Seat Dossier with T+1/T+3 returns, branches & win rate."""
     cfg = settings or get_settings()
-    ensure_starter_directory(db)
-    ensure_seed_seat_aliases(db)
-    target = trader_name.strip()
-    if not target:
-        target = "游资席位"
-
-    all_rows, scanned_days = _collect_recent_lhb_rows(db, cfg, days=max(5, min(90, days)))
-
-    # Stock directory map for industry attribution
-    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, name, industry FROM stock_directory")
-    dir_map = {str(r["symbol"]): r for r in dir_rows}
-
-    # Match target trader (by trader_name, alias, partial match, or raw/normalized brokerage branch name)
-    target_norm = _norm_seat_name(target)
-    matched: list[dict[str, Any]] = []
-    for row in all_rows:
-        t_lbl = str(row.get("trader_name") or "").strip()
-        s_raw = str(row.get("seat_name") or "").strip()
-        s_norm = str(row.get("norm_seat_name") or "")
-        if (
-            t_lbl == target
-            or s_raw == target
-            or (len(target) >= 2 and (target in t_lbl or target in s_raw))
-            or (len(target_norm) >= 4 and target_norm in s_norm)
-        ):
-            matched.append(row)
-
-    # Deduplicate per (trade_date, symbol) keeping highest active ticket and summing buy/sell across branches of same trader
-    by_event: dict[tuple[str, str], dict[str, Any]] = {}
-    for r in matched:
-        ev_key = (r["trade_date"], r["symbol"])
-        if ev_key not in by_event:
-            dm = dir_map.get(r["symbol"]) or {}
-            by_event[ev_key] = {
-                "trade_date": r["trade_date"],
-                "symbol": r["symbol"],
-                "code": r["code"],
-                "name": str(r.get("name") or dm.get("name") or r["symbol"]),
-                "industry": str(r.get("industry") or dm.get("industry") or "A股"),
-                "role_type": r["role_type"],
-                "trader_name": r["trader_name"],
-                "seat_name": r["seat_name"],
-                "norm_seat_name": r["norm_seat_name"],
-                "buy_wan": r["buy_wan"],
-                "sell_wan": r["sell_wan"],
-                "net_wan": r["net_wan"],
-                "stock_pct_chg": r["stock_pct_chg"],
-                "stock_close": r["stock_close"],
-                "stock_amount_yi": r["stock_amount_yi"],
-                "stock_turnover_rate": r["stock_turnover_rate"],
-                "reason": r["reason"],
-            }
-        else:
-            ev = by_event[ev_key]
-            ev["buy_wan"] = round(ev["buy_wan"] + r["buy_wan"], 1)
-            ev["sell_wan"] = round(ev["sell_wan"] + r["sell_wan"], 1)
-            ev["net_wan"] = round(ev["net_wan"] + r["net_wan"], 1)
-            if r["buy_wan"] > ev["buy_wan"] * 0.5:
-                ev["seat_name"] = r["seat_name"]
-
-    events = sorted(
-        by_event.values(),
-        key=lambda x: (x["trade_date"], abs(x["net_wan"])),
-        reverse=True,
+    target = trader_name.strip() or "游资席位"
+    try:
+        cutoff = date.fromisoformat(trade_date.strip()).isoformat() if trade_date else None
+    except ValueError:
+        # An invalid replay date must not silently return the latest trades.
+        cutoff = date.min.isoformat()
+    matched, scanned_days, aliases, replay_cutoff = load_seat_window(
+        db, days=days, settings=cfg, as_of_day=cutoff, target=target,
     )
-
-    # Batch lookup real T+1 open/close and T+3 close performance first (fast zero-N+1)
-    min_td = min((ev["trade_date"] for ev in events), default="")
-    perf_map = _build_forward_perf_map(db, [ev["symbol"] for ev in events[:36]], min_td) if min_td else {}
-
-    # Authenticate each event & look up real next-day + T+3 performance
+    perf_map = _build_forward_perf_map(
+        db, [r["symbol"] for r in matched], min((r["trade_date"] for r in matched), default=""),
+        as_of_day=replay_cutoff,
+    )
     enriched: list[dict[str, Any]] = []
-    remote_budget = 6
     branch_counts: dict[str, int] = {}
-    for ev in events[:36]:
-        is_buy = ev["net_wan"] >= 0 or ev["buy_wan"] >= ev["sell_wan"]
-        auth = verify_seat_authenticity(
-            role_type=ev["role_type"],
-            trader_name=target if ev["role_type"] == "HOT" else ev["trader_name"],
-            norm_seat_name=ev["norm_seat_name"],
-            buy_wan=ev["buy_wan"],
-            sell_wan=ev["sell_wan"],
-            net_wan=ev["net_wan"],
-            is_buy_side=is_buy,
-            is_buy1_solo=False,
-            buy1_ratio=0.0,
-            lasa_buy_seat_count=0,
-            stock_amount_yi=ev["stock_amount_yi"],
-            stock_pct_chg=ev["stock_pct_chg"],
-            stock_turnover_rate=ev["stock_turnover_rate"],
-        )
-        if verified_only and is_buy and auth["auth_grade"] != "HIGH" and ev["role_type"] != "NORMAL":
+    amounts = SeatAmounts()
+    for ev in matched:
+        is_buy, auth = seat_call(ev)
+        if verified_only and is_buy and auth["auth_grade"] != "HIGH" and ev["role_type"] not in ("NORMAL", "BRANCH"):
             continue
-
+        amounts.add(ev, is_buy)
         branch_counts[ev["seat_name"]] = branch_counts.get(ev["seat_name"], 0) + 1
-        next_open: float | None = None
-        next_close: float | None = None
-        t3_close: float | None = None
+        next_open = next_close = t3_close = None
         if is_buy:
-            cached_perf = perf_map.get((ev["symbol"], ev["trade_date"]))
-            if cached_perf:
-                next_open, next_close, t3_close = cached_perf
-            if next_close is None:
-                allow_rem = remote_budget > 0
-                next_open, next_close = _lookup_next_day_perf(
-                    db,
-                    ev["symbol"],
-                    ev["trade_date"],
-                    ev["stock_close"],
-                    cfg,
-                    allow_remote=allow_rem,
-                )
-                if allow_rem:
-                    remote_budget -= 1
+            next_open, next_close, t3_close = perf_map.get((ev["symbol"], ev["trade_date"]), (None, None, None))
 
         next_verdict = "待次日验证"
         if not is_buy:
@@ -232,13 +72,13 @@ def get_seat_dossier(
             {
                 "trade_date": ev["trade_date"],
                 "symbol": ev["symbol"],
-                "code": ev["code"],
+                "code": ev["symbol"].split(".")[0],
                 "name": ev["name"],
                 "industry": ev["industry"],
                 "side": "BUY" if is_buy else "SELL",
-                "buy_wan": ev["buy_wan"],
-                "sell_wan": ev["sell_wan"],
-                "net_wan": ev["net_wan"],
+                "buy_wan": round(ev["buy_yi"] * 10000, 1),
+                "sell_wan": round(ev["sell_yi"] * 10000, 1),
+                "net_wan": round(ev["net_yi"] * 10000, 1),
                 "seat_name": ev["seat_name"],
                 "auth_grade": auth["auth_grade"],
                 "auth_label": auth["auth_label"],
@@ -256,8 +96,8 @@ def get_seat_dossier(
     high_cnt = sum(1 for x in enriched if x["auth_grade"] == "HIGH")
     verified_buy_cnt = sum(1 for x in buy_events if x["auth_grade"] == "HIGH")
     high_ratio = round(safe_div(high_cnt, total_cnt, 0.0) * 100.0, 1)
-    avg_buy_wan = round(safe_div(sum(x["buy_wan"] for x in buy_events), len(buy_events), 0.0), 1)
-    total_net_yi = round(sum(x["net_wan"] for x in enriched) / 10000.0, 2)
+    avg_buy_wan = amounts.avg_buy_wan
+    total_net_yi = amounts.total_net_yi
 
     tracked_open = [x["next_open_pct"] for x in buy_events if x["next_open_pct"] is not None]
     tracked_close = [x["next_close_pct"] for x in buy_events if x["next_close_pct"] is not None]
@@ -283,7 +123,7 @@ def get_seat_dossier(
     )[:5]
 
     alias_match = next(
-        (a for a in list_seat_aliases(db, active_only=True) if a.get("trader_name") == target),
+        (a for a in aliases if a.get("trader_name") == target),
         None,
     )
     profile = TRADER_PROFILES.get(target, DEFAULT_HOT_PROFILE)

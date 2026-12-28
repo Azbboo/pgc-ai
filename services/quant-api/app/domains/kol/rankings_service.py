@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.domains.intel.baseline_seed import _latest_db_trade_date
+from app.domains.intel.clip_parser import accepts_stock_reference
+from app.domains.kol.accounts import is_automated_kol_account
+from app.domains.kol.rankings_olap import _load_olap_quote_map, _load_olap_theme_context
 from app.domains.kol.repository import (
     get_latest_real_review_trade_date,
     get_scorecards_map,
     list_authors,
     list_real_reviews_in_window,
 )
+from app.domains.kol.review_risk import _review_risk_flags, direction_flags
 from app.domains.kol.seed_authors import ensure_seed_kol_authors
+from app.domains.market import completed
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -62,121 +65,6 @@ def _match_text_directions(text: str) -> list[str]:
     return hits
 
 
-def _load_olap_quote_map(db: DuckDBClient, symbols: list[str]) -> dict[str, dict[str, Any]]:
-    if not symbols:
-        return {}
-    latest_q_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-    q_map: dict[str, dict[str, Any]] = {}
-    placeholders = ", ".join("?" for _ in symbols)
-    if latest_q_td:
-        rows = db.fetchall_dicts(
-            f"""
-            SELECT UPPER(symbol) AS symbol, name, close, pct_chg, consec_boards
-            FROM daily_quotes
-            WHERE trade_date = ? AND UPPER(symbol) IN ({placeholders})
-            """,
-            [str(latest_q_td)[:10], *symbols],
-        )
-        for r in rows:
-            sym = str(r.get("symbol") or "").upper()
-            q_map[sym] = {
-                "name": str(r.get("name") or ""),
-                "close": safe_float(r.get("close"), 0.0),
-                "pct_chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
-                "consec_boards": int(r.get("consec_boards") or 0),
-                "industry": "",
-            }
-    dir_rows = db.fetchall_dicts(
-        f"""
-        SELECT UPPER(symbol) AS symbol, name, industry
-        FROM stock_directory
-        WHERE UPPER(symbol) IN ({placeholders})
-        """,
-        symbols,
-    )
-    for dr in dir_rows:
-        sym = str(dr.get("symbol") or "").upper()
-        cur = q_map.setdefault(
-            sym, {"name": "", "close": 0.0, "pct_chg": 0.0, "consec_boards": 0, "industry": ""}
-        )
-        if not cur["name"]:
-            cur["name"] = str(dr.get("name") or "")
-        cur["industry"] = str(dr.get("industry") or "").strip()
-    return q_map
-
-
-def _load_olap_theme_context(
-    db: DuckDBClient,
-) -> tuple[dict[str, list[str]], dict[str, list[tuple[str, float, float]]], dict[str, float]]:
-    """Return echelon map, symbol->[(theme_name, heat_score, sector_gain_pct)], and theme_gain_map."""
-    echelon_map: dict[str, list[str]] = {}
-    latest_ech = db.fetch_scalar("SELECT MAX(trade_date) FROM echelon_ladder_daily")
-    if latest_ech:
-        for er in db.fetchall_dicts(
-            "SELECT UPPER(symbol) AS symbol, theme_name FROM echelon_ladder_daily WHERE trade_date = ?",
-            [str(latest_ech)[:10]],
-        ):
-            sym = str(er.get("symbol") or "").upper()
-            tname = str(er.get("theme_name") or "").strip()
-            if sym and tname and tname not in echelon_map.setdefault(sym, []):
-                echelon_map[sym].append(tname)
-
-    rot_meta: dict[str, tuple[str, float, float]] = {}
-    theme_gain_map: dict[str, float] = {}
-    latest_rot = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_rotation_daily")
-    if latest_rot:
-        for rr in db.fetchall_dicts(
-            "SELECT theme_id, theme_name, heat_score, sector_gain_pct FROM theme_rotation_daily WHERE trade_date = ?",
-            [str(latest_rot)[:10]],
-        ):
-            tid = str(rr.get("theme_id") or "").strip()
-            tname = str(rr.get("theme_name") or "").strip()
-            heat = safe_float(rr.get("heat_score"), 0.0)
-            gain = round(safe_float(rr.get("sector_gain_pct"), 0.0), 2)
-            if tid and tname:
-                rot_meta[tid] = (tname, heat, gain)
-                theme_gain_map[tname] = gain
-
-    member_themes: dict[str, list[tuple[str, float, float]]] = {}
-    latest_tm = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_members_cache")
-    if latest_tm:
-        for mr in db.fetchall_dicts(
-            "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
-            [str(latest_tm)[:10]],
-        ):
-            tsym = str(mr.get("theme_symbol") or "").strip()
-            meta = rot_meta.get(tsym)
-            if not meta:
-                continue
-            tname, heat, gain = meta
-            raw_syms = mr.get("symbols_json")
-            syms = json.loads(raw_syms) if isinstance(raw_syms, str) else (raw_syms or [])
-            for s in syms:
-                ns = normalize_symbol(str(s)).upper()
-                if ns:
-                    member_themes.setdefault(ns, []).append((tname, heat, gain))
-        for sym in member_themes:
-            member_themes[sym].sort(key=lambda item: (-item[1], -item[2], item[0]))
-    return echelon_map, member_themes, theme_gain_map
-
-
-def _review_risk_flags(
-    review: dict[str, Any],
-    *,
-    is_beacon: bool,
-) -> list[str]:
-    flags: list[str] = []
-    grade_note = f"{review.get('crosscheck_grade') or ''} {review.get('crosscheck_note') or ''}"
-    stance = str(review.get("stance") or "DIVERGE").upper()
-    if "吹票" in grade_note or "出货" in grade_note:
-        flags.append("吹票警惕")
-    if "过热" in grade_note or "一致" in grade_note:
-        flags.append("一致过热")
-    if is_beacon and stance in ("BULL", "PULLBACK"):
-        flags.append("明灯扎堆")
-    return flags
-
-
 def _compute_consensus_score(
     total_weight: float,
     net_bull_weight: float,
@@ -198,11 +86,10 @@ def get_kol_hot_rankings(
     """Aggregate real KOL/community discussions into ranked hot directions and stocks."""
     ensure_seed_kol_authors(db)
     clean_days = 1 if days <= 1 else (7 if days >= 7 else 3)
-    anchor_date = (
-        get_latest_real_review_trade_date(db)
-        or _latest_db_trade_date(db, settings)
-        or datetime.now(CN_TZ).date().isoformat()
-    )
+    anchor_date = get_latest_real_review_trade_date(db)
+    if not anchor_date:
+        now = datetime.now(CN_TZ)
+        anchor_date = (completed.latest_intel_day(db, now) or now.date()).isoformat()
     try:
         anchor_dt = datetime.fromisoformat(anchor_date[:10]).date()
     except ValueError:
@@ -216,28 +103,29 @@ def get_kol_hot_rankings(
     authors_by_id = {str(a["author_id"]): a for a in authors_list}
 
     clean_reviews: list[dict[str, Any]] = []
-    symbols_seen: list[str] = []
+    symbols_seen: set[str] = set()
     for rv in raw_reviews:
         sym = normalize_symbol(str(rv.get("symbol") or "")).upper()
-        if not sym:
+        if not sym or str(rv.get("trade_date") or "")[:10] > anchor_date:
+            continue
+        if is_automated_kol_account(rv.get("author_name"), rv.get("source_platform"), rv.get("author_id")):
+            continue
+        text = f"{rv.get('summary_text') or ''}\n{rv.get('raw_excerpt') or ''}"
+        if not accepts_stock_reference(sym, rv.get("stock_name") or "", text):
             continue
         aid = str(rv.get("author_id") or "").strip()
         sc = scorecards.get(aid) or {}
         is_beacon = str(sc.get("reliability_tag") or "") == "反向明灯"
         rflags = _review_risk_flags(rv, is_beacon=is_beacon)
-        if hide_high_risk and rflags:
-            continue
         rv_copy = dict(rv)
         rv_copy["symbol"] = sym
         rv_copy["_rflags"] = rflags
-        rv_copy["_is_beacon"] = is_beacon
         rv_copy["_reliability_tag"] = str(sc.get("reliability_tag") or "")
         clean_reviews.append(rv_copy)
-        if sym not in symbols_seen:
-            symbols_seen.append(sym)
+        symbols_seen.add(sym)
 
-    quote_map = _load_olap_quote_map(db, symbols_seen[:200])
-    echelon_map, member_themes, theme_gain_map = _load_olap_theme_context(db)
+    quote_map = _load_olap_quote_map(db, sorted(symbols_seen), anchor_date)
+    echelon_map, member_themes, theme_gain_map = _load_olap_theme_context(db, anchor_date)
 
     # Group clean reviews by stock
     by_stock: dict[str, list[dict[str, Any]]] = {}
@@ -293,7 +181,6 @@ def get_kol_hot_rankings(
         author_buckets: dict[str, dict[str, Any]] = {}
         stance_counts = {"BULL": 0, "PULLBACK": 0, "DIVERGE": 0, "BEAR": 0}
         stock_rflags: list[str] = []
-        beacon_bull_count = 0
 
         for rv in sym_reviews:
             stance = str(rv.get("stance") or "DIVERGE").upper()
@@ -303,8 +190,6 @@ def get_kol_hot_rankings(
             for rf in rv.get("_rflags", []):
                 if rf not in stock_rflags:
                     stock_rflags.append(rf)
-            if rv.get("_is_beacon") and stance in ("BULL", "PULLBACK"):
-                beacon_bull_count += 1
 
             aid = str(rv.get("author_id") or "").strip()
             aname = str(rv.get("author_name") or "匿名").strip()
@@ -327,11 +212,6 @@ def get_kol_hot_rankings(
                 }
             else:
                 author_buckets[akey]["posts"] += 1
-
-        if beacon_bull_count >= 1 and "明灯扎堆" not in stock_rflags:
-            stock_rflags.append("明灯扎堆")
-        if hide_high_risk and stock_rflags:
-            continue
 
         total_weight = 0.0
         net_bull_weight = 0.0
@@ -412,10 +292,17 @@ def get_kol_hot_rankings(
             item["symbol"],
         )
     )
-    for idx, item in enumerate(stock_items, start=1):
-        item["rank"] = idx
 
     # Aggregate into directions
+    # Decide group risk on the full window before removing any stocks from the response.
+    direction_reviews: dict[str, list[dict[str, Any]]] = {}
+    for sym, (directions, _) in stock_directions_cache.items():
+        for name in directions:
+            direction_reviews.setdefault(name, []).extend(by_stock[sym])
+    if hide_high_risk:
+        stock_items = [s for s in stock_items if not s["is_high_risk"]]
+    for idx, item in enumerate(stock_items, start=1):
+        item["rank"] = idx
     dir_agg: dict[str, dict[str, Any]] = {}
     for st in stock_items:
         sym = st["symbol"]
@@ -441,9 +328,6 @@ def get_kol_hot_rankings(
             bucket["mention_count"] += int(st["mention_count"])
             for k in ("BULL", "PULLBACK", "DIVERGE", "BEAR"):
                 bucket["stance_counts"][k] += int(st["stance_counts"][k])
-            for rf in st["risk_flags"]:
-                if rf not in bucket["risk_flags"]:
-                    bucket["risk_flags"].append(rf)
             for rv in sym_reviews:
                 aid = str(rv.get("author_id") or "").strip()
                 aname = str(rv.get("author_name") or "匿名").strip()
@@ -463,6 +347,7 @@ def get_kol_hot_rankings(
 
     direction_items: list[dict[str, Any]] = []
     for dname, bucket in dir_agg.items():
+        bucket["risk_flags"] = direction_flags(direction_reviews[dname])
         if hide_high_risk and bucket["risk_flags"]:
             continue
         tot_w = 0.0
@@ -525,7 +410,7 @@ def get_kol_hot_rankings(
         "anchor_date": anchor_date,
         "since_date": since_date,
         "hide_high_risk": hide_high_risk,
-        "total_reviews": len(clean_reviews),
+        "total_reviews": sum(s["mention_count"] for s in stock_items),
         "total_stocks": len(stock_items),
         "total_directions": len(direction_items),
         "directions": direction_items[: max(1, min(50, limit_themes))],

@@ -18,6 +18,7 @@ from app.domains.intel.clip_parser import (
     _call_multimodal_llm,
     _extract_mentions_from_text_offline,
     _resolve_mention_symbol,
+    accepts_stock_reference,
 )
 from app.services.llm_config_service import _resolve_llm_effective
 from app.storage.duckdb_client import DuckDBClient
@@ -96,6 +97,8 @@ async def parse_and_save_clip(
             if not resolved:
                 continue
             sym, name = resolved
+            if not clean_img and not accepts_stock_reference(sym, name, f"{title}\n{clean_text}"):
+                continue
             stance = str(item.get("stance") or "WATCH").upper()
             if stance not in ("BULL", "BEAR", "PULLBACK", "WATCH"):
                 stance = "WATCH"
