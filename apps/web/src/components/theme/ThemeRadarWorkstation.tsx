@@ -39,18 +39,19 @@ export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean
     setFilters({ level: "CONCEPT", track: null, pick: null, q: targetThemeQuery, sector: null, subtheme: null, panel: "detail", day: null });
     consumeTargetThemeQuery();
   }, [targetThemeQuery, consumeTargetThemeQuery]);
+  const searchRouteKey = [params.get("panel"), params.get("pick"), params.get("sector"), params.get("name"), params.get("tab"), params.get("subtheme"), params.get("day"), params.get("level"), config.keyword].join("|");
   if (config.day && !dayIsValid(config.day)) return <InvalidDay reset={() => setFilters({ day: null })} />;
   if (config.showSubtheme) return <SubthemeCrossMarketView {...config} embedded={embedded} />;
-  return <ThemeRadar config={config} embedded={embedded} />;
+  return <ThemeRadar config={config} embedded={embedded} searchRouteKey={searchRouteKey} />;
 }
 
-function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>; embedded: boolean }) {
+function ThemeRadar({ config, embedded, searchRouteKey }: { config: ReturnType<typeof readTheme>; embedded: boolean; searchRouteKey: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const { dimension, track, sortBy, keyword, selectedCode, horizon, showMap, mobileDetail, day } = config;
-  const { searchQ, onChangeSearchQ, onSelectHotTheme, resetSearch } = useThemeSearch(keyword);
+  const { searchQ, onChangeSearchQ, onSelectHotTheme, resetSearch, cancelPendingSearch } = useThemeSearch(keyword, searchRouteKey);
   const [expandedDetail, setExpandedDetail] = useSheetField("expanded-sector", false);
   const setTrack = (track: SectorTrack) => setFilters({ track, pick: null, sector: null, name: null });
   const setSortBy = (sort: SectorResonanceSortKey) => setFilters({ sort });
@@ -62,6 +63,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
     showMap ? "" : ["sector-detail", dimension, selectedCode, horizon, day].join("/")
   );
   const openSector = (code: string) => {
+    cancelPendingSearch();
     setFilters({ level: effectiveLevel, pick: code, sector: null, name: null, panel: "detail" });
     if (window.matchMedia("(max-width: 1023px)").matches) setShowCompare(false);
     detailRef.current?.scrollTo({ top: 0 });
@@ -115,6 +117,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
   const missing = missingSectorMessage(board?.coverage, targetMissing, target.isError);
 
   const jumpToSector = (code: string) => {
+    cancelPendingSearch();
     if (!sectors.some((row) => row.sector_code === code)) {
       setFilters({ track: null, q: null });
     }
@@ -206,6 +209,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
   const firstPage = stocks.data?.pages[0];
   const mapOpen = showMap && !!selectedSector;
   const inspect = () => {
+    cancelPendingSearch();
     setFilters({ level: effectiveLevel, panel: "detail", pick: selected });
   };
 
@@ -227,6 +231,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
             aria-label={mapOpen ? "板块榜单" : "热力图"}
             disabled={changing || !selectedSector}
             onClick={() => {
+              cancelPendingSearch();
               setFilters({ level: effectiveLevel, panel: mapOpen ? "list" : "map", pick: selected });
               setShowCompare(false);
             }}
@@ -236,11 +241,12 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
           </button>
           {!embedded && (
             <SubthemeToggle active={false} onChange={() => {
+              cancelPendingSearch();
               setShowCompare(false);
               setFilters({ panel: "subtheme", subtheme: null, sector: null });
             }} />
           )}
-          <DiscoveryDay day={day} asOf={scope} change={(day) => setFilters({ day })} />
+          <DiscoveryDay day={day} asOf={scope} change={(day) => { cancelPendingSearch(); setFilters({ day }); }} />
           <div className="contents" inert={changing}>
             <StyleDrawer day={scope} />
             <SectorDossier key={selected + scope} row={selectedSector} />
@@ -257,6 +263,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
           <button
             type="button"
             onClick={() => {
+              cancelPendingSearch();
               setFilters({ panel: "list" });
               setShowCompare((v) => !v);
             }}
@@ -290,6 +297,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
             selected={selected}
             sectors={board?.focus_top5 ?? []}
             onBack={() => {
+              cancelPendingSearch();
               setFilters({ panel: "list" });
               setShowCompare(false);
             }}
@@ -314,6 +322,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
               onChangeHorizon={setHorizon}
               onSelectSector={jumpToSector}
               onOpenDay={(day, code, at) => {
+                cancelPendingSearch();
                 setShowCompare(false);
                 setFilters({ day, at, sector: code, pick: code, level: effectiveLevel, q: null, track: null, panel: "detail" });
               }}

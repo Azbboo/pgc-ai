@@ -65,7 +65,7 @@ export function useChanChartOverlay(props: ChanLayerProps, active?: string) {
   const previous = useRef({ bars, match });
   const retry = useChanSync({
     mismatch: !!data && !match, priceMismatch: sameSeries && !pricesMatch, error: isError, refetch,
-    symbol: symbolKey, period, range, adjust, count: props.rawBarCount, latest, adjusted,
+    symbol: symbolKey, period, range, adjust, count: props.rawBarCount, latest, adjusted, bars,
   });
   const requested = target?.symbol === symbolKey && target.period === period && target.adjust === adjust ? target : null;
   const noFocus = match && requested && !resolveChanFocus(data, requested);

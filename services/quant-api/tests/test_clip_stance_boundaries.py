@@ -1,0 +1,128 @@
+"""PGC-B28 regression tests: buy-side negation boundaries & KOL collector paths."""
+
+from __future__ import annotations
+
+import pytest
+
+from app.domains.intel.clip_parser import _extract_mentions_from_text_offline, _infer_local_stance
+from app.domains.kol.collector_service import KolRawPost, ingest_kol_posts
+from tests.test_kol_lhb_p0_remediation import DAY, directory
+from tests.test_kol_lhb_r2_remediation import db as db
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "这个别建仓",
+        "这两个别建仓",
+        "这个别低吸",
+        "这两个别低吸",
+        "别再去打板",
+        "不要再去抄底",
+        "不要再 去抄底",
+        "那个别追高",
+        "几个别加仓",
+        "哪个别介入",
+        "每个别盲目去抄底",
+        "别继续去追涨",
+    ],
+)
+def test_explicit_buy_negations_classify_as_bear(text: str):
+    assert _infer_local_stance(text) == "BEAR", text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("个别建仓", "BULL"),
+        ("今日个别建仓一成", "BULL"),
+        ("分别建仓", "BULL"),
+        ("特别看好", "BULL"),
+        ("个别低吸", "PULLBACK"),
+        ("别再追高，等分歧低吸", "PULLBACK"),
+        ("不看空", "WATCH"),
+        # Sell-side disambiguation must remain completely unchanged.
+        ("这个别卖出", "BEAR"),
+        ("不要再卖出了", "BEAR"),
+    ],
+)
+def test_false_positives_and_sell_side_preserved(text: str, expected: str):
+    assert _infer_local_stance(text) == expected, text
+
+
+def test_no_cross_punctuation_cross_line_or_cross_stock_bleed(db):
+    directory(db)
+    db.execute(
+        "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry, market) VALUES "
+        "('300750.SZ', '300750', '宁德时代', '电池', 'SZ'), "
+        "('600519.SH', '600519', '贵州茅台', '白酒', 'SH')"
+    )
+    assert _infer_local_stance("这个别\n建仓一成") == "BULL"
+    assert _infer_local_stance("这个别，建仓一成") == "BULL"
+    rows = _extract_mentions_from_text_offline(db, "宁德时代别再去打板，贵州茅台分别建仓一成")
+    stances = {r["symbol"]: r["stance"] for r in rows}
+    assert stances == {"300750.SZ": "BEAR", "600519.SH": "BULL"}
+
+
+def test_kol_collector_per_stock_and_full_text_fallback(db):
+    directory(db)
+    db.execute(
+        "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry, market) VALUES "
+        "('300750.SZ', '300750', '宁德时代', '电池', 'SZ'), "
+        "('600519.SH', '600519', '贵州茅台', '白酒', 'SH')"
+    )
+    posts = [
+        KolRawPost(
+            source_platform="淘股吧",
+            source_url="https://example.invalid/b28-multi-1",
+            author_name="复盘样本甲",
+            author_handle="sample_a",
+            title="早盘计划",
+            content="宁德时代这个别建仓，贵州茅台今日个别建仓一成",
+            published_at=f"{DAY} 09:10:00",
+        ),
+        KolRawPost(
+            source_platform="淘股吧",
+            source_url="https://example.invalid/b28-fallback-bear",
+            author_name="复盘样本乙",
+            author_handle="sample_b",
+            title="单股跟踪",
+            content="节奏偏弱，不要再 去抄底",
+            published_at=f"{DAY} 09:15:00",
+        ),
+        KolRawPost(
+            source_platform="淘股吧",
+            source_url="https://example.invalid/b28-fallback-pullback",
+            author_name="复盘样本丙",
+            author_handle="sample_c",
+            title="单股跟踪2",
+            content="承接尚可，个别低吸即可",
+            published_at=f"{DAY} 09:20:00",
+        ),
+    ]
+    res_multi = ingest_kol_posts(db, [posts[0]], trade_date_iso=DAY, force_admit=True)
+    res_fb1 = ingest_kol_posts(
+        db,
+        [posts[1]],
+        default_symbol="300750.SZ",
+        default_stock_name="宁德时代",
+        trade_date_iso=DAY,
+        force_admit=True,
+    )
+    res_fb2 = ingest_kol_posts(
+        db,
+        [posts[2]],
+        default_symbol="600519.SH",
+        default_stock_name="贵州茅台",
+        trade_date_iso=DAY,
+        force_admit=True,
+    )
+    assert (res_multi["saved_reviews"], res_fb1["saved_reviews"], res_fb2["saved_reviews"]) == (2, 1, 1)
+    saved = db.fetchall_dicts(
+        "SELECT source_url, symbol, stance FROM stock_kol_reviews ORDER BY source_url, symbol"
+    )
+    by_key = {(r["source_url"], r["symbol"]): r["stance"] for r in saved}
+    assert by_key[("https://example.invalid/b28-multi-1", "300750.SZ")] == "BEAR"
+    assert by_key[("https://example.invalid/b28-multi-1", "600519.SH")] == "BULL"
+    assert by_key[("https://example.invalid/b28-fallback-bear", "300750.SZ")] == "BEAR"
+    assert by_key[("https://example.invalid/b28-fallback-pullback", "600519.SH")] == "PULLBACK"

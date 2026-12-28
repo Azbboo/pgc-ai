@@ -14,10 +14,22 @@ export type ChanMeta = {
   summaryCn?: string;
 };
 
-export function getChanOverlay(symbol: string, period: ChanPeriod, range: KlineRange, adjust: KlineAdjustMode, asOf?: string) {
+export function getChanOverlay(
+  symbol: string,
+  period: ChanPeriod,
+  range: KlineRange,
+  adjust: KlineAdjustMode,
+  asOf?: string,
+  refresh?: boolean,
+  signal?: AbortSignal
+) {
   const query = new URLSearchParams({ period, range, adjust });
   if (asOf) query.set("as_of", asOf);
-  return request<ChanOverlayResponse>(`/market/kline/${encodeURIComponent(symbol)}/chan?${query}`);
+  else if (refresh === true) query.set("refresh", "true");
+  return request<ChanOverlayResponse>(
+    `/market/kline/${encodeURIComponent(symbol)}/chan?${query}`,
+    signal ? { signal } : undefined
+  );
 }
 
 export const chanApi = { getChanOverlay };

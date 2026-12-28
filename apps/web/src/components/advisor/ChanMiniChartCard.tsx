@@ -39,7 +39,7 @@ export function ChanMiniChartCard({ symbol, context, anchors, onCloseDrawer }: {
   const mismatch = sameSeries && !pricesMatch;
   const retry = useChanSync({
     mismatch, priceMismatch: mismatch, mini: true, refetch: overlay.refetch, symbol, period, range: "6m",
-    adjust: adjustMode, count: chart?.bars.length ?? 0, latest: chart?.latest_trade_date, adjusted: chart?.adj_applied,
+    adjust: adjustMode, count: chart?.bars.length ?? 0, latest: chart?.latest_trade_date, adjusted: chart?.adj_applied, bars,
   });
   const bar = !aligned || hover == null ? null : bars[hover];
   const signal = bar && data?.signals.find(s => s.anchor_date === bar.iso);
