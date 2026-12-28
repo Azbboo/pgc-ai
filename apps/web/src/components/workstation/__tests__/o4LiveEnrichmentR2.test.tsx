@@ -9,6 +9,24 @@ import { ThemeHotLiveStrip } from "@/components/theme/ThemeHotLiveStrip";
 import { ThemeRadarWorkstation } from "@/components/theme/ThemeRadarWorkstation";
 import { StockHoldersQaCard } from "@/components/workstation/StockHoldersQaCard";
 
+// Reproduce the first commit after navigation. The input still holds the previous
+// value while the router already exposes the new keyword. SSR normally skips effects.
+const navigation = vi.hoisted(() => ({
+  pending: false,
+  effects: [] as Array<() => void | (() => void)>,
+}));
+vi.mock("react", async (load) => {
+  const react = await load<typeof import("react")>();
+  return {
+    ...react,
+    useState: (initial: unknown) =>
+      react.useState(navigation.pending && initial === "商业航天" ? "" : initial),
+    useEffect: (effect: () => void | (() => void), deps?: unknown[]) => {
+      if (navigation.pending && deps?.includes("商业航天")) navigation.effects.push(effect);
+      react.useEffect(effect, deps);
+    },
+  };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({}),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -49,6 +67,8 @@ describe("O4 R2 visibility and interactions", () => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
   afterEach(() => {
+    navigation.pending = false;
+    navigation.effects.length = 0;
     client.clear();
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -134,5 +154,38 @@ describe("O4 R2 visibility and interactions", () => {
     expect(readTheme(location.searchParams)).toMatchObject({
       dimension: "CONCEPT", track: "all", selectedCode: "", keyword: "商业航天", showMap: false,
     });
+  });
+
+  it("does not write the old blank input back after navigation and cancels pending typing on a chip click", () => {
+    const location = new URL("http://local/theme?level=CONCEPT&panel=list&q=商业航天");
+    const replaceState = vi.fn((_state, _title, path) => { location.href = new URL(path, location).href; });
+    vi.stubGlobal("window", { location, history: { replaceState }, setTimeout, clearTimeout });
+    client.setQueryData(key, board(today));
+    const elements = vi.spyOn(React, "createElement");
+    navigation.pending = true;
+    render(<ThemeRadarWorkstation />);
+    expect(navigation.effects.length).toBeGreaterThan(0);
+    const cleanups = navigation.effects.map((effect) => effect());
+    vi.advanceTimersByTime(300);
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(readTheme(location.searchParams).keyword).toBe("商业航天");
+
+    const sidebar = elements.mock.results.find(({ value }) => value?.props?.onChangeSearchQ);
+    const strip = elements.mock.results.find(({ value }) => value?.type === ThemeHotLiveStrip);
+    const search = sidebar!.value.props.onChangeSearchQ;
+    search("光伏");
+    vi.advanceTimersByTime(100);
+    strip!.value.props.onSelectTheme("商业航天");
+    vi.advanceTimersByTime(300);
+    expect(replaceState).not.toHaveBeenCalled();
+
+    search("军工");
+    search("  航空  ");
+    vi.advanceTimersByTime(239);
+    expect(replaceState).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(readTheme(location.searchParams).keyword).toBe("航空");
+    expect(replaceState).toHaveBeenCalledOnce();
+    cleanups.forEach((cleanup) => cleanup?.());
   });
 });

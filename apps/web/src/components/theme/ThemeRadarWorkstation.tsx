@@ -2,7 +2,8 @@
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { useThemeSearch } from "./useThemeSearch";
 import { themeBoardQuery } from "@/lib/workspaceQueries";
 import { FetchingBar } from "@/components/shared/FetchingBar";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,12 +29,6 @@ import { dayIsValid, exactDay, readTheme, sectorTarget, setFilters, withFilters 
 import { DiscoveryDay, InvalidDay } from "./DiscoveryDay";
 import { missingSectorMessage, nextOffset } from "./themeDiscovery";
 
-const changeSearch = (q: string) => setFilters({ q, pick: null, sector: null, name: null, panel: "list" });
-
-const onSelectHotTheme = (q: string) => setFilters({
-  level: "CONCEPT", track: null, pick: null, sector: null, name: null, subtheme: null, panel: "list", q,
-});
-
 export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean } = {}) {
   const params = useSearchParams();
   const config = readTheme(params);
@@ -55,7 +50,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const { dimension, track, sortBy, keyword, selectedCode, horizon, showMap, mobileDetail, day } = config;
-  const [searchQ, setSearchQ] = useState(keyword);
+  const { searchQ, onChangeSearchQ, onSelectHotTheme, resetSearch } = useThemeSearch(keyword);
   const [expandedDetail, setExpandedDetail] = useSheetField("expanded-sector", false);
   const setTrack = (track: SectorTrack) => setFilters({ track, pick: null, sector: null, name: null });
   const setSortBy = (sort: SectorResonanceSortKey) => setFilters({ sort });
@@ -71,14 +66,6 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
     if (window.matchMedia("(max-width: 1023px)").matches) setShowCompare(false);
     detailRef.current?.scrollTo({ top: 0 });
   };
-  useEffect(() => {
-    setSearchQ(keyword);
-  }, [keyword]);
-  useEffect(() => {
-    if (searchQ.trim() === keyword) return;
-    const timer = window.setTimeout(() => changeSearch(searchQ.trim()), searchQ ? 240 : 0);
-    return () => window.clearTimeout(timer);
-  }, [searchQ, keyword]);
 
   const boardQuery = useInfiniteQuery({
     ...themeBoardQuery(config),
@@ -306,7 +293,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
               setFilters({ panel: "list" });
               setShowCompare(false);
             }}
-            onReset={() => changeSearch("")}
+            onReset={resetSearch}
             onSelect={jumpToSector}
           />
         )}
@@ -371,12 +358,12 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
               fallback={Boolean(!changing && board && effectiveLevel !== dimension && !missing)}
               missing={missing}
               onChangeDimension={(next) => {
-                changeSearch("");
+                resetSearch();
                 setFilters({ level: next, track: null });
               }}
               onTrack={setTrack}
               onChangeSortBy={setSortBy}
-              onChangeSearchQ={setSearchQ}
+              onChangeSearchQ={onChangeSearchQ}
               onSelectSector={(code) => { if (!changing) openSector(code); }}
               error={boardQuery.isError}
               onRetry={refresh}
@@ -475,7 +462,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
                         type="button"
                         className="rounded-subtle bg-optic/10 px-3 py-2 text-optic"
                         onClick={() => {
-                          changeSearch("");
+                          resetSearch();
                           setTrack("all");
                         }}
                       >
