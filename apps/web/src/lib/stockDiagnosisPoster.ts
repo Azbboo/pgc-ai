@@ -23,6 +23,7 @@ export interface PosterRenderOptions {
 
 export interface PosterDownloadOptions extends PosterRenderOptions {
   revokeDelayMs?: number;
+  abortToken?: { aborted: boolean };
   shouldAbort?: () => boolean;
 }
 
@@ -404,15 +405,19 @@ export async function downloadStockDiagnosisPoster(
   ctxData: StockDiagnosisExportContext,
   options: PosterDownloadOptions
 ): Promise<{ blob: Blob; filename: string; aborted?: boolean }> {
-  if (options.shouldAbort?.()) {
+  const isAborted = () => Boolean(options.abortToken?.aborted || options.shouldAbort?.());
+  if (isAborted()) {
     return { blob: new Blob(), filename: "", aborted: true };
   }
   const canvas = renderStockDiagnosisPoster(ctxData, options);
   const blob = await exportCanvasToPngBlob(canvas);
-  if (options.shouldAbort?.()) {
+  if (isAborted()) {
     return { blob, filename: "", aborted: true };
   }
   const filename = buildDiagnosisPosterFilename(ctxData.symbol, ctxData.tradeDate);
+  if (isAborted()) {
+    return { blob, filename: "", aborted: true };
+  }
   const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement("a");

@@ -60,6 +60,11 @@ export function CopilotPinTray({
         <span className="flex items-center gap-1 text-[11px] font-semibold text-ink1">
           <Pin size={12} className="shrink-0 text-optic" aria-hidden="true" />
           <span>已挂载事实</span>
+          {contextDay !== "live" && (
+            <span className="font-mono-num rounded bg-panel px-1 py-0.5 text-[10px] text-gold">
+              {contextDay}
+            </span>
+          )}
           <span className="font-mono-num text-[10px] text-ink2">
             {pins.length}/{MAX_COPILOT_PINS_PER_SYMBOL}
           </span>

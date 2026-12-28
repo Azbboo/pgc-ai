@@ -218,6 +218,7 @@ export function PreviewChart({
       {showEvents && payload && (
         <KlineMarkerCard
           inline
+          asOfDay={asOfDay}
           payload={payload}
           selectedMarker={event?.series === series ? event.marker : null}
           onSelectMarker={(marker) => setEvent(marker ? { series, marker } : null)}

@@ -124,10 +124,17 @@ export function extractValidAiConclusion(
     const msg = messages[i];
     if (!msg || msg.role !== "assistant") continue;
     if ((msg.symbol || "").trim().toUpperCase() !== symKey) continue;
+    if (msg.streamStatus !== undefined && msg.streamStatus !== "completed") continue;
     if (msg.degraded || msg.streaming || msg.aborted || msg.stopped || msg.error) continue;
     if (msg.status && INVALID_STATUS_VALUES.has(msg.status.toLowerCase())) continue;
     if (msg.engineMode && INVALID_ENGINE_MODES.has(msg.engineMode.trim())) continue;
-    if (msg.statusLabel && /推演中|思考中|生成中|已停止|失败|限流/.test(msg.statusLabel)) continue;
+    if (
+      msg.streamStatus === undefined &&
+      msg.statusLabel &&
+      /推演中|思考中|生成中|已停止|失败|限流/.test(msg.statusLabel)
+    ) {
+      continue;
+    }
 
     const cleaned = sanitizeAiConclusion(msg.content);
     if (cleaned) return cleaned;

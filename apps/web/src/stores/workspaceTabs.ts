@@ -51,6 +51,7 @@ export function tabState(t: Sheet): Partial<TerminalStore> {
     ...closedPreview,
     pendingAgentQuestion: null,
     questionSymbol: null,
+    questionContextDay: null,
     stockContextMenu: null,
     pickMode: null,
     targetThemeQuery: null,

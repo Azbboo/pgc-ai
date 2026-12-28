@@ -402,6 +402,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
       lockedCopilotSymbol: null,
       pendingAgentQuestion: null,
       questionSymbol: null,
+      questionContextDay: null,
       watchlistGroups: ["全部"],
       watchlistItems: [],
       bookBase: null,

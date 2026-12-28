@@ -100,11 +100,18 @@ function CopilotTabs({ active, id }: { active: RightPaneTab; id: string }) {
 interface Props {
   externalQuestion: string | null;
   target: string | null;
+  externalQuestionDay?: string | null;
   onConsumedQuestion: () => void;
   asOfDay?: string | null;
 }
 
-export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion, asOfDay }: Props) {
+export function RightCopilotPane({
+  externalQuestion,
+  target,
+  externalQuestionDay,
+  onConsumedQuestion,
+  asOfDay,
+}: Props) {
   const id = useId();
   const tab = useTerminalStore((s) => s.rightTab);
   const setTab = useTerminalStore((s) => s.setRightTab);
@@ -182,11 +189,10 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion,
           lockedCopilotSymbol: effectiveSymbol === activeSymbol ? null : effectiveSymbol,
         });
       }
-      const pendingDay = useCopilotPinStore.getState().consumePendingQuestionContext(effectiveSymbol, q);
       const contextDay =
         askAsOfDay !== undefined
           ? normalizePinContextDay(askAsOfDay)
-          : (pendingDay ?? normalizePinContextDay(asOfDay));
+          : normalizePinContextDay(asOfDay);
       const activePins =
         !hidden && !retry ? useCopilotPinStore.getState().getPins(effectiveSymbol, contextDay) : [];
       const finalQuestion = composeQuestionWithPins(q, activePins, 400);
@@ -215,6 +221,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion,
         role: "assistant",
         symbol: effectiveSymbol,
         content: "",
+        streamStatus: "streaming",
         ts,
       });
 
@@ -228,17 +235,32 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion,
           deep_consult: options.deepConsult,
           ...(modelId !== "auto" && { model_profile_id: modelId }),
         };
+        let latestText = "";
+        let latestEngine: string | undefined;
+        let latestState: AdvisorThoughtState | undefined;
         try {
           await streamDiagnosis(body, token!, signal, (text, engine, state) => {
             if (state?.chanMeta) syncChan(state.chanMeta);
-            update(replyId, text, engine, state);
+            latestText = text;
+            if (engine !== undefined) latestEngine = engine;
+            if (state) latestState = state;
+            update(replyId, text, engine, { ...state, streamStatus: "streaming" });
           });
+          if (!signal.aborted && generation === useAuthStore.getState().generation) {
+            update(replyId, latestText, latestEngine, {
+              ...latestState,
+              statusLabel: undefined,
+              streamStatus: latestState?.degraded ? "error" : "completed",
+            });
+          }
         } catch (error) {
           if (!(error instanceof ApiError)) throw error;
           requireRequestOwner(account);
           if (signal.aborted) return;
           if (error.status === 429) {
-            update(replyId, "当前时段诊股次数已达上限，请稍后再试。", "额度提示");
+            update(replyId, "当前时段诊股次数已达上限，请稍后再试。", "额度提示", {
+              streamStatus: "error",
+            });
             return;
           }
           if (error.status !== 404 && error.status !== 405) throw error;
@@ -249,25 +271,28 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion,
             token,
           });
           requireRequestOwner(account);
-          if (!signal.aborted)
+          if (!signal.aborted) {
+            const patch = advisorPatch({}, "done", result);
             update(
               replyId,
               readable(result.content),
               String(result.engine_mode ?? result.engine ?? ""),
-              advisorPatch({}, "done", result)
+              { ...patch, streamStatus: patch.degraded ? "error" : "completed" }
             );
+          }
         }
       }
 
       function stop() {
         if (generation !== useAuthStore.getState().generation) return;
-        update(replyId, "已停止本次诊股。", "诊股提示");
+        update(replyId, "已停止本次诊股。", "诊股提示", { streamStatus: "aborted" });
       }
       signal.addEventListener("abort", stop, { once: true });
       void diagnose()
         .catch(() => {
           if (!signal.aborted && generation === useAuthStore.getState().generation)
             update(replyId, "", "连接中断提示", {
+              streamStatus: "error",
               degraded: {
                 reason_code: "network",
                 reason_cn: "诊股回答未收完整，请重试。",
@@ -286,28 +311,26 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion,
       return true;
     },
     [
-      activeSymbol,
-      append,
-      asOfDay,
-      authUser,
-      hidden,
-      locked,
-      openGate,
-      pushToast,
-      setTab,
-      symbol,
-      token,
-      update,
-      generation,
-      lens,
-      syncChan,
-      deepConsult,
-      modelId,
-      previous,
+      activeSymbol, append, asOfDay, authUser, hidden, locked, openGate, pushToast,
+      setTab, symbol, token, update, generation, lens, syncChan, deepConsult, modelId, previous,
     ]
   );
 
   const conflict = !!target && target !== symbol;
+  const lookedUpPendingDay = useCopilotPinStore((s) =>
+    externalQuestion && target
+      ? s.questionContextDays[`${target.trim().toUpperCase()}@@${externalQuestion.trim()}`] ?? null
+      : null
+  );
+  const pendingContextDay =
+    externalQuestion && target
+      ? externalQuestionDay?.trim()
+        ? normalizePinContextDay(externalQuestionDay)
+        : (lookedUpPendingDay ?? normalizePinContextDay(asOfDay))
+      : null;
+  const effectiveContextDay =
+    pendingContextDay && !conflict ? pendingContextDay : normalizePinContextDay(asOfDay);
+
   function switchTarget() {
     if (!target || request.current) return;
     useTerminalStore.setState({ lockedCopilotSymbol: target === activeSymbol ? null : target });
@@ -398,13 +421,22 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion,
                   className="desk-button !text-optic"
                   disabled={!!pending}
                   onClick={() => {
-                    if (ask(externalQuestion)) onConsumedQuestion();
+                    if (ask(externalQuestion, undefined, target, pendingContextDay)) {
+                      useCopilotPinStore.getState().clearQuestionContextDay(target, externalQuestion);
+                      onConsumedQuestion();
+                    }
                   }}
                 >
                   确认提问
                 </button>
               )}
-              <button className="desk-button" onClick={onConsumedQuestion}>
+              <button
+                className="desk-button"
+                onClick={() => {
+                  useCopilotPinStore.getState().clearQuestionContextDay(target, externalQuestion);
+                  onConsumedQuestion();
+                }}
+              >
                 {conflict ? "保留原对象" : "放弃提问"}
               </button>
             </div>
@@ -436,12 +468,12 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion,
           pending={pending}
           sourceLabel={copilotSourceLabel}
           bulletin={bulletin}
-          pinTray={!hidden ? <CopilotPinTray symbol={symbol} asOfDay={asOfDay} /> : null}
+          pinTray={!hidden ? <CopilotPinTray symbol={symbol} asOfDay={effectiveContextDay} /> : null}
         />
         {tab === "intel" && (
           <StockIntelTab
             key={symbol}
-            onAskIntelDiagnose={(q) => ask(q, undefined, activeSymbol)}
+            onAskIntelDiagnose={(q) => ask(q, undefined, activeSymbol, normalizePinContextDay(asOfDay))}
           />
         )}
         {tab === "radar" && <CopilotRadar busy={Boolean(pending)} onAnalyze={(event) => void review(event)} />}

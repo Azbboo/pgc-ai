@@ -65,9 +65,13 @@ export function StockShareExportPopover({
   const boxRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const mountedRef = useRef(true);
+  const activeTokensRef = useRef<Set<{ aborted: boolean }>>(new Set());
   const symKey = (symbol || "").trim().toUpperCase();
   const currentSymbolRef = useRef(symKey);
-  currentSymbolRef.current = symKey;
+  if (currentSymbolRef.current !== symKey) {
+    for (const t of activeTokensRef.current) t.aborted = true;
+    currentSymbolRef.current = symKey;
+  }
   const queryClient = useContext(QueryClientContext);
 
   const privacyBlocked = useTerminalStore(
@@ -79,8 +83,10 @@ export function StockShareExportPopover({
 
   useEffect(() => {
     mountedRef.current = true;
+    const tokens = activeTokensRef.current;
     return () => {
       mountedRef.current = false;
+      for (const t of tokens) t.aborted = true;
     };
   }, []);
 
@@ -128,21 +134,21 @@ export function StockShareExportPopover({
           false,
         ]) ?? null;
 
-      // Never let week/month aggregated turnover overwrite daily liquidity.
-      const freshDailyTurnoverYi = isDailyOrIntraday
-        ? resolveFreshDailyTurnoverYi({
-            symbol: symKey,
-            fundamentals,
-            fundamentalsUpdatedAt: fundState?.dataUpdatedAt ?? 0,
-            dayChart,
-            dayChartUpdatedAt: dayState?.dataUpdatedAt ?? 0,
-            intradayChart,
-            intradayChartUpdatedAt: intraState?.dataUpdatedAt ?? 0,
-          }) ??
-          (!dayChart && !intradayChart && !fundamentals && typeof turnoverYi === "number"
-            ? turnoverYi
-            : undefined)
-        : undefined;
+      // Always compare daily-grade sources (day cache, intraday cache, backend) across all chart periods;
+      // strictly forbid week/month aggregated chart turnover from acting as a fallback.
+      const freshDailyTurnoverYi =
+        resolveFreshDailyTurnoverYi({
+          symbol: symKey,
+          fundamentals,
+          fundamentalsUpdatedAt: fundState?.dataUpdatedAt ?? 0,
+          dayChart,
+          dayChartUpdatedAt: dayState?.dataUpdatedAt ?? 0,
+          intradayChart,
+          intradayChartUpdatedAt: intraState?.dataUpdatedAt ?? 0,
+        }) ??
+        (isDailyOrIntraday && !dayChart && !intradayChart && !fundamentals && typeof turnoverYi === "number"
+          ? turnoverYi
+          : undefined);
 
       if (fundamentals || dossier?.anomaly || typeof freshDailyTurnoverYi === "number") {
         checklist = buildPreTradeRiskChecklist(
@@ -174,25 +180,54 @@ export function StockShareExportPopover({
     };
   };
 
-  const makeAbortGuard = () => {
+  const createExportGuard = () => {
     const authSnap = useAuthStore.getState();
     const deskSnap = useTerminalStore.getState();
     const capturedOwner = authSnap.authUser?.user_id ?? null;
     const capturedGen = authSnap.generation;
     const capturedActiveSym = deskSnap.activeSymbol;
     const capturedPropSym = symKey;
-    return () => {
-      if (!mountedRef.current || isPrivacyBlockedNow()) return true;
+    const token = { aborted: false };
+    activeTokensRef.current.add(token);
+
+    const tripIfInvalid = () => {
+      if (token.aborted) return;
+      if (!mountedRef.current || isPrivacyBlockedNow()) {
+        token.aborted = true;
+        return;
+      }
       const curAuth = useAuthStore.getState();
       if (
         (curAuth.authUser?.user_id ?? null) !== capturedOwner ||
         curAuth.generation !== capturedGen
       ) {
-        return true;
+        token.aborted = true;
+        return;
       }
-      if (currentSymbolRef.current !== capturedPropSym) return true;
-      if (useTerminalStore.getState().activeSymbol !== capturedActiveSym) return true;
-      return false;
+      if (
+        currentSymbolRef.current !== capturedPropSym ||
+        useTerminalStore.getState().activeSymbol !== capturedActiveSym
+      ) {
+        token.aborted = true;
+      }
+    };
+
+    // Irreversibly latch cancellation on the very first privacy/auth/symbol transition (prevents ABA leaks).
+    const unsubDesk = useTerminalStore.subscribe(tripIfInvalid);
+    const unsubAuth = useAuthStore.subscribe(tripIfInvalid);
+    tripIfInvalid();
+
+    return {
+      token,
+      shouldAbort: () => {
+        tripIfInvalid();
+        return token.aborted;
+      },
+      dispose: () => {
+        unsubDesk();
+        unsubAuth();
+        activeTokensRef.current.delete(token);
+      },
     };
   };
 
@@ -203,7 +238,7 @@ export function StockShareExportPopover({
     }
     if (busyPng) return;
     setBusyPng(true);
-    const shouldAbort = makeAbortGuard();
+    const guard = createExportGuard();
     let chartCanvas: HTMLCanvasElement | null = null;
     try {
       chartCanvas = getChartCanvas?.() ?? null;
@@ -212,9 +247,10 @@ export function StockShareExportPopover({
         opticTheme,
         colorScheme,
         chartCanvas,
-        shouldAbort,
+        abortToken: guard.token,
+        shouldAbort: guard.shouldAbort,
       });
-      if (aborted || shouldAbort()) return;
+      if (aborted || guard.shouldAbort()) return;
       pushToast({
         title: "诊断分享海报已导出",
         description: filename,
@@ -222,10 +258,11 @@ export function StockShareExportPopover({
       });
       setOpen(false);
     } catch {
-      if (!shouldAbort()) {
+      if (!guard.shouldAbort()) {
         pushToast({ title: "海报导出失败，请稍后重试", tone: "danger" });
       }
     } finally {
+      guard.dispose();
       if (chartCanvas && !chartCanvas.isConnected) {
         chartCanvas.width = 0;
         chartCanvas.height = 0;
@@ -239,10 +276,10 @@ export function StockShareExportPopover({
       pushToast({ title: PRIVACY_BLOCKED_COPY, tone: "warn" });
       return;
     }
-    const shouldAbort = makeAbortGuard();
+    const guard = createExportGuard();
     try {
       const md = buildStockDiagnosisMarkdown(buildContext());
-      if (shouldAbort()) return;
+      if (guard.shouldAbort()) return;
       if (
         typeof navigator === "undefined" ||
         !navigator.clipboard ||
@@ -251,13 +288,15 @@ export function StockShareExportPopover({
         throw new Error("clipboard unavailable");
       }
       await navigator.clipboard.writeText(md);
-      if (shouldAbort()) return;
+      if (guard.shouldAbort()) return;
       setCopiedMd(true);
       pushToast({ title: "Markdown 诊断简报已复制到剪贴板", tone: "success" });
     } catch {
-      if (!shouldAbort()) {
+      if (!guard.shouldAbort()) {
         pushToast({ title: "复制失败，请检查浏览器剪贴板权限", tone: "danger" });
       }
+    } finally {
+      guard.dispose();
     }
   };
 

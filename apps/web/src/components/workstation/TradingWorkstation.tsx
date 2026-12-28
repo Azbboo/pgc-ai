@@ -22,6 +22,7 @@ export function TradingWorkstation() {
   const privateResearch = useTerminalStore((s) => s.hideResearch);
   const questionSymbol = useTerminalStore((s) => s.questionSymbol);
   const pendingAgentQuestion = useTerminalStore((s) => s.pendingAgentQuestion);
+  const questionContextDay = useTerminalStore((s) => s.questionContextDay);
   const consumePendingAgentQuestion = useTerminalStore((s) => s.consumePendingAgentQuestion);
   const leftPaneCollapsed = useTerminalStore((s) => s.leftPaneCollapsed);
   const rightPaneCollapsed = useTerminalStore((s) => s.rightPaneCollapsed);
@@ -145,6 +146,8 @@ export function TradingWorkstation() {
               <RightCopilotPane
                 externalQuestion={pendingAgentQuestion}
                 target={questionSymbol}
+                externalQuestionDay={questionContextDay}
+                asOfDay={archive ?? null}
                 onConsumedQuestion={consumePendingAgentQuestion}
               />
             )}

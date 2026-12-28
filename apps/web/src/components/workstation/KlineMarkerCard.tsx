@@ -8,7 +8,7 @@ import { isReadOnlySession, memberUserId } from "@/lib/authSession";
 import { isLocalDay } from "@/lib/decisionSource";
 import { fmtPct } from "@/lib/formatters";
 import { updateStockList } from "@/lib/stockLists";
-import { pinBucketKey, useCopilotPinStore } from "@/stores/copilotPinStore";
+import { normalizePinContextDay, pinBucketKey, useCopilotPinStore } from "@/stores/copilotPinStore";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KlineMarkerItem, KlineMarkersPayload } from "@/types/terminal";
 
@@ -34,11 +34,13 @@ function markerChipTone(kind: KlineMarkerItem["kind"]): string {
  */
 export function KlineMarkerCard({
   inline = false,
+  asOfDay,
   payload,
   selectedMarker,
   onSelectMarker,
 }: {
   inline?: boolean;
+  asOfDay?: string | null;
   payload: KlineMarkersPayload | null;
   selectedMarker: KlineMarkerItem | null;
   onSelectMarker: (m: KlineMarkerItem | null) => void;
@@ -52,7 +54,9 @@ export function KlineMarkerCard({
   const accessToken = useAuthStore((s) => s.accessToken);
   const readOnly = isReadOnlySession(authUser, accessToken);
   const symKey = (payload?.symbol || "").trim().toUpperCase();
-  const pinBucket = pinBucketKey(symKey);
+  const contextDay = normalizePinContextDay(asOfDay);
+  const scopedDay = asOfDay?.trim() ? contextDay : null;
+  const pinBucket = pinBucketKey(symKey, contextDay);
   const markerPinId = selectedMarker ? `lhb-${selectedMarker.date}-${selectedMarker.kind}` : "";
   const markerPinned = useCopilotPinStore((s) =>
     Boolean(pinBucket && markerPinId && s.byBucket[pinBucket]?.some((p) => p.kind === "lhb" && p.id === markerPinId))
@@ -75,7 +79,7 @@ export function KlineMarkerCard({
     }
     const store = useCopilotPinStore.getState();
     if (markerPinned) {
-      store.unpinItem(symKey, "lhb", markerPinId);
+      store.unpinItem(symKey, "lhb", markerPinId, scopedDay);
       return;
     }
     const pctText =
@@ -92,6 +96,7 @@ export function KlineMarkerCard({
         id: markerPinId,
         symbol: symKey,
         kind: "lhb",
+        asOfDay: scopedDay,
         label: `${selectedMarker.date.slice(5)} ${selectedMarker.short_label}`,
         factText,
       },

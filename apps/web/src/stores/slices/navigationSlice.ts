@@ -31,6 +31,7 @@ export interface NavigationSlice {
   recentSymbols: RecentStockEntry[];
   pendingAgentQuestion: string | null;
   questionSymbol: string | null;
+  questionContextDay: string | null;
   targetThemeQuery: string | null;
   pendingTabSearch: string | null;
 
@@ -44,6 +45,7 @@ export interface NavigationSlice {
     opts?: {
       rightTab?: RightPaneTab;
       question?: string;
+      asOfDay?: string | null;
       layoutMode?: ChartLayoutMode;
       alertPlan?: { id: string; version?: string };
     }
@@ -64,6 +66,7 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
   recentSymbols: [],
   pendingAgentQuestion: null,
   questionSymbol: null,
+  questionContextDay: null,
   targetThemeQuery: null,
   pendingTabSearch: null,
 
@@ -171,6 +174,7 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
       focusMode: needsRightPane ? false : (chart.focusMode ?? base.focusMode),
       questionSymbol: opts?.question ? clean : null,
       pendingAgentQuestion: opts?.question ?? null,
+      questionContextDay: opts?.question ? (opts.asOfDay?.trim() || null) : null,
       recentSymbols: upsertRecent(st.recentSymbols, clean),
     });
   },
@@ -263,5 +267,6 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     });
   },
 
-  consumePendingAgentQuestion: () => set({ pendingAgentQuestion: null, questionSymbol: null }),
+  consumePendingAgentQuestion: () =>
+    set({ pendingAgentQuestion: null, questionSymbol: null, questionContextDay: null }),
 });

@@ -226,6 +226,8 @@ export interface RuleAlertItem {
   ts: string;
 }
 
+export type AgentStreamStatus = "streaming" | "completed" | "aborted" | "error";
+
 export interface AgentChatMessage extends AdvisorThoughtState {
   id: string;
   agent: string;
@@ -233,6 +235,7 @@ export interface AgentChatMessage extends AdvisorThoughtState {
   symbol?: string;
   content: string;
   engineMode?: string;
+  streamStatus?: AgentStreamStatus;
   ts: string;
 }
 

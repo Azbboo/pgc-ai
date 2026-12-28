@@ -199,9 +199,11 @@ export function StockRiskChecklistCard({
   const handleAskDeepCheck = () => {
     if (askDisabled) return;
     const prompt = buildDeepRiskPrompt(stockName || symbol.split(".")[0], symbol, checklist);
-    useCopilotPinStore
-      .getState()
-      .markPendingQuestionContext(symKey, prompt, isHistorical ? contextDay : null);
+    if (isHistorical) {
+      useCopilotPinStore
+        .getState()
+        .registerQuestionContextDay(symKey, prompt, contextDay);
+    }
     onAskDeepCheck(prompt);
   };
 
