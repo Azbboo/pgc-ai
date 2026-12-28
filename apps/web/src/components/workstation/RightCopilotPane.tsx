@@ -17,8 +17,10 @@ import { isReadOnlySession } from "@/lib/authSession";
 import { api } from "@/lib/api";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
+import { composeQuestionWithPins, useCopilotPinStore } from "@/stores/copilotPinStore";
 import type { FlashEvent, RightPaneTab } from "@/types/terminal";
 import { CopilotConversation } from "./CopilotConversation";
+import { CopilotPinTray } from "./CopilotPinTray";
 import { CopilotRadar } from "./CopilotRadar";
 import { CopilotRules } from "./CopilotRules";
 import { CopilotSpark } from "./CopilotStart";
@@ -116,7 +118,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   const append = useTerminalStore((s) => s.appendAgentMessage);
   const update = useTerminalStore((s) => s.updateAgentMessage);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const owner = useAuthStore((s) => s.authUser?.user_id);
+  const authUser = useAuthStore((s) => s.authUser);
+  const owner = authUser?.user_id;
   const generation = useAuthStore((s) => s.generation);
   const [lens, setLens] = useState<AdvisorLens>("balanced");
   const syncChan = useCallback((context?: AdvisorThoughtState["chanMeta"]) => {
@@ -164,8 +167,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         pushToast({ title: "正在分析，请稍后再提问", tone: "info" });
         return false;
       }
-      if (!token) {
-        openGate("登录后即可使用 AI 副驾驶诊股");
+      if (isReadOnlySession(authUser, token)) {
+        openGate("登录个人账户后即可使用 AI 副驾驶诊股");
         return false;
       }
       const effectiveSymbol = (targetSymbol ?? symbol).trim().toUpperCase() || symbol;
@@ -174,6 +177,9 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           lockedCopilotSymbol: effectiveSymbol === activeSymbol ? null : effectiveSymbol,
         });
       }
+      const activePins =
+        !hidden && !retry ? useCopilotPinStore.getState().getPins(effectiveSymbol) : [];
+      const finalQuestion = composeQuestionWithPins(q, activePins, 400);
       const ts = nowTime();
       const replyId = `a-${Date.now()}`;
       const controller = new AbortController();
@@ -181,8 +187,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       request.current = controller;
       setPending("diagnose");
       setTab("copilot");
-      append({ id: `u-${Date.now()}`, agent: "我", role: "user", symbol: effectiveSymbol, content: q, ts });
-      const options = { lens: retry?.lens ?? lens, deepConsult: retry?.deepConsult ?? deepConsult, question: q };
+      append({ id: `u-${Date.now()}`, agent: "我", role: "user", symbol: effectiveSymbol, content: finalQuestion, ts });
+      const options = { lens: retry?.lens ?? lens, deepConsult: retry?.deepConsult ?? deepConsult, question: finalQuestion };
       if (options.lens === "trend_chan") syncChan();
       const prevForTarget =
         effectiveSymbol === symbol
@@ -206,7 +212,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         const account = requestOwner();
         const body = {
           symbol: effectiveSymbol,
-          question: q,
+          question: finalQuestion,
           session_id: sessionId,
           lens: options.lens,
           deep_consult: options.deepConsult,
@@ -272,6 +278,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
     [
       activeSymbol,
       append,
+      authUser,
+      hidden,
       locked,
       openGate,
       pushToast,
@@ -296,8 +304,8 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
 
   async function review(event?: FlashEvent) {
     if (request.current) return;
-    if (!token) {
-      openGate(event ? "登录后即可查看异动快评" : "登录后即可生成专属盘后复盘");
+    if (isReadOnlySession(authUser, token)) {
+      openGate(event ? "登录个人账户后即可查看异动快评" : "登录个人账户后即可生成专属盘后复盘");
       return;
     }
     const controller = new AbortController();
@@ -417,6 +425,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           pending={pending}
           sourceLabel={copilotSourceLabel}
           bulletin={bulletin}
+          pinTray={!hidden ? <CopilotPinTray symbol={symbol} /> : null}
         />
         {tab === "intel" && (
           <StockIntelTab

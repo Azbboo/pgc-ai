@@ -48,10 +48,12 @@ export function ChartToolbar({
   busy,
   refresh,
   adjusted,
+  trailing,
 }: {
   busy: boolean;
   refresh: () => void;
   adjusted?: boolean;
+  trailing?: React.ReactNode;
 }) {
   const period = useTerminalStore((s) => s.klinePeriod);
   const setPeriod = useTerminalStore((s) => s.setKlinePeriod);
@@ -138,6 +140,7 @@ export function ChartToolbar({
       >
         <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
       </button>
+      {trailing}
       <ChartLayouts />
       <div className="hidden lg:flex">
         <button

@@ -7,9 +7,10 @@ import { chartTick } from "@/lib/domesticQuote";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChartCandlestick, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
+import { observedAmount } from "@/lib/klineHelpers";
 import { takeDays } from "@/stores/studyViewport";
 import { RangeStudy, nextDays } from "./RangeStudy";
 import { ChartPriceDialog, type PricePick } from "./ChartPriceDialog";
@@ -28,6 +29,10 @@ import { KlineMarkerCard } from "./KlineMarkerCard";
 import { MinuteChart } from "./MinuteChart";
 import { ChanPeriodAdjustHint } from "./ChanInteractiveLayer";
 import { ProKlineChart } from "./ProKlineChart";
+import { StockShareExportPopover } from "./StockShareExportPopover";
+import { ChartFactPinBar } from "./CopilotPinTray";
+import { computeVisibleVpvr } from "./vpvrCalc";
+import type { RangeMeasureResult } from "./rangeMeasureCalc";
 
 const MultiChartMonitor = dynamic(() => import("./MultiChartMonitor").then((m) => m.MultiChartMonitor), {
   ssr: false,
@@ -64,11 +69,17 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const [legendInset, setLegendInset] = useState(0);
   const [days, setDays] = useState<string[] | null>(null);
   const [measureMode, setMeasureMode] = useState(false);
+  const [measureResult, setMeasureResult] = useState<RangeMeasureResult | null>(null);
   const [previewPrice, setPreviewPrice] = useState<PricePick | null>(null);
+  const chartHandleRef = useRef<{
+    takeScreenshot: () => HTMLCanvasElement | null;
+    getVisibleRange: () => { from: number; to: number } | null;
+  } | null>(null);
   useEffect(() => {
     setPreviewPrice(null);
     setPickMode(null);
     setMeasureMode(false);
+    setMeasureResult(null);
   }, [activeSymbol, klinePeriod, klineRange, owner, hidden, chartLayoutMode, klineAdjustMode, setPickMode]);
   useEffect(() => {
     if (pickMode) setMeasureMode(false);
@@ -126,6 +137,11 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   }, [activeSymbol, effectivePeriod, klineRange, chartLayoutMode, showKlineMarkers]);
 
   const symKey = (kdata?.symbol || activeSymbol).toUpperCase();
+  const readVisibleVpvr = () => {
+    if (!showChip || !kdata?.bars.length) return null;
+    const vis = chartHandleRef.current?.getVisibleRange() ?? null;
+    return computeVisibleVpvr(kdata.bars, vis ? { from: vis.from, to: vis.to } : null, null, 32);
+  };
   const pinned = useTerminalStore((s) => s.customPricesPinned && s.customPricesSymbol === symKey);
   const tick = chartTick(
     symKey,
@@ -228,6 +244,21 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
           if (!single) setMultiRefresh((v) => v + 1);
         }}
         adjusted={kdata?.adj_applied}
+        trailing={
+          <StockShareExportPopover
+            symbol={symKey}
+            name={kdata?.name || symKey.split(".")[0]}
+            industry={kdata?.industry}
+            price={tick?.price ?? kdata?.quote.price}
+            pctChg={tick?.pct_chg ?? kdata?.quote.pctChg}
+            turnoverYi={observedAmount(kdata?.quote)}
+            tradeDate={kdata?.latest_trade_date}
+            periodLabel={klinePeriod === "intraday" ? "分时" : klinePeriod === "week" ? "周K" : klinePeriod === "month" ? "月K" : "日K"}
+            adjustLabel={klineAdjustMode === "qfq" && kdata?.adj_applied !== false ? "前复权" : "不复权"}
+            getChartCanvas={() => (!minute && single ? chartHandleRef.current?.takeScreenshot() ?? null : null)}
+            getVpvrSummary={readVisibleVpvr}
+          />
+        }
       />
       {single ? (
         <div className="pgc-main-plot relative flex min-h-[240px] flex-1 flex-col bg-[var(--chart-bg)]">
@@ -275,6 +306,8 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   showTd9={showTd9}
                   measureMode={activeMeasure}
                   onMeasureModeChange={setMeasureMode}
+                  onMeasureChange={setMeasureResult}
+                  chartHandleRef={chartHandleRef}
                   subIndicator={subIndicator}
                   trigPrice={showPrices || (showDrawn && drawn.trig) ? customTrigPrice : 0}
                   stopPrice={showPrices || (showDrawn && drawn.stop) ? customStopPrice : 0}
@@ -314,6 +347,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   onPickPrice={handlePickPrice}
                 />
               </div>
+              <ChartFactPinBar symbol={symKey} showChip={showChip} getVpvr={readVisibleVpvr} measureResult={measureResult} />
               {effectivePeriod === "day" && showKlineMarkers && (
                 <KlineMarkerCard
                   inline

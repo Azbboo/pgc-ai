@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Lock, ShieldCheck, Sparkles } from "lucide-react";
-import { isReadOnlySession } from "@/lib/authSession";
+import { ChevronDown, ChevronUp, Lock, Pin, ShieldCheck, Sparkles } from "lucide-react";
+import { isReadOnlySession, memberUserId } from "@/lib/authSession";
+import { useCopilotPinStore } from "@/stores/copilotPinStore";
 import {
   fetchStockFundamentals,
   fundamentalsQueryKey,
@@ -200,12 +201,64 @@ export function StockRiskChecklistCard({
   }, [checklist.flowDays]);
 
   const readOnly = isReadOnlySession(authUser, accessToken);
+  const symKey = (symbol || "").trim().toUpperCase();
+  const pushToast = useTerminalStore((s) => s.pushToast);
+  const riskPinned = useCopilotPinStore((s) =>
+    Boolean(s.bySymbol[symKey]?.some((p) => p.kind === "risk" && p.id === "pretrade-8"))
+  );
   const askDisabled = privacyBlocked || readOnly || isAuthLocked;
+  const pinDisabled = privacyBlocked || readOnly || isAuthLocked || checklist.overallLevel === "unknown";
   const askTitle = privacyBlocked
     ? "隐私模式下已禁用发送，避免泄露标的信息"
     : readOnly || isAuthLocked
       ? "登录个人账户后可带入副驾驶深度排雷"
       : "将本次体检红/黄灯摘要带入右侧副驾驶深度排雷";
+  const pinTitle = privacyBlocked
+    ? "隐私遮挡模式下已禁用钉选"
+    : readOnly || isAuthLocked
+      ? "登录个人账户后可钉选风控事实至参谋"
+      : checklist.overallLevel === "unknown"
+        ? "等待风控数据就绪后可钉选"
+        : riskPinned
+          ? "点击取消钉选风控摘要"
+          : "将当前 8 项风控体检事实钉选至 AI 参谋托盘";
+
+  const handleTogglePinRisk = () => {
+    if (pinDisabled) return;
+    const store = useCopilotPinStore.getState();
+    if (riskPinned) {
+      store.unpinItem(symKey, "risk", "pretrade-8");
+      return;
+    }
+    const flagged = checklist.items
+      .filter((i) => i.status === "danger" || i.status === "warn")
+      .slice(0, 2)
+      .map((i) => `${i.label}:${i.value_text}`)
+      .join("；");
+    const factText = flagged
+      ? `8项风控(${checklist.counts.danger}高危/${checklist.counts.warn}留意/${checklist.counts.pass}通过)，重点:${flagged}`
+      : `8项风控(${checklist.counts.danger}高危/${checklist.counts.warn}留意/${checklist.counts.pass}通过)，未见显著雷点`;
+    const res = store.pinItem(
+      {
+        id: "pretrade-8",
+        symbol: symKey,
+        kind: "risk",
+        label:
+          checklist.counts.danger > 0
+            ? `风控 · ${checklist.counts.danger}高危${checklist.counts.warn > 0 ? `${checklist.counts.warn}留意` : ""}`
+            : checklist.counts.warn > 0
+              ? `风控 · ${checklist.counts.warn}留意`
+              : `风控 · ${checklist.counts.pass}通过`,
+        factText,
+      },
+      { ownerKey: memberUserId(authUser, accessToken) || null }
+    );
+    if (!res.ok && res.reason === "limit") {
+      pushToast({ title: "单个标的最多钉选 4 项事实，请先移除旧项", tone: "warn" });
+    } else if (res.ok) {
+      pushToast({ title: "已将风控体检钉选至 AI 参谋", tone: "success" });
+    }
+  };
 
   const handleAskDeepCheck = () => {
     if (askDisabled) return;
@@ -218,47 +271,67 @@ export function StockRiskChecklistCard({
       data-testid="stock-risk-checklist-card"
       className={styles.card}
     >
-      <button
-        type="button"
-        aria-expanded={!collapsed}
-        onClick={() => setCollapsed((v) => !v)}
-        className={styles.header}
-      >
-        <span className={styles.titleRow}>
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-optic" />
-          <span className={styles.titleText}>交易前 8 项风控体检</span>
-        </span>
-        <span className={styles.pills}>
-          {checklist.overallLevel === "unknown" ? (
-            <span className={styles.pill} data-tone="unknown">
-              {fundamentalsQuery.isFetching ? "核验中…" : "待补充数据"}
-            </span>
-          ) : (
-            <>
-              {checklist.counts.danger > 0 && (
-                <span className={`font-mono-num ${styles.pill}`} data-tone="danger">
-                  {checklist.counts.danger}高危
-                </span>
-              )}
-              {checklist.counts.warn > 0 && (
-                <span className={`font-mono-num ${styles.pill}`} data-tone="warn">
-                  {checklist.counts.warn}留意
-                </span>
-              )}
-              {checklist.counts.pass > 0 && (
-                <span className={`font-mono-num ${styles.pill}`} data-tone="pass">
-                  {checklist.counts.pass}通过
-                </span>
-              )}
-            </>
-          )}
-          {collapsed ? (
-            <ChevronDown className="h-3.5 w-3.5 text-ink2" />
-          ) : (
-            <ChevronUp className="h-3.5 w-3.5 text-ink2" />
-          )}
-        </span>
-      </button>
+      <div className={styles.header} aria-expanded={!collapsed}>
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((v) => !v)}
+          className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+        >
+          <span className={styles.titleRow}>
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-optic" />
+            <span className={styles.titleText}>交易前 8 项风控体检</span>
+          </span>
+          <span className={styles.pills}>
+            {checklist.overallLevel === "unknown" ? (
+              <span className={styles.pill} data-tone="unknown">
+                {fundamentalsQuery.isFetching ? "核验中…" : "待补充数据"}
+              </span>
+            ) : (
+              <>
+                {checklist.counts.danger > 0 && (
+                  <span className={`font-mono-num ${styles.pill}`} data-tone="danger">
+                    {checklist.counts.danger}高危
+                  </span>
+                )}
+                {checklist.counts.warn > 0 && (
+                  <span className={`font-mono-num ${styles.pill}`} data-tone="warn">
+                    {checklist.counts.warn}留意
+                  </span>
+                )}
+                {checklist.counts.pass > 0 && (
+                  <span className={`font-mono-num ${styles.pill}`} data-tone="pass">
+                    {checklist.counts.pass}通过
+                  </span>
+                )}
+              </>
+            )}
+            {collapsed ? (
+              <ChevronDown className="h-3.5 w-3.5 text-ink2" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5 text-ink2" />
+            )}
+          </span>
+        </button>
+        {!privacyBlocked && (
+          <button
+            type="button"
+            data-testid="risk-checklist-pin-btn"
+            aria-pressed={riskPinned}
+            disabled={pinDisabled}
+            title={pinTitle}
+            onClick={handleTogglePinRisk}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-subtle border px-1.5 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-45 ${
+              riskPinned
+                ? "border-optic/55 bg-optic/15 text-optic"
+                : "border-hairline bg-panel text-ink2 hover:border-optic hover:text-optic"
+            }`}
+          >
+            <Pin className="h-3 w-3" />
+            {riskPinned ? "已钉选" : "钉选至参谋"}
+          </button>
+        )}
+      </div>
 
       {!collapsed && (
         <>

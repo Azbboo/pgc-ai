@@ -36,6 +36,7 @@ interface ConversationProps {
   pending: "diagnose" | "review" | "sentinel" | null;
   sourceLabel: (engine?: string) => string;
   bulletin?: SentinelPushItem;
+  pinTray?: React.ReactNode;
 }
 
 function Bulletin({ item, source }: { item: SentinelPushItem; source: string }) {
@@ -113,6 +114,7 @@ function StockConversation({
   pending,
   sourceLabel,
   bulletin,
+  pinTray,
 }: ConversationProps) {
   const agentMessages = useTerminalStore((s) => s.agentMessages);
   const livePrice = useReferencePrice(symbol);
@@ -242,6 +244,7 @@ function StockConversation({
           </div>
         )}
 
+        {pinTray}
         <form
           onSubmit={(e) => {
             e.preventDefault();

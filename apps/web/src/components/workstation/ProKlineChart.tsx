@@ -6,6 +6,7 @@ import { amountPoint, pricePoint, createKlineSeries, sameBarHistory, withLiveCan
 import { computeTdSequential } from "./tdSequential";
 import { markChartDisposed, useRangeMeasure } from "./useRangeMeasure";
 import { RangeMeasureHud } from "./RangeMeasureHud";
+import type { RangeMeasureResult } from "./rangeMeasureCalc";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
 import dynamic from "next/dynamic";
@@ -67,6 +68,8 @@ interface Props {
   adjusted?: boolean;
   legendInset?: number;
   selection?: Selection;
+  chartHandleRef?: React.MutableRefObject<{ takeScreenshot: () => HTMLCanvasElement | null; getVisibleRange: () => { from: number; to: number } | null } | null>;
+  onMeasureChange?: (result: RangeMeasureResult | null) => void;
   onPickPrice: (mode: "trig" | "stop", price: number) => void;
 }
 
@@ -101,7 +104,7 @@ export function ProKlineChart({
   selection,
   mainChart, adjusted, klineRange,
   legendInset,
-  compact,
+  compact, chartHandleRef, onMeasureChange,
   onPickPrice,
 }: Props) {
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -161,6 +164,7 @@ export function ProKlineChart({
     chartKey: structureKey, measureMode, disabled: Boolean(selection || pickMode),
     onExitMode: () => onMeasureModeChange?.(false),
   });
+  useEffect(() => { onMeasureChange?.(measure.result); }, [measure.result, onMeasureChange]);
 
   const range = useRef(selection),
     paintRange = useRef<(() => void) | null>(null);
@@ -207,6 +211,7 @@ export function ProKlineChart({
       subIndicator
     );
     chartRef.current = chart;
+    if (chartHandleRef) chartHandleRef.current = { takeScreenshot: () => { try { return chart.takeScreenshot(); } catch { return null; } }, getVisibleRange: () => chart.timeScale().getVisibleLogicalRange() };
     candleRef.current = candle;
     maRefs.current = averages;
     bollRefs.current = bands;
@@ -313,6 +318,7 @@ export function ProKlineChart({
       appliedBarsRef.current = [];
       stopType();
       markChartDisposed(chart);
+      if (chartHandleRef) chartHandleRef.current = null;
       chartRef.current = null;
       chart.remove();
     };

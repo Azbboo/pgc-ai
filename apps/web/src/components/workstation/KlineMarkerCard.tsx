@@ -3,11 +3,13 @@
 import { useContext } from "react";
 import Link from "next/link";
 import { QueryClientContext } from "@tanstack/react-query";
-import { Dna, ExternalLink, ShieldCheck, Users, X } from "lucide-react";
+import { Dna, ExternalLink, Pin, ShieldCheck, Users, X } from "lucide-react";
+import { isReadOnlySession, memberUserId } from "@/lib/authSession";
 import { isLocalDay } from "@/lib/decisionSource";
 import { fmtPct } from "@/lib/formatters";
 import { updateStockList } from "@/lib/stockLists";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useCopilotPinStore } from "@/stores/copilotPinStore";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KlineMarkerItem, KlineMarkersPayload } from "@/types/terminal";
 
 function fmtWan(wan: number): string {
@@ -44,7 +46,16 @@ export function KlineMarkerCard({
   const queryClient = useContext(QueryClientContext);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
+  const pushToast = useTerminalStore((s) => s.pushToast);
   const hiddenPlan = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const authUser = useAuthStore((s) => s.authUser);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const readOnly = isReadOnlySession(authUser, accessToken);
+  const symKey = (payload?.symbol || "").trim().toUpperCase();
+  const markerPinId = selectedMarker ? `lhb-${selectedMarker.date}-${selectedMarker.kind}` : "";
+  const markerPinned = useCopilotPinStore((s) =>
+    Boolean(symKey && markerPinId && s.bySymbol[symKey]?.some((p) => p.kind === "lhb" && p.id === markerPinId))
+  );
 
   if (!payload || payload.markers.length === 0) return null;
 
@@ -53,6 +64,43 @@ export function KlineMarkerCard({
 
   const handleAddPlan = () => {
     void updateStockList("plan", payload.symbol, payload.name, queryClient ?? undefined, false, "K线足迹");
+  };
+
+  const handleTogglePinMarker = () => {
+    if (!selectedMarker || hiddenPlan) return;
+    if (readOnly) {
+      pushToast({ title: "登录个人账户后可钉选龙虎异动事实至参谋", tone: "info" });
+      return;
+    }
+    const store = useCopilotPinStore.getState();
+    if (markerPinned) {
+      store.unpinItem(symKey, "lhb", markerPinId);
+      return;
+    }
+    const pctText =
+      selectedMarker.pct_chg != null && Number.isFinite(selectedMarker.pct_chg)
+        ? fmtPct(selectedMarker.pct_chg)
+        : "";
+    const topSeats = selectedMarker.seats
+      .slice(0, 2)
+      .map((s) => `${s.trader_name}(${s.side === "BUY" ? "买" : "卖"}${fmtWan(s.net_wan)})`)
+      .join("、");
+    const factText = `${selectedMarker.date} ${selectedMarker.short_label}${pctText ? `(${pctText})` : ""} ${selectedMarker.title}${topSeats ? `；席位:${topSeats}` : ""}`;
+    const res = store.pinItem(
+      {
+        id: markerPinId,
+        symbol: symKey,
+        kind: "lhb",
+        label: `${selectedMarker.date.slice(5)} ${selectedMarker.short_label}`,
+        factText,
+      },
+      { ownerKey: memberUserId(authUser, accessToken) || null }
+    );
+    if (!res.ok && res.reason === "limit") {
+      pushToast({ title: "单个标的最多钉选 4 项事实，请先移除旧项", tone: "warn" });
+    } else if (res.ok) {
+      pushToast({ title: "已将该日龙虎异动钉选至 AI 参谋", tone: "success" });
+    }
   };
 
   return (
@@ -219,17 +267,35 @@ export function KlineMarkerCard({
                   <span />
                 )}
                 {!hiddenPlan && (
-                  <button
-                    type="button"
-                    onClick={handleAddPlan}
-                    className={`inline-flex items-center gap-0.5 rounded-subtle border px-2 py-0.5 font-semibold ${
-                      inPlan
-                        ? "border-gold/50 bg-gold/15 text-gold"
-                        : "border-hairline bg-subtle text-ink1 hover:border-optic hover:text-optic"
-                    }`}
-                  >
-                    {inPlan ? "已在计划" : "+计划"}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="kline-marker-pin-btn"
+                      aria-pressed={markerPinned}
+                      disabled={readOnly}
+                      title={readOnly ? "登录个人账户后可钉选至参谋" : "将该日异动与席位事实钉选至参谋"}
+                      onClick={handleTogglePinMarker}
+                      className={`inline-flex items-center gap-1 rounded-subtle border px-2 py-0.5 font-semibold disabled:opacity-45 ${
+                        markerPinned
+                          ? "border-purpleWarn/55 bg-purpleWarn/15 text-purpleWarn"
+                          : "border-hairline bg-subtle text-ink1 hover:border-optic hover:text-optic"
+                      }`}
+                    >
+                      <Pin className="h-3 w-3" />
+                      {markerPinned ? "已钉选" : "钉选至参谋"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddPlan}
+                      className={`inline-flex items-center gap-0.5 rounded-subtle border px-2 py-0.5 font-semibold ${
+                        inPlan
+                          ? "border-gold/50 bg-gold/15 text-gold"
+                          : "border-hairline bg-subtle text-ink1 hover:border-optic hover:text-optic"
+                      }`}
+                    >
+                      {inPlan ? "已在计划" : "+计划"}
+                    </button>
+                  </div>
                 )}
               </div>
             );
