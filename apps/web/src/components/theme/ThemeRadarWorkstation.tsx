@@ -2,14 +2,17 @@
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { useThemeSearch } from "./useThemeSearch";
 import { themeBoardQuery } from "@/lib/workspaceQueries";
 import { FetchingBar } from "@/components/shared/FetchingBar";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
 import { useSectorActions } from "./useSectorActions";
 import { SubthemeCrossMarketView, SubthemeToggle } from "./SubthemeCrossMarketView";
+import { EmotionMinuteCard } from "./EmotionMinuteCard";
+import { ThemeHotLiveStrip } from "./ThemeHotLiveStrip";
 import { ThemeMainlineBar } from "./ThemeMainlineBar";
 import { sectorResonanceApi, type SectorTrack, type SectorResonanceSortKey } from "@/lib/sectorResonanceApi";
 import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
@@ -25,8 +28,6 @@ import { ThemeCapital, ThemeEvidence, ThemeHeading } from "./ThemeEvidence";
 import { dayIsValid, exactDay, readTheme, sectorTarget, setFilters, withFilters } from "./discoveryRoute";
 import { DiscoveryDay, InvalidDay } from "./DiscoveryDay";
 import { missingSectorMessage, nextOffset } from "./themeDiscovery";
-
-const changeSearch = (q: string) => setFilters({ q, pick: null, sector: null, name: null, panel: "list" });
 
 export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean } = {}) {
   const params = useSearchParams();
@@ -45,10 +46,11 @@ export function ThemeRadarWorkstation({ embedded = false }: { embedded?: boolean
 
 function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>; embedded: boolean }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const { dimension, track, sortBy, keyword, selectedCode, horizon, showMap, mobileDetail, day } = config;
-  const [searchQ, setSearchQ] = useState(keyword);
+  const { searchQ, onChangeSearchQ, onSelectHotTheme, resetSearch } = useThemeSearch(keyword);
   const [expandedDetail, setExpandedDetail] = useSheetField("expanded-sector", false);
   const setTrack = (track: SectorTrack) => setFilters({ track, pick: null, sector: null, name: null });
   const setSortBy = (sort: SectorResonanceSortKey) => setFilters({ sort });
@@ -64,14 +66,6 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
     if (window.matchMedia("(max-width: 1023px)").matches) setShowCompare(false);
     detailRef.current?.scrollTo({ top: 0 });
   };
-  useEffect(() => {
-    setSearchQ(keyword);
-  }, [keyword]);
-  useEffect(() => {
-    if (searchQ.trim() === keyword) return;
-    const timer = window.setTimeout(() => changeSearch(searchQ.trim()), searchQ ? 240 : 0);
-    return () => window.clearTimeout(timer);
-  }, [searchQ, keyword]);
 
   const boardQuery = useInfiniteQuery({
     ...themeBoardQuery(config),
@@ -196,6 +190,8 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
       void stocks.refetch();
     }
     if (showCompare && scope) void comparison.refetch();
+    void queryClient.invalidateQueries({ queryKey: ["market", "themes-hot-live"] });
+    void queryClient.invalidateQueries({ queryKey: ["market", "emotion-minute"] });
   };
 
   const { handleAddWatchlist, handleAddBattlePlan } = useSectorActions();
@@ -297,9 +293,15 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
               setFilters({ panel: "list" });
               setShowCompare(false);
             }}
-            onReset={() => changeSearch("")}
+            onReset={resetSearch}
             onSelect={jumpToSector}
           />
+        )}
+        {!mapOpen && (
+          <>
+            <ThemeHotLiveStrip day={day} onSelectTheme={onSelectHotTheme} onOpenStock={openStock} />
+            <EmotionMinuteCard tradeDate={day || undefined} />
+          </>
         )}
         {showCompare && (
           <div inert={comparison.isPlaceholderData} className="mt-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-card border border-hairline bg-panel sm:max-h-[53%]">
@@ -356,12 +358,12 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
               fallback={Boolean(!changing && board && effectiveLevel !== dimension && !missing)}
               missing={missing}
               onChangeDimension={(next) => {
-                changeSearch("");
+                resetSearch();
                 setFilters({ level: next, track: null });
               }}
               onTrack={setTrack}
               onChangeSortBy={setSortBy}
-              onChangeSearchQ={setSearchQ}
+              onChangeSearchQ={onChangeSearchQ}
               onSelectSector={(code) => { if (!changing) openSector(code); }}
               error={boardQuery.isError}
               onRetry={refresh}
@@ -460,7 +462,7 @@ function ThemeRadar({ config, embedded }: { config: ReturnType<typeof readTheme>
                         type="button"
                         className="rounded-subtle bg-optic/10 px-3 py-2 text-optic"
                         onClick={() => {
-                          changeSearch("");
+                          resetSearch();
                           setTrack("all");
                         }}
                       >

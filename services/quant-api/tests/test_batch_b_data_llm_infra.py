@@ -148,7 +148,7 @@ def test_b1_flagship_403_downgrade_and_market_routes(monkeypatch: pytest.MonkeyP
     assert body_f["symbol"] == "600410.SH"
     assert "flow_5m" in body_f and "auction_ticks" in body_f
 
-    r_e = client.get("/api/v1/market/emotion-minute")
+    r_e = client.get("/api/v1/market/emotion-minute", headers=_admin_headers(_db))
     assert r_e.status_code == 200
     assert "points" in r_e.json()
 

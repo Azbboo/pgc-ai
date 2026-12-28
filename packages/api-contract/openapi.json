@@ -10562,6 +10562,99 @@
         "title": "Dossier",
         "type": "object"
       },
+      "EmotionMinutePoint": {
+        "properties": {
+          "down_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Down Count"
+          },
+          "dt_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dt Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "up_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Up Count"
+          },
+          "zt_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zt Count"
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "title": "EmotionMinutePoint",
+        "type": "object"
+      },
+      "EmotionMinuteResponse": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/EmotionMinutePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date"
+        ],
+        "title": "EmotionMinuteResponse",
+        "type": "object"
+      },
       "EntryReference": {
         "properties": {
           "id": {
@@ -12448,6 +12541,124 @@
           }
         },
         "title": "IntelRefreshRequest",
+        "type": "object"
+      },
+      "InteractiveQaItem": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "answer_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Time"
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "qa_id": {
+            "title": "Qa Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Time"
+          },
+          "revision_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision No"
+          },
+          "version_ambiguous": {
+            "default": false,
+            "title": "Version Ambiguous",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "qa_id",
+          "question",
+          "answer"
+        ],
+        "title": "InteractiveQaItem",
+        "type": "object"
+      },
+      "InteractiveQaSection": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InteractiveQaItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "status": {
+            "default": "unavailable",
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "historical_unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "InteractiveQaSection",
         "type": "object"
       },
       "IntradayFlowPoint": {
@@ -26815,6 +27026,133 @@
         "title": "StatementEntry",
         "type": "object"
       },
+      "StockExRightsItem": {
+        "properties": {
+          "ann_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ann Date"
+          },
+          "bonus_per_10": {
+            "default": 0.0,
+            "title": "Bonus Per 10",
+            "type": "number"
+          },
+          "cash_div_per_10": {
+            "default": 0.0,
+            "title": "Cash Div Per 10",
+            "type": "number"
+          },
+          "days_from_ref": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days From Ref"
+          },
+          "dr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dr"
+          },
+          "ex_date": {
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "phase": {
+            "default": "past",
+            "enum": [
+              "upcoming",
+              "today",
+              "past"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "plan_summary": {
+            "title": "Plan Summary",
+            "type": "string"
+          },
+          "rights_per_10": {
+            "default": 0.0,
+            "title": "Rights Per 10",
+            "type": "number"
+          },
+          "rights_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights Price"
+          },
+          "transfer_per_10": {
+            "default": 0.0,
+            "title": "Transfer Per 10",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ex_date",
+          "plan_summary"
+        ],
+        "title": "StockExRightsItem",
+        "type": "object"
+      },
+      "StockExRightsSection": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockExRightsItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "status": {
+            "default": "unavailable",
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "historical_unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "StockExRightsSection",
+        "type": "object"
+      },
       "StockFundamentalsResponse": {
         "properties": {
           "as_of": {
@@ -27026,6 +27364,80 @@
           "trade_date"
         ],
         "title": "StockFundamentalsResponse",
+        "type": "object"
+      },
+      "StockLiveEnrichmentResponse": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "ex_rights": {
+            "$ref": "#/components/schemas/StockExRightsSection"
+          },
+          "ex_rights_status": {
+            "default": "unavailable",
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "historical_unavailable"
+            ],
+            "title": "Ex Rights Status",
+            "type": "string"
+          },
+          "holders_status": {
+            "default": "unavailable",
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "historical_unavailable"
+            ],
+            "title": "Holders Status",
+            "type": "string"
+          },
+          "interactive_qa": {
+            "$ref": "#/components/schemas/InteractiveQaSection"
+          },
+          "is_historical": {
+            "default": false,
+            "title": "Is Historical",
+            "type": "boolean"
+          },
+          "qa_status": {
+            "default": "unavailable",
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "historical_unavailable"
+            ],
+            "title": "Qa Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "top10_holders": {
+            "$ref": "#/components/schemas/Top10HoldersSection"
+          }
+        },
+        "required": [
+          "symbol",
+          "top10_holders",
+          "interactive_qa",
+          "ex_rights"
+        ],
+        "title": "StockLiveEnrichmentResponse",
         "type": "object"
       },
       "StockObservation": {
@@ -29685,6 +30097,196 @@
         "title": "TaskCost",
         "type": "object"
       },
+      "ThemeHotLiveItem": {
+        "properties": {
+          "board_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board Date"
+          },
+          "heat_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Score"
+          },
+          "lead_stock_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Stock Name"
+          },
+          "lead_stock_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Stock Pct"
+          },
+          "lead_stock_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Stock Symbol"
+          },
+          "pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Chg"
+          },
+          "rank": {
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "theme_name": {
+            "title": "Theme Name",
+            "type": "string"
+          },
+          "theme_symbol": {
+            "title": "Theme Symbol",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "rank",
+          "theme_symbol",
+          "theme_name"
+        ],
+        "title": "ThemeHotLiveItem",
+        "type": "object"
+      },
+      "ThemeHotLiveResponse": {
+        "properties": {
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "data_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Date"
+          },
+          "is_historical": {
+            "default": false,
+            "title": "Is Historical",
+            "type": "boolean"
+          },
+          "is_stale": {
+            "default": false,
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ThemeHotLiveItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "status": {
+            "default": "unavailable",
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "historical_unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "title": "ThemeHotLiveResponse",
+        "type": "object"
+      },
       "TimelineEvent": {
         "properties": {
           "at": {
@@ -30549,6 +31151,170 @@
           "enabled"
         ],
         "title": "ToggleRuleRequest",
+        "type": "object"
+      },
+      "Top10FloatHolderItem": {
+        "properties": {
+          "change_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Label"
+          },
+          "change_shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Shares"
+          },
+          "hold_ratio_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Ratio Pct"
+          },
+          "hold_shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Shares"
+          },
+          "holder_name": {
+            "title": "Holder Name",
+            "type": "string"
+          },
+          "holder_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Type"
+          },
+          "nature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nature"
+          },
+          "rank": {
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "tag": {
+            "default": "other",
+            "enum": [
+              "state",
+              "institution",
+              "individual",
+              "other"
+            ],
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "holder_name"
+        ],
+        "title": "Top10FloatHolderItem",
+        "type": "object"
+      },
+      "Top10HoldersSection": {
+        "properties": {
+          "announce_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announce Date"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Top10FloatHolderItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "report_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Date"
+          },
+          "status": {
+            "default": "unavailable",
+            "enum": [
+              "ok",
+              "empty",
+              "unavailable",
+              "historical_unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_ratio_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Ratio Pct"
+          }
+        },
+        "title": "Top10HoldersSection",
         "type": "object"
       },
       "TrackRequest": {
@@ -42624,9 +43390,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Market Emotion Minute Api V1 Market Emotion Minute Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EmotionMinuteResponse"
                 }
               }
             },
@@ -42649,6 +43413,94 @@
           }
         ],
         "summary": "Market Emotion Minute",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/enrichment/{symbol}": {
+      "get": {
+        "description": "Return read-only top-10 float holders, interactive Q&A, and ex-rights records with strict as_of causality.",
+        "operationId": "market_stock_enrichment_api_v1_market_enrichment__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "qa_limit",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Qa Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ex_limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 30,
+              "minimum": 1,
+              "title": "Ex Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockLiveEnrichmentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Market Stock Enrichment",
         "tags": [
           "market"
         ]
@@ -43264,6 +44116,73 @@
           }
         ],
         "summary": "Market Sync Directory",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/themes/hot-live": {
+      "get": {
+        "description": "Return live intraday hot theme rankings (`theme_hot_kp`); strictly disabled for historical dates.",
+        "operationId": "market_themes_hot_live_api_v1_market_themes_hot_live_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeHotLiveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Market Themes Hot Live",
         "tags": [
           "market"
         ]
