@@ -69,7 +69,7 @@ def _patch_perf_counter(monkeypatch, step_s: float):
         now[0] += step_s
         return now[0]
 
-    monkeypatch.setattr(synthesis, "time", SimpleNamespace(perf_counter=fake_pc))
+    monkeypatch.setattr(synthesis, "time", SimpleNamespace(perf_counter=fake_pc), raising=False)
 
 
 @pytest.mark.asyncio

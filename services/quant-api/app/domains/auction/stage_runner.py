@@ -63,7 +63,8 @@ def _summary(td, data, recorded, *, missed_reason="", timings=None):
         if c.get("verdict_tier") == "CORE_MEAT" and not observation_only(c)
     ]
     any_data = bool(data["candidates"] or data["bellwethers"] or data["themes"])
-    if recorded and data["candidates"]:
+    count = sum(c.get("verdict_tier", "WATCH") not in (None, "LOCKED_LIMIT") for c in data["candidates"]) if recorded else 0
+    if count:
         outcome_state = "frozen_candidates"
     elif recorded and data["themes"]:
         outcome_state = "themes_only_unsettleable"
@@ -79,7 +80,7 @@ def _summary(td, data, recorded, *, missed_reason="", timings=None):
         "trade_date": td,
         "is_frozen": recorded and bool(data["candidates"] or data["themes"]),
         "outcome_state": outcome_state,
-        "settleable_candidate_count": len(data["candidates"]) if recorded else 0,
+        "settleable_candidate_count": count,
         "message": message if any_data else "暂无符合条件的竞价记录",
         "candidate_count": len(data["candidates"]),
         "theme_count": len(data["themes"]),
@@ -131,8 +132,10 @@ def _publish(cfg, td, batch, **event):
 
 
 def _preserve(db, cfg, td, at, existing, expect_ai):
-    if td == at.date().isoformat() and not load_hot_auction_matrix(cfg, td):
-        batch = _recover(db, cfg, td, at, existing, expect_ai)
+    live = td == at.date().isoformat()
+    hot = load_hot_auction_matrix(cfg, td) if live else None
+    batch = hot if hot and visible_at(hot, at) else _recover(db, cfg, td, at, existing, expect_ai)
+    if live and not hot:
         if batch["candidates"] or batch["themes"]:
             _, cores = _summary(td, batch, True)
             error = _publish(
@@ -141,9 +144,7 @@ def _preserve(db, cfg, td, at, existing, expect_ai):
             if error:
                 return error
     return {
-        "ok": True,
-        "trade_date": td,
-        "is_frozen": True,
+        **_summary(td, batch, True)[0],
         "unchanged": True,
         "message": "已保留竞价时确认的原始记录",
     }
@@ -163,6 +164,7 @@ def _quant(db, cfg, td, expect_ai):
             "is_frozen": False,
             "unchanged": True,
             "preserved_readonly": True,
+            "settleable_candidate_count": 0,
             "outcome_state": "preserved_readonly",
             "message": "已只读保留既有定格记录，拒绝重写",
         }
@@ -214,7 +216,10 @@ def _quant(db, cfg, td, expect_ai):
                         missed_reason = "bellwethers_only" if data["bellwethers"] else "empty_candidates"
                 recorded = want_freeze
                 renew_active()
-                write_candidates(tx, td, data, now.replace(tzinfo=None), recorded)
+                archive = data
+                if recorded and input_meta:
+                    archive = {**data, "observed_matches": input_meta.get("observed_matches", {})}
+                write_candidates(tx, td, archive, now.replace(tzinfo=None), recorded)
                 renew_active()
                 after_write = pipeline._cst_now()
                 if recorded and (
@@ -235,6 +240,7 @@ def _quant(db, cfg, td, expect_ai):
             "is_frozen": False,
             "unchanged": True,
             "preserved_readonly": True,
+            "settleable_candidate_count": 0,
             "outcome_state": "preserved_readonly",
             "message": "已只读保留既有定格记录，拒绝重写",
         }
@@ -435,11 +441,14 @@ def run_manual_pipeline(db, settings, trade_date, is_frozen, run_dual_ai, sample
     rt = get_redis_runtime(cfg)
     result = run_leased(rt, QUANT_SLOT, td, lambda: _quant(db, cfg, td, run_dual_ai))
     if result.get("skipped") == "locked":
-        if frozen_rows(db, td, pipeline._cst_now()):
+        if rows := frozen_rows(db, td, pipeline._cst_now()):
+            candidates = [r for r in rows if r.get("verdict_tier") != "LOCKED_LIMIT"]
             return {
                 "ok": True,
                 "trade_date": td,
                 "is_frozen": True,
+                "outcome_state": "frozen_candidates" if candidates else "bellwethers_only_unsettleable",
+                "settleable_candidate_count": len(candidates),
                 "unchanged": True,
                 "message": "已保留竞价时确认的原始记录",
             }

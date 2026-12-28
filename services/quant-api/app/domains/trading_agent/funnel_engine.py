@@ -10,6 +10,7 @@ Stage 4: Evidence-chain bull/bear synthesis via fast/reasoning LLM (with Engine 
 
 from __future__ import annotations
 
+import inspect
 import json
 import uuid
 from datetime import UTC, date, datetime
@@ -33,6 +34,7 @@ from app.domains.trading_agent.candidate_review import _evaluate_candidate_quant
 from app.domains.trading_agent.catalyst_matching import (
     build_structured_catalysts,
     match_candidates,
+    public_catalyst,
     query_focus,
 )
 from app.domains.trading_agent.funnel_synthesis import _optional_llm_refine_picks, enrich_picks
@@ -187,32 +189,12 @@ async def run_hybrid_funnel(
     llm_diag: dict[str, Any] = {}
     reset_last_llm_usage()
     try:
-        try:
-            engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
-                db,
-                picks,
-                catalysts,
-                market_gate,
-                tier=model_tier,
-                context=context,
-                report=report,
-                user_id=owner_user_id or None,
-                settings=settings,
-                diag=llm_diag,
-            )
-        except TypeError:
-            # Backward-compatible with test monkeypatches of `_optional_llm_refine_picks` without `diag`.
-            engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
-                db,
-                picks,
-                catalysts,
-                market_gate,
-                tier=model_tier,
-                context=context,
-                report=report,
-                user_id=owner_user_id or None,
-                settings=settings,
-            )
+        params = inspect.signature(_optional_llm_refine_picks).parameters
+        accepts_diag = "diag" in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
+        engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
+            db, picks, catalysts, market_gate, tier=model_tier, context=context, report=report,
+            user_id=owner_user_id or None, settings=settings, **({"diag": llm_diag} if accepts_diag else {}),
+        )
         p_tok, c_tok = pop_last_llm_usage()
     finally:
         reset_last_llm_usage()
@@ -335,7 +317,7 @@ async def run_hybrid_funnel(
     return {
         "market_gate": market_gate,
         "report": report,
-        "catalysts": catalysts,
+        "catalysts": [public_catalyst(c) for c in catalysts],
         "picks": picks,
         "engine_mode": engine_mode,
         "model_tier": resolved_tier,

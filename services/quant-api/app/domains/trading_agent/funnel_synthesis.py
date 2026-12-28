@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -14,17 +16,13 @@ from app.domains.copilot.llm_gateway import (
     reset_last_llm_usage,
 )
 from app.domains.copilot.metering import is_current_request_llm_allowed, should_degrade_llm_for_budget
-from app.domains.cross_market.subtheme_catalog import BY_CODE, display_text, match_codes
+from app.domains.cross_market.subtheme_catalog import display_text
 from app.domains.market.minute_quotes import minute_snapshot
-from app.domains.trading_agent.mapper_service import (
-    _CODE_RE,
-    _get_directory_index,
-    map_text_to_atlas_tracks,
-)
 from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.llm_route import route_metadata
 from app.services.market_data_service import normalize_symbol
 
+from .catalyst_validator import _build_pick_guards, _narrative_ok, _section_ok
 from .tool_readers_structure import (
     capital_evidence,
     compact_tool_payload,
@@ -35,21 +33,7 @@ from .tool_readers_structure import (
 
 OFFLINE = ("量化规则视图", "ENGINE_B", None, None)
 FIELDS = ("core_catalyst", "structure_entry", "capital_verify", "fatal_counterpoint")
-_UNSUPPORTED_NEWS_RE = re.compile(
-    r"研报|公告|中标|重大合同|业绩预增|业绩大增|签单|收购|重组|获批|立案|减持|回购|涨价催化|消息催化|政策催化|维持买入|目标价"
-)
-_BULL_CUES = ("强烈看好", "积极买入", "核心利好", "利好催化")
-_REG_BEAR_CUES = ("立案调查", "退市风险", "收到警示函", "大股东减持")
-_GENERIC_TERMS = frozenset({
-    "市场", "情绪", "板块", "主线", "共振", "分歧", "回流", "观察", "承接", "资金", "机构", "游资",
-    "成交", "放量", "缩量", "回踩", "涨停", "跌停", "龙头", "趋势", "风险", "机会", "走势", "短线",
-    "中线", "大盘", "指数", "个股", "股票", "公司", "业务", "表现", "逻辑", "预期", "支撑", "压力",
-    "突破", "反弹", "回落", "修复", "加速", "博弈", "验证", "核验", "无效", "失效", "跌破", "低点",
-    "高点", "盘面", "驱动", "消息", "催化", "题材", "热点", "强势", "低吸", "接力", "观察条件",
-    "盘面主线驱动", "暂无独立消息", "主线题材", "公告订单", "政策催化", "海外映射", "利空排雷",
-})
-_CN_TOKEN_RE = re.compile(r"[\u4e00-\u9fff]{3,8}")
-_SENTENCE_SPLIT_RE = re.compile(r"[。！？!?；;\n]+")
+logger = logging.getLogger(__name__)
 
 
 def parse_report(text):
@@ -175,37 +159,6 @@ def _brief_title(value, catalysts):
     return shown
 
 
-def _catalyst_terms(cat: dict) -> set[str]:
-    if not cat or cat.get("event_type") == "盘面主线驱动":
-        return set()
-    title = clean(cat.get("title"), 160)
-    summary = clean(cat.get("summary"), 500)
-    blob = f"{title} {summary}"
-    terms: set[str] = set()
-    for code in match_codes(blob):
-        if code in BY_CODE:
-            terms.add(BY_CODE[code].name)
-    for m in map_text_to_atlas_tracks(blob):
-        if m.get("track_name"):
-            terms.add(m["track_name"])
-        for kw in m.get("matched_keywords") or ():
-            if isinstance(kw, str) and len(kw.strip()) >= 2:
-                terms.add(kw.strip())
-    for t in cat.get("themes") or ():
-        if isinstance(t, str) and len(t.strip()) >= 2:
-            terms.add(t.strip())
-    # Extract distinctive domain noun phrases from the catalyst title.
-    stripped = re.sub(
-        r"研报|公告|发布|催化|带动|提振|影响|扩产|扩张|产能|业绩|合同|订单|中标|减持|立案|预期|维持买入|首次覆盖|目标价|公司|股份|科技|集团|有限",
-        " ",
-        title,
-    )
-    for tok in _CN_TOKEN_RE.findall(stripped):
-        if tok not in _GENERIC_TERMS:
-            terms.add(tok)
-    return {t for t in terms if len(t) >= 2 and t not in _GENERIC_TERMS}
-
-
 def _classify_terminal_failure(usage: dict, default_model: str) -> tuple[str, str, str]:
     status_code = usage.get("status_code")
     error_code = str(usage.get("error_code") or "")
@@ -231,91 +184,35 @@ def _record_diag(diag: dict | None, **fields) -> None:
         diag.update(**fields)
 
 
-def _build_pick_guards(db, picks, catalysts):
-    _, name_pairs = _get_directory_index(db)
-    sym_to_name = {sym: nm for nm, sym in name_pairs}
-    dir_names = [nm for nm, _ in name_pairs if len(nm) >= 3]
-    by_id = {cid: c for c in catalysts if (cid := c.get("catalyst_id"))}
-    cat_terms = {cid: _catalyst_terms(c) for cid, c in by_id.items()}
-    cat_entities: dict[str, set[str]] = {}
-    for cid, c in by_id.items():
-        blob = f"{c.get('title', '')} {c.get('summary', '')}"
-        ents = {sym_to_name[n] for s in c.get("candidate_symbols") or () if (n := normalize_symbol(s)) in sym_to_name}
-        ents.update(nm for nm in dir_names if nm in blob)
-        cat_entities[cid] = ents
-
-    all_pick_names = {p["symbol"]: clean(p.get("name"), 40) for p in picks}
-    guards: dict[str, dict] = {}
-    for p in picks:
-        sym, own_name = p["symbol"], all_pick_names[p["symbol"]]
-        facts = p.get("quant_facts") or {}
-        has_res = bool(facts.get("has_catalyst_resonance"))
-        own_cat = by_id.get(p.get("catalyst_id") or "") if has_res else None
-        own_ev_ids = set((own_cat or {}).get("evidence_item_ids") or ())
-        own_blob = " ".join([
-            own_name, clean(p.get("industry"), 40), clean(facts.get("resonance_sector"), 40),
-            " ".join(str(x) for x in (facts.get("concepts") or ())),
-            " ".join(str(x) for x in (p.get("risk_counterpoints") or ())),
-            *(
-                [clean(own_cat.get("title"), 160), clean(own_cat.get("summary"), 500), " ".join(str(x) for x in (own_cat.get("themes") or ()))]
-                if own_cat
-                else []
-            ),
-        ])
-        foreign_names = {nm for s, nm in all_pick_names.items() if s != sym and len(nm) >= 2}
-        foreign_terms: set[str] = set()
-        for cid, c in by_id.items():
-            if (own_cat and cid == own_cat.get("catalyst_id")) or (own_ev_ids and c.get("evidence_item_ids") and own_ev_ids.issuperset(c["evidence_item_ids"])):
-                continue
-            foreign_names.update(nm for nm in cat_entities.get(cid, ()) if nm != own_name)
-            foreign_terms.update(t for t in cat_terms.get(cid, ()) if t not in own_blob)
-        guards[sym] = {
-            "own_name": own_name, "own_code": sym.split(".")[0], "own_cat": own_cat or {},
-            "own_ev_ids": own_ev_ids, "own_blob": own_blob, "allow_news": has_res,
-            "foreign_names": foreign_names, "foreign_terms": foreign_terms, "dir_names": dir_names,
-        }
-    return guards
-
-
-def _narrative_ok(text: str, guard: dict, *, check_news: bool = True) -> bool:
-    if not text:
-        return False
-    own_code, own_name, own_blob = guard["own_code"], guard["own_name"], guard["own_blob"]
-    if any(code != own_code for code in _CODE_RE.findall(text)):
-        return False
-    if any(nm and nm != own_name and nm in text for nm in guard["foreign_names"]):
-        return False
-    if any(nm != own_name and nm in text and nm not in own_blob for nm in guard["dir_names"]):
-        return False
-    if any(term in text for term in guard["foreign_terms"]):
-        return False
-    if check_news and not guard["allow_news"] and _UNSUPPORTED_NEWS_RE.search(text):
-        if not any(m.group(0) in own_blob for m in _UNSUPPORTED_NEWS_RE.finditer(text)):
-            return False
-    direction = guard["own_cat"].get("direction")
-    if direction == "BEAR" and any(cue in text for cue in _BULL_CUES):
-        return False
-    if direction == "BULL" and any(cue in text and cue not in own_blob for cue in _REG_BEAR_CUES):
-        return False
-    return True
-
-
-def _section_ok(text: str, guards: dict[str, dict]) -> bool:
-    if not text or not guards:
-        return True
-    for sentence in _SENTENCE_SPLIT_RE.split(text):
-        if not sentence.strip():
-            continue
-        for guard in guards.values():
-            nm, code = guard["own_name"], guard["own_code"]
-            if (nm and len(nm) >= 2 and nm in sentence) or (code and code in sentence):
-                if any(fn in sentence for fn in guard["foreign_names"] if fn and fn != nm):
-                    return False
-                if any(term in sentence for term in guard["foreign_terms"]):
-                    return False
-                if not guard["allow_news"] and _UNSUPPORTED_NEWS_RE.search(sentence):
-                    return False
-    return True
+def _finish_usage(diag, usage, model, elapsed, delivered, p_tok, c_tok, degraded):
+    attempts = usage.get("attempts") or []
+    receipt = next((a for a in reversed(attempts) if a.get("provider_usage")), None)
+    legacy_metered = not attempts and "provider_usage" not in usage and (p_tok or c_tok)
+    if delivered or legacy_metered or (not attempts and usage.get("provider_usage")):
+        # A gateway receipt is authoritative even when only one count is present.
+        # Older metered callables return their actual counts directly.
+        receipt = dict(
+            model=usage.get("model") or model,
+            prompt_tokens=usage.get("provider_prompt_tokens", 0 if attempts else p_tok),
+            completion_tokens=usage.get("provider_completion_tokens", 0 if attempts else c_tok),
+        )
+    if receipt:
+        name = str(receipt["model"])
+        status, engine = "OK", f"大模型证据链研判({name})"
+        prompt, completion = receipt["prompt_tokens"], receipt["completion_tokens"]
+    else:
+        status, engine, name = _classify_terminal_failure(usage, model)
+        prompt = completion = 0
+    fields = dict(attempted=True, status_str=status, engine_mode=engine[:32], model_name=name,
+                  prompt_tokens=prompt, completion_tokens=completion, latency_ms=elapsed,
+                  content_degraded=degraded, attempts=attempts)
+    try:
+        _record_diag(diag, **fields)
+    except Exception:
+        if diag is not None:
+            diag.update(fields)
+        logger.warning("daily_briefing diagnostic_failed")
+    return engine
 
 
 async def _optional_llm_refine_picks(
@@ -347,7 +244,7 @@ async def _optional_llm_refine_picks(
         facts = p["quant_facts"]
         own_cat = by_id.get(p.get("catalyst_id") or "") if facts.get("has_catalyst_resonance") else None
         approved_ev = (
-            {"catalyst_id": own_cat["catalyst_id"], "title": own_cat["title"], "summary": own_cat["summary"],
+            {"scope": own_cat.get("catalyst_scope"), "catalyst_id": own_cat["catalyst_id"], "title": own_cat["title"], "summary": own_cat["summary"],
              "direction": own_cat.get("direction", "BULL"), "evidence_item_ids": own_cat.get("evidence_item_ids") or []}
             if own_cat
             else {"catalyst_id": p.get("catalyst_id") or "", "status": "暂无独立消息", "evidence_item_ids": []}
@@ -379,77 +276,87 @@ async def _optional_llm_refine_picks(
     t0 = time.perf_counter()
     text, p_tok, c_tok = None, 0, 0
     try:
+        params = inspect.signature(call_openai_chat_metered).parameters
+        accepts_usage = "usage_out" in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
         text, p_tok, c_tok = await call_openai_chat_metered(
             **route_metadata(chain[0]), base_url=url, model=model, api_key=key, temperature=0.25,
-            timeout=llm_timeout(), bypass_request_guard=not user_id, fallback_routes=chain[1:], usage_out=usage,
+            timeout=llm_timeout(), bypass_request_guard=not user_id, fallback_routes=chain[1:],
+            **({"usage_out": usage} if accepts_usage else {}),
             messages=[dict(role="system", content=prompt), dict(role="user", content=json.dumps(content, ensure_ascii=False, default=str))],
         )
     except Exception:
-        elapsed_ms = max(0, int(round((time.perf_counter() - t0) * 1000)))
-        st, em, mn = _classify_terminal_failure(usage, model)
-        _record_diag(diag, attempted=True, status_str=st, engine_mode=em, model_name=mn, prompt_tokens=0, completion_tokens=0, latency_ms=elapsed_ms, content_degraded=False, attempts=usage.get("attempts") or [])
-        return OFFLINE
+        logger.warning("daily_briefing call_failed")
     finally:
         reset_last_llm_usage()
-    elapsed_ms = max(0, int(round((time.perf_counter() - t0) * 1000)))
-
-    if text is None:
-        prov_p, prov_c = int(usage.get("provider_prompt_tokens") or 0), int(usage.get("provider_completion_tokens") or 0)
-        if usage.get("provider_usage") is True and (prov_p + prov_c) > 0:
-            mn = str(usage.get("model") or model)
-            _record_diag(diag, attempted=True, status_str="OK", engine_mode=f"大模型证据链研判({mn})"[:32], model_name=mn, prompt_tokens=prov_p, completion_tokens=prov_c, latency_ms=elapsed_ms, content_degraded=True, attempts=usage.get("attempts") or [])
-        else:
-            st, em, mn = _classify_terminal_failure(usage, model)
-            _record_diag(diag, attempted=True, status_str=st, engine_mode=em, model_name=mn, prompt_tokens=0, completion_tokens=0, latency_ms=elapsed_ms, content_degraded=False, attempts=usage.get("attempts") or [])
+    elapsed = max(0, round((time.perf_counter() - t0) * 1000))
+    accepted = None
+    if text:
+        try:
+            accepted = _apply_report(db, picks, catalysts, text, report, usage)
+        except Exception:
+            # Validation is local. A broken response must never restart the external chain.
+            logger.warning("daily_briefing validation_failed")
+    if usage.get("reason_code") in ("quota_budget", "no_api_key") and not usage.get("attempts"):
+        return _skip(usage["reason_code"])
+    received = bool(text) or any(a.get("status_code") == 200 for a in usage.get("attempts", ()))
+    degraded = received and (not accepted or accepted[2])
+    engine = _finish_usage(diag, usage, model, elapsed, accepted is not None, p_tok, c_tok, degraded)
+    if not accepted:
         return OFFLINE
+    return engine, tier.upper(), accepted[0], accepted[1]
 
+
+def _apply_report(db, picks, catalysts, text, report, usage):
     parsed = parse_report(text)
     guards = _build_pick_guards(db, picks, catalysts) if picks else {}
     by_sym = {p["symbol"]: p for p in picks}
-    applied = False
+    updates, rejected = {}, False
     refs = parsed.get("refinements")
     for ref in refs if isinstance(refs, list) else []:
         if not isinstance(ref, dict) or not (p := by_sym.get(normalize_symbol(clean(ref.get("symbol"))))) or p["grade"] == "AVOID":
+            rejected = True
             continue
         guard = guards[p["symbol"]]
-        if (ref_cid := clean(ref.get("catalyst_id"), 64)) and ref_cid != p.get("catalyst_id"):
+        cid, ids = ref.get("catalyst_id"), ref.get("evidence_item_ids")
+        if ("catalyst_id" in ref and cid != p.get("catalyst_id")) or (
+            "evidence_item_ids" in ref and (not isinstance(ids, list)
+                or not all(isinstance(i, str) and i in guard["ids"] for i in ids))
+        ):
+            rejected = True
             continue
-        if isinstance(ref_ev := ref.get("evidence_item_ids"), list):
-            clean_ev = [str(x).strip() for x in ref_ev if isinstance(x, str) and x.strip()]
-            if clean_ev and not set(clean_ev).issubset(guard["own_ev_ids"]):
-                continue
-        if (summary_txt := clean(ref.get("summary"))) and _narrative_ok(summary_txt, guard):
-            p["conviction_summary"] = summary_txt
-            applied = True
-        if (risk_txt := clean(ref.get("extra_risk"), 200)) and _narrative_ok(risk_txt, guard, check_news=False):
-            p["risk_counterpoints"].insert(0, risk_txt)
-        fields = ref.get("four_elements")
-        if isinstance(fields, dict) and all(clean(fields.get(k)) for k in FIELDS):
-            cleaned_fe = {k: clean(fields[k], 240) for k in FIELDS}
-            if all(_narrative_ok(cleaned_fe[k], guard, check_news=(k == "core_catalyst")) for k in FIELDS):
-                p["quant_facts"]["four_elements"] = cleaned_fe
-                applied = True
+        linked = bool(cid and ids and set(ids) == guard["ids"])
+        changes = updates.setdefault(p["symbol"], {})
+        for key, limit in (("summary", 400), ("extra_risk", 200)):
+            if val := clean(ref.get(key), limit):
+                if _narrative_ok(val, guard, linked=linked):
+                    changes[key] = val
+                else:
+                    rejected = True
+        if isinstance(fields := ref.get("four_elements"), dict):
+            proposed = {k: clean(fields.get(k), 240) for k in FIELDS}
+            if all(_narrative_ok(v, guard, linked=linked) for v in proposed.values()):
+                changes["four_elements"] = proposed
+            else:
+                rejected = True
     title = _brief_title(parsed.get("brief_title"), catalysts)
     if title and not _section_ok(title, guards):
-        title = ""
+        title, rejected = "", True
     sections = {k: clean(parsed.get(k), 800) for k in ("market_thesis", "sector_playbook", "watch_triggers")}
     sections["market_thesis"] = sections["market_thesis"] or clean(parsed.get("brief_summary"), 800)
-    for k, val in list(sections.items()):
+    for k, val in sections.items():
         if val and not _section_ok(val, guards):
-            sections[k] = ""
+            sections[k], rejected = "", True
     summary = "\n\n".join(v for v in sections.values() if v)
-    delivered_model = str(usage.get("model") or model)
-    if not applied and not summary:
-        has_prov = usage.get("provider_usage") is True
-        billed_p = int(usage.get("provider_prompt_tokens") or 0) if "provider_usage" in usage else p_tok
-        billed_c = int(usage.get("provider_completion_tokens") or 0) if "provider_usage" in usage else c_tok
-        if (has_prov or "provider_usage" not in usage) and (billed_p + billed_c) > 0:
-            _record_diag(diag, attempted=True, status_str="OK", engine_mode=f"大模型证据链研判({delivered_model})"[:32], model_name=delivered_model, prompt_tokens=billed_p, completion_tokens=billed_c, latency_ms=elapsed_ms, content_degraded=True, attempts=usage.get("attempts") or [])
-        else:
-            _record_diag(diag, attempted=True, status_str="ERROR", engine_mode="量化规则视图·空回复", model_name=delivered_model, prompt_tokens=0, completion_tokens=0, latency_ms=elapsed_ms, content_degraded=True, attempts=usage.get("attempts") or [])
-        return OFFLINE
+    if not any(updates.values()) and not summary:
+        return None
+    for symbol, changes in updates.items():
+        pick = by_sym[symbol]
+        if "summary" in changes:
+            pick["conviction_summary"] = changes["summary"]
+        if "extra_risk" in changes:
+            pick["risk_counterpoints"].insert(0, changes["extra_risk"])
+        if "four_elements" in changes:
+            pick["quant_facts"]["four_elements"] = changes["four_elements"]
     if report is not None:
         report.update(**sections, truncated=bool(usage.get("truncated")))
-    engine_label = f"大模型证据链研判({delivered_model})"
-    _record_diag(diag, attempted=True, status_str="OK", engine_mode=engine_label[:32], model_name=delivered_model, prompt_tokens=p_tok, completion_tokens=c_tok, latency_ms=elapsed_ms, content_degraded=False, attempts=usage.get("attempts") or [])
-    return engine_label, tier.upper(), title or None, summary or None
+    return title or None, summary or None, rejected

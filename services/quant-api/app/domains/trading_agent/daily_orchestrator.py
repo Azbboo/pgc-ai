@@ -72,6 +72,9 @@ def _record_brief_llm_usage(db: DuckDBClient, diag: dict[str, Any], *, settings:
     status_str = str(diag.get("status_str") or "ERROR")
     if status_str not in ("OK", "ERROR", "RATE_LIMITED"):
         status_str = "ERROR"
+    if diag.get("content_degraded"):
+        logger.info("daily_briefing content_degraded status=%s attempts=%d",
+                    status_str, len(diag.get("attempts") or ()))
     try:
         record_background_llm_usage(
             db, agent_role="daily_briefing", engine_mode=str(diag.get("engine_mode") or "量化规则视图")[:32],
@@ -447,7 +450,9 @@ async def run_scheduled_slot(
             and slot_effects.during_session(td_iso)
         ):
             top_p = picks[0]
-            has_cat = bool((top_p.get("quant_facts") or {}).get("has_catalyst_resonance"))
+            # Only reuse the resolved, persisted conclusion. Never interpolate raw model text.
+            has_cat = any(c["catalyst_id"] == top_p.get("catalyst_id")
+                          and top_p["symbol"] in (c.get("candidate_symbols") or ()) for c in catalysts)
             alert_prefix = "盘中突发催化" if has_cat else "盘中异动观察"
             emit_intraday_sentinel_alert(
                 top_p["symbol"],

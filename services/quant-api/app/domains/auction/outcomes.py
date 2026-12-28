@@ -26,6 +26,7 @@ def get_auction_outcomes_summary(db:DuckDBClient, *, days:int=30, until: date | 
             FROM auction_ai_outcomes o
             JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
             WHERE o.trade_date<? AND o.audited_at<=? AND o.t1_close_pct IS NOT NULL
+               AND o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
                AND LEFT(o.outcome_id,3)<>'cs_' AND c.is_frozen=TRUE
         ) latest WHERE position_day<=? ORDER BY trade_date DESC, symbol
     """,[end,stamp,days])

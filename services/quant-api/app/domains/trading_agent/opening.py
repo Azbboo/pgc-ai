@@ -3,7 +3,8 @@
 from datetime import date, datetime, time
 from typing import Any
 
-from app.domains.auction.time_rules import frozen_row_at_call
+from app.domains.auction.case_evidence import decode_routing
+from app.domains.auction.time_rules import frozen_at_call, frozen_row_at_call
 from app.domains.market import sessions
 from app.domains.trading_agent.ledger_memory_service import record_decision_ledger_entry
 from app.storage.duckdb_client import DuckDBClient
@@ -51,7 +52,7 @@ def evaluate_auction_verdicts(
     live_opening = day == now.date() and time(9, 25) <= now.time() < time(9, 30)
     # Without a frozen 09:25 archive, post-hoc daily_auction rows lack arrival proof
     # and must never leak into a point-in-time cutoff brief or forward decision ledger.
-    if cutoff_cn is not None and not frozen and not live_opening:
+    if cutoff_cn is not None and not frozen:
         return empty
     codes = [r["symbol"].upper() for r in rows]
     ph = ",".join("?" for _ in codes)
@@ -64,6 +65,26 @@ def evaluate_auction_verdicts(
         )
         if has_match(r)
     }
+    if cutoff_cn is not None:
+        # Prefer immutable inputs over the replaceable daily snapshot. Older
+        # archives only have the frozen candidate's creation/revision stamps.
+        traces = db.fetchall_dicts(
+            f"""SELECT symbol, created_at, model_routing_json FROM auction_ai_score_traces
+                WHERE trade_date=? AND UPPER(symbol) IN ({ph})""",
+            [trade_date, *codes],
+        )
+        for trace in traces:
+            routing = decode_routing(trace["model_routing_json"]) or {}
+            if "frozen_match" not in routing:
+                continue
+            sym, original = trace["symbol"].upper(), routing["frozen_match"]
+            observed.pop(sym, None)
+            if (
+                frozen_at_call(trade_date, trace["created_at"], at)
+                and isinstance(original, dict)
+                and has_match(original)
+            ):
+                observed[sym] = original
     if not observed:
         return empty
     # No decision may be added to the forward ledger from a late rule reconstruction.

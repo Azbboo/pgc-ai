@@ -133,6 +133,9 @@ async def call_openai_chat_metered(
     for route in attempts:
         status = None
         t_route = time.perf_counter()
+        attempt = dict(model=route[1], used_llm=False, provider_usage=False, prompt_tokens=0, completion_tokens=0)
+        attempts_log.append(attempt)
+        out.update(model=route[1], provider_usage=False, provider_prompt_tokens=0, provider_completion_tokens=0)
         try:
             url, headers, payload = build_request(
                 route, messages, temperature=temperature, max_tokens=max_tokens
@@ -142,93 +145,40 @@ async def call_openai_chat_metered(
             ) as client:
                 resp = await client.post(url, headers=headers, json=payload)
             status = resp.status_code
-            route_ms = max(0, int(round((time.perf_counter() - t_route) * 1000)))
             if status != 200:
                 reason = _failure_info(out, status)
-                out["model"] = route[1]
-                attempts_log.append(
-                    {
-                        "model": route[1],
-                        "status_code": status,
-                        "error_code": out.get("error_code", ""),
-                        "latency_ms": route_ms,
-                        "used_llm": False,
-                    }
-                )
                 continue
             data = resp.json()
             real_p, real_c, _ = extract_usage_from_response(data, prompt_chars=0, completion_chars=0)
-            has_provider_usage = (real_p + real_c) > 0
+            # Protocol parsing may reject filtered, tool-only or malformed content.
+            # Retain the receipt on this route independently of the terminal outcome.
+            attempt.update(provider_usage=real_p + real_c > 0, prompt_tokens=real_p, completion_tokens=real_c)
+            out.update(provider_usage=attempt["provider_usage"], provider_prompt_tokens=real_p,
+                       provider_completion_tokens=real_c)
             reply = parse_reply(route.protocol, data)
             text = reply.content.replace(route[2], REDACTED_VALUE).strip()
             if not text or reply.tool_calls or (reply.truncated and len(text) < min_truncated_chars):
                 reason = _failure_info(out, status)
                 if reply.truncated:
                     failure(out, "truncated_empty")
-                out.update(
-                    model=route[1],
-                    provider_usage=has_provider_usage,
-                    provider_prompt_tokens=real_p,
-                    provider_completion_tokens=real_c,
-                )
-                attempts_log.append(
-                    {
-                        "model": route[1],
-                        "status_code": status,
-                        "error_code": "truncated_empty" if reply.truncated else "empty_reply",
-                        "latency_ms": route_ms,
-                        "used_llm": False,
-                        "provider_usage": has_provider_usage,
-                        "prompt_tokens": real_p,
-                        "completion_tokens": real_c,
-                    }
-                )
+                attempt["error_code"] = "truncated_empty" if reply.truncated else "empty_reply"
                 continue
             p_tok, c_tok, _ = extract_usage_from_response(
                 data, prompt_chars=prompt_chars, completion_chars=len(text)
             )
             _LAST_LLM_USAGE.set((p_tok, c_tok))
-            attempts_log.append(
-                {
-                    "model": route[1],
-                    "status_code": 200,
-                    "error_code": "",
-                    "latency_ms": route_ms,
-                    "used_llm": True,
-                    "provider_usage": has_provider_usage,
-                    "prompt_tokens": p_tok,
-                    "completion_tokens": c_tok,
-                }
-            )
             out.update(
-                truncated=reply.truncated,
-                used_llm=True,
-                degraded=False,
-                prompt_tokens=p_tok,
-                completion_tokens=c_tok,
-                provider_usage=has_provider_usage,
-                provider_prompt_tokens=real_p,
-                provider_completion_tokens=real_c,
-                reason_code="",
-                error_code="",
-                message_cn="",
-                status_code=200,
+                truncated=reply.truncated, used_llm=True, degraded=False, prompt_tokens=p_tok,
+                completion_tokens=c_tok, reason_code="", error_code="", message_cn="", status_code=200,
                 **delivery_info(route, attempts[0], requested_label, reason),
             )
+            attempt["used_llm"] = True
             return text + (LENGTH_NOTE if reply.truncated else ""), p_tok, c_tok
         except Exception as exc:
-            route_ms = max(0, int(round((time.perf_counter() - t_route) * 1000)))
             reason = _failure_info(out, status, exc)
-            out["model"] = route[1]
-            attempts_log.append(
-                {
-                    "model": route[1],
-                    "status_code": status,
-                    "error_code": out.get("error_code", ""),
-                    "latency_ms": route_ms,
-                    "used_llm": False,
-                }
-            )
+        finally:
+            attempt.update(status_code=status, latency_ms=max(0, int(round((time.perf_counter() - t_route) * 1000))))
+            attempt.setdefault("error_code", out.get("error_code", ""))
     return None, 0, 0
 
 

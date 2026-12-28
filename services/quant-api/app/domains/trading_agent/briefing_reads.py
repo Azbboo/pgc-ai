@@ -11,10 +11,10 @@ from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.archive_reads import query_intel_raw_feed
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
-from app.domains.trading_agent.pick_ranking import LATENT, best_picks, setup_fields
+from app.domains.trading_agent.pick_ranking import LATENT, setup_fields, visible_picks
 from app.domains.trading_agent.profile_service import get_trading_profile
-from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
 
@@ -183,14 +183,12 @@ def get_latest_briefings_bundle(
         )
         pick_rows = db.fetchall_dicts(
             """SELECT p.* FROM intel_agent_picks p WHERE p.run_id = ? AND p.trade_date = ? AND p.market=?
-               AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s WHERE s.user_id=? AND s.trade_date=p.trade_date
-                               AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
                ORDER BY CASE grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
-                        composite_score DESC, pick_id ASC""",
-            [rid, latest_run["trade_date"], market, user_id.strip()],
+                        composite_score DESC NULLS LAST, pick_id ASC""",
+            [rid, latest_run["trade_date"], market],
         )
         catalysts = [_format_catalyst(c) for c in cat_rows]
-        picks = [_format_pick(p) for p in best_picks(pick_rows)]
+        picks = [_format_pick(p) for p in visible_picks(db, pick_rows, user_id=user_id, market=market)]
 
     return {
         "market_gate": gate,
@@ -213,25 +211,23 @@ def get_stock_agent_verdict(
         return {"symbol": "", "has_verdict": False}
 
     now = sessions.now_cn()
-    row = db.fetchone_dict(
+    rows = db.fetchall_dicts(
         """
         SELECT p.*, r.owner_user_id, r.engine_mode, r.run_kind, r.finished_at
         FROM intel_agent_picks p
         JOIN agent_runs r ON r.run_id = p.run_id
-        WHERE UPPER(p.symbol) = ? AND p.trade_date <= ? AND r.trade_date = p.trade_date
+        WHERE upper(p.symbol) LIKE ? AND p.trade_date <= ? AND r.trade_date = p.trade_date
           AND r.status = 'COMPLETED' AND r.market = 'CN_A' AND p.market = r.market
           AND r.run_kind IN ('SCHEDULED_POSTMARKET', 'SCHEDULED_PREMARKET', 'SCHEDULED_INTRADAY', 'USER_MISSION')
           AND (r.owner_user_id = '' OR r.owner_user_id = ?)
           AND (? = '' OR p.pick_id = ?)
-          AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s WHERE s.user_id=? AND s.trade_date=p.trade_date
-                          AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
         ORDER BY p.trade_date DESC, r.finished_at DESC NULLS LAST, r.started_at DESC NULLS LAST, r.run_id DESC,
                  CASE p.grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
-                 p.composite_score DESC, p.pick_id ASC
-        LIMIT 1
+                 p.composite_score DESC NULLS LAST, p.pick_id ASC
         """,
-        [sym.upper(), now.date(), user_id.strip(), pick_id, pick_id, user_id.strip()],
+        [f"%{sym.split('.')[0]}%", now.date(), user_id.strip(), pick_id, pick_id],
     )
+    row = next(iter(visible_picks(db, rows, user_id=user_id, symbol=sym)), None)
     if not row:
         return {"symbol": sym, "has_verdict": False, "pick": None, "catalyst": None, "evidence_items": []}
 

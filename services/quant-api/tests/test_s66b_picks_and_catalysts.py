@@ -224,7 +224,8 @@ def test_c1_entity_isolation_prevents_diffusion_and_peer_bear_override(db):
 
 
 @pytest.mark.asyncio
-async def test_c1_llm_cross_stock_narrative_rejected_even_with_matching_ids(db, monkeypatch):
+@pytest.mark.parametrize("check_input", [True, False], ids=["evidence-contract", "reply-isolation"])
+async def test_c1_llm_cross_stock_narrative_rejected_even_with_matching_ids(db, monkeypatch, check_input):
     _seed_c1_market(db)
     verdict = SimpleNamespace(gate_passed=True, allow_new_buy=True, objective_score=100, veto_reasons=[])
     monkeypatch.setattr(candidate_review, "evaluate_unified_stock", lambda *a, **kw: verdict)
@@ -249,10 +250,12 @@ async def test_c1_llm_cross_stock_narrative_rejected_even_with_matching_ids(db, 
 
     # Simulated adversarial LLM: inspects the exact catalyst_id of 榕基软件, returns RIGHT symbol & RIGHT catalyst_id,
     # but hallucinates 金田股份's 铜加工研报 into 榕基软件's summary, extra_risk, four_elements, and market_thesis!
+    observed = {}
+
     async def adversarial_llm(**kwargs):
         user_payload = json.loads(kwargs["messages"][-1]["content"])
         rj_row = next(r for r in user_payload["picks"] if r["symbol"] == RONGJI)
-        assert rj_row["approved_evidence"]["status"] == "暂无独立消息"
+        observed.update(rj_row.get("approved_evidence") or {})
         bad_reply = {
             "brief_title": "榕基软件受益铜加工研报领涨",
             "market_thesis": "榕基软件受铜加工研报带动走强。",
@@ -261,7 +264,7 @@ async def test_c1_llm_cross_stock_narrative_rejected_even_with_matching_ids(db, 
             "refinements": [
                 {
                     "symbol": RONGJI,
-                    "catalyst_id": rj_row["approved_evidence"]["catalyst_id"],
+                    "catalyst_id": observed.get("catalyst_id", ""),
                     "evidence_item_ids": [],
                     "summary": "榕基软件受益金田股份铜加工研报提振，主升加速",
                     "extra_risk": "铜价波动影响铜加工毛利率",
@@ -278,6 +281,10 @@ async def test_c1_llm_cross_stock_narrative_rejected_even_with_matching_ids(db, 
 
     monkeypatch.setattr(funnel_synthesis, "call_openai_chat_metered", adversarial_llm)
     res = await funnel_engine.run_hybrid_funnel(db, run_id="c1_run", trade_date=DAY, raw_items=raw_items, camps={})
+    if check_input:
+        assert observed.get("status") == "暂无独立消息"
+        assert observed.get("catalyst_id") and observed.get("evidence_item_ids") == []
+        return
     rj_pick = next(p for p in res["picks"] if p["symbol"] == RONGJI)
     assert "铜加工" not in rj_pick["conviction_summary"] and "金田" not in rj_pick["conviction_summary"]
     assert not any("铜加工" in r for r in rj_pick["risk_counterpoints"])

@@ -1,0 +1,153 @@
+"""Hot-list cooldown. Redis compares the exact prior value, never a rendered Lua float."""
+
+import json
+import threading
+from typing import Any
+
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
+_UNAVAILABLE = (ConnectionError, TimeoutError, RedisConnectionError, RedisTimeoutError)
+_HOT_CLAIM_LUA = """
+local state = redis.call('GET', KEYS[1])
+if not state then return {'ok', '0', '0'} end
+local row = cjson.decode(state)
+local streak = tostring(row.streak or 0)
+if tonumber(row.cooldown_until or 0) > tonumber(ARGV[1]) then
+    return {'cooling', streak, state}
+end
+if redis.call('SET', KEYS[2], ARGV[2], 'NX', 'EX', tonumber(ARGV[3])) then
+    return {'probe', streak, state}
+end
+return {'busy', streak, state}
+"""
+_HOT_COMMIT_LUA = """
+local probing = ARGV[6] == '1'
+if probing and redis.call('GET', KEYS[2]) ~= ARGV[2] then return 0 end
+local actual = redis.call('GET', KEYS[1]) or '0'
+if probing then redis.call('DEL', KEYS[2]) end
+if actual ~= ARGV[3] then return 0 end
+if ARGV[1] == 'ok' then
+    redis.call('DEL', KEYS[1])
+else
+    redis.call('SET', KEYS[1], ARGV[4], 'EX', tonumber(ARGV[5]))
+end
+return 1
+"""
+_LOCAL_HOT_LOCK = threading.RLock()
+_LOCAL_HOT_STATE: dict[str, tuple[float, str]] = {}
+# Remember the local version at claim time. A failed Redis commit may establish
+# backoff only if this process hasn't since taken ownership or changed state.
+_SHARED_PROBES = {}
+_LIMIT = 128
+
+
+def reset_hotstock_local_cooldowns() -> None:
+    with _LOCAL_HOT_LOCK:
+        _LOCAL_HOT_STATE.clear()
+        _SHARED_PROBES.clear()
+
+
+def _hot_keys(kind: str, historical: bool, td_compact: str) -> tuple[str, str]:
+    base = f"pgc:meoz:cool:hotstock:{'hist' if historical else 'live'}:{kind}:{td_compact}"
+    return base, f"{base}:probe"
+
+
+def _put(store, key, expiry, data):
+    if (store is _LOCAL_HOT_STATE or store is _SHARED_PROBES) and len(store) >= _LIMIT and key not in store:
+        store.pop(min(store, key=lambda k: store[k][0]))
+    store[key] = (expiry, data)
+
+
+def _current(store, key, now):
+    if key in store and store[key][0] <= now:
+        store.pop(key)
+    return store.get(key, (0, None))[1]
+
+
+def _mem_claim(store, lock, sk, pk, now, tok, pttl):
+    with lock:
+        raw = _current(store, sk, now)
+        if not raw:
+            return "ok", 0, 0
+        state = json.loads(raw)
+        streak = state["streak"]
+        version = state["updated_at"]
+        if state["cooldown_until"] > now:
+            return "cooling", streak, version
+        if _current(store, pk, now):
+            return "busy", streak, version
+        _put(store, pk, now + pttl, tok)
+        return "probe", streak, version
+
+
+def _claim_hotstock(rt: Any, sk: str, pk: str, now: float, tok: str, pttl: int = 30):
+    if not (rt.is_redis_enabled or rt.redis_url):
+        return (*_mem_claim(rt._mem_cache, rt._mem_lock, sk, pk, now, tok, pttl), True)
+    try:
+        action, streak, version = rt.eval_shared(_HOT_CLAIM_LUA, (sk, pk), (str(now), tok, str(pttl)))
+    except _UNAVAILABLE:
+        with _LOCAL_HOT_LOCK:
+            claim = _mem_claim(_LOCAL_HOT_STATE, _LOCAL_HOT_LOCK, sk, pk, now, tok, pttl)
+            if claim[0] in ("ok", "probe"):
+                _SHARED_PROBES.pop(pk, None)
+            return (*claim, False)
+    if action == "probe":
+        with _LOCAL_HOT_LOCK:
+            _put(_SHARED_PROBES, pk, now + pttl, (tok, _LOCAL_HOT_STATE.get(sk)))
+    return action, int(streak), version, True
+
+
+def _commit_hotstock(
+    rt, sk, pk, *, ok, tok, exp_upd, is_probe, shared, next_streak=0, cooldown_s=0, now=0.0
+) -> bool:
+    ttl = max(7200, cooldown_s * 2)
+    raw = (
+        ""
+        if ok
+        else json.dumps(
+            dict(version=tok, streak=next_streak, cooldown_until=now + cooldown_s, updated_at=now)
+        )
+    )
+    external = bool(rt.is_redis_enabled or rt.redis_url)
+    if shared and external:
+        try:
+            result = rt.eval_shared(
+                _HOT_COMMIT_LUA,
+                (sk, pk),
+                ("ok" if ok else "fail", tok, str(exp_upd), raw, str(ttl), "1" if is_probe else "0"),
+            )
+        except _UNAVAILABLE:
+            if ok:
+                return False
+            with _LOCAL_HOT_LOCK:
+                if is_probe:
+                    snapshot = _current(_SHARED_PROBES, pk, now)
+                    if snapshot != (tok, _LOCAL_HOT_STATE.get(sk)):
+                        return False
+                    _SHARED_PROBES.pop(pk)
+                local = _current(_LOCAL_HOT_STATE, sk, now)
+                if _current(_LOCAL_HOT_STATE, pk, now):
+                    return False
+                if local and (not is_probe or json.loads(local)["cooldown_until"] > now):
+                    return False
+                _put(_LOCAL_HOT_STATE, sk, now + ttl, raw)
+                return True
+        with _LOCAL_HOT_LOCK:
+            if _SHARED_PROBES.get(pk, (0, (None,)))[1][0] == tok:
+                _SHARED_PROBES.pop(pk)
+        return result == 1
+    store, lock = (rt._mem_cache, rt._mem_lock) if shared else (_LOCAL_HOT_STATE, _LOCAL_HOT_LOCK)
+    with lock:
+        if is_probe:
+            if _current(store, pk, now) != tok:
+                return False
+            store.pop(pk)
+        state = _current(store, sk, now)
+        if (json.loads(state)["updated_at"] if state else 0) != exp_upd:
+            return False
+        if ok:
+            store.pop(sk, None)
+        else:
+            _put(store, sk, now + ttl, raw)
+        return True

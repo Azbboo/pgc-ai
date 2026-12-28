@@ -44,11 +44,14 @@ def write_slice(
     return merged
 
 
-def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None) -> None:
+def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None, match=None) -> None:
     tp = c.get("trace_payload")
     if not isinstance(tp, dict):
         return
     routing = {**(tp.get("model_routing_json") or {}), "quant_rank": rank}
+
+    if match:
+        routing["frozen_match"] = match
 
     cases = checked_inputs(td, tp.get("fewshot_ids_json", []), c.get("similar_cases", []))
     if cases is None:
@@ -159,7 +162,13 @@ def write_scores(db, td: str, candidates: list[dict], now: datetime, members=Non
         )
         if not updated:
             raise BatchChanged("Frozen candidate changed during scoring")
-        _write_trace(db, td, c, now, rank, members)
+        # The scoring pass replaces the trace, never the first observation.
+        trace = db.fetchone_dict(
+            "SELECT model_routing_json FROM auction_ai_score_traces WHERE trade_date=? AND symbol=?",
+            [td, c["symbol"]],
+        )
+        routing = decode_routing(trace["model_routing_json"]) if trace else None
+        _write_trace(db, td, c, now, rank, members, (routing or {}).get("frozen_match"))
 
 
 def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> None:
@@ -225,4 +234,5 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
                 now,
             ],
         )
-        _write_trace(db, td, c, now, rank, res.get("theme_members"))
+        match = res.get("observed_matches", {}).get(c["symbol"]) if recorded else None
+        _write_trace(db, td, c, now, rank, res.get("theme_members"), match)

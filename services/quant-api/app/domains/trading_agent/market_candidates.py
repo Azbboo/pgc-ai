@@ -290,6 +290,7 @@ def build_market_candidates(
         cat
         for cat in catalysts
         if not cat.get("candidate_symbols") and cat.get("catalyst_scope", "INDUSTRY") == "INDUSTRY"
+        and cat.get("subtheme_codes")
     ]
     add_subtheme_candidates(
         db, trade_date, industry_catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=at,

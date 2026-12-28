@@ -435,6 +435,13 @@ class MeoZAdapter:
         except Exception:
             raise MeoZError(f"MeoZ 响应非合法 JSON (apiname={apiname})", status_code=200, apiname=apiname, error_kind="non_json") from None
 
+        if apiname == "hotstock":
+            from .meoz_hotstock_validate import hotstock_problem
+
+            if problem := hotstock_problem(body):
+                kind, biz = problem
+                raise MeoZError("人气榜暂不可用", status_code=200, apiname=apiname, error_kind=kind, biz_code=biz)
+
         # Handle both tabular {fields, items} and record-list {data: [...]} or direct list formats
         if isinstance(body, list):
             return [r for r in body if isinstance(r, dict)]
@@ -452,8 +459,7 @@ class MeoZAdapter:
                 if str(biz_code) == "403":
                     self._unauthorized_ops.add(apiname)
                     raise MeoZForbiddenError(f"接口 {apiname} 未授权: {msg}", status_code=403, apiname=apiname)
-                safe_biz = int(biz_code) if str(biz_code).lstrip("-").isdigit() else None
-                raise MeoZError(f"MeoZ 业务异常 ({biz_code}): {msg}", status_code=200, apiname=apiname, error_kind="biz_rejected", biz_code=safe_biz)
+                raise MeoZError(f"MeoZ 业务异常 ({biz_code}): {msg}", status_code=200, apiname=apiname)
 
             data = body.get("data", body)
             if isinstance(data, list):
@@ -467,10 +473,7 @@ class MeoZAdapter:
                 if isinstance(data.get("list"), list):
                     return [r for r in data["list"] if isinstance(r, dict)]
                 if "data" in body and data and not data.keys() & {"fields", "items", "records", "list"}:
-                    if apiname != "hotstock" or any(k in data for k in ("s", "symbol", "ts_code", "code", "stock_code")):
-                        return [data]
-        if apiname == "hotstock":
-            raise MeoZError(f"MeoZ 响应结构异常 (apiname={apiname})", status_code=200, apiname=apiname, error_kind="invalid_schema")
+                    return [data]
         return []
 
     def fetch_limit_pool(

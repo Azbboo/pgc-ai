@@ -17,10 +17,8 @@ Track B (Lightweight Public Community Adapters with Circuit Breakers):
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import re
-import threading
 import time
 import uuid
 from typing import Any
@@ -29,6 +27,14 @@ import certifi
 import httpx
 
 from app.config import Settings, get_settings
+from app.connectors.intel_cooldown import (
+    _claim_hotstock,
+    _hot_keys,
+)
+from app.connectors.intel_cooldown import _commit_hotstock as commit_hotstock
+from app.connectors.intel_cooldown import (
+    reset_hotstock_local_cooldowns as reset_hotstock_local_cooldowns,
+)
 from app.connectors.lhb_bundle import _pick_first, parse_lhb_bundle
 from app.connectors.lhb_bundle import _to_yi as _to_yi
 from app.connectors.lhb_bundle import classify_lhb_seat as classify_lhb_seat
@@ -47,101 +53,10 @@ def _cap_block_key(apiname: str) -> str:
 
 
 _HOT_COOL_STEPS = (900, 1800, 3600)
-_HOT_CLAIM_LUA = (
-    "local s=redis.call('GET',KEYS[1]); local now=tonumber(ARGV[1]); local tok=ARGV[2]; local pttl=tonumber(ARGV[3]); "
-    "if not s then return {'ok','0','0'} end; local c=cjson.decode(s); "
-    "local u=tonumber(c['cooldown_until'] or 0) or 0; local st=tonumber(c['streak'] or 0) or 0; local up=tonumber(c['updated_at'] or 0) or 0; "
-    "if u>now then return {'cooling',tostring(st),tostring(up)} end; "
-    "if st>0 then if redis.call('SET',KEYS[2],tok,'NX','EX',pttl) then return {'probe',tostring(st),tostring(up)} end; return {'busy',tostring(st),tostring(up)} end; "
-    "return {'ok','0',tostring(up)}"
-)
-_HOT_COMMIT_LUA = (
-    "local m=ARGV[1]; local tok=ARGV[2]; local eu=tonumber(ARGV[3]) or 0; local pl=ARGV[4]; local ttl=tonumber(ARGV[5]) or 7200; local ip=ARGV[6]=='1'; "
-    "if ip and redis.call('GET',KEYS[2])~=tok then return 0 end; "
-    "local cur=redis.call('GET',KEYS[1]); if cur and (tonumber(cjson.decode(cur)['updated_at'] or 0) or 0)>eu then if ip then redis.call('DEL',KEYS[2]) end; return 0 end; "
-    "if m=='ok' then redis.call('DEL',KEYS[1]) else redis.call('SET',KEYS[1],pl,'EX',ttl) end; "
-    "if ip then redis.call('DEL',KEYS[2]) end; return 1"
-)
-_LOCAL_HOT_LOCK = threading.Lock()
-_LOCAL_HOT_STATE: dict[str, tuple[float, str]] = {}
 
 
-def reset_hotstock_local_cooldowns() -> None:
-    with _LOCAL_HOT_LOCK:
-        _LOCAL_HOT_STATE.clear()
-
-
-def _hot_keys(kind: str, historical: bool, td_compact: str) -> tuple[str, str]:
-    base = f"pgc:meoz:cool:hotstock:{'hist' if historical else 'live'}:{kind}:{td_compact if kind == 'wc&renqi' else 'all'}"
-    return base, f"{base}:probe"
-
-
-def _mem_claim(store: dict[str, tuple[float, str]], lock: Any, sk: str, pk: str, now: float, tok: str, pttl: int) -> tuple[str, int, float]:
-    with lock:
-        ent = store.get(sk)
-        st = json.loads(ent[1]) if ent and ent[0] > now else None
-        if not st:
-            store.pop(sk, None)
-            return "ok", 0, 0.0
-        if float(st.get("cooldown_until", 0)) > now:
-            return "cooling", int(st.get("streak", 0)), float(st.get("updated_at", 0))
-        if int(st.get("streak", 0)) > 0:
-            pe = store.get(pk)
-            if pe and pe[0] > now:
-                return "busy", int(st["streak"]), float(st["updated_at"])
-            store[pk] = (now + pttl, tok)
-            return "probe", int(st["streak"]), float(st["updated_at"])
-        return "ok", 0, float(st.get("updated_at", 0))
-
-
-def _mem_commit(
-    store: dict[str, tuple[float, str]], lock: Any, sk: str, pk: str, *,
-    ok: bool, tok: str, exp_upd: float, is_probe: bool, raw: str, exp_at: float, cap: int = 0,
-) -> None:
-    with lock:
-        now = time.time()
-        if is_probe:
-            pe = store.get(pk)
-            if not pe or pe[1] != tok or pe[0] <= now:
-                return
-            store.pop(pk, None)
-        ce = store.get(sk)
-        if ce and ce[0] > now and float(json.loads(ce[1]).get("updated_at", 0)) > exp_upd:
-            return
-        if ok:
-            store.pop(sk, None)
-        else:
-            if cap and len(store) >= cap and sk not in store:
-                store.pop(min(store, key=lambda k: store[k][0]), None)
-            store[sk] = (exp_at, raw)
-
-
-def _claim_hotstock(rt: Any, sk: str, pk: str, now: float, tok: str, pttl: int = 30) -> tuple[str, int, float, bool]:
-    if rt.is_redis_enabled or rt.redis_url:
-        try:
-            res = rt.eval_shared(_HOT_CLAIM_LUA, (sk, pk), (f"{now:.6f}", tok, str(pttl)))
-            return str(res[0]), int(res[1]), float(res[2]), True
-        except Exception:
-            return (*_mem_claim(_LOCAL_HOT_STATE, _LOCAL_HOT_LOCK, sk, pk, now, tok, pttl), False)
-    return (*_mem_claim(rt._mem_cache, rt._mem_lock, sk, pk, now, tok, pttl), True)
-
-
-def _commit_hotstock(
-    rt: Any, sk: str, pk: str, *, ok: bool, tok: str, exp_upd: float, is_probe: bool,
-    shared: bool, next_streak: int = 0, cooldown_s: int = 0, now: float = 0.0,
-) -> None:
-    ttl = max(7200, cooldown_s * 2)
-    raw = "" if ok else json.dumps({"streak": next_streak, "cooldown_until": now + cooldown_s, "updated_at": now}, ensure_ascii=False)
-    if not shared:
-        _mem_commit(_LOCAL_HOT_STATE, _LOCAL_HOT_LOCK, sk, pk, ok=ok, tok=tok, exp_upd=exp_upd, is_probe=is_probe, raw=raw, exp_at=now + ttl, cap=128)
-        return
-    if rt.is_redis_enabled or rt.redis_url:
-        try:
-            rt.eval_shared(_HOT_COMMIT_LUA, (sk, pk), ("ok" if ok else "fail", tok, f"{exp_upd:.6f}", raw, str(ttl), "1" if is_probe else "0"))
-        except Exception:
-            _mem_commit(_LOCAL_HOT_STATE, _LOCAL_HOT_LOCK, sk, pk, ok=ok, tok=tok, exp_upd=exp_upd, is_probe=is_probe, raw=raw, exp_at=now + ttl, cap=128)
-        return
-    _mem_commit(rt._mem_cache, rt._mem_lock, sk, pk, ok=ok, tok=tok, exp_upd=exp_upd, is_probe=is_probe, raw=raw, exp_at=now + ttl)
+def _commit_hotstock(rt, sk, pk, *, now=None, **kwargs):
+    return commit_hotstock(rt, sk, pk, now=time.time() if now is None else now, **kwargs)
 
 
 def _extract_6digit_code(raw: str) -> str:
@@ -164,10 +79,12 @@ class MeoZIntelFetcher:
             return []
         ad, rows, mode_lbl = get_meoz_adapter(self.settings), [], "hist" if historical else "live"
 
-        def _record_fail(sk: str, pk: str, kind: str, tok: str, prev_st: int, prev_u: float, is_p: bool, sh: bool, err_kind: str, biz: Any = None, sc: Any = None) -> None:
+        def _record_fail(sk: str, pk: str, kind: str, tok: str, prev_st: int, prev_u: str | float, is_p: bool, sh: bool, err_kind: str, biz: Any = None, sc: Any = None) -> None:
             streak = prev_st + 1
             cd = _HOT_COOL_STEPS[min(streak - 1, len(_HOT_COOL_STEPS) - 1)]
-            _commit_hotstock(rt, sk, pk, ok=False, tok=tok, exp_upd=prev_u, is_probe=is_p, shared=sh, next_streak=streak, cooldown_s=cd, now=time.time())
+            if not _commit_hotstock(rt, sk, pk, ok=False, tok=tok, exp_upd=prev_u, is_probe=is_p,
+                                    shared=sh, next_streak=streak, cooldown_s=cd):
+                return
             (logger.warning if streak == 1 else logger.debug)(
                 "hotstock %s (%s) failed kind=%s biz=%s status=%s streak=%d cooldown=%ds",
                 kind, mode_lbl, err_kind, biz, sc, streak, cd,
@@ -188,6 +105,10 @@ class MeoZIntelFetcher:
                     rt.set_json(blocked, {"blocked": True}, ttl_seconds=6 * 3600)
                     logger.warning("hotstock returned 403, pausing refresh for six hours")
                     break
+                except (httpx.TransportError, httpx.DecodingError, UnicodeError, ValueError, OverflowError) as exc:
+                    category = "transport" if isinstance(exc, httpx.TransportError) else "decode"
+                    _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, category)
+                    continue
                 except MeoZError as exc:
                     _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, exc.error_kind or f"http_{exc.status_code}", exc.biz_code, exc.status_code)
                     continue
@@ -202,8 +123,9 @@ class MeoZIntelFetcher:
                     _record_fail(sk, pk, kind, tok, prev_st, prev_u, is_p, sh, "all_filtered", None, 200)
                     continue
                 if prev_st > 0 or is_p:
-                    _commit_hotstock(rt, sk, pk, ok=True, tok=tok, exp_upd=prev_u, is_probe=is_p, shared=sh)
-                    if prev_st > 0:
+                    committed = _commit_hotstock(rt, sk, pk, ok=True, tok=tok, exp_upd=prev_u,
+                                                is_probe=is_p, shared=sh)
+                    if committed and prev_st > 0:
                         logger.info("hotstock %s (%s) recovered after %d failures", kind, mode_lbl, prev_st)
                 rows.extend(valid_page)
         finally:

@@ -13,6 +13,7 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import has_match, value_of
 from app.utils.math_safe import safe_float, safe_pct_change
 
+from .calibration_merge import merge_next_bar, settle_summary
 from .time_rules import frozen_row_at_call, next_session, now_cn, prior_session, utc_stamp
 
 _SETTLE_LOCK = threading.RLock()
@@ -72,7 +73,8 @@ def _calibration_needed(db: DuckDBClient, end: date, now: datetime) -> bool:
     latest_out = db.fetch_scalar(
         """SELECT MAX(o.audited_at) FROM auction_ai_outcomes o
            JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
-           WHERE o.t1_close_pct IS NOT NULL AND o.trade_date<? AND o.audited_at<=?
+           WHERE o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
+             AND o.t1_close_pct IS NOT NULL AND o.t0_o2c_pct IS NOT NULL AND o.trade_date<? AND o.audited_at<=?
              AND LEFT(o.outcome_id,3)<>'cs_' AND c.is_frozen=TRUE AND c.verdict_tier!='LOCKED_LIMIT'""",
         [end, now],
     )
@@ -83,31 +85,6 @@ def _calibration_needed(db: DuckDBClient, end: date, now: datetime) -> bool:
         [end],
     )
     return latest_cal is None or latest_cal < latest_out
-
-
-def _settle_summary(
-    *, settled: int, unchanged: int, pending: int, cal_needed: bool, has_settleable: bool,
-    t0_day: str, t1_due_day: str | None, eligible: dict[str, int], excluded: dict[str, int],
-    t0_s: int = 0, t0_m: int = 0, t1_s: int = 0, t1_m: int = 0,
-) -> dict[str, Any]:
-    state = (
-        "pending_bars" if pending
-        else "settled" if settled
-        else "already_settled" if unchanged
-        else "no_settleable_targets"
-    )
-    return {
-        "settled": settled, "unchanged": unchanged, "pending_missing_bars": pending,
-        "complete": pending == 0, "has_settleable": has_settleable,
-        "calibration_needed": cal_needed, "outcome_state": state,
-        "t0_day": t0_day, "t1_due_day": t1_due_day,
-        "t0_eligible": eligible.get(t0_day, 0), "t0_settled": t0_s, "t0_missing_bars": t0_m,
-        "t0_missing_archive": int(eligible.get(t0_day, 0) == 0),
-        "t0_excluded": excluded.get(t0_day, 0),
-        "t1_eligible": eligible.get(t1_due_day or "", 0), "t1_settled": t1_s, "t1_missing_bars": t1_m,
-        "t1_missing_archive": int(bool(t1_due_day) and eligible.get(t1_due_day or "", 0) == 0),
-        "t1_excluded": excluded.get(t1_due_day or "", 0),
-    }
 
 
 def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) -> dict[str, Any]:
@@ -124,36 +101,39 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
     ph_due = ",".join("?" for _ in due_days)
 
     with _SETTLE_LOCK:
-        day_rows = db.fetchall_dicts(
-            f"SELECT CAST(trade_date AS VARCHAR) AS td, is_frozen, verdict_tier, created_at, updated_at FROM auction_candidates_daily WHERE trade_date IN ({ph_due})",
-            due_days,
+        # Count both targets and their exclusions from the same candidate snapshot.
+        rows = db.fetchall_dicts(
+            f"""SELECT c.candidate_id, CAST(c.trade_date AS VARCHAR) AS td, c.symbol, c.strategy_tags_json,
+                       c.hunter_score, c.sector_score, c.dual_ai_prob, c.seal_state, c.verdict_tier,
+                       c.created_at, c.updated_at, c.is_frozen
+                FROM auction_candidates_daily c
+                WHERE c.trade_date IN ({ph_due}) OR (
+                    c.trade_date < ? AND c.is_frozen = TRUE AND c.verdict_tier != 'LOCKED_LIMIT'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM auction_ai_outcomes o
+                        WHERE o.trade_date=c.trade_date AND UPPER(o.symbol)=UPPER(c.symbol)
+                          AND LEFT(o.outcome_id,3)<>'cs_' AND o.t0_o2c_pct IS NOT NULL
+                          AND o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
+                          AND o.t1_close_pct IS NOT NULL))
+                ORDER BY c.trade_date DESC, c.symbol""",
+            [*due_days, end],
         )
-        excluded_by_day: dict[str, int] = {d: 0 for d in due_days}
-        eligible_by_day: dict[str, int] = {d: 0 for d in due_days}
-        for r in day_rows:
+        excluded_by_day = dict.fromkeys(due_days, 0)
+        eligible_by_day = dict.fromkeys(due_days, 0)
+        cand_rows = []
+        for r in rows:
             d = str(r["td"])[:10]
-            ok = bool(r.get("is_frozen")) and r.get("verdict_tier") != "LOCKED_LIMIT" and frozen_row_at_call(d, r.get("created_at"), r.get("updated_at"), at)
-            (eligible_by_day if ok else excluded_by_day)[d] += 1
-
-        cand_rows = [
-            r
-            for r in db.fetchall_dicts(
-                f"""SELECT c.candidate_id, CAST(c.trade_date AS VARCHAR) AS td, c.symbol, c.strategy_tags_json,
-                           c.hunter_score, c.sector_score, c.dual_ai_prob, c.seal_state, c.verdict_tier,
-                           c.created_at, c.updated_at
-                    FROM auction_candidates_daily c
-                    LEFT JOIN auction_ai_outcomes o
-                      ON o.trade_date = c.trade_date AND UPPER(o.symbol) = UPPER(c.symbol) AND LEFT(o.outcome_id,3)<>'cs_'
-                    WHERE c.is_frozen = TRUE AND c.trade_date <= ? AND c.verdict_tier != 'LOCKED_LIMIT'
-                      AND (c.trade_date IN ({ph_due}) OR o.outcome_id IS NULL OR o.t1_close_pct IS NULL)
-                    ORDER BY c.trade_date DESC, c.symbol""",
-                [end, *due_days],
+            eligible = (
+                r["is_frozen"] and r["verdict_tier"] not in (None, "LOCKED_LIMIT")
+                and frozen_row_at_call(d, r["created_at"], r["updated_at"], at)
             )
-            if frozen_row_at_call(str(r["td"])[:10], r.get("created_at"), r.get("updated_at"), at)
-        ]
+            if d in eligible_by_day:
+                (eligible_by_day if eligible else excluded_by_day)[d] += 1
+            if eligible:
+                cand_rows.append(r)
         now = at.astimezone(UTC).replace(tzinfo=None)
         if not cand_rows:
-            return _settle_summary(
+            return settle_summary(
                 settled=0, unchanged=0, pending=0, cal_needed=_calibration_needed(db, end, now),
                 has_settleable=False, t0_day=t0_day, t1_due_day=t1_due_day,
                 eligible=eligible_by_day, excluded=excluded_by_day,
@@ -183,38 +163,13 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
             d_obj = date.fromisoformat(td)
             b0 = bars_map.get((td, sym))
             o0, c0 = (safe_float(b0.get("open")), safe_float(b0.get("close"))) if b0 else (0.0, 0.0)
-            if not b0 or o0 <= 0 or c0 <= 0:
-                existing_out = db.fetchone_dict(
-                    "SELECT t1_close_pct FROM auction_ai_outcomes WHERE trade_date=? AND UPPER(symbol)=? AND LEFT(outcome_id,3)<>'cs_' LIMIT 1",
-                    [d_obj, sym],
-                )
-                if existing_out and (not t1_due or existing_out.get("t1_close_pct") is not None):
-                    unchanged += 1
-                    t0_s += int(td == t0_day)
-                    t1_s += int(td == t1_due_day and existing_out.get("t1_close_pct") is not None)
-                    continue
-                pending += 1
-                t0_m += int(td == t0_day)
-                continue
-            t0_o2c, is_t0_zt = round(safe_pct_change(c0, o0), 2), (td, sym) in zt_set
-            t1_open = t1_high = t1_close = None
-            if t1_due and (b1 := bars_map.get((td1, sym))):
-                o1, h1, c1 = safe_float(b1.get("open")), safe_float(b1.get("high")), safe_float(b1.get("close"))
-                pc1 = safe_float(b1.get("prev_close"), 0.0)
-                t1_base = pc1 if pc1 > 0 else c0
-                t1_open = round(safe_pct_change(o1, t1_base), 2) if o1 > 0 else None
-                t1_high = round(safe_pct_change(h1, t1_base), 2) if h1 > 0 else None
-                t1_close = round(safe_pct_change(c1, t1_base), 2) if c1 > 0 else None
+            base_observed = o0 > 0 and c0 > 0
+            b1 = bars_map.get((td1, sym)) if t1_due else None
             try:
                 tags = json.loads(str(c.get("strategy_tags_json") or "[]"))
             except Exception:
                 tags = []
             oid = f"out_{td}_{sym}"
-            fv_json = json.dumps(
-                {"hunter_score": safe_float(c.get("hunter_score")), "sector_score": int(c.get("sector_score") or 10),
-                 "seal_state": str(c.get("seal_state") or "none"), "t0_o2c_pct": t0_o2c},
-                ensure_ascii=False,
-            )
             with db.oltp_transaction() as tx:
                 existing = tx.fetchone_dict(
                     """SELECT outcome_id, entry_strategy, ai_prob, hunter_score, sector_score,
@@ -224,11 +179,32 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                        WHERE trade_date = ? AND UPPER(symbol) = ? AND LEFT(outcome_id,3)<>'cs_' LIMIT 1""",
                     [d_obj, sym],
                 )
-                if existing and existing.get("t1_close_pct") is not None and t1_close is None:
-                    t1_open, t1_high, t1_close = existing["t1_open_pct"], existing["t1_high_pct"], existing["t1_close_pct"]
-                if t1_due and t1_close is None:
+                prior = existing or {}
+                t0_o2c = (round(safe_pct_change(c0, o0), 2) if base_observed
+                          else value_of(prior.get("t0_o2c_pct")))
+                if t0_o2c is None:
+                    pending += 1
+                    t0_m += int(td == t0_day)
+                    t1_m += int(td == t1_due_day)
+                    continue
+                t1_open, t1_high, t1_close = merge_next_bar(existing, b1, c0)
+                complete = None not in (t1_open, t1_high, t1_close)
+                if t1_due and not complete:
                     pending += 1
                     t1_m += int(td == t1_due_day)
+                t0_s += int(td == t0_day)
+                t1_s += int(td == t1_due_day and complete)
+                if not base_observed and all(prior.get(k) == v for k, v in (
+                    ("t1_open_pct", t1_open), ("t1_high_pct", t1_high), ("t1_close_pct", t1_close)
+                )):
+                    unchanged += 1
+                    continue
+                is_t0_zt = (td, sym) in zt_set or bool(prior.get("is_t0_zt"))
+                fv_json = json.dumps(
+                    {"hunter_score": safe_float(c.get("hunter_score")), "sector_score": int(c.get("sector_score") or 10),
+                     "seal_state": str(c.get("seal_state") or "none"), "t0_o2c_pct": t0_o2c},
+                    ensure_ascii=False,
+                )
                 vals = {
                     "entry_strategy": str(tags[0]) if tags else "auction_hunter",
                     "ai_prob": safe_float(c.get("dual_ai_prob")), "hunter_score": safe_float(c.get("hunter_score")),
@@ -253,10 +229,8 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                          vals["t1_close_pct"], vals["is_t0_zt"], vals["is_big_meat"], vals["feature_vector_json"], now],
                     )
                     settled += 1
-                t0_s += int(td == t0_day)
-                t1_s += int(td == t1_due_day and t1_close is not None)
 
-        return _settle_summary(
+        return settle_summary(
             settled=settled, unchanged=unchanged, pending=pending, cal_needed=_calibration_needed(db, end, now),
             has_settleable=True, t0_day=t0_day, t1_due_day=t1_due_day,
             eligible=eligible_by_day, excluded=excluded_by_day, t0_s=t0_s, t0_m=t0_m, t1_s=t1_s, t1_m=t1_m,
@@ -272,11 +246,12 @@ def recompute_calibration_bands(db: DuckDBClient, *, as_of_date: str | None = No
     target_td = min(end.isoformat(), as_of_date or end.isoformat())
     rows = db.fetchall_dicts(
         """
-        SELECT o.trade_date, o.ai_prob, o.hunter_score, o.sector_score, o.is_big_meat, o.t1_close_pct,
+        SELECT o.trade_date, o.ai_prob, o.hunter_score, o.sector_score, o.is_big_meat, o.t1_open_pct, o.t1_high_pct, o.t1_close_pct,
                o.t0_o2c_pct, c.created_at, c.updated_at
         FROM auction_ai_outcomes o
         JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
-        WHERE o.t1_close_pct IS NOT NULL AND o.trade_date<? AND o.audited_at<=?
+        WHERE o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
+             AND o.t1_close_pct IS NOT NULL AND o.t0_o2c_pct IS NOT NULL AND o.trade_date<? AND o.audited_at<=?
           AND LEFT(o.outcome_id,3)<>'cs_' AND c.is_frozen=TRUE AND c.verdict_tier!='LOCKED_LIMIT'
         ORDER BY o.trade_date DESC, o.outcome_id
         LIMIT 2000
@@ -289,7 +264,7 @@ def recompute_calibration_bands(db: DuckDBClient, *, as_of_date: str | None = No
         if (n := next_session(str(r["trade_date"])[:10]))
         and n <= target_td
         and frozen_row_at_call(str(r["trade_date"])[:10], r.get("created_at"), r.get("updated_at"), at)
-        and all(value_of(r[k]) is not None for k in ("ai_prob", "t1_close_pct", "t0_o2c_pct"))
+        and all(value_of(r[k]) is not None for k in ("ai_prob", "t1_open_pct", "t1_high_pct", "t1_close_pct", "t0_o2c_pct"))
         and 0 <= r["ai_prob"] <= 100
     ]
     if not rows:

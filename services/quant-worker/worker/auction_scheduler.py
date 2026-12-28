@@ -106,26 +106,31 @@ class CallAuctionScheduler:
             return "failed"
         if result.get("preserved_readonly"):
             return "preserved_readonly"
-        if result.get("unchanged"):
-            return "frozen_candidates"
         explicit = str(result.get("outcome_state") or "")
-        if explicit:
+        if explicit and explicit != "frozen_candidates":
             if explicit == "recomputed" and stamp and stamp < "09:26:00":
                 return "failed"
             return explicit
         is_frozen = result.get("is_frozen")
-        cand_cnt = result.get("candidate_count")
+        cand_cnt = result.get("settleable_candidate_count", result.get("candidate_count"))
         theme_cnt = int(result.get("theme_count") or 0)
         bell_cnt = int(result.get("bellwether_count") or 0)
+        # The legacy success payload omitted frozen status and candidate counts.
+        # Never infer eligibility from a theme or unchanged marker on a structured response.
+        if not explicit and is_frozen is None and cand_cnt is None:
+            if result == {"unchanged": True} or (result.get("ok") and theme_cnt and not result.get("unchanged")):
+                return "frozen_candidates"
+        if (explicit or result.get("unchanged")) and is_frozen is not True:
+            return "failed"
         if is_frozen is False:
             if stamp and stamp < "09:26:00":
                 return "failed"
             if (cand_cnt or 0) > 0 or theme_cnt > 0:
                 return "recomputed"
             return "bellwethers_only_unsettleable" if bell_cnt > 0 else "empty"
-        if cand_cnt == 0 and theme_cnt > 0:
+        if not cand_cnt and theme_cnt > 0:
             return "themes_only_unsettleable"
-        if (cand_cnt or 0) > 0 or theme_cnt > 0:
+        if (cand_cnt or 0) > 0:
             return "frozen_candidates"
         return "bellwethers_only_unsettleable" if bell_cnt > 0 else "empty"
 

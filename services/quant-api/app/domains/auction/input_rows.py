@@ -165,7 +165,12 @@ def _fetch_live_auction_inputs(
         d_obj = date.fromisoformat(td)
         # Only a live first-freeze window [09:25, 09:26) owns the full date.
         # Recomputations or crossed-window fetches patch valid symbols and never upgrade to first freeze.
-        replace = require_remote and in_freeze_window(td, now_cn())
+        # daily_auction has no observation stamp. A frozen row attests only to
+        # the original match, so a later recomputation cannot replace or fill it.
+        frozen = {str(row["symbol"]).upper() for row in db.fetchall_dicts(
+            "SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE", [td]
+        )}
+        replace = not frozen and require_remote and in_freeze_window(td, now_cn())
         merged = write_slice(
             db,
             """
@@ -194,7 +199,7 @@ def _fetch_live_auction_inputs(
                     safe_float(r.get("auc_sell"), 0.0),
                     bool(r.get("kp_nuke_flag")),
                 )
-                for r in auc_rows
+                for r in auc_rows if r["symbol"] not in frozen
             ],
             replace_day="daily_auction" if replace else "",
             read_merged_auction=not replace,
@@ -203,12 +208,18 @@ def _fetch_live_auction_inputs(
             fresh_freeze_eligible = True
         elif merged is not None:
             auc_rows = merged
+        elif frozen:
+            auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date=?", [td])
     valid_rows = [row for row in auc_rows if has_match(row)]
     _LAST_INPUT_META.set(
         {
             "td": td,
             "fresh_freeze_eligible": bool(fresh_freeze_eligible and valid_rows),
             "fresh_matches": fresh_matches,
+            "observed_matches": {
+                r["symbol"]: {k: safe_float(r[k]) for k in ("m_price", "auc_pct_chg", "auc_vol", "auc_amt")}
+                for r in valid_rows
+            } if fresh_freeze_eligible else {},
             "require_remote": require_remote,
         }
     )

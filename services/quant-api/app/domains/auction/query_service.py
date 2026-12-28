@@ -321,6 +321,7 @@ def get_auction_trace_detail(
         for key in (
             "case_inputs",
             "case_inputs_sha256",
+            "frozen_match",
             "case_inputs_invalid",
             "theme_members",
             "decision_at_utc",

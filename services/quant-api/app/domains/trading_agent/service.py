@@ -26,10 +26,11 @@ from app.domains.trading_agent.briefing_reads import (
 from app.domains.trading_agent.briefing_reads import (
     get_stock_agent_verdict as get_stock_agent_verdict,
 )
+from app.domains.trading_agent.catalyst_matching import public_catalyst
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
 from app.domains.trading_agent.member_actions import handle_pick_user_action as handle_pick_user_action
-from app.domains.trading_agent.pick_ranking import best_picks, select_balanced_picks
+from app.domains.trading_agent.pick_ranking import best_picks, select_balanced_picks, visible_picks
 from app.domains.trading_agent.profile_service import get_trading_profile
 from app.storage.duckdb_client import DuckDBClient
 
@@ -157,7 +158,7 @@ async def stream_user_research_mission(
             "market_gate": funnel["market_gate"],
             "brief_title": funnel["brief_title"],
             "brief_summary": funnel["brief_summary"],
-            "catalysts": funnel["catalysts"],
+            "catalysts": [public_catalyst(c) for c in funnel["catalysts"]],
             "picks": funnel["picks"],
             "source_stats": source_stats,
             "latency_ms": latency_ms,
@@ -202,7 +203,7 @@ def get_atlas_catalyst_overlays(db: DuckDBClient, *, trade_date: str | None = No
           AND p.trade_date=r.trade_date AND p.trade_date = ?
         ORDER BY r.finished_at DESC NULLS LAST, r.started_at DESC NULLS LAST, r.run_id DESC,
                  CASE p.grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
-                 p.composite_score DESC, p.pick_id ASC
+                 p.composite_score DESC NULLS LAST, p.pick_id ASC
         """,
         [str(latest_td)[:10]],
     )
@@ -230,12 +231,7 @@ def get_atlas_catalyst_overlays(db: DuckDBClient, *, trade_date: str | None = No
         if pid and pid not in entry["part_ids"]:
             entry["part_ids"].append(pid)
 
-    latest_by_sym: dict[str, dict[str, Any]] = {}
-    for p in picks:
-        sym = str(p.get("symbol") or "").strip().upper()
-        if sym and sym not in latest_by_sym:
-            latest_by_sym[sym] = {**p, "symbol": sym}
-    tracked = [p for p in latest_by_sym.values() if str(p.get("atlas_track_key") or "").strip()]
+    tracked = [p for p in visible_picks(db, picks) if str(p.get("atlas_track_key") or "").strip()]
     for p in best_picks(tracked):
         tk = str(p["atlas_track_key"])
         if tk not in tracks:
@@ -284,12 +280,11 @@ def get_review_ai_picks(db: DuckDBClient, *, user_id: str, trade_date: str | Non
                             AND ip.market=latest.market AND ip.trade_date=latest.trade_date)
               ORDER BY latest.finished_at DESC NULLS LAST, latest.started_at DESC NULLS LAST, latest.run_id DESC LIMIT 1
           )
-          AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s
-              WHERE s.user_id=? AND s.trade_date=p.trade_date AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
-        ORDER BY CASE p.grade WHEN 'S' THEN 0 ELSE 1 END, p.composite_score DESC, p.pick_id ASC
+        ORDER BY CASE p.grade WHEN 'S' THEN 0 ELSE 1 END, p.composite_score DESC NULLS LAST, p.pick_id ASC
         """,
-        [str(td)[:10], user_id.strip()],
+        [str(td)[:10]],
     )
+    rows = visible_picks(db, rows, user_id=user_id)
     synced = set()
     if user_id:
         synced = {r["pick_id"] for r in db.fetchall_dicts(
