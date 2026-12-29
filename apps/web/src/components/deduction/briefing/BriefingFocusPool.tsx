@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { FocusWatchlistSection } from "@/types/review";
+import { AlertTriangle } from "lucide-react";
+import type { FocusAiVerdict, FocusStock, FocusWatchlistSection } from "@/types/review";
+import { BriefingRejectedAudit } from "./BriefingRejectedAudit";
 import { BriefingStockActions, StockName, direction, metric, type BriefingActions } from "./BriefingStockActions";
+import { FocusAiJudgeBar } from "./FocusAiJudgeBar";
 import css from "./Briefing.module.css";
 
 const groups = [
@@ -10,11 +13,94 @@ const groups = [
 ] as const;
 type Filter = "all" | typeof groups[number][0];
 
-export function BriefingFocusPool({ data, actions }: { data?: FocusWatchlistSection; actions: BriefingActions }) {
+const VERDICT_META: Record<FocusAiVerdict, { label: string; dot: string; cls: string }> = {
+  KEEP: {
+    label: "核验保留",
+    dot: "bg-optic",
+    cls: "border-optic/35 bg-optic/10 text-ink1",
+  },
+  PROMOTE: {
+    label: "重点提权",
+    dot: "bg-up",
+    cls: "border-up/40 bg-up/10 text-ink1",
+  },
+  DEMOTE: {
+    label: "审慎降级",
+    dot: "bg-gold",
+    cls: "border-gold/45 bg-gold/10 text-ink1",
+  },
+};
+
+export interface BriefingFocusPoolProps {
+  day?: string;
+  selectedDay?: string;
+  changing?: boolean;
+  historical?: boolean;
+  isAdmin?: boolean;
+  data?: FocusWatchlistSection;
+  actions: BriefingActions;
+}
+
+function FocusStockMeta({ stock, softWarn }: { stock: FocusStock; softWarn: boolean }) {
+  const verdict = stock.ai_verdict ? VERDICT_META[stock.ai_verdict] : null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      {stock.mainline_tag && (
+        <span className="rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink1">
+          {stock.mainline_tag}
+        </span>
+      )}
+      {stock.mainline_role && (
+        <span className="rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+          {stock.mainline_role}
+        </span>
+      )}
+      {verdict && (
+        <span className={`inline-flex items-center gap-1 rounded-subtle border px-1.5 py-0.5 text-[10px] font-semibold ${verdict.cls}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${verdict.dot}`} aria-hidden />
+          <span>{verdict.label}</span>
+        </span>
+      )}
+      {softWarn && (
+        <span className="inline-flex items-center gap-1 rounded-subtle border border-gold/55 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-ink1">
+          <AlertTriangle size={10} aria-hidden />
+          <span>断板风险提示 · 切勿盲追</span>
+        </span>
+      )}
+      {stock.badges.map((badge) => (
+        <span key={badge} className={`${css.badge} !m-0 !py-0.5 !px-1.5 !text-[10px]`}>{badge}</span>
+      ))}
+    </div>
+  );
+}
+
+export function BriefingFocusPool({
+  day = "",
+  selectedDay = day,
+  changing = false,
+  historical = false,
+  isAdmin = false,
+  data,
+  actions,
+}: BriefingFocusPoolProps) {
   const [filter, select] = useState<Filter>("all");
+  if (actions.hidden) return null;
   if (!data) return <p className={"panel-card " + css.empty}>当日关注池尚未归档</p>;
+
+  const totalCandidates = data.tier_a.length + data.tier_b.length + data.tier_c.length;
+  const rejectedItems = data.rejected_items ?? [];
+
   return (
     <section className="panel-card" aria-label="次日分层关注池">
+      <FocusAiJudgeBar
+        tradeDate={day}
+        selectedDay={selectedDay}
+        changing={changing}
+        historical={historical}
+        isAdmin={isAdmin}
+        hidden={actions.hidden}
+        data={data}
+      />
       <header className={css.poolHead}>
         <div className={css.filter} role="group" aria-label="关注池筛选">
           <button type="button" onClick={() => select("all")} aria-pressed={filter === "all"}>全部</button>
@@ -26,31 +112,65 @@ export function BriefingFocusPool({ data, actions }: { data?: FocusWatchlistSect
         </div>
         <p>{data.summary.emotion_stance}</p>
       </header>
+
+      {totalCandidates === 0 && filter === "all" && (
+        <div className={css.vacuumNote} role="status">
+          今日无满足主线与风控门槛的次日关注标的，严守空仓纪律
+        </div>
+      )}
+
       {groups.map(([key, label]) => (filter === "all" || filter === key) && (
         <section key={key} aria-label={label} className={key === "avoid_zone" ? css.avoid : css.tier}>
           <h3>{label}{key === "avoid_zone" && " · 明日禁止接力"}</h3>
           {!data[key].length && <p className={css.empty}>当日暂无符合条件的标的</p>}
-          {data[key].map((s) => (
-            <article key={s.symbol} className={css.focusRow}>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StockName stock={s} actions={actions} />
-                  <span className="font-mono-num text-ink2">{s.code}</span>
-                  <b className={"font-mono-num " + direction(s.pct_chg)}>{metric(s.pct_chg, "%")}</b>
+          {data[key].map((s) => {
+            const isFocus = "watch_anchor" in s;
+            const softWarn = isFocus && Boolean(actions.softWarnings?.has(s.symbol.toUpperCase()));
+            return (
+              <article key={s.symbol} className={css.focusRow}>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StockName stock={s} actions={actions} />
+                    <span className="font-mono-num text-ink2">{s.code}</span>
+                    <b className={"font-mono-num " + direction(s.pct_chg)}>{metric(s.pct_chg, "%")}</b>
+                  </div>
+                  {isFocus ? (
+                    <FocusStockMeta stock={s} softWarn={softWarn} />
+                  ) : (
+                    s.tags.map((badge) => <span key={badge} className={css.badge}>{badge}</span>)
+                  )}
                 </div>
-                {("badges" in s ? s.badges : s.tags).map((badge) => <span key={badge} className={css.badge}>{badge}</span>)}
-              </div>
-              <div>
-                {"watch_anchor" in s ? (
-                  <><p>{s.watch_anchor}</p><p className="text-ink2">{s.evidence}</p></>
-                ) : <p>{s.reason}</p>}
-              </div>
-              <p className={css.risk}>{s.risk_line}</p>
-              <BriefingStockActions stock={s} actions={actions} tactical avoid={key === "avoid_zone"} />
-            </article>
-          ))}
+                <div className="min-w-0">
+                  {isFocus ? (
+                    <>
+                      <p>{s.watch_anchor}</p>
+                      <p className="text-ink2">{s.evidence}</p>
+                      {s.ai_reason && (
+                        <p className="mt-1 line-clamp-2 text-[11px] text-ink1" title={s.ai_reason}>
+                          <span className="text-ink2">研判理由：</span>
+                          {s.ai_reason}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>{s.reason}</p>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className={css.risk}>{s.risk_line}</p>
+                  {isFocus && s.invalidation && (
+                    <p className="mt-1 text-[11px] text-ink2" title={s.invalidation}>
+                      失效位：{s.invalidation}
+                    </p>
+                  )}
+                </div>
+                <BriefingStockActions stock={s} actions={actions} tactical avoid={key === "avoid_zone"} />
+              </article>
+            );
+          })}
         </section>
       ))}
+      <BriefingRejectedAudit items={rejectedItems} actions={actions} />
     </section>
   );
 }

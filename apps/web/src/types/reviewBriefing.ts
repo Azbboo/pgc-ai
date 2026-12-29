@@ -59,12 +59,75 @@ export interface CapitalCampsSection {
   })[];
 }
 
-export interface FocusStock extends BriefingQuote {
+export type FocusAiVerdict = "KEEP" | "PROMOTE" | "DEMOTE";
+
+export type FocusAiJudgeStatus =
+  | "COMPLETED"
+  | "DEGRADED"
+  | "BUDGET_CAPPED"
+  | "NOT_PUBLISHED"
+  | "UNARCHIVED"
+  | "UNAVAILABLE"
+  | (string & {});
+
+export interface FocusWatchlistAiJudge {
+  status: FocusAiJudgeStatus;
+  run_id?: string | null;
+  kind?: "AUTO" | "MANUAL" | "REPLAY" | (string & {}) | null;
+  model_used?: string | null;
+  note?: string;
+  stale?: boolean;
+  published_at?: string | null;
+  observed_at?: string | null;
+  as_of_cutoff_cn?: string | null;
+  market_mainline_summary?: string | null;
+}
+
+export interface FocusQuotaPolicy {
+  A: number;
+  B: number;
+  C: number;
+  stage_key: string;
+  index_regime: string;
+  ban_1b_resonance_today: boolean;
+  note: string;
+}
+
+export interface FocusRejectedItem {
+  symbol: string;
+  code: string;
+  name: string;
+  mainline_tag: string;
+  ai_reason: string;
+  ai_verdict: "REJECT";
+}
+
+export interface FocusProgress {
+  run_id: string;
+  trade_date: string;
+  kind: "AUTO" | "MANUAL" | "REPLAY" | (string & {});
+  status: "QUEUED" | "RUNNING" | "COMPLETED" | "DEGRADED" | "BUDGET_CAPPED" | "FAILED" | (string & {});
+  offline_only: boolean;
+  cutoff_at: string;
+  published_at: string | null;
+  note: string;
+  result?: FocusWatchlistSection | null;
+}
+
+export interface FocusStock extends Omit<BriefingQuote, "industry"> {
+  industry?: string | null;
+  amount_yi?: number | null;
   tier: "A" | "B" | "C";
   badges: string[];
   evidence: string;
   watch_anchor: string;
   risk_line: string;
+  mainline_tag?: string | null;
+  ai_verdict?: FocusAiVerdict | null;
+  mainline_role?: string | null;
+  catalyst_grade?: string | null;
+  ai_reason?: string | null;
+  invalidation?: string | null;
 }
 
 export interface AvoidStock extends BriefingQuote {
@@ -79,11 +142,18 @@ export interface FocusWatchlistSection {
   tier_c: FocusStock[];
   avoid_zone: AvoidStock[];
   blocked_symbols?: string[];
+  risk_version?: 2 | number | null;
+  hard_blocked_symbols?: string[] | null;
+  soft_warning_symbols?: string[] | null;
+  ai_judge?: FocusWatchlistAiJudge | null;
+  quota_policy?: FocusQuotaPolicy | null;
+  rejected_items?: FocusRejectedItem[] | null;
   summary: {
     tier_a_count: number;
     tier_b_count: number;
     tier_c_count: number;
     avoid_count: number;
     emotion_stance: string;
+    quota_note?: string | null;
   };
 }

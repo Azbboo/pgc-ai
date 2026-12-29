@@ -127,10 +127,12 @@ export interface MainlineRoleStock {
 export interface MainlineTrendEvidence {
   cum_5d_pct: number;
   cum_10d_pct: number;
-  prior_9d_pct: number;
-  net_5d_yi: number;
+  prior_4d_pct?: number | null;
+  prior_9d_pct: number | null;
+  net_5d_yi: number | null;
   top_days_5d: number;
   evidence_text: string;
+  coverage_note?: string;
 }
 
 export interface MainlineAnatomyItem {
@@ -141,11 +143,17 @@ export interface MainlineAnatomyItem {
   trend_pos?: string;
   trend_evidence?: MainlineTrendEvidence;
   pct_chg: number;
-  main_net_yi: number;
+  main_net_yi: number | null;
   zt_count: number;
   strength: number;
   catalyst_reason: string;
   battle_summary: string;
+  raw_member_count?: number;
+  clean_member_count?: number;
+  evidence_tier?: number;
+  valid_coverage_ok?: boolean;
+  strength_source?: string;
+  mainline_continuation?: boolean;
   roles: MainlineRoleStock[];
 }
 

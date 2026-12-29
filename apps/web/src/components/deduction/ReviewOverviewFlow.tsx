@@ -33,6 +33,9 @@ function softenJargonText(text: string): string {
 
 interface ReviewOverviewFlowProps {
   tradeDate: string;
+  selectedDay?: string;
+  changing?: boolean;
+  isAdmin?: boolean;
   historical: boolean;
   panoramic: HotmoneyReviewPayload;
   sopPicks: string[];
@@ -46,8 +49,18 @@ const head = "pgc-panel-head justify-between";
 const heading = "flex items-center gap-2 text-[13px] font-semibold";
 const jump = "shrink-0 text-[11px] font-semibold text-optic hover:underline";
 
-function tone(n?: number) {
-  return !n || !Number.isFinite(n) ? "text-ink2" : n > 0 ? "text-up" : "text-down";
+function tone(n?: number | null) {
+  return n == null || !Number.isFinite(n) || n === 0 ? "text-ink2" : n > 0 ? "text-up" : "text-down";
+}
+
+function nullablePct(n?: number | null): string {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+}
+
+function nullableNet(n?: number | null): string {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+  return `${n > 0 ? "+" : ""}${n.toFixed(1)}亿`;
 }
 
 function StockLink({ stock, onSelect, queue }: {
@@ -76,6 +89,9 @@ function Launch({ symbol, onTactical, pendingSymbol }: BriefingActions["tactical
 
 export function ReviewOverviewFlow({
   tradeDate,
+  selectedDay,
+  changing = false,
+  isAdmin = false,
   historical,
   panoramic,
   sopPicks,
@@ -85,7 +101,7 @@ export function ReviewOverviewFlow({
   onJumpTheme,
 }: ReviewOverviewFlowProps) {
   const actions = useBriefingActions(panoramic, historical, onSelectStock);
-  const { avoid, tactical } = actions;
+  const { avoid, softWarnings, tactical } = actions;
   const height = panoramic.mainline_and_height.height_battle;
   const mainlines = (panoramic.mainline_and_height.mainlines ?? []).slice(0, 4);
   const maxFlow = Math.max(0, ...mainlines.map((ml) => Math.abs(safeNum(ml.main_net_yi))));
@@ -153,39 +169,63 @@ export function ReviewOverviewFlow({
               const total = Math.abs(safeNum(ml.main_net_yi));
               const catalyst = softenJargonText(ml.catalyst_reason);
               const recent = ml.trend_evidence?.cum_5d_pct;
+              const tenDay = ml.trend_evidence?.cum_10d_pct;
+              const coverageNote = ml.trend_evidence?.coverage_note;
               const accent = idx === 0 ? "var(--up)" : idx === 1 ? "var(--gold)" : "var(--line-strong)";
               return (
                 <article key={ml.theme_symbol || ml.theme_name}
                   className={"relative min-w-0 border-hairline p-3 md:odd:border-r " +
                     (mainlines.length > 2 && idx < 2 ? "md:border-b" : "")}>
                   <i aria-hidden className="absolute left-0 top-3.5 h-5 w-0.5" style={{ background: accent }} />
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-mono-num text-ink2">0{idx + 1}</span>
                     <h4 className="truncate text-sm font-bold" title={ml.theme_name}>{ml.theme_name}</h4>
                     {ml.tier_tag && <span className="truncate rounded-subtle bg-up/10 px-1.5 py-0.5 text-[10px] text-up">{ml.tier_tag}</span>}
+                    {ml.mainline_continuation && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-subtle border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-ink1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-gold" aria-hidden />
+                        <span>主升延续</span>
+                      </span>
+                    )}
+                    {ml.strength_source && (
+                      <span className="shrink-0 rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+                        {ml.strength_source === "细分赛道" ? "高纯赛道" : ml.strength_source}
+                      </span>
+                    )}
                     <button className={"ml-auto " + jump} onClick={() => onJumpTheme(ml.theme_name)}>走势资金 →</button>
                   </div>
-                  <div className="font-mono-num my-1.5 flex flex-wrap justify-between gap-x-1 text-[11px] text-ink2">
+                  <div className="font-mono-num my-1.5 flex flex-wrap justify-between gap-x-2 text-[11px] text-ink2">
                     <span>今日 <b className={tone(ml.pct_chg)}>{fmtPct(ml.pct_chg)}</b></span>
-                    <span>近5日 <b className={tone(recent)}>{reviewMetric(recent, 2, "%", true)}</b></span>
+                    <span>近5日 <b className={tone(recent)}>{nullablePct(recent)}</b></span>
+                    {ml.trend_evidence && (
+                      <span>近10日 <b className={tone(tenDay)}>{nullablePct(tenDay)}</b></span>
+                    )}
                     <span>涨停 <b className="text-up">{reviewMetric(ml.zt_count)}</b></span>
-                    <span>净流 <b className={tone(ml.main_net_yi)}>{reviewMetric(ml.main_net_yi, 1, "亿", true)}</b></span>
+                    <span>净流 <b className={tone(ml.main_net_yi)}>{nullableNet(ml.main_net_yi)}</b></span>
                   </div>
                   <div className="h-0.5 bg-subtle" aria-hidden>
-                    <div className={ml.main_net_yi > 0 ? "h-full bg-up" : "h-full bg-down"}
-                      style={{ width: (maxFlow ? (total / maxFlow) * 100 : 0) + "%" }} />
+                    <div className={(ml.main_net_yi ?? 0) > 0 ? "h-full bg-up" : "h-full bg-down"}
+                      style={{ width: (maxFlow && ml.main_net_yi != null ? (total / maxFlow) * 100 : 0) + "%" }} />
                   </div>
                   {catalyst && <p className="my-1.5 line-clamp-1 text-[11px] text-ink2" title={catalyst}>{catalyst}</p>}
+                  {coverageNote && <p className="mb-1 text-[10px] text-ink2">{coverageNote}</p>}
                   <div className="divide-y divide-hairline border-t border-hairline">
                     {leaders.map((st) => {
-                      const added = sopPicks.includes(st.symbol.toUpperCase());
+                      const upper = st.symbol.toUpperCase();
+                      const added = sopPicks.includes(upper);
+                      const softWarn = softWarnings.has(upper);
                       return (
                         <div key={st.symbol} className="flex min-h-7 items-center gap-2">
                           <StockLink stock={st} onSelect={onSelectStock} queue={queue} />
                           <span className="max-w-[25%] truncate rounded-subtle bg-subtle px-1 text-[10px] text-ink2">{plainRoleLabel(st.role)}</span>
                           {st.boards > 0 && <span className="font-mono-num shrink-0 text-[10px] text-up">{st.boards}板</span>}
+                          {softWarn && (
+                            <span className="shrink-0 rounded-subtle border border-gold/45 bg-gold/10 px-1 text-[10px] font-semibold text-ink1">
+                              断板警示
+                            </span>
+                          )}
                           <b className={"font-mono-num ml-auto shrink-0 " + tone(st.pct_chg)}>{fmtPct(st.pct_chg)}</b>
-                          {!actions.hidden && !avoid.has(st.symbol.toUpperCase()) && <>
+                          {!actions.hidden && !avoid.has(upper) && <>
                             <Launch symbol={st.symbol} {...tactical} />
                             <button disabled={added} onClick={() => !reviewHidden() && onAddToPlan(st.symbol, st.name)}
                               className="shrink-0 rounded-subtle border border-hairline px-1 py-0.5 text-[11px] text-ink2 enabled:hover:border-optic enabled:hover:text-optic disabled:bg-subtle">
@@ -273,7 +313,16 @@ export function ReviewOverviewFlow({
     </section>
   );
   return (
-    <DailyReviewBriefing data={panoramic} historical={historical} market={market} risk={risk}
-      onSelectDate={onSelectDate} actions={actions} />
+    <DailyReviewBriefing
+      data={panoramic}
+      selectedDay={selectedDay ?? tradeDate}
+      changing={changing}
+      historical={historical}
+      isAdmin={isAdmin}
+      market={market}
+      risk={risk}
+      onSelectDate={onSelectDate}
+      actions={actions}
+    />
   );
 }

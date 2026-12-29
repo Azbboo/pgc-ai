@@ -147,8 +147,9 @@ export function DeductionWorkspace() {
   };
 
   const blocked = blockedSymbols(panoramic);
+  const isAdmin = authUser?.role === "admin";
   const handleAddToPlan = async (sym: string, name: string) => {
-    if (changing || hidden || reviewHidden() || blocked.has(sym.toUpperCase())) return;
+    if (changing || hidden || reviewHidden() || panoramic?.trade_date !== tradeDate || blocked.has(sym.toUpperCase())) return;
     const clean = sym.toUpperCase();
     if (isReadOnlySession(authUser, accessToken) || !accessToken) {
       openGuestAuthGate("登录后可将复盘标的加入明日计划与待买预案并云端同步");
@@ -333,6 +334,9 @@ export function DeductionWorkspace() {
           ) : (
             <ReviewOverviewFlow
               tradeDate={panoramic.trade_date}
+              selectedDay={tradeDate}
+              changing={changing}
+              isAdmin={isAdmin}
               panoramic={panoramic}
               historical={changing || Boolean(cutoff)}
               sopPicks={sopPicks}
