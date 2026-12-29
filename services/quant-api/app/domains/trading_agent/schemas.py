@@ -123,7 +123,9 @@ class AdminAgentTriggerResponse(BaseModel):
     slot_kind: SlotKind
     run_id: str | None
     status: Literal["QUEUED", "RUNNING", "FAILED", "COMPLETED", "DEGRADED", "BUDGET_CAPPED", "SKIPPED"]
-    kind: Literal["AUTO", "REPLAY"] | None = None
+    kind: Literal["AUTO", "MANUAL", "REPLAY"]
+    published_at: str | None
+    note: str
     asynchronous: bool
     reused: bool
     picks_count: int | None

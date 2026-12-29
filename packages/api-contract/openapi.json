@@ -1120,19 +1120,17 @@
             "type": "boolean"
           },
           "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "AUTO",
-                  "REPLAY"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "AUTO",
+              "MANUAL",
+              "REPLAY"
             ],
-            "title": "Kind"
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
           },
           "offline_only": {
             "title": "Offline Only",
@@ -1148,6 +1146,17 @@
               }
             ],
             "title": "Picks Count"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
           },
           "reused": {
             "title": "Reused",
@@ -1204,6 +1213,9 @@
           "slot_kind",
           "run_id",
           "status",
+          "kind",
+          "published_at",
+          "note",
           "asynchronous",
           "reused",
           "picks_count",
@@ -12044,6 +12056,11 @@
             "type": "string"
           },
           "kind": {
+            "enum": [
+              "AUTO",
+              "MANUAL",
+              "REPLAY"
+            ],
             "title": "Kind",
             "type": "string"
           },
@@ -12054,6 +12071,17 @@
           "offline_only": {
             "title": "Offline Only",
             "type": "boolean"
+          },
+          "picks_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picks Count"
           },
           "published_at": {
             "anyOf": [
@@ -12076,11 +12104,23 @@
               }
             ]
           },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
           },
           "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "FAILED",
+              "COMPLETED",
+              "DEGRADED",
+              "BUDGET_CAPPED"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -12095,6 +12135,8 @@
           "kind",
           "status",
           "offline_only",
+          "reused",
+          "picks_count",
           "cutoff_at",
           "published_at",
           "note"
@@ -12332,6 +12374,17 @@
             ],
             "title": "As Of Cutoff Cn"
           },
+          "candidate_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Count"
+          },
           "cutoff_at": {
             "anyOf": [
               {
@@ -12342,6 +12395,25 @@
               }
             ],
             "title": "Cutoff At"
+          },
+          "empty_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RISK_TIGHTENED",
+                  "MODEL_ALL_REJECTED",
+                  "RULE_EMPTY",
+                  "NOT_PUBLISHED",
+                  "UNAVAILABLE",
+                  "UNARCHIVED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reason"
           },
           "kind": {
             "anyOf": [
@@ -12407,6 +12479,17 @@
             ],
             "title": "Published At"
           },
+          "rejected_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected Count"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -12430,7 +12513,10 @@
         },
         "required": [
           "status",
-          "model_invoked"
+          "model_invoked",
+          "empty_reason",
+          "candidate_count",
+          "rejected_count"
         ],
         "title": "FocusWatchlistAiJudge",
         "type": "object"

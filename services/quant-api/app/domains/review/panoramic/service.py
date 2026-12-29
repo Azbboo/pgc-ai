@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.domains.market.broken_board_rebound import build_postmarket_broken_watch
+from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.assembler import _assemble_final_payload
 from app.domains.review.panoramic.briefing import briefing_sections
 from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
@@ -131,6 +132,8 @@ def get_hotmoney_panoramic_review(db, trade_date=None, settings=None, *, view_as
                     data["focus_watchlist"]["ai_judge"] = dict(
                         model_invoked=False, cutoff_at=store.iso(cutoff(day)),
                         status="UNARCHIVED" if past else "NOT_PUBLISHED",
+                        empty_reason="UNARCHIVED" if past else "NOT_PUBLISHED",
+                        candidate_count=None, rejected_count=None,
                         note="历史未归档，仅供复盘" if past else "当日收盘研判尚未发布",
                     )
             if generation() != gen or read_head() != head:
@@ -213,7 +216,7 @@ def _load_session_evidence(
             SELECT lp.symbol, lp.name, lp.limit_type, lp.is_break, lp.limit_times,
                    lp.fd_amount_yi, lp.first_time, lp.open_times, lp.close, lp.pct_chg, lp.amount_yi
             FROM limit_pool_history lp
-            WHERE lp.trade_date = ? AND UPPER(lp.name) NOT LIKE '%ST%' AND lp.name NOT LIKE '%退%'
+            WHERE lp.trade_date = ? AND (lp.limit_type='d' OR (UPPER(lp.name) NOT LIKE '%ST%' AND lp.name NOT LIKE '%退%'))
             """,
             [target_td],
         )
@@ -224,8 +227,10 @@ def _load_session_evidence(
             raw_day = r.get("tradedate") or r.get("trade_date")
             if raw_day and _iso_from_compact(str(raw_day)) != target_td:
                 continue
-            if "ST" in nm.upper() or "退" in nm:
+            lower = str(r.get("type") or "u").lower() == "d"
+            if not lower and ("ST" in nm.upper() or "退" in nm):
                 continue
+            amount = observed(r.get("amount"))
             sym = normalize_symbol(str(r.get("symbol") or ""))
             lp_rows.append(
                 {
@@ -238,8 +243,8 @@ def _load_session_evidence(
                     "first_time": str(r.get("first_time") or ""),
                     "open_times": int(safe_float(r.get("open_times"), 0)),
                     "close": safe_float(r.get("close"), 0.0),
-                    "pct_chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
-                    "amount_yi": round(safe_float(r.get("amount"), 0.0) / 1e8, 2),
+                    "pct_chg": observed(r.get("pct_chg")),
+                    "amount_yi": amount / 1e8 if amount is not None else None,
                 }
             )
 
@@ -340,7 +345,7 @@ def _build_panoramic(
             """
             SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi
             FROM screener_daily_snapshot s
-            WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
+            WHERE s.trade_date = ?
             """,
             [quote_td],
         )
@@ -388,7 +393,7 @@ def _build_panoramic(
     space_dragons = _format_space_dragons(sealed_rows)
     ladder_gaps, gap_alert = _compute_ladder_gaps(sealed_rows)
 
-    snap_by_sym = {normalize_symbol(str(r["symbol"])): r for r in snap_rows}
+    snap_by_sym = {normalize_symbol(str(r["symbol"])): r for r in snap_rows if "ST" not in str(r.get("name")).upper() and "退" not in str(r.get("name"))}
     zt_by_sym = {normalize_symbol(str(r["symbol"])): r for r in sealed_rows}
     brk_by_sym = {
         normalize_symbol(str(r["symbol"])): r for r in lp_rows if r.get("limit_type") == "u" and r.get("is_break")

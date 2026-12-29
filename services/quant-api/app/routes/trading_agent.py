@@ -460,7 +460,8 @@ async def admin_trigger_agent_slot(
             bypass_lock=True,
         )
         res.update(asynchronous=False, reused=False, status="SKIPPED" if res.get("skipped") else "COMPLETED",
-                   offline_only=body.offline_only)
+                   kind="AUTO", offline_only=body.offline_only, published_at=None,
+                   note="本时段未触发任务" if res.get("skipped") else "本时段任务已完成")
         res.setdefault("run_id", None)
         res.setdefault("picks_count", None)
     res["slot_kind"] = body.slot_kind

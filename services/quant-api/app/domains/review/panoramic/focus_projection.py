@@ -100,6 +100,9 @@ def _unavailable(day, public, reason, code=None):
     if public:
         focus["ai_judge"] = dict(
             status=reason,
+            empty_reason=reason,
+            candidate_count=None,
+            rejected_count=None,
             model_invoked=False,
             cutoff_at=iso(cutoff(day)),
             note="收盘资料尚未核齐，暂停筛选。"
@@ -140,7 +143,10 @@ def _unavailable(day, public, reason, code=None):
 def project_archive(head, archive, *, public, current=None):
     from .assembler import replace_focus
 
-    run, manifest, rows = archive
+    run, manifest, original = archive
+    rows = [dict(r) for r in original]
+    invoked = run["call_started_at"] is not None
+    rejected = sum(r["final_tier"] == "REJECTED" for r in original)
     base = manifest["base"] | {"risk_status": "READY"}
     stale = False
     if current is not None:
@@ -149,15 +155,27 @@ def project_archive(head, archive, *, public, current=None):
         soft = set(latest["soft_warning_symbols"])
         for r in rows:
             s = r["symbol"]
-            if s in banned or (s in soft and r["final_tier"] in ("A", "B")):
-                r["final_tier"] = "RESERVE"
+            tier = r["final_tier"]
+            if tier in ("A", "B", "C") and (s in banned or (s in soft and tier in ("A", "B"))):
+                r.update(final_tier="RESERVE", final_rank=None)
                 stale = True
         hard = sorted(banned | set(base["hard_blocked_symbols"]))
         soft = sorted((soft | set(base["soft_warning_symbols"])) - set(hard))
         base.update(hard_blocked_symbols=hard, soft_warning_symbols=soft, blocked_symbols=sorted(hard + soft))
     focus = render_focus(base, rows, public=public)
     if public:
+        reason = None
+        if not any(focus[key] for key in ("tier_a", "tier_b", "tier_c")):
+            if stale:
+                reason = "RISK_TIGHTENED"
+            elif not invoked or not original:
+                reason = "RULE_EMPTY"
+            elif rejected == len(original):
+                reason = "MODEL_ALL_REJECTED"
         focus["ai_judge"] = dict(
+            empty_reason=reason,
+            candidate_count=len(original),
+            rejected_count=rejected,
             run_id=head["run_id"],
             kind=head["kind"],
             published_at=iso(head["published_at"]),
@@ -166,9 +184,10 @@ def project_archive(head, archive, *, public, current=None):
             as_of_cutoff_cn=head["cutoff_at"].replace(tzinfo=UTC).astimezone(sessions.CN).isoformat(),
             observed_at=manifest["observed_at"],
             cutoff_at=iso(head["cutoff_at"]),
-            model_invoked=run["call_started_at"] is not None,
+            model_invoked=invoked,
             model_used="收盘联合研判" if run["model_used"] else "",
             note="最新风险已收紧" if stale else head["degrade_label"],
             market_mainline_summary=run["market_mainline_summary"],
         )
-    return replace_focus(manifest["review"], focus)
+    review = manifest["review"]
+    return replace_focus({**review, "play_script": dict(review["play_script"])}, focus)

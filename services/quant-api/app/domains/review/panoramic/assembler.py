@@ -90,7 +90,8 @@ def _assemble_final_payload(
         avoid_note_items.append(f"核对 {first['name']} 开板后能否收复当日高点")
     if limit_downs_and_nukes:
         first = limit_downs_and_nukes[0]
-        loss_parts.append(f"{first['name']} 收盘 {first['pct_chg']:+.1f}%")
+        move = first.get("pct_chg")
+        loss_parts.append(f"{first['name']} 收盘 {move:+.1f}%" if move is not None else f"{first['name']} 收盘跌停")
         avoid_note_items.append(f"观察 {first['name']} 的开盘承接")
     if deep_retrace_traps:
         first = deep_retrace_traps[0]

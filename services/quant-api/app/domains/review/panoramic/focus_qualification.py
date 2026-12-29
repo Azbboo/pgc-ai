@@ -203,7 +203,9 @@ def distribution_excluded(f):
 
 
 _DEFENSIVE = re.compile(
-    "银行|保险|人寿|石油石化|石化|石油开采|油气开采|炼油|白酒|白酒酿造|煤炭|煤矿|火力发电|水力发电|水电|火电|"
+    "银行|城商行|农商行|保险|人寿|石油石化|石化|石油加工|石油贸易|石油开采|油气开采|油服工程|油气服务|"
+    "炼油|白酒|煤炭|煤矿|焦炭|火力发电|水力发电|水电|火电|新型电力|供气供热|"
+    "燃气供应|水务|港口|航运|公路铁路|铁路运输|公路运输|"
     "电力供应|电力运营|公用事业|高速公路|高速运营|电信运营|通信运营|运营商|低波红利|红利低波|高股息|红利防守"
 )
 _DEFENSIVE_NAME = re.compile(
@@ -213,11 +215,18 @@ _DEFENSIVE_NAME = re.compile(
 
 def defensive(f):
     for key in ("industry", "static_industry", "industry_name", "sector", "style", "style_tag", "style_tags"):
-        label = str(f.get(key) or "")
+        label = str(f.get(key) or "").strip()
         if label in {
             "电力",
             "石油",
             "高速",
+            "路桥",
+            "公路",
+            "铁路",
+            "水运",
+            "供热",
+            "电力公用",
+            "油服",
             "电信",
             "燃气",
             "公用",

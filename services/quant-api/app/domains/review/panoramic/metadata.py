@@ -5,6 +5,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
+from app.domains.market.sessions import recent_sessions
 from app.domains.review.panoramic.lhb_loader import Row, alias_window
 from app.domains.review.seat_registry import review_day_cutoff
 from app.domains.strategy.activation import effective_versions
@@ -39,13 +40,10 @@ def _version_history(db: DuckDBClient) -> list[Row]:
 def review_metadata(db: DuckDBClient, day: str, until=None) -> ReviewMetadata:
     # Include the two earlier sessions used by the accumulation scanner. A
     # later rename must neither change those identities nor poison the cache.
-    prior_days = []
+    prior_days = list(reversed(recent_sessions(day, 3)[:-1]))
     try:
-        prior_days = [str(r["trade_date"])[:10] for r in db.fetchall_dicts(
-            """SELECT DISTINCT trade_date FROM intel_lhb_seats
-               WHERE trade_date < ? ORDER BY trade_date DESC LIMIT 2""", [day],
-        )]
-        prior = alias_window(db, [day, *prior_days],until) if until else alias_window(db,[day,*prior_days])
+        days = [day, *prior_days]
+        prior = alias_window(db, days, until) if until else alias_window(db, days)
         rows = prior.pop(day)
         aliases_available = True
     except Exception:

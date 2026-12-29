@@ -17,6 +17,7 @@ from app.domains.strategy import activation, impact, lifecycle_service, reposito
 from app.engines.strategy_arena.models import MarketHistoryBundle
 from tests.test_review_briefing_camps import DAY, SYM, seat, summary
 from tests.test_review_briefing_camps import db as db
+from tests.test_s66d_r2_lhb import complete_archive
 
 SID = "trend_core_dip_v2"
 BRANCH = "星辰测试路营业部"
@@ -258,6 +259,7 @@ def test_future_edit_cannot_relabel_today_or_earlier_sessions(db, monkeypatch):
     for day in (DAY, "2026-12-11", "2026-12-10"):
         seat(db, buy=.39, day=day)
         seat(db, BRANCH, .41, idx=2, day=day)
+    complete_archive(db, SYM, (DAY, "2026-12-11", "2026-12-10"))
     alias(db, monkeypatch, 1, "星辰春风南路营业部")
     alias(db, monkeypatch, 15, BRANCH)
     # With a journal, only the original (unrelated) branch is known on DAY.
@@ -354,6 +356,7 @@ def test_registry_outage_blocks_archived_tags_across_three_sessions_and_recovers
     for day in (DAY, "2026-12-11", "2026-12-10"):
         seat(db, buy=.39, day=day)
         seat(db, BRANCH, .41, idx=2, day=day)
+    complete_archive(db, SYM, (DAY, "2026-12-11", "2026-12-10"))
     db.execute("UPDATE intel_lhb_seats SET hot_money_tag='历史游资' WHERE seat_idx=2")
     if disabled:
         alias(db, monkeypatch, 1, BRANCH)
@@ -383,7 +386,8 @@ def test_registry_outage_blocks_archived_tags_across_three_sessions_and_recovers
         assert degraded.alias_rows == [] and degraded.fingerprint != before.fingerprint
         camps = offline(db, DAY)["capital_camps"]
         assert camps["camps"][2]["net_yi"] == 0 and not camps["resonance_locks"]
-        assert previous == [0, 0] and camps["multi_day_accumulations"][0]["cum_net_yi"] == 1.17
+        assert previous == [0, 0] and camps["multi_day_accumulations"] == []
+        assert normal["multi_day_accumulations"][0]["cum_net_yi"] == 1.17
     assert offline(db, DAY)["capital_camps"] == normal
 
 

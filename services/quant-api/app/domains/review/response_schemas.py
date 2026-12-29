@@ -22,6 +22,11 @@ class FocusWatchlistAiJudge(BaseModel):
     observed_at: str | None = None
     cutoff_at: str | None = None
     model_invoked: bool
+    empty_reason: Literal[
+        "RISK_TIGHTENED", "MODEL_ALL_REJECTED", "RULE_EMPTY", "NOT_PUBLISHED", "UNAVAILABLE", "UNARCHIVED"
+    ] | None
+    candidate_count: int | None
+    rejected_count: int | None
     as_of_cutoff_cn: str | None = None
     market_mainline_summary: str | None = None
 
@@ -112,9 +117,11 @@ class FocusRequest(BaseModel):
 class FocusProgress(BaseModel):
     run_id: str
     trade_date: str
-    kind: str
-    status: str
+    kind: Literal["AUTO", "MANUAL", "REPLAY"]
+    status: Literal["QUEUED", "RUNNING", "FAILED", "COMPLETED", "DEGRADED", "BUDGET_CAPPED"]
     offline_only: bool
+    reused: bool
+    picks_count: int | None
     cutoff_at: str
     published_at: str | None
     note: str

@@ -6,7 +6,14 @@ from typing import Any
 
 from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
-from app.domains.review.panoramic.lhb_loader import Row, local_lhb, unique_seats
+from app.domains.review.panoramic.lhb_loader import (
+    Row,
+    local_lhb,
+    read_batch,
+    unique_seats,
+    verified_feed,
+    verified_symbols,
+)
 from app.domains.sector.sector_source import CAUSAL_SECTOR_SQL
 from app.domains.strategy.seat_profiles import is_dominant_fake_inst
 from app.storage.duckdb_client import DuckDBClient
@@ -117,15 +124,23 @@ def _accumulations(
         detail = _build_dragon_tiger_section(
             td, stocks, seats, [], dir_map, dated, untrimmed=True, aliases_available=aliases_available,
         )
-        days.append(stock_flows(detail["listed_stocks"]))
+        verified = verified_symbols(*read_batch(db, td)) & verified_feed(stocks, seats, archived=True)
+        prior = stock_flows(detail["listed_stocks"])
+        for sym, flow in prior.items():
+            flow["seats_verified"] = aliases_available and sym in verified
+        days.append(prior)
     result = []
-    for sym in sorted(set().union(*days)):
-        totals = [d[sym]["net"] if sym in d else {} for d in days]
-        values = [r.get("INST", 0) + r.get("NORTH", 0) for r in totals]
-        if signals is not None and len(days) == 3 and all(sym in d for d in days):
+    for sym in sorted(today):
+        totals = [
+            day[sym]["net"] if aliases_available and day.get(sym, {}).get("seats_verified") else None
+            for day in days
+        ]
+        values = [r["INST"] + r["NORTH"] if r is not None else None for r in totals]
+        today[sym]["institutional_days"] = values + [None] * (3 - len(values))
+        if len(values) != 3 or None in values:
+            continue
+        if signals is not None:
             signals.setdefault(sym, {})["three_day_buy"] = all(v > 0 for v in values)
-        if sym in today:
-            today[sym]["institutional_days"] = values
         n = sum(v > 0 for v in values)
         total = sum(values)
         if n < 2 or total < 3000 or values[0] <= -1500:

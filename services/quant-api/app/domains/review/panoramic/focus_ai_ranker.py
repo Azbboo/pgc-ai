@@ -13,7 +13,7 @@ def candidates(facts, policy):
         def order(f):
             lane = f["lanes"][0]
             strength = {
-                "A1": sum(f.get("institutional_days", [])),
+                "A1": sum(f["institutional_days"]) if lane == "A1" else None,
                 "A2": f.get("raw_total_wan"),
                 "A3": f.get("raw_total_wan"),
                 "B1": f.get("amount_yi"),

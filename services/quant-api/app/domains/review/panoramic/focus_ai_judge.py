@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domains.copilot import llm_gateway, metering
-from app.domains.trading_agent.fact_grounded_validator import check_text, strict_object
+from app.domains.trading_agent.fact_grounded_validator import check_text, proven_event, strict_object
 from app.domains.trading_agent.funnel_synthesis import _finish_usage
 from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.llm_route import route_metadata
@@ -72,15 +72,7 @@ def validate(text, manifest):
         selected = [e for e in events if e["evidence_id"] in ids]
         if len(ids) != len(d.evidence_ids) or ids != {e["evidence_id"] for e in selected}:
             raise ValueError("UNKNOWN_EVIDENCE")
-        if any(
-            e.get("subject") != d.symbol
-            or e.get("status") != "已披露"
-            or not e.get("content_hash")
-            or e.get("scope") != "ENTITY"
-            or e.get("source_type") != "ANNOUNCEMENT"
-            or e.get("negation_scope")
-            for e in selected
-        ):
+        if any(not proven_event(e, d.symbol) for e in selected):
             raise ValueError("EVIDENCE_SCOPE")
         if d.mainline_tag != stock["mainline_tag"]:
             raise ValueError("WRONG_MAINLINE")

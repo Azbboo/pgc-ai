@@ -169,9 +169,11 @@ export interface components {
     AdminAgentTriggerResponse: {
       [key: string]: unknown;
       asynchronous: boolean;
-      kind?: "AUTO" | "REPLAY" | null;
+      kind: "AUTO" | "MANUAL" | "REPLAY";
+      note: string;
       offline_only: boolean;
       picks_count: number | null;
+      published_at: string | null;
       reused: boolean;
       run_id: string | null;
       slot_kind: "PREMARKET_0845" | "AUCTION_0926" | "INTRADAY_ALERT" | "POSTMARKET_1525" | "POSTMARKET_1730";
@@ -1864,13 +1866,15 @@ export interface components {
     };
     FocusProgress: {
       cutoff_at: string;
-      kind: string;
+      kind: "AUTO" | "MANUAL" | "REPLAY";
       note: string;
       offline_only: boolean;
+      picks_count: number | null;
       published_at: string | null;
       result?: components["schemas"]["ReviewFocusWatchlist"] | null;
+      reused: boolean;
       run_id: string;
-      status: string;
+      status: "QUEUED" | "RUNNING" | "FAILED" | "COMPLETED" | "DEGRADED" | "BUDGET_CAPPED";
       trade_date: string;
     };
     FocusQuotaPolicy: {
@@ -1915,7 +1919,9 @@ export interface components {
     };
     FocusWatchlistAiJudge: {
       as_of_cutoff_cn?: string | null;
+      candidate_count: number | null;
       cutoff_at?: string | null;
+      empty_reason: "RISK_TIGHTENED" | "MODEL_ALL_REJECTED" | "RULE_EMPTY" | "NOT_PUBLISHED" | "UNAVAILABLE" | "UNARCHIVED" | null;
       kind?: string | null;
       market_mainline_summary?: string | null;
       model_invoked: boolean;
@@ -1923,6 +1929,7 @@ export interface components {
       note?: string;
       observed_at?: string | null;
       published_at?: string | null;
+      rejected_count: number | null;
       run_id?: string | null;
       stale?: boolean;
       status: string;
@@ -5825,7 +5832,7 @@ export interface paths {
   "/api/v1/admin/quality/cases": {
     post: {
       requestBody: components["schemas"]["OpenCase"];
-      response: unknown;
+      response: components["schemas"]["QualityCase"];
     };
   };
   "/api/v1/admin/quality/cases/{case_id}/recheck": {
@@ -5849,7 +5856,7 @@ export interface paths {
   "/api/v1/admin/quality/runs": {
     post: {
       requestBody: never;
-      response: unknown;
+      response: components["schemas"]["QualityReport"];
     };
   };
   "/api/v1/admin/quality/runs/{run_id}": {
@@ -5871,7 +5878,7 @@ export interface paths {
     };
     post: {
       requestBody: components["schemas"]["StartAssessment"];
-      response: unknown;
+      response: components["schemas"]["AssessmentReport"];
     };
   };
   "/api/v1/admin/research/evaluations/{run_id}": {
@@ -6645,7 +6652,7 @@ export interface paths {
   "/api/v1/review/focus-watchlist/ai-judge": {
     post: {
       requestBody: components["schemas"]["FocusRequest"];
-      response: unknown;
+      response: components["schemas"]["FocusProgress"];
     };
   };
   "/api/v1/review/focus-watchlist/ai-judge/{run_id}": {

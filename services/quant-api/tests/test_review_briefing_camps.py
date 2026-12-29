@@ -169,8 +169,10 @@ def test_accumulation_uses_two_prior_lhb_days_and_no_future(db):
     summary(db)
     seat(db, buy=.15)
     seat(db, buy=.15, side="SELL")
-    seat(db, "深股通专用", .2, day="2026-12-09")
-    seat(db, buy=.4, sell=.38, day="2026-12-07")
+    from tests.test_s66d_r2_lhb import complete_archive
+    seat(db, "深股通专用", .2, day="2026-12-11")
+    seat(db, buy=.4, sell=.38, day="2026-12-10")
+    complete_archive(db, SYM, recent_sessions(DAY, 3))
     seat(db, buy=3, day="2026-12-04")
     seat(db, buy=9, day=AFTER)
     seat(db, buy=9, day=AFTER, symbol="600002.SH")
@@ -483,7 +485,9 @@ def test_seventh_fake_is_still_blocked_in_highlights_and_script(db):
         seat(db, buy=1 - .08*i, sell=.82 - .08*i, symbol=sym)
     tail = "600007.SH"
     seat(db, buy=.33, idx=2, symbol=tail)
+    from tests.test_s66d_r2_lhb import complete_archive
     seat(db, buy=.33, day="2026-12-11", symbol=tail)
+    complete_archive(db, tail, recent_sessions(DAY, 3))
     data = _build_offline_panoramic(db, DAY)
     pool = data["focus_watchlist"]
     assert tail not in {r["symbol"] for r in pool["avoid_zone"]}

@@ -5,6 +5,7 @@ from app.utils.market_symbols import normalize_symbol
 from .clean_mainlines import assign_roles
 from .focus_ai_ranker import allocate, candidates
 from .focus_qualification import add_windows, first_board, qualify, quota_policy, trend_signals
+from .ladder_and_noodles import closing_limit
 from .lhb_loader import eligible
 
 ACTIONS = {
@@ -124,7 +125,7 @@ def risk_lists(camps, warnings, watch):
     for row in watch:
         if row.get("risk_flag"):
             exclude(row, row["risk_flag"])
-    return hard, soft
+    return hard, {s: info for s, info in soft.items() if s not in hard}
 
 
 def build_focus_watchlist(
@@ -181,6 +182,12 @@ def build_focus_watchlist(
     for s, f in market.items():
         if not f["tradable"] or not eligible(s, f["name"]):
             hard.setdefault(s, ("交易受限", "当日不符合交易或风险条件。", f))
+        elif s not in hard:
+            locked_close = closing_limit(s, f)
+            if locked_close is None:
+                hard[s] = ("收盘行情异常", "昨收、最低或收盘价无法核实，暂停筛选。", f)
+            elif locked_close:
+                hard[s] = ("跌停核按钮", "当日收盘封死跌停。", f)
     facts = {s: dict(market[s]) for s in sorted(source) if s in market}
     add_windows(db, target_td, facts)
     for s, f in facts.items():

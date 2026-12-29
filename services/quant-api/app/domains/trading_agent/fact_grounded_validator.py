@@ -50,6 +50,76 @@ def uncertain(text):
     return qualified_event(compact(text)) or bool(_UNCERTAIN.search(compact(text)))
 
 
+_INVALID = re.compile(
+    r"未(?:获|能|予|被|经|得到)?(?:审议|审核|表决|批准)?通过|不通过|失效|无效|被拒|否决|作废|废标|流标|"
+    r"撤回|撤销|中止|终止|取消|暂停|不再|未获|未批准|辟谣|不实|否认|不成立|未生效"
+)
+_ZERO = re.compile(
+    r"未实施|未有任何|尚未|未(?:曾|有|实际|进行|开展|完成|能)?(?:实施|回购|增持|中标)|未发生|没有实施|未有进展|"
+    r"(?:实施|回购|成交|增持|数量|金额|股数|总数|比例)(?:股份|股票|数量|总额|金额|股数|比例|数)?"
+    r"(?:均|仍|仅|合计|累计|为|是|:)*(?:零|0+(?:\.0+)?)(?![\d.])|(?<![\d.])0+(?:\.0+)?[万亿]?股"
+)
+_PROPOSED = re.compile(
+    "议案|提案|预案|方案|拟|计划|意向|预计|候选|有望|可能|将要|待审|董事会审议|预算|上限|下限"
+)
+_SHARES = re.compile(r"(?:股份|股票)?(?:数量)?(?:为|达)?([1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)[亿万]?股")
+_PERFORMANCE = re.compile(
+    "扭亏|转盈|由亏|业绩|净利|利润|盈利|营收|营业收入|毛利|股息|分红|亏损|业绩预告|"
+    "创(?:历史|年内|上市以来)?新高|政策|补贴|补助|专项资金|财政拨款|政府扶持|国家扶持|减税|税收优惠|重大利好|重磅利好"
+)
+_ACTION = (
+    "买入|卖出|买进|卖掉|加仓|减仓|建仓|开仓|补仓|平仓|清仓|调仓|进场|入场|上车|介入|抄底|抢筹|"
+    "跟买|追涨|打板|低吸|吸纳|吸筹|跟进|布局|埋伏|做多|做空|出货|止盈|止损|入手|买点|卖点|"
+    "接货|追买|减持|加码|扫货|跟投|接盘|扫板|追高|出手|配置|抛售|抛出|参与|接力|进货|拿货|买进|买下"
+)
+_DIRECTIVE = re.compile(
+    rf"(?:请|建议|推荐|宜|可以|可考虑|务必|必须|应该|应当|不妨|立即|立刻|直接|马上|择机|分批|逢低|"
+    rf"逢高|趁|果断|大胆|迅速|无脑|可(?=以|择机|考虑|适当|分批|逢低|{_ACTION}))"
+    rf"[^。!?;]{{0,40}}?(?:{_ACTION}|买(?!盘|方|压)|卖(?!盘|方|压))|"
+    rf"(?:明天|明日|开盘|盘中|尾盘|突破后|回踩后|回落后|回调时)(?:就|后|立即|直接|即|择机|可)*(?:{_ACTION})|"
+    rf"(?:应该|务必|现在|赶紧|趁低|择时|果断|尽快|大胆|放心|马上|记得|适合|不妨|不如|值得|适宜|适当|可以考虑)"
+    rf"[^。!?;]{{0,40}}?(?:{_ACTION}|买(?!盘|方|压)|卖(?!盘|方|压))|"
+    rf"(?:^|[,。:;!、])(?:{_ACTION})(?!盘|量|额|意愿|力量|资金|压力|情绪)|"
+    r"全仓|满仓|梭哈|重仓|(?<!机构)(?<!北向)(?<!主力)(?<!资金)(?<!席位)(?<!游资)"
+    r"(?:买入|卖出|买进|加仓|建仓|减仓|清仓|补仓|上车|抄底|吸纳|介入|低吸)(?!盘|量|额|意愿|力量|资金|压力|情绪)"
+)
+
+
+def event_status(full, actor, predicate, obj):
+    """Adverse qualifiers apply to the full version. Positive evidence must be local."""
+    if _INVALID.search(full):
+        return "INVALID_OR_REJECTED"
+    if _ZERO.search(full):
+        return "ZERO_PROGRESS"
+    if _PROPOSED.search(full):
+        return "PROPOSAL"
+    if uncertain(full) or not obj:
+        return "UNKNOWN"
+    amount = _EVENT_VALUE.fullmatch(obj)
+    if amount and (amount[2] == "%" or Decimal(amount[1]) <= 0):
+        return "UNKNOWN"
+    if predicate in {"回购", "增持", "减持"}:
+        if _SHARES.fullmatch(obj) or amount:
+            return "IMPLEMENTED"
+        if obj in {"股份", "股票", "公司股份"} and re.search("已|完成|实施|首次|累计", actor):
+            return "IMPLEMENTED"
+    elif amount or (predicate == "中标" and obj in {"项目", "工程", "合同"}):
+        return "IMPLEMENTED"
+    return "UNKNOWN"
+
+
+def proven_event(event, sym):
+    return (
+        event.get("status") == "IMPLEMENTED"
+        and event.get("subject") == event.get("actor") == sym
+        and bool(event.get("object"))
+        and event.get("scope") == "ENTITY"
+        and event.get("source_type") == "ANNOUNCEMENT"
+        and bool(event.get("content_hash"))
+        and event.get("negation_scope") == ""
+    )
+
+
 def strict_object(text):
     def reject(*args):
         raise ValueError("BAD_JSON")
@@ -108,7 +178,7 @@ def evidence(records, names):
         ):
             continue
         full = compact(rec.title + "。" + rec.summary)
-        if unsafe(full) or uncertain(full) or _THIRD_PARTY.search(full):
+        if unsafe(full) or _THIRD_PARTY.search(full):
             continue
         subjects = split_subjects(rec, codes, names)
         if not subjects or len(subjects) != 1:
@@ -134,6 +204,9 @@ def evidence(records, names):
                 actor,
             ):
                 continue
+            status = event_status(full, actor, action, tail)
+            if status != "IMPLEMENTED":
+                continue
             value = _EVENT_VALUE.fullmatch(tail)
             amount, unit = value.groups() if value else (None, None)
             if re.search("预算|估算|意向|上限|下限|不超过|候选人", tail):
@@ -148,7 +221,7 @@ def evidence(records, names):
                     evidence_id=rec.item_id,
                     predicate=action,
                     object=tail,
-                    status="已披露",
+                    status=status,
                     negation_scope="",
                     event_amount=amount,
                     event_unit=unit,
@@ -205,10 +278,17 @@ def check_text(text, guard, *, linked=True):
     if any(date != day for date in _DATE.findall(value)):
         return "TRADE_DATE"
     value = _DATE.sub("", value)
-    if re.search(
-        r"(?:利润|盈利|营收|业绩|净利|收入|毛利|股息|分红)(?:率)?(?:同比|环比|已|大幅|再)?(?:创|刷新|增长|增加|翻|暴|大增|新高|突破|超预期)|创(?:历史|年内|上市以来)?新高|政策.{0,6}(?:支持|扶持|利好|加持|刺激|倾斜)|重大利好|重磅利好|受益于政策|(?:开盘|立刻|立即|直接|务必|必须|建议|马上|明日|明天|全仓|重仓|清仓|择机|无脑|果断|逢低|迅速|大胆|可)(?:就|市价|分批|加速)?(?:买入|卖出|加仓|建仓|进场|上车|抄底|抢筹|跟买|追涨|打板|买进|买|卖)|(?:^|[，,。])(?:买入|卖出|加仓|建仓)|全仓|满仓|梭哈",
+    # A request to observe is not a claim about results or a policy announcement.
+    commentary = re.sub(
+        r"(?:^|[,。;!?])(?:仅|继续|后续|仍需)?(?:关注|留意|观察|等待|待核实)"
+        r"(?:政策|业绩|盈利|利润)(?:动向|变化|进展|表现|验证|情况)?(?=$|[,。;!?])",
+        "",
         value,
-    ):
+    )
+    instructions = re.sub(
+        r"(?:建议|请|可)?(?:观察|留意|关注)(?:接力|追涨|买盘|卖压)(?:意愿|情绪|力度|变化)?", "", value
+    )
+    if _PERFORMANCE.search(commentary) or _DIRECTIVE.search(instructions):
         return "UNSUPPORTED_CLAIM"
     sym = guard.get("symbol")
     if identity(value, guard["names"]) - {sym}:
@@ -240,35 +320,22 @@ def check_text(text, guard, *, linked=True):
                 return "UNVERIFIED_EVENT"
             predicate = _EVENT.search(rest)[0]
             events = [
-                e
-                for e in guard.get("events", [])
-                if e["subject"] == sym
-                and e.get("actor", e["subject"]) == sym
-                and e["predicate"] == predicate
-                and e["scope"] == "ENTITY"
-                and e["source_type"] == "ANNOUNCEMENT"
-                and e["content_hash"]
-                and e["status"] == "已披露"
-                and not e["negation_scope"]
+                e for e in guard.get("events", []) if proven_event(e, sym) and e["predicate"] == predicate
             ]
             if not events:
                 return "PREDICATE_MISMATCH"
             before, after = rest.split(predicate, 1)
-            if not re.fullmatch("(?:(?:该)?公司|公告|已|确认|披露|本股|正式|成功)*", before):
+            if not re.fullmatch("(?:(?:该)?公司|公告|已|确认|披露|本股|正式|成功|累计)*", before):
                 return "EVENT_SUBJECT"
-            if (
-                after
-                and after != "与板块共振"
-                and not any(
-                    (after == e["object"] and (e["event_amount"] or not re.search(r"\d", after)))
-                    or (
-                        e["event_amount"]
-                        and re.fullmatch(
-                            "(?:金额)?(?:为|达)?" + re.escape(e["event_amount"] + e["event_unit"]), after
-                        )
+            if not after or not any(
+                after == e["object"]
+                or (
+                    e["event_amount"]
+                    and re.fullmatch(
+                        "(?:金额)?(?:为|达)?" + re.escape(e["event_amount"] + e["event_unit"]), after
                     )
-                    for e in events
                 )
+                for e in events
             ):
                 return "EVENT_OBJECT_OR_AMOUNT"
             continue

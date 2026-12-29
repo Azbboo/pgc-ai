@@ -197,16 +197,16 @@ def test_p1_09_no_future_industries_in_local_remote_and_offline_panorama(db):
 
 def test_p1_10_panoramic_replays_admin_alias_and_fingerprints_effective_revision(db):
     branch = "华鑫证券有限责任公司上海徐汇区瑞平路证券营业部"
-    for date in ("2026-12-18", "2026-12-24", DAY):
+    for date in ("2026-12-23", "2026-12-24", DAY):
         seat(db, branch, date)
     key = normalize_seat_pattern(branch)
     db.execute("""INSERT INTO lhb_seat_aliases
                (alias_id, seat_pattern, normalized_pattern, trader_name, source, created_at, updated_at)
-               VALUES ('alias', ?, ?, '新名', 'ADMIN', '2026-12-20', '2026-12-26')""", [branch, key])
+               VALUES ('alias', ?, ?, '新名', 'ADMIN', '2026-12-24', '2026-12-26')""", [branch, key])
     base = dict(alias_id="alias", seat_pattern=branch, normalized_pattern=key, tier="S",
                 shared_branch_risk=False, style_tag="", source="ADMIN", is_active=True)
     changes = [{**base, "effective_at": f"2026-12-{d} 00:00:00", "trader_name": label}
-               for d, label in ((20, "旧名"), (26, "新名"))]
+               for d, label in ((24, "旧名"), (26, "新名"))]
     set_setting(db, KEY, changes)
     rows, _, _ = seat_window._load_window_lhb_rows(db, days=1, as_of_day=DAY)
     assert rows[0]["trader_name"] == "旧名"
@@ -215,7 +215,7 @@ def test_p1_10_panoramic_replays_admin_alias_and_fingerprints_effective_revision
     actual = result["dragon_tiger"]["listed_stocks"][0]["buy_seats"][0]
     assert (actual["role_type"], actual["trader_name"]) == ("HOT", "旧名")
     assert snapshot.cacheable
-    assert snapshot.prior_aliases["2026-12-18"] == []
+    assert snapshot.prior_aliases["2026-12-23"] == []
     assert snapshot.prior_aliases["2026-12-24"][0]["trader_name"] == "旧名"
     changes[1]["trader_name"] = "隔日再改名"
     set_setting(db, KEY, changes)

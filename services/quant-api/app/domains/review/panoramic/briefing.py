@@ -43,7 +43,7 @@ def briefing_sections(
     if not stocks or not seats:
         hm_entries = []
         stocks, seats = local_lhb(db, target_td, industries=industries)
-        verified = verified_symbols(*read_batch(db, target_td)) & verified_feed(stocks, seats)
+        verified = verified_symbols(*read_batch(db, target_td)) & verified_feed(stocks, seats, archived=True)
     else:
         verified = verified_feed(stocks, seats)
     metadata = metadata or review_metadata(db, target_td)
@@ -54,7 +54,7 @@ def briefing_sections(
     )
     flows = stock_flows(detail["listed_stocks"])
     for symbol, flow in flows.items():
-        flow["seats_verified"] = symbol in verified
+        flow["seats_verified"] = metadata.aliases_available and symbol in verified
     camps = build_capital_camps(
         db, target_td, flows, metadata.prior_aliases, mainlines, mem_map, dir_map, snap_by_sym,
         aliases_available=metadata.aliases_available,

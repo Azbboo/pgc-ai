@@ -86,11 +86,11 @@ def test_1_correct_values_and_commentary():
 @pytest.mark.parametrize(
     "origin,valid,bad",
     [
-        ("回购", "回购", "中标5亿"),
+        ("回购100万股", "回购100万股", "中标5亿"),
         ("中标3亿", "中标3亿", "中标5亿"),
-        ("回购", "回购", "回购5亿"),
-        ("中标3亿", "中标", "中标3万元"),
-        ("回购", "回购", "回购已完成"),
+        ("回购100万股", "回购100万股", "回购5亿"),
+        ("中标3亿", "中标3亿", "中标3万元"),
+        ("回购100万股", "回购100万股", "回购已完成"),
     ],
 )
 def test_2_event_action_status_and_exact_amount(origin, valid, bad):

@@ -6,6 +6,7 @@ from collections import defaultdict
 from math import isfinite
 from typing import Any
 
+from app.domains.review.lhb_reports import complete_reports, report_key
 from app.domains.review.seat_registry import normalize_seat_pattern, resolve_seat_identity
 from app.engines.seat_authenticity import verify_seat_authenticity
 from app.services.market_data_service import normalize_symbol
@@ -88,6 +89,7 @@ def parse_lhb_bundle(
         return str(day)[:10].replace("-", "") == trade_date_iso[:10].replace("-", "")
 
     summary_rows, seat_rows = [], []
+    keys = defaultdict(set)
     summary_ctx: dict[str, dict[str, Any]] = {}
     for r in stock_raw:
         if not same_day(r):
@@ -108,6 +110,7 @@ def parse_lhb_bundle(
         net_yi = _to_yi(net_raw) if net_raw is not None else round(buy_yi - sell_yi, 3)
         row_sum = {
             "symbol": sym,
+            "reports_merged": True,
             "name": str(_pick_first(r, ("name", "stock_name"), sym.split(".")[0]))[:32],
             "reason": str(_pick_first(r, ("reason", "on_reason", "list_reason"), "龙虎榜上榜"))[:256],
             "close": round(safe_float(_pick_first(r, ("close", "price"), 0.0), 0.0), 2),
@@ -117,6 +120,7 @@ def parse_lhb_bundle(
             "net_yi": net_yi,
             "amounts_complete": complete,
         }
+        keys[sym].add(report_key(r, trade_date_iso))
         if sym in summary_ctx:
             previous = summary_ctx[sym]
             if not complete or any(previous[k] != row_sum[k] for k in ("buy_yi", "sell_yi", "net_yi")):
@@ -176,12 +180,15 @@ def parse_lhb_bundle(
             "卖出",
             "卖",
         )
+        key = report_key(r, trade_date_iso)
         parsed_raw_seats.append(
             {
                 "sym": sym,
                 "side": side,
                 "sname": sname,
-                "reason": _pick_first(r, ("reason", "reason_id", "on_reason", "list_reason"), ""),
+                "reason": key[2],
+                "report_key": key,
+                "amounts": tuple(safe_float(x) for x in (buy_raw, sell_raw, net_raw)),
                 "rank": _pick_first(r, ("seat_idx", "rank", "seat_rank", "rank_num")),
                 "role_type": role_type,
                 "display_tag": display_tag,
@@ -195,25 +202,21 @@ def parse_lhb_bundle(
 
     # Check the source reports before renumbering. Repeated reasons can hide
     # a missing rank or a contradictory copy inside the multiset merge.
-    reports = defaultdict(set)
-    invalid = set()
+    reports = defaultdict(list)
     for row in parsed_raw_seats:
         rank = str(row["rank"] or "")
         sym = row["sym"]
-        if (
-            not row["amounts_complete"]
-            or not rank.isdigit()
-            or int(rank) <= 0
-            or abs(row["buy_yi"] - row["sell_yi"] - row["net_yi"]) > 0.00015001
-        ):
-            invalid.add(sym)
-            continue
-        reports[sym, row["side"], row["reason"]].add(int(rank))
-    for (sym, _, _), ranks in reports.items():
-        if not set(range(1, 6)).issubset(ranks):
-            invalid.add(sym)
-    for sym in invalid & summary_ctx.keys():
-        summary_ctx[sym]["amounts_complete"] = False
+        if not row["amounts_complete"] or abs(row["buy_yi"] - row["sell_yi"] - row["net_yi"]) > 0.00015001:
+            if sym in summary_ctx:
+                summary_ctx[sym]["amounts_complete"] = False
+        if rank.isascii() and rank.isdigit() and len(rank) <= 3:
+            row["rank"] = int(rank)
+        else:
+            row["rank"] = None
+        reports[sym].append(dict(row, seat_idx=row["rank"], seat_name=row["sname"]))
+    for sym, summary in summary_ctx.items():
+        if not complete_reports(keys[sym], reports[sym]):
+            summary["amounts_complete"] = False
     parsed_raw_seats = _merge_reports(parsed_raw_seats)
     for ps in parsed_raw_seats:
         if ps["side"] == "BUY":

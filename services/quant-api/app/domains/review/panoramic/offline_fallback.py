@@ -37,7 +37,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
         SELECT lp.symbol, lp.name, lp.limit_type, lp.is_break, lp.limit_times,
                lp.fd_amount_yi, lp.first_time, lp.open_times, lp.close, lp.pct_chg, lp.amount_yi
         FROM limit_pool_history lp
-        WHERE lp.trade_date = ? AND UPPER(lp.name) NOT LIKE '%ST%' AND lp.name NOT LIKE '%退%'
+        WHERE lp.trade_date = ? AND (lp.limit_type='d' OR (UPPER(lp.name) NOT LIKE '%ST%' AND lp.name NOT LIKE '%退%'))
         ORDER BY lp.limit_times DESC, lp.first_time ASC
         """,
         [quote_td],
@@ -46,7 +46,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
         """
         SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi
         FROM screener_daily_snapshot s
-        WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
+        WHERE s.trade_date = ?
         """,
         [quote_td],
     )
@@ -79,7 +79,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
     space_dragons = _format_space_dragons(sealed)
     ladder_gaps, gap_alert = _compute_ladder_gaps(sealed)
 
-    by_symbol = {str(r["symbol"]).upper(): r for r in snap_rows}
+    by_symbol = {str(r["symbol"]).upper(): r for r in snap_rows if "ST" not in str(r.get("name")).upper() and "退" not in str(r.get("name"))}
     sealed_map = {str(r["symbol"]).upper(): r for r in sealed}
     failed_map = {str(r["symbol"]).upper(): r for r in lp_rows if r.get("is_break") and r.get("limit_type") == "u"}
     state=build_lines(db,target_td,header,sealed_map,failed_map,at=at)

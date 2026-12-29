@@ -15,7 +15,7 @@ from app.infra.oltp_store import PostgresOLTPStore
 from .focus_ai_ranker import validate_publication
 from .focus_qualification import cutoff
 
-RULES = "focus-v6.2"
+RULES = "focus-v6.3"
 PROMPT = "grounded-2"
 DONE = ("COMPLETED", "DEGRADED", "BUDGET_CAPPED")
 ACTIVE = ("QUEUED", "RUNNING")
@@ -144,17 +144,9 @@ def request_judge(db, day, client_id, *, whole=False, offline=False):
         raise HTTPException(422, "该日无收盘记录")
     kind = "REPLAY" if d < now.date() else "AUTO" if whole else "MANUAL"
     row = enqueue(db, day, kind, client_id, offline=offline)
-    view = status_view(row)
+    view = status_view(row, db)
     if whole:
-        view.update(reused=bool(row.get("reused")), picks_count=None, asynchronous=True)
-        if kind == "AUTO" and row["status"] in DONE and row["published_at"]:
-            view["picks_count"] = db.fetch_scalar(
-                """SELECT count(p.pick_id) FROM agent_runs a LEFT JOIN intel_agent_picks p
-                   ON p.run_id=a.run_id AND p.trade_date=a.trade_date AND p.market=a.market
-                   WHERE a.run_id=? AND a.trade_date=? AND a.market='CN_A' AND a.status='COMPLETED'
-                   AND a.run_kind='SCHEDULED_POSTMARKET' GROUP BY a.run_id""",
-                [row["agent_run_id"], day],
-            )
+        view["asynchronous"] = True
     return view
 
 
@@ -162,7 +154,16 @@ def iso(value):
     return value.isoformat() + "Z" if value else None
 
 
-def status_view(row):
+def status_view(row, db=None):
+    count = None
+    if db is not None and row["kind"] == "AUTO" and row["status"] in DONE and row["published_at"]:
+        count = db.fetch_scalar(
+            """SELECT count(p.pick_id) FROM agent_runs a LEFT JOIN intel_agent_picks p
+               ON p.run_id=a.run_id AND p.trade_date=a.trade_date AND p.market=a.market
+               WHERE a.run_id=? AND a.trade_date=? AND a.market='CN_A' AND a.status='COMPLETED'
+               AND a.run_kind='SCHEDULED_POSTMARKET' GROUP BY a.run_id""",
+            [row["agent_run_id"], row["trade_date"]],
+        )
     return dict(
         run_id=row["run_id"],
         trade_date=str(row["trade_date"]),
@@ -171,7 +172,9 @@ def status_view(row):
         cutoff_at=iso(row["cutoff_at"]),
         published_at=iso(row["published_at"]),
         offline_only=row["kind"] == "REPLAY" or bool(json.loads(row["policy_json"]).get("offline_only")),
-        note=row["degrade_label"],
+        note=row["degrade_label"] or "",
+        reused=bool(row.get("reused")),  # Admission property of this request, not of the stored run.
+        picks_count=count,
     )
 
 
@@ -450,7 +453,7 @@ def poll(db, run_id):
     row = find(db, run_id)
     if not row:
         raise HTTPException(404, "未找到研判记录")
-    view = status_view(row)
+    view = status_view(row, db)
     if row["kind"] == "REPLAY" and row["status"] in DONE:
         from .focus_watchlist import render_focus
 

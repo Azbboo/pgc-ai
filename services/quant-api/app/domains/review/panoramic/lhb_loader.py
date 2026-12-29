@@ -7,6 +7,7 @@ from typing import Any
 
 from app.domains.market.industry_history import industries_at
 from app.domains.market.pulse_fields import observed
+from app.domains.review.lhb_reports import complete_reports, report_key
 from app.domains.review.panoramic.helpers import _iso_from_compact
 from app.domains.review.seat_registry import (
     list_seat_aliases,
@@ -259,6 +260,26 @@ def paired_seats(summary, rows):
 
     if not consistent(summary):
         return False
+    slots = [
+        dict(
+            seat_name=r.get("seat_name"),
+            seat_idx=r.get("seat_idx"),
+            side=r.get("side"),
+            report_key=r.get("report_key", report_key(r)),
+            amounts=r.get("amounts", (r.get("buy_yi"), r.get("sell_yi"), r.get("net_yi"))),
+        )
+        for r in rows
+    ]
+    # Merged ranks no longer carry the individual source reason.
+    grouped = (
+        []
+        if summary.get("reports_merged")
+        else summary.get("report_keys", [summary.get("report_key", report_key(summary))])
+    )
+    if not complete_reports(
+        grouped, slots, archived=not any("report_key" in r or r.get("reason") for r in rows)
+    ):
+        return False
     sides = {"BUY": [], "SELL": []}
     for seat in rows:
         name = (seat.get("seat_name") or "").strip()
@@ -283,7 +304,7 @@ def paired_seats(summary, rows):
             dict(
                 seat_name=name,
                 seat_idx=rank,
-                reason=seat.get("reason"),
+                reason=report_key(seat)[2],
                 role_type=role,
                 buy_wan=round(seat["buy_yi"] * 10000, 1),
                 sell_wan=round(seat["sell_yi"] * 10000, 1),
@@ -307,7 +328,10 @@ def verified_symbols(summary, seats):
     by_symbol = defaultdict(list)
     for item in seats:
         by_symbol[item["symbol"]].append(item)
-    return {r["symbol"] for r in summary if paired_seats(r, by_symbol[r["symbol"]])}
+    counts = Counter(r["symbol"] for r in summary)
+    return {
+        r["symbol"] for r in summary if counts[r["symbol"]] == 1 and paired_seats(r, by_symbol[r["symbol"]])
+    }
 
 
 def paired_batch(summary, seats):
@@ -324,34 +348,51 @@ def paired_batch(summary, seats):
 def read_batch(db, day):
     return (
         db.fetchall_dicts(
-            """SELECT symbol,buy_yi,sell_yi,net_yi,updated_at FROM intel_lhb_summary
+            """SELECT trade_date,symbol,buy_yi,sell_yi,net_yi,updated_at FROM intel_lhb_summary
             WHERE trade_date=? ORDER BY symbol""",
             [day],
         ),
         db.fetchall_dicts(
-            """SELECT symbol,side,seat_idx,seat_name,seat_category,buy_yi,sell_yi,net_yi
+            """SELECT trade_date,symbol,side,seat_idx,seat_name,seat_category,buy_yi,sell_yi,net_yi
             FROM intel_lhb_seats WHERE trade_date=? ORDER BY symbol,side,seat_idx""",
             [day],
         ),
     )
 
 
-def verified_feed(stocks, seats):
+def verified_feed(stocks, seats, *, archived=False):
     def yi(r, b, s, n):
         def value(k):
             return r[k] / 1e8 if type(r.get(k)) in (int, float) else None
 
-        return dict(symbol=normalize_symbol(r["symbol"]), buy_yi=value(b), sell_yi=value(s), net_yi=value(n))
+        return dict(
+            symbol=normalize_symbol(r["symbol"]),
+            buy_yi=value(b),
+            sell_yi=value(s),
+            net_yi=value(n),
+            amounts=(r.get(b), r.get(s), r.get(n)),
+            amounts_complete=r.get("amounts_complete", True),
+            **({} if archived else dict(report_key=report_key(r))),
+        )
 
+    summaries = {}
+    for stock in stocks:
+        item = yi(stock, "lhb_buy", "lhb_sell", "net_amount")
+        sym = item["symbol"]
+        first = summaries.setdefault(sym, item)
+        if not item["amounts_complete"] or first["amounts"] != item["amounts"]:
+            first["amounts_complete"] = False
+        if not archived:
+            first.setdefault("report_keys", []).append(item["report_key"])
     return verified_symbols(
-        [yi(r, "lhb_buy", "lhb_sell", "net_amount") for r in stocks],
+        list(summaries.values()),
         [
             dict(
                 yi(r, "buy", "sell", "net_buy"),
                 seat_name=r.get("seat_name"),
                 side={0: "BUY", 1: "SELL"}.get(r.get("side")),
                 seat_idx=r.get("seat_idx", r.get("rank")),
-                reason=r.get("reason") or r.get("reason_id"),
+                reason=report_key(r)[2],
             )
             for r in seats
         ],
