@@ -15,7 +15,7 @@ from app.infra.oltp_store import PostgresOLTPStore
 from .focus_ai_ranker import validate_publication
 from .focus_qualification import cutoff
 
-RULES = "focus-v6.3"
+RULES = "focus-v6.4"
 PROMPT = "grounded-2"
 DONE = ("COMPLETED", "DEGRADED", "BUDGET_CAPPED")
 ACTIVE = ("QUEUED", "RUNNING")
@@ -455,11 +455,11 @@ def poll(db, run_id):
         raise HTTPException(404, "未找到研判记录")
     view = status_view(row, db)
     if row["kind"] == "REPLAY" and row["status"] in DONE:
-        from .focus_watchlist import render_focus
+        from .focus_projection import project_replay
 
-        view["result"] = render_focus(
-            json.loads(row["risk_snapshot_json"]) | {"risk_status": "READY"}, details(db, run_id), public=True
-        )
+        view["result"] = project_replay(db, row)
+        if view["result"]["risk_status"] == "UNAVAILABLE":
+            view["note"] = view["result"]["ai_judge"]["note"]
     return view
 
 

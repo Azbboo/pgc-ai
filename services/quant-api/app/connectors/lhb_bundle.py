@@ -6,7 +6,7 @@ from collections import defaultdict
 from math import isfinite
 from typing import Any
 
-from app.domains.review.lhb_reports import complete_reports, report_key
+from app.domains.review.lhb_reports import complete_reports, reconciled_reports, report_key
 from app.domains.review.seat_registry import normalize_seat_pattern, resolve_seat_identity
 from app.engines.seat_authenticity import verify_seat_authenticity
 from app.services.market_data_service import normalize_symbol
@@ -213,11 +213,18 @@ def parse_lhb_bundle(
             row["rank"] = int(rank)
         else:
             row["rank"] = None
-        reports[sym].append(dict(row, seat_idx=row["rank"], seat_name=row["sname"]))
+        reports[sym].append(
+            dict(row, symbol=sym, seat_idx=row["rank"], seat_name=row["sname"], seat_category=row["cat"])
+        )
+    unbalanced = set()
     for sym, summary in summary_ctx.items():
         if not complete_reports(keys[sym], reports[sym]):
             summary["amounts_complete"] = False
-    parsed_raw_seats = _merge_reports(parsed_raw_seats)
+        elif not reconciled_reports(summary, reports[sym]):
+            summary["amounts_complete"] = False
+            unbalanced.add(sym)
+    # Persisting a cross-reason union would discard the evidence of the mismatch.
+    parsed_raw_seats = _merge_reports([r for r in parsed_raw_seats if r["sym"] not in unbalanced])
     for ps in parsed_raw_seats:
         if ps["side"] == "BUY":
             sym = ps["sym"]

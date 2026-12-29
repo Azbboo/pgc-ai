@@ -12,7 +12,7 @@ from .diffusion_map import build_diffusion_map
 from .dragon_tiger import _build_dragon_tiger_section
 from .evidence import classify_days
 from .flow_map import _build_flow_map
-from .focus_ai_ranker import validate_publication
+from .focus_ai_ranker import allocate, validate_publication
 from .focus_ai_store import PROMPT, RULES, details, digest, find, iso
 from .focus_qualification import cutoff, quota_policy
 from .focus_watchlist import render_focus
@@ -30,7 +30,7 @@ def read_archive(db, head):
         m = json.loads(run["input_manifest_json"])
         if (
             run["ruleset_version"] != RULES
-            or m["rules"] != RULES
+            or m.get("rules") != RULES
             or m["prompt"] != PROMPT
             or run["prompt_version"] != PROMPT
             or str(run["trade_date"]) != m["trade_date"]
@@ -57,13 +57,44 @@ def read_archive(db, head):
             m["base"]["quota_policy"],
             rows,
             m["base"]["hard_blocked_symbols"],
-            accepted=bool(rows) and run["status"] == "COMPLETED",
+            accepted=bool(rows) and run["status"] == "COMPLETED" and run["kind"] != "REPLAY",
         )
         return run, m, rows
     except ArchiveError:
         raise
     except Exception as exc:
         raise ArchiveError("ARCHIVE_INVALID") from exc
+
+
+def project_replay(db, head):
+    """A finished offline job can outlive the rules that produced its result."""
+    try:
+        run, manifest, rows = read_archive(db, head)
+        base = manifest["base"]
+        if (
+            run["kind"] != "REPLAY"
+            or run["published_at"] is not None
+            or run["call_started_at"] is not None
+            or base.get("risk_version") != 2
+        ):
+            raise ArchiveError("ARCHIVE_INVALID")
+        # REPLAY has no model decisions. Its ranks must be reproducible solely
+        # from the verified manifest, never from live market data.
+        expected = allocate(manifest["pool"], base["quota_policy"])
+        if {r["symbol"]: (r["final_tier"], r["final_rank"]) for r in expected} != {
+            r["symbol"]: (r["final_tier"], r["final_rank"]) for r in rows
+        }:
+            raise ArchiveError("ARCHIVE_INVALID")
+        return render_focus(base | {"risk_status": "READY"}, expected, public=True)
+    except (ArchiveError, KeyError, TypeError, ValueError, IndexError, StopIteration) as exc:
+        code = str(exc) if isinstance(exc, ArchiveError) else "ARCHIVE_INVALID"
+        focus = _unavailable(str(head["trade_date"]), True, "UNAVAILABLE", code)["focus_watchlist"]
+        focus["ai_judge"]["note"] = (
+            "回放规则已更新，原批次结果不可用。"
+            if code == "ARCHIVE_CHANGED"
+            else "回放归档核验未通过，原批次结果不可用。"
+        )
+        return focus
 
 
 def _unavailable(day, public, reason, code=None):

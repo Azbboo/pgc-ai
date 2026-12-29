@@ -7,7 +7,17 @@ from typing import Any
 
 from app.domains.market.industry_history import industries_at
 from app.domains.market.pulse_fields import observed
-from app.domains.review.lhb_reports import complete_reports, report_key
+from app.domains.review.lhb_reports import (
+    complete_reports,
+    reconciled_reports,
+    report_key,
+)
+from app.domains.review.lhb_reports import (
+    ranked_side as ranked_side,
+)
+from app.domains.review.lhb_reports import (
+    unique_seats as unique_seats,
+)
 from app.domains.review.panoramic.helpers import _iso_from_compact
 from app.domains.review.seat_registry import (
     list_seat_aliases,
@@ -208,60 +218,11 @@ def local_tags(rows: list[Row]) -> list[tuple[str, str, str]]:
     ]
 
 
-def ranked_side(rows: list[Row], amount: str) -> list[Row]:
-    """Multiple reasons can repeat a whole list. Keep the largest independent
-    set of ranks per generic seat + amount pair across those source reports.
-    """
-    named = {}
-    generic = defaultdict(lambda: defaultdict(dict))
-    for r in rows:
-        name = r["seat_name"]
-        if r["role_type"] in ("INST", "NORTH"):
-            generic[name, r["buy_wan"], r["sell_wan"]][r["reason"]][r["seat_idx"]] = r
-        elif name not in named or r[amount] > named[name][amount]:
-            named[name] = r
-    result = list(named.values())
-    for sources in generic.values():
-        result.extend(max(sources.values(), key=len).values())
-    return sorted(result, key=lambda r: -r[amount])
-
-
-def unique_seats(symbol: str, buys: list[Row], sells: list[Row]) -> list[Row]:
-    """Multiset union. Never replace the buy-side authenticity of a matched row."""
-
-    def identity(r: Row) -> tuple:
-        return symbol, r["seat_name"], round(r["buy_wan"], 1), round(r["sell_wan"], 1)
-
-    matched = Counter(map(identity, buys))
-    result = buys.copy()
-    for seat in sells:
-        key = identity(seat)
-        if matched[key]:
-            matched[key] -= 1
-        else:
-            result.append(seat)
-    return result
-
-
 def paired_seats(summary, rows):
-    """Verify one report in yi before display rounding, using the same two multiset operations as the camps."""
-    from math import isfinite
-
-    from app.domains.review.seat_registry import is_exchange_summary, resolve_seat_identity
-
-    def consistent(r):
-        b, s, n = (r.get(k) for k in ("buy_yi", "sell_yi", "net_yi"))
-        return (
-            r.get("amounts_complete", True)
-            and all(type(x) in (int, float) and isfinite(x) for x in (b, s, n))
-            and min(b, s) >= 0
-            and abs(b - s - n) <= 0.00015001
-        )
-
-    if not consistent(summary):
-        return False
+    """Require independent rank and monetary reconciliation before collapsing report reasons."""
     slots = [
         dict(
+            r,
             seat_name=r.get("seat_name"),
             seat_idx=r.get("seat_idx"),
             side=r.get("side"),
@@ -276,52 +237,9 @@ def paired_seats(summary, rows):
         if summary.get("reports_merged")
         else summary.get("report_keys", [summary.get("report_key", report_key(summary))])
     )
-    if not complete_reports(
+    return complete_reports(
         grouped, slots, archived=not any("report_key" in r or r.get("reason") for r in rows)
-    ):
-        return False
-    sides = {"BUY": [], "SELL": []}
-    for seat in rows:
-        name = (seat.get("seat_name") or "").strip()
-        if is_exchange_summary(name):
-            continue
-        side = seat.get("side")
-        rank = seat.get("seat_idx")
-        if (
-            not name
-            or name == "未知营业部"
-            or side not in sides
-            or not consistent(seat)
-            or type(rank) is not int
-            or rank < 1
-            or seat["symbol"] != summary["symbol"]
-        ):
-            return False
-        role = resolve_seat_identity(name, alias_rows=[], hm_entries=[])[0]
-        if seat.get("seat_category") in {"INSTITUTION", "NORTHBOUND"}:
-            role = "INST"
-        sides[side].append(
-            dict(
-                seat_name=name,
-                seat_idx=rank,
-                reason=report_key(seat)[2],
-                role_type=role,
-                buy_wan=round(seat["buy_yi"] * 10000, 1),
-                sell_wan=round(seat["sell_yi"] * 10000, 1),
-            )
-        )
-    for key, amount in (("BUY", "buy_wan"), ("SELL", "sell_wan")):
-        clean = ranked_side(sides[key], amount)
-        if len(clean) < 5 or not set(range(1, 6)).issubset({r["seat_idx"] for r in sides[key]}):
-            return False
-        sides[key] = clean
-    combined = unique_seats(summary["symbol"], sides["BUY"], sides["SELL"])
-    # Each amount and the summary are independently rounded to one wan.
-    return all(
-        abs(sum(x[key + "_wan"] for x in combined) - summary[key + "_yi"] * 10000)
-        <= (1 + len(combined)) * 0.5 + 0.001
-        for key in ("buy", "sell")
-    )
+    ) and reconciled_reports(summary, slots)
 
 
 def verified_symbols(summary, seats):
