@@ -78,18 +78,19 @@ def _record_brief_llm_usage(db: DuckDBClient, diag: dict[str, Any], *, settings:
     if diag.get("usage_degraded"):
         logger.info("daily_briefing usage_degraded status=%s total_only=True", status_str)
     if diag.get("content_degraded"):
-        logger.info("daily_briefing content_degraded status=%s attempts=%d",
-                    status_str, len(diag.get("attempts") or ()))
+        logger.info("daily_briefing content_degraded status=%s attempts=%d", status_str, len(diag.get("attempts") or ()))
     try:
-        record_background_llm_usage(
+        recorded = record_background_llm_usage(
             db, agent_role="daily_briefing", engine_mode=str(diag.get("engine_mode") or "量化规则视图")[:32],
             model_name=str(diag.get("model_name") or ""),
             prompt_tokens=int(diag.get("prompt_tokens") or 0) if status_str == "OK" else 0,
             completion_tokens=int(diag.get("completion_tokens") or 0) if status_str == "OK" else 0,
             total_tokens=diag.get("total_tokens") if status_str == "OK" else 0,
-            status_str=status_str, latency_ms=diag.get("latency_ms"), settings=settings,
+            status_str=status_str, latency_ms=diag.get("latency_ms"), settings=settings, usage_legs=diag.get("usage_legs"),
         )
+        diag["metering_status"] = "RECORDED" if recorded else "UNKNOWN"
     except Exception as exc:
+        diag["metering_status"] = "UNKNOWN"
         logger.warning("Failed to record daily_briefing LLM usage safely: %s", type(exc).__name__)
 
 
@@ -157,15 +158,17 @@ async def run_scheduled_slot(
     bypass_lock: bool = False,
 ) -> dict[str, Any]:
     """Execute one unified daily schedule slot with Redis Single-Flight protection."""
-    if slot_kind == "POSTMARKET_1730" and hasattr(db, "oltp"):
+    today = str(sessions.now_cn().date())
+    if slot_kind == "POSTMARKET_1730":
         from app.domains.review.panoramic.focus_ai_store import request_judge
 
-        return request_judge(
-            db, trade_date or str(sessions.now_cn().date()), uuid.uuid4().hex, whole=True, offline=offline_only
-        )
+        td_iso = trade_date or (today if hasattr(db, "oltp") else _latest_db_trade_date(db, settings))
+        if hasattr(db, "oltp") or td_iso != today:
+            return request_judge(db, td_iso, uuid.uuid4().hex, whole=True, offline=offline_only or td_iso < today)
     ensure_intel_baseline_if_empty(db)
-    td_iso = trade_date or _latest_db_trade_date(db, settings)
-    live_only = not trade_date or td_iso == sessions.now_cn().date().isoformat()
+    if slot_kind != "POSTMARKET_1730":
+        td_iso = trade_date or _latest_db_trade_date(db, settings)
+    live_only = not trade_date or td_iso == today
     rt = get_redis_runtime()
     lock_key = agent_job_lock_key(slot_kind, td_iso)
 

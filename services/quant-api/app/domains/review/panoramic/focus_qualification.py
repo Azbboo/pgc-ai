@@ -1,6 +1,7 @@
 """Point-in-time observations and independent qualifications, before display limits."""
 
 import json
+import re
 from collections import defaultdict
 from datetime import datetime
 from math import isfinite
@@ -34,7 +35,9 @@ def regime(prices):
         if len(series) != 25 or any(not number(p) or p <= 0 for p in series):
             return "UNKNOWN"
         ma, previous = fmean(series[-20:]), fmean(series[:-5])
-        signs.append("BULL" if series[-1] > ma >= previous else "BEAR" if series[-1] < ma < previous else "NEUTRAL")
+        signs.append(
+            "BULL" if series[-1] > ma >= previous else "BEAR" if series[-1] < ma < previous else "NEUTRAL"
+        )
     return signs[0] if signs[0] == signs[1] else "NEUTRAL"
 
 
@@ -64,7 +67,11 @@ def quota_policy(stage, index, has_quotes=True):
         else f"观察上限为合力核心 {caps[0]} 只、趋势低吸 {caps[1]} 只、竞价弱转强 {caps[2]} 只。"
     )
     return dict(
-        zip("ABC", caps, strict=True), stage_key=stage, index_regime=index, ban_1b_resonance_today=weak, note=note
+        zip("ABC", caps, strict=True),
+        stage_key=stage,
+        index_regime=index,
+        ban_1b_resonance_today=weak,
+        note=note,
     )
 
 
@@ -161,7 +168,11 @@ def trend_signals(db, day, versions):
         data = json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
         record = data["versions"][TREND]
         signals = data["signals"][TREND]
-        if record["version_id"] != version or record["stage_blocked"] is not False or not isinstance(signals, list):
+        if (
+            record["version_id"] != version
+            or record["stage_blocked"] is not False
+            or not isinstance(signals, list)
+        ):
             return {}
     except (KeyError, ValueError, TypeError):
         return {}
@@ -191,12 +202,47 @@ def distribution_excluded(f):
     )
 
 
+_DEFENSIVE = re.compile(
+    "银行|保险|人寿|石油石化|石化|石油开采|油气开采|炼油|白酒|白酒酿造|煤炭|煤矿|火力发电|水力发电|水电|火电|"
+    "电力供应|电力运营|公用事业|高速公路|高速运营|电信运营|通信运营|运营商|低波红利|红利低波|高股息|红利防守"
+)
+_DEFENSIVE_NAME = re.compile(
+    "银行$|人寿$|保险$|茅台|中国石油|中国石化|中国海油|中国神华|中国移动|中国电信|中国联通|高速$|长江电力"
+)
+
+
+def defensive(f):
+    for key in ("industry", "static_industry", "industry_name", "sector", "style", "style_tag", "style_tags"):
+        label = str(f.get(key) or "")
+        if label in {
+            "电力",
+            "石油",
+            "高速",
+            "电信",
+            "燃气",
+            "公用",
+            "供水",
+            "饮料制造-白酒",
+        } or _DEFENSIVE.search(label):
+            return True
+    return bool(_DEFENSIVE_NAME.search(f.get("name") or ""))
+
+
 def qualifies_b1(f, stage):
-    if not f.get("tradable") or not f.get("mainline_tag"):
+    if defensive(f) or not f.get("tradable") or not f.get("mainline_tag"):
         return False
     close, ma, prior, pct, ret, turn, net, amount = (
         number(f.get(k))
-        for k in ("close", "ma20", "ma20_5d_ago", "pct_chg", "ret_5d", "turnover_rate", "main_net_yi", "amount_yi")
+        for k in (
+            "close",
+            "ma20",
+            "ma20_5d_ago",
+            "pct_chg",
+            "ret_5d",
+            "turnover_rate",
+            "main_net_yi",
+            "amount_yi",
+        )
     )
     return (
         None not in (close, ma, prior, pct, ret, turn, net, amount)
@@ -275,6 +321,7 @@ def qualify(f, policy):
         ma = number(f.get("ma20"))
         if (
             policy["B"]
+            and not defensive(f)
             and (number(f.get("turnover_rate")) or 0) >= 2
             and ma
             and ma > 0
@@ -284,7 +331,13 @@ def qualify(f, policy):
                 lanes.append("B1")
             if f.get("latent") and f["close"] >= ma * 0.97:
                 lanes.append("B2")
-            if f.get("trend") and valid_grade(f["trend"]) and f["close"] > ma and ret is not None and -2 <= ret < 18:
+            if (
+                f.get("trend")
+                and valid_grade(f["trend"])
+                and f["close"] > ma
+                and ret is not None
+                and -2 <= ret < 18
+            ):
                 lanes.append("B3")
     if (
         policy["C"]

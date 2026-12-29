@@ -65,7 +65,10 @@ def _build_lens_graph_for_parent(
     ) -> dict[str, Any]:
         sub_meta = theme_today_map.get(sub_ts) or {}
         sub_pct = round(safe_float(sub_meta.get("pct_chg"), 0.0), 2)
-        sub_net = round(safe_float(sub_meta.get("main_net_amount"), 0.0) / 1e8, 2)
+        from app.domains.market.pulse_fields import observed
+
+        net = observed(sub_meta.get("main_net_amount"))
+        sub_net = None if net is None else round(net / 1e8, 2)
         t10 = theme_10d_stats.get(sub_ts) or {}
         sub_cum5 = round(t10["cum_5d_pct"], 2)
         sub_zt = sum(1 for s in set(sub_members_list) if s in zt_by_sym)
@@ -102,6 +105,8 @@ def _build_lens_graph_for_parent(
             "lag_vs_parent_5d": lag_5d,
             "today_accel": accel,
             "main_net_yi": sub_net,
+            "cum_10d_pct": t10.get("cum_10d_pct"),
+            "coverage_note": t10.get("coverage_note", ""),
             "zt_count": sub_zt,
             "overlap_count": overlap,
             "purity_pct": purity_pct,
@@ -415,6 +420,7 @@ def build_diffusion_map(
                 "cum_5d_pct": p_cum5,
                 "cum_10d_pct": te.get("cum_10d_pct"),
                 "net_5d_yi": te.get("net_5d_yi"),
+                "main_net_yi": pm.get("main_net_yi"),
                 "coverage_note":te.get("coverage_note",""),
                 "zt_count": int(pm.get("zt_count") or 0),
                 "catalyst_reason": str(pm.get("catalyst_reason") or ""),

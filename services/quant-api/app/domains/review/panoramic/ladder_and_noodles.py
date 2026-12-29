@@ -299,13 +299,16 @@ def _scan_noodles(
                     "amount_yi": amt,
                     "trap_reason": f"收盘封死跌停（成交{amt:.1f}亿），退潮核按钮情绪源，切勿盲目接飞刀。",
                     "risk_tag": "跌停核按钮",
+                    "is_limit_down": True,
                 }
             )
 
     # Also add yesterday's >=2 board stocks that got nuked today (close_pct <= -4%)
     seen_nukes = {x["symbol"] for x in limit_downs_and_nukes}
     for yf in yes_high_feedback:
-        if yf["symbol"] not in seen_nukes and yf["close_pct"] <= -4.0:
+        if yf["symbol"] not in seen_nukes and not yf.get("promoted") and yf["close_pct"] < -3.0:
+            seen_nukes.add(yf["symbol"])
+            auction = f"（竞价 {yf['auc_pct']:+.1f}%）" if yf.get("auc_pct") is not None else ""
             limit_downs_and_nukes.append(
                 {
                     "symbol": yf["symbol"],
@@ -314,8 +317,9 @@ def _scan_noodles(
                     "industry": "昨日连板",
                     "pct_chg": yf["close_pct"],
                     "amount_yi": 0.0,
-                    "trap_reason": f"昨日 {yf['pre_boards']} 板高标今日断板大跌 {yf['close_pct']:+.1f}%（竞价 {yf['auc_pct']:+.1f}%），高位接力负反馈明显。",
-                    "risk_tag": "高标断板核",
+                    "trap_reason": f"昨日 {yf['pre_boards']} 板高标今日断板大跌 {yf['close_pct']:+.1f}%{auction}，高位接力负反馈明显。",
+                    "risk_tag": "高标断板核" if yf["close_pct"] <= -4 else "断板大阴警示",
+                    "is_limit_down": False,
                 }
             )
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 StyleMode = Literal["short_mainline", "trend_leader", "event_lurk"]
 CapitalTier = Literal["SMALL", "MID", "LARGE"]
@@ -116,3 +116,16 @@ class AdminAgentTriggerRequest(BaseModel):
     trade_date: str | None = Field(default=None, max_length=12)
     style_mode: StyleMode = "short_mainline"
     offline_only: bool = False
+
+
+class AdminAgentTriggerResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    slot_kind: SlotKind
+    run_id: str | None
+    status: Literal["QUEUED", "RUNNING", "FAILED", "COMPLETED", "DEGRADED", "BUDGET_CAPPED", "SKIPPED"]
+    kind: Literal["AUTO", "REPLAY"] | None = None
+    asynchronous: bool
+    reused: bool
+    picks_count: int | None
+    offline_only: bool
+    trade_date: str | None = None

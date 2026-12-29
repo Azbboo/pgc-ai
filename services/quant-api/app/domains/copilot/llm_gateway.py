@@ -160,6 +160,13 @@ async def call_openai_chat_metered(
                 resp = await client.post(url, headers=headers, json=payload)
             status = resp.status_code
             if status != 200:
+                # Some gateways still provide an explicit usage receipt on a
+                # filtered/error response. Never retain the response body.
+                try:
+                    p, c, total = _provider_counts(resp.json())
+                    attempt.update(provider_usage=total > 0, prompt_tokens=p, completion_tokens=c, total_tokens=total)
+                except (TypeError, ValueError, AttributeError):
+                    pass
                 reason = _failure_info(out, status)
                 continue
             data = resp.json()

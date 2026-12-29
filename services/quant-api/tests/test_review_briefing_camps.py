@@ -260,6 +260,9 @@ def test_prompt_includes_real_mainlines_height_and_money(db, monkeypatch):
 
 @pytest.mark.parametrize("mode", ["ok", "no_seats", "failed"])
 async def test_postmarket_1730_enrichment_and_safe_degradation(db, monkeypatch, mode):
+    from datetime import datetime
+
+    monkeypatch.setattr(daily.sessions, "now_cn", lambda: datetime.fromisoformat(DAY + "T17:30:00+08:00"))
     if mode == "ok":
         summary(db)
         seat(db)

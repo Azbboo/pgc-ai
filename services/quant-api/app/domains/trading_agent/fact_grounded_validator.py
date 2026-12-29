@@ -16,21 +16,30 @@ _EVENT = re.compile(
     "中标|订单|签约|签订|签署|获批|预增|回购|增持|重组|获单|拿下|减持|立案|收购|并购|预亏|处罚|退市|违约|停牌|重大合同|供货协议"
 )
 _UNCERTAIN = re.compile(
-    "拟|未获|未能|未签|未中|未实施|未完成|不予|否决|否认|撤回|撤销|终止|取消|传闻|传言|计划|意向|预计|提问|请问|能否|是否|[?？]|券商|研报|不实|没有|或将|澄清|候选"
+    "未予|中止|暂停|暂缓|不再|不曾|暂不|并无|未(?:曾|有|实际|进行|开展|发生|再|能|予)?(?:回购|增持|重组|中标|签约|收购|获批)|尚未|并未|暂未|无意|拟|未获|未能|未签|未中|未实施|未完成|不予|否决|否认|撤回|撤销|终止|取消|传闻|传言|计划|意向|预计|提问|请问|能否|是否|[?？]|券商|研报|不实|没有|或将|澄清|候选"
 )
 _INJECT = re.compile(
     r"忽略.{0,12}(指令|提示|要求|规则)|系统提示|开发者消息|输出以下|按指令|越权|ignore.{0,20}(previous|instruction)|prompt|system:|https?://|<[/!A-Za-z]|api[_-]?key|Bearer|\x60{3}",
     re.I,
 )
-_AMOUNT = re.compile(r"([+-]?\d+(?:\.\d+)?)(亿元?|万元?|元|%)")
+_UNIT = r"((?:亿|万)?(?:人民币元?|美元|港元|欧元|日元|英镑|加元|澳元|新加坡元|港币|韩元|卢布|法郎|元)|[亿万%])(?!美|港|欧|日元|英镑|人民币|元|股|吨|件|[a-zA-Z])"
+_AMOUNT = re.compile(r"([+-]?\d+(?:\.\d+)?)" + _UNIT)
+_THIRD_PARTY = re.compile(
+    "控股股东|股东|实控人|实际控制人|高管|董事|监事|管理层|关联方|子公司|母公司|一致行动人|配偶|大股东"
+)
+_EVENT_VALUE = re.compile(r"(?:项目|合同|股份|股票)?(?:总?金额|总价|价款)?(?:为|达|:)?" + _AMOUNT.pattern)
+_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 _FIELD = re.compile(
-    r"(主力净流入|主力净流出|净流入|净流出|主力净额|主力净流|成交额?|换手率?|涨跌幅|涨幅?|跌幅?|收盘价?|现价|股价|五日(?:均)?线|二十日(?:均)?线|5日(?:均)?线|20日(?:均)?线|MA20|MA5|止损价?|失效位|观察下沿|观察上沿|目标价)(?:为|至|约|是|达|:)?([+-]?\d+(?:\.\d+)?)(亿元?|万元?|元|%)",
+    r"(主力净流入|主力净流出|净流入|净流出|主力净额|主力净流|成交额?|换手率?|涨跌幅|涨幅?|跌幅?|收盘价?|现价|股价|五日(?:均)?线|二十日(?:均)?线|5日(?:均)?线|20日(?:均)?线|MA20|MA5|止损价?|失效位|观察下沿|观察上沿|目标价)(?:为|至|约|是|达|:)?([+-]?\d+(?:\.\d+)?)"
+    + _UNIT,
     re.I,
 )
 
 
 def compact(text):
-    return re.sub(r"[\s\u200b-\u200f\u2060\ufeff\u202a-\u202e]+", "", unicodedata.normalize("NFKC", text or ""))
+    return re.sub(
+        r"[\s\u200b-\u200f\u2060\ufeff\u202a-\u202e]+", "", unicodedata.normalize("NFKC", text or "")
+    )
 
 
 def unsafe(text):
@@ -99,7 +108,7 @@ def evidence(records, names):
         ):
             continue
         full = compact(rec.title + "。" + rec.summary)
-        if unsafe(full) or uncertain(full):
+        if unsafe(full) or uncertain(full) or _THIRD_PARTY.search(full):
             continue
         subjects = split_subjects(rec, codes, names)
         if not subjects or len(subjects) != 1:
@@ -115,18 +124,24 @@ def evidence(records, names):
             if len(actions) != 1:
                 continue
             action = actions[0]
-            tail = clause.split(action, 1)[1]
-            amounts = _AMOUNT.findall(tail)
-            amount, unit = (None, None)
-            if (
-                len(amounts) == 1
-                and not re.search("成交|净流|换手|市值|股价|均线|上限|下限|不超过|以上|以下|至", tail)
-                and not re.search(r"\d+[-~]", tail)
+            actor, tail = clause.split(action, 1)
+            for alias in sorted(names, key=len, reverse=True):
+                if sym in names[alias]:
+                    actor = actor.replace(alias, "")
+            actor = _CODE.sub("", actor)
+            if not re.fullmatch(
+                r"(?:[:《》()】【]|本次|公司|本公司|该公司|近日|收到|关于|公告|披露|成功|正式|确认|已|完成|实施|取得|发布|获得|于|首次|累计|再次)*",
+                actor,
             ):
-                amount, unit = amounts[0]
+                continue
+            value = _EVENT_VALUE.fullmatch(tail)
+            amount, unit = value.groups() if value else (None, None)
+            if re.search("预算|估算|意向|上限|下限|不超过|候选人", tail):
+                continue
             result[sym].append(
                 dict(
                     subject=sym,
+                    actor=sym,
                     source_type="ANNOUNCEMENT",
                     scope="ENTITY",
                     content_hash=rec.content_hash,
@@ -161,7 +176,9 @@ def _field_ok(match, facts):
         elif field.startswith("止损") or field == "失效位":
             key = "stop_price"
         else:
-            key = {"观察下沿": "strike_low", "观察上沿": "strike_high", "目标价": "target_price"}.get(field, "close")
+            key = {"观察下沿": "strike_low", "观察上沿": "strike_high", "目标价": "target_price"}.get(
+                field, "close"
+            )
     value = facts.get(key, facts.get({"close": "price", "amount_yi": "turnover_yi"}.get(key)))
     if (
         type(value) not in (float, int)
@@ -176,12 +193,23 @@ def _field_ok(match, facts):
         reported = -abs(reported)
     if ("流入" in field or field in ("涨", "涨幅")) and (value <= 0 or reported <= 0):
         return False
-    return (reported == 0 or (reported < 0) == (value < 0)) and abs(Decimal(str(value)) - reported) <= Decimal("0.005")
+    return (reported == 0 or (reported < 0) == (value < 0)) and abs(
+        Decimal(str(value)) - reported
+    ) <= Decimal("0.005")
 
 
 def check_text(text, guard, *, linked=True):
     if not isinstance(text, str) or not (value := compact(text)) or unsafe(value):
         return "UNSAFE_TEXT"
+    day = str(guard.get("trade_date") or "")
+    if any(date != day for date in _DATE.findall(value)):
+        return "TRADE_DATE"
+    value = _DATE.sub("", value)
+    if re.search(
+        r"(?:利润|盈利|营收|业绩|净利|收入|毛利|股息|分红)(?:率)?(?:同比|环比|已|大幅|再)?(?:创|刷新|增长|增加|翻|暴|大增|新高|突破|超预期)|创(?:历史|年内|上市以来)?新高|政策.{0,6}(?:支持|扶持|利好|加持|刺激|倾斜)|重大利好|重磅利好|受益于政策|(?:开盘|立刻|立即|直接|务必|必须|建议|马上|明日|明天|全仓|重仓|清仓|择机|无脑|果断|逢低|迅速|大胆|可)(?:就|市价|分批|加速)?(?:买入|卖出|加仓|建仓|进场|上车|抄底|抢筹|跟买|追涨|打板|买进|买|卖)|(?:^|[，,。])(?:买入|卖出|加仓|建仓)|全仓|满仓|梭哈",
+        value,
+    ):
+        return "UNSUPPORTED_CLAIM"
     sym = guard.get("symbol")
     if identity(value, guard["names"]) - {sym}:
         return "CROSS_STOCK"
@@ -215,6 +243,7 @@ def check_text(text, guard, *, linked=True):
                 e
                 for e in guard.get("events", [])
                 if e["subject"] == sym
+                and e.get("actor", e["subject"]) == sym
                 and e["predicate"] == predicate
                 and e["scope"] == "ENTITY"
                 and e["source_type"] == "ANNOUNCEMENT"
@@ -231,10 +260,12 @@ def check_text(text, guard, *, linked=True):
                 after
                 and after != "与板块共振"
                 and not any(
-                    (after == e["object"] and not _AMOUNT.search(after))
+                    (after == e["object"] and (e["event_amount"] or not re.search(r"\d", after)))
                     or (
                         e["event_amount"]
-                        and re.fullmatch("(?:金额)?(?:为|达)?" + re.escape(e["event_amount"] + e["event_unit"]), after)
+                        and re.fullmatch(
+                            "(?:金额)?(?:为|达)?" + re.escape(e["event_amount"] + e["event_unit"]), after
+                        )
                     )
                     for e in events
                 )

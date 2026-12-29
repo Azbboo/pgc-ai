@@ -1112,6 +1112,106 @@
         "title": "AdminAgentTriggerRequest",
         "type": "object"
       },
+      "AdminAgentTriggerResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "asynchronous": {
+            "title": "Asynchronous",
+            "type": "boolean"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "AUTO",
+                  "REPLAY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "offline_only": {
+            "title": "Offline Only",
+            "type": "boolean"
+          },
+          "picks_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picks Count"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "slot_kind": {
+            "enum": [
+              "PREMARKET_0845",
+              "AUCTION_0926",
+              "INTRADAY_ALERT",
+              "POSTMARKET_1525",
+              "POSTMARKET_1730"
+            ],
+            "title": "Slot Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "FAILED",
+              "COMPLETED",
+              "DEGRADED",
+              "BUDGET_CAPPED",
+              "SKIPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          }
+        },
+        "required": [
+          "slot_kind",
+          "run_id",
+          "status",
+          "asynchronous",
+          "reused",
+          "picks_count",
+          "offline_only"
+        ],
+        "title": "AdminAgentTriggerResponse",
+        "type": "object"
+      },
       "AdminAiUsageResponse": {
         "properties": {
           "avg_latency_ms": {
@@ -9723,6 +9823,58 @@
         "title": "DiagnoseRequest",
         "type": "object"
       },
+      "DiffusionBranch": {
+        "additionalProperties": true,
+        "properties": {
+          "coverage_note": {
+            "default": "",
+            "title": "Coverage Note",
+            "type": "string"
+          },
+          "cum_10d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 10D Pct"
+          },
+          "cum_5d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 5D Pct"
+          },
+          "main_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Yi"
+          },
+          "theme_symbol": {
+            "title": "Theme Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme_symbol"
+        ],
+        "title": "DiffusionBranch",
+        "type": "object"
+      },
       "DiffusionDeepDiveRequest": {
         "properties": {
           "lens": {
@@ -9754,6 +9906,63 @@
           "theme_name"
         ],
         "title": "DiffusionDeepDiveRequest",
+        "type": "object"
+      },
+      "DiffusionLens": {
+        "additionalProperties": true,
+        "properties": {
+          "branch_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DiffusionBranch"
+            },
+            "title": "Branch Nodes",
+            "type": "array"
+          },
+          "parent_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/FlowThemeNode"
+            },
+            "title": "Parent Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parent_nodes",
+          "branch_nodes"
+        ],
+        "title": "DiffusionLens",
+        "type": "object"
+      },
+      "DiffusionMap": {
+        "additionalProperties": true,
+        "properties": {
+          "branch_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DiffusionBranch"
+            },
+            "title": "Branch Nodes",
+            "type": "array"
+          },
+          "lenses": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DiffusionLens"
+            },
+            "title": "Lenses",
+            "type": "object"
+          },
+          "parent_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/FlowThemeNode"
+            },
+            "title": "Parent Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parent_nodes",
+          "branch_nodes"
+        ],
+        "title": "DiffusionMap",
         "type": "object"
       },
       "DirectionSummary": {
@@ -10560,6 +10769,41 @@
           "catalyst"
         ],
         "title": "Dossier",
+        "type": "object"
+      },
+      "DragonTigerSection": {
+        "additionalProperties": true,
+        "properties": {
+          "active_traders": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Active Traders",
+            "type": "array"
+          },
+          "listed_stocks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Listed Stocks",
+            "type": "array"
+          },
+          "summary_stats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Summary Stats",
+            "type": "object"
+          }
+        },
+        "required": [
+          "listed_stocks",
+          "active_traders",
+          "summary_stats"
+        ],
+        "title": "DragonTigerSection",
         "type": "object"
       },
       "EmotionMinutePoint": {
@@ -11731,6 +11975,68 @@
         "title": "FillDetails",
         "type": "object"
       },
+      "FlowMap": {
+        "additionalProperties": true,
+        "properties": {
+          "theme_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/FlowThemeNode"
+            },
+            "title": "Theme Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "theme_nodes"
+        ],
+        "title": "FlowMap",
+        "type": "object"
+      },
+      "FlowThemeNode": {
+        "additionalProperties": true,
+        "properties": {
+          "coverage_note": {
+            "default": "",
+            "title": "Coverage Note",
+            "type": "string"
+          },
+          "cum_10d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 10D Pct"
+          },
+          "cum_5d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 5D Pct"
+          },
+          "main_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Yi"
+          }
+        },
+        "title": "FlowThemeNode",
+        "type": "object"
+      },
       "FocusProgress": {
         "properties": {
           "cutoff_at": {
@@ -12026,6 +12332,17 @@
             ],
             "title": "As Of Cutoff Cn"
           },
+          "cutoff_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff At"
+          },
           "kind": {
             "anyOf": [
               {
@@ -12047,6 +12364,10 @@
               }
             ],
             "title": "Market Mainline Summary"
+          },
+          "model_invoked": {
+            "title": "Model Invoked",
+            "type": "boolean"
           },
           "model_used": {
             "anyOf": [
@@ -12108,7 +12429,8 @@
           }
         },
         "required": [
-          "status"
+          "status",
+          "model_invoked"
         ],
         "title": "FocusWatchlistAiJudge",
         "type": "object"
@@ -14811,6 +15133,68 @@
           "message"
         ],
         "title": "LogoutResponse",
+        "type": "object"
+      },
+      "MainlineAnatomyItem": {
+        "additionalProperties": true,
+        "properties": {
+          "main_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Yi"
+          },
+          "trend_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MainlineTrendEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "MainlineAnatomyItem",
+        "type": "object"
+      },
+      "MainlineTrendEvidence": {
+        "additionalProperties": true,
+        "properties": {
+          "coverage_note": {
+            "default": "",
+            "title": "Coverage Note",
+            "type": "string"
+          },
+          "cum_10d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 10D Pct"
+          },
+          "cum_5d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 5D Pct"
+          }
+        },
+        "title": "MainlineTrendEvidence",
         "type": "object"
       },
       "MappedFill": {
@@ -17863,14 +18247,10 @@
             "type": "object"
           },
           "diffusion_map": {
-            "additionalProperties": true,
-            "title": "Diffusion Map",
-            "type": "object"
+            "$ref": "#/components/schemas/DiffusionMap"
           },
           "dragon_tiger": {
-            "additionalProperties": true,
-            "title": "Dragon Tiger",
-            "type": "object"
+            "$ref": "#/components/schemas/DragonTigerSection"
           },
           "emotion_header": {
             "additionalProperties": true,
@@ -17878,16 +18258,17 @@
             "type": "object"
           },
           "flow_map": {
-            "additionalProperties": true,
-            "title": "Flow Map",
-            "type": "object"
+            "$ref": "#/components/schemas/FlowMap"
           },
           "focus_watchlist": {
             "$ref": "#/components/schemas/ReviewFocusWatchlist"
           },
           "mainline_and_height": {
+            "$ref": "#/components/schemas/ReviewMainlines"
+          },
+          "market_regime": {
             "additionalProperties": true,
-            "title": "Mainline And Height",
+            "title": "Market Regime",
             "type": "object"
           },
           "noodle_warnings": {
@@ -17920,6 +18301,7 @@
           "trade_date",
           "quote_date",
           "emotion_header",
+          "market_regime",
           "mainline_and_height",
           "capital_camps",
           "focus_watchlist",
@@ -23896,6 +24278,14 @@
             ],
             "title": "Rejected Items"
           },
+          "risk_status": {
+            "enum": [
+              "READY",
+              "UNAVAILABLE"
+            ],
+            "title": "Risk Status",
+            "type": "string"
+          },
           "risk_version": {
             "anyOf": [
               {
@@ -23949,6 +24339,7 @@
         },
         "required": [
           "blocked_symbols",
+          "risk_status",
           "tier_a",
           "tier_b",
           "tier_c",
@@ -23956,6 +24347,23 @@
           "summary"
         ],
         "title": "ReviewFocusWatchlist",
+        "type": "object"
+      },
+      "ReviewMainlines": {
+        "additionalProperties": true,
+        "properties": {
+          "mainlines": {
+            "items": {
+              "$ref": "#/components/schemas/MainlineAnatomyItem"
+            },
+            "title": "Mainlines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mainlines"
+        ],
+        "title": "ReviewMainlines",
         "type": "object"
       },
       "ReviewPick": {
@@ -38435,9 +38843,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Admin Trigger Agent Slot Api V1 Admin Ops Agent Trigger Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AdminAgentTriggerResponse"
                 }
               }
             },

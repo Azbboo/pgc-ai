@@ -49,6 +49,7 @@ def _build_flow_map(
                 "tier_tag": ml["tier_tag"],
                 "trend_pos": ml.get("trend_pos", "震荡整理"),
                 "pct_chg": ml["pct_chg"],
+                "main_net_yi": ml.get("main_net_yi"),
                 "cum_5d_pct": te.get("cum_5d_pct"),
                 "cum_10d_pct": te.get("cum_10d_pct"), "coverage_note":te.get("coverage_note",""),
             }
@@ -59,6 +60,7 @@ def _build_flow_map(
             "tier_tag": "支线轮动",
             "trend_pos": "震荡整理",
             "pct_chg": st["pct_chg"],
+            "main_net_yi": None,
             "cum_5d_pct": None,
             "cum_10d_pct": None, "coverage_note":"无对应主线多日记录",
         }

@@ -1,4 +1,5 @@
 """Normalize dated local and remote Dragon-Tiger rows before seat attribution."""
+
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -22,7 +23,13 @@ Row = dict[str, Any]
 
 def eligible(symbol: str, name: str) -> bool:
     code = symbol.split(".")[0]
-    return len(code) == 6 and code.isdigit() and not code.startswith(("11", "12")) and "ST" not in name.upper() and "退" not in name
+    return (
+        len(code) == 6
+        and code.isdigit()
+        and not code.startswith(("11", "12"))
+        and "ST" not in name.upper()
+        and "退" not in name
+    )
 
 
 def selected(rows: list[Row], day: str) -> list[Row]:
@@ -36,7 +43,12 @@ def alias_window(db: DuckDBClient, days: list[str], until=None) -> dict[str, lis
     # Only panoramic reviews suppress archived tags for disabled pre-journal
     # aliases. Strategy replay must still ignore changes made after the cutoff.
     return {
-        day: identities_at(configured, revisions, str(min(review_day_cutoff(day),until) if until else review_day_cutoff(day)), keep_legacy_disabled=True)
+        day: identities_at(
+            configured,
+            revisions,
+            str(min(review_day_cutoff(day), until) if until else review_day_cutoff(day)),
+            keep_legacy_disabled=True,
+        )
         for day in days
     }
 
@@ -49,8 +61,9 @@ def aliases(db: DuckDBClient, as_of: str, *, active_only: bool = True) -> list[R
 def directory_at(db: DuckDBClient, day: str) -> tuple[dict[str, Row], dict[str, str]]:
     """A directory refresh is not historical evidence of a stock's industry."""
     industries = industries_at(db, day)
-    names = db.fetchall_dicts("SELECT upper(symbol) AS sym, name FROM stock_directory WHERE updated_at <= ?",
-                              [day + " 07:00:00"])
+    names = db.fetchall_dicts(
+        "SELECT upper(symbol) AS sym, name FROM stock_directory WHERE updated_at <= ?", [day + " 07:00:00"]
+    )
     directory = {r["sym"]: r for r in names}
     for sym, industry in industries.items():
         directory.setdefault(sym, {"sym": sym})["industry"] = industry
@@ -69,7 +82,10 @@ def _amounts_yi(row: Row) -> tuple[float, float, float]:
 
 
 def local_lhb(
-    db: DuckDBClient, day: str, *, industries: dict[str, str] | None = None,
+    db: DuckDBClient,
+    day: str,
+    *,
+    industries: dict[str, str] | None = None,
 ) -> tuple[list[Row], list[Row]]:
     if industries is None:
         industries = industries_at(db, day)
@@ -83,11 +99,13 @@ def local_lhb(
            LEFT JOIN screener_daily_snapshot s USING (trade_date, symbol)
            LEFT JOIN daily_quotes q USING (trade_date, symbol)
            LEFT JOIN stock_directory d ON d.symbol=l.symbol AND d.updated_at <= ?
-           WHERE l.trade_date = ? ORDER BY l.symbol""", [day + " 07:00:00", day],
+           WHERE l.trade_date = ? ORDER BY l.symbol""",
+        [day + " 07:00:00", day],
     )
     seats = db.fetchall_dicts(
         """SELECT symbol, side, seat_idx, seat_name, buy_yi, sell_yi, net_yi, hot_money_tag
-           FROM intel_lhb_seats WHERE trade_date = ? ORDER BY symbol, side, seat_idx""", [day],
+           FROM intel_lhb_seats WHERE trade_date = ? ORDER BY symbol, side, seat_idx""",
+        [day],
     )
     stocks = {}
     rejected = set()
@@ -100,11 +118,19 @@ def local_lhb(
         buy, sell, net = _amounts_yi(r)
         amount = safe_float(r["amount_yi"])
         stocks[sym] = dict(
-            symbol=sym, name=name, reason=r["reason"], industry=industries.get(sym, "A股"),
-            close=safe_float(r["close"]), pct_chg=observed(r["pct_chg"]),
-            turnover_rate=safe_float(r["turnover_rate"]), amount=amount * 1e8,
-            lhb_buy=buy * 1e8, lhb_sell=sell * 1e8, net_amount=net * 1e8,
-            lhb_amount=(buy + sell) * 1e8, amount_rate=safe_div((buy + sell) * 100, amount),
+            symbol=sym,
+            name=name,
+            reason=r["reason"],
+            industry=industries.get(sym, "A股"),
+            close=safe_float(r["close"]),
+            pct_chg=observed(r["pct_chg"]),
+            turnover_rate=safe_float(r["turnover_rate"]),
+            amount=amount * 1e8,
+            lhb_buy=buy * 1e8,
+            lhb_sell=sell * 1e8,
+            net_amount=net * 1e8,
+            lhb_amount=(buy + sell) * 1e8,
+            amount_rate=safe_div((buy + sell) * 100, amount),
         )
     sides = defaultdict(list)
     for r in seats:
@@ -113,11 +139,19 @@ def local_lhb(
             continue
         buy, sell, net = _amounts_yi(r)
         side = int(r["side"] == "SELL")
-        sides[sym, side].append(dict(
-            symbol=sym, name=stocks.get(sym, {}).get("name"), seat_idx=r["seat_idx"],
-            seat_name=r["seat_name"], side=side, hot_money_tag=r["hot_money_tag"],
-            buy=buy * 1e8, sell=sell * 1e8, net_buy=net * 1e8,
-        ))
+        sides[sym, side].append(
+            dict(
+                symbol=sym,
+                name=stocks.get(sym, {}).get("name"),
+                seat_idx=r["seat_idx"],
+                seat_name=r["seat_name"],
+                side=side,
+                hot_money_tag=r["hot_money_tag"],
+                buy=buy * 1e8,
+                sell=sell * 1e8,
+                net_buy=net * 1e8,
+            )
+        )
     reconciled = []
     for (sym, side), rows in sides.items():
         amount = "sell" if side else "buy"
@@ -130,6 +164,7 @@ def _archive_side(rows: list[Row], amount: str, cap: float) -> list[Row]:
     """Recover repeated reports from old archives that renumbered ranks.
     A repeated amount alone is not evidence of duplication.
     """
+
     def signature(r: Row) -> tuple:
         return r["seat_name"], round(r["buy"] / 1e4, 1), round(r["sell"] / 1e4, 1)
 
@@ -151,7 +186,9 @@ def _archive_side(rows: list[Row], amount: str, cap: float) -> list[Row]:
     for r in reversed(rows):
         key = signature(r)
         if (
-            counts[key] > 1 and r[amount] > 0 and total > cap + rounding_tol
+            counts[key] > 1
+            and r[amount] > 0
+            and total > cap + rounding_tol
             and abs((total - r[amount]) - cap) < abs(total - cap)
         ):
             total -= r[amount]
@@ -163,8 +200,11 @@ def _archive_side(rows: list[Row], amount: str, cap: float) -> list[Row]:
 
 def local_tags(rows: list[Row]) -> list[tuple[str, str, str]]:
     # A dated tag is evidence for this day's dictionary only.
-    return [(normalize_seat_pattern(r["seat_name"]), r["hot_money_tag"], "")
-            for r in rows if r.get("hot_money_tag") and normalize_seat_pattern(r["seat_name"])]
+    return [
+        (normalize_seat_pattern(r["seat_name"]), r["hot_money_tag"], "")
+        for r in rows
+        if r.get("hot_money_tag") and normalize_seat_pattern(r["seat_name"])
+    ]
 
 
 def ranked_side(rows: list[Row], amount: str) -> list[Row]:
@@ -187,6 +227,7 @@ def ranked_side(rows: list[Row], amount: str) -> list[Row]:
 
 def unique_seats(symbol: str, buys: list[Row], sells: list[Row]) -> list[Row]:
     """Multiset union. Never replace the buy-side authenticity of a matched row."""
+
     def identity(r: Row) -> tuple:
         return symbol, r["seat_name"], round(r["buy_wan"], 1), round(r["sell_wan"], 1)
 
@@ -199,3 +240,119 @@ def unique_seats(symbol: str, buys: list[Row], sells: list[Row]) -> list[Row]:
         else:
             result.append(seat)
     return result
+
+
+def paired_seats(summary, rows):
+    """Verify one report in yi before display rounding, using the same two multiset operations as the camps."""
+    from math import isfinite
+
+    from app.domains.review.seat_registry import is_exchange_summary, resolve_seat_identity
+
+    def consistent(r):
+        b, s, n = (r.get(k) for k in ("buy_yi", "sell_yi", "net_yi"))
+        return (
+            r.get("amounts_complete", True)
+            and all(type(x) in (int, float) and isfinite(x) for x in (b, s, n))
+            and min(b, s) >= 0
+            and abs(b - s - n) <= 0.00015001
+        )
+
+    if not consistent(summary):
+        return False
+    sides = {"BUY": [], "SELL": []}
+    for seat in rows:
+        name = (seat.get("seat_name") or "").strip()
+        if is_exchange_summary(name):
+            continue
+        side = seat.get("side")
+        rank = seat.get("seat_idx")
+        if (
+            not name
+            or name == "未知营业部"
+            or side not in sides
+            or not consistent(seat)
+            or type(rank) is not int
+            or rank < 1
+            or seat["symbol"] != summary["symbol"]
+        ):
+            return False
+        role = resolve_seat_identity(name, alias_rows=[], hm_entries=[])[0]
+        if seat.get("seat_category") in {"INSTITUTION", "NORTHBOUND"}:
+            role = "INST"
+        sides[side].append(
+            dict(
+                seat_name=name,
+                seat_idx=rank,
+                reason=seat.get("reason"),
+                role_type=role,
+                buy_wan=round(seat["buy_yi"] * 10000, 1),
+                sell_wan=round(seat["sell_yi"] * 10000, 1),
+            )
+        )
+    for key, amount in (("BUY", "buy_wan"), ("SELL", "sell_wan")):
+        clean = ranked_side(sides[key], amount)
+        if len(clean) < 5 or not set(range(1, 6)).issubset({r["seat_idx"] for r in sides[key]}):
+            return False
+        sides[key] = clean
+    combined = unique_seats(summary["symbol"], sides["BUY"], sides["SELL"])
+    # Each amount and the summary are independently rounded to one wan.
+    return all(
+        abs(sum(x[key + "_wan"] for x in combined) - summary[key + "_yi"] * 10000)
+        <= (1 + len(combined)) * 0.5 + 0.001
+        for key in ("buy", "sell")
+    )
+
+
+def verified_symbols(summary, seats):
+    by_symbol = defaultdict(list)
+    for item in seats:
+        by_symbol[item["symbol"]].append(item)
+    return {r["symbol"] for r in summary if paired_seats(r, by_symbol[r["symbol"]])}
+
+
+def paired_batch(summary, seats):
+    expected = {r["symbol"] for r in summary}
+    return bool(
+        expected
+        and len(expected) == len(summary)
+        and expected == {r["symbol"] for r in seats}
+        and len({r.get("updated_at") for r in summary}) == 1
+        and verified_symbols(summary, seats) == expected
+    )
+
+
+def read_batch(db, day):
+    return (
+        db.fetchall_dicts(
+            """SELECT symbol,buy_yi,sell_yi,net_yi,updated_at FROM intel_lhb_summary
+            WHERE trade_date=? ORDER BY symbol""",
+            [day],
+        ),
+        db.fetchall_dicts(
+            """SELECT symbol,side,seat_idx,seat_name,seat_category,buy_yi,sell_yi,net_yi
+            FROM intel_lhb_seats WHERE trade_date=? ORDER BY symbol,side,seat_idx""",
+            [day],
+        ),
+    )
+
+
+def verified_feed(stocks, seats):
+    def yi(r, b, s, n):
+        def value(k):
+            return r[k] / 1e8 if type(r.get(k)) in (int, float) else None
+
+        return dict(symbol=normalize_symbol(r["symbol"]), buy_yi=value(b), sell_yi=value(s), net_yi=value(n))
+
+    return verified_symbols(
+        [yi(r, "lhb_buy", "lhb_sell", "net_amount") for r in stocks],
+        [
+            dict(
+                yi(r, "buy", "sell", "net_buy"),
+                seat_name=r.get("seat_name"),
+                side={0: "BUY", 1: "SELL"}.get(r.get("side")),
+                seat_idx=r.get("seat_idx", r.get("rank")),
+                reason=r.get("reason") or r.get("reason_id"),
+            )
+            for r in seats
+        ],
+    )

@@ -108,7 +108,9 @@ def risk_lists(camps, warnings, watch):
     def exclude(row, label):
         sym = normalize_symbol(row["symbol"])
         dst = soft if label in SOFT else hard
-        dst.setdefault(sym, (label, row.get("trap_reason") or row.get("evidence") or row.get("shape_tag"), row))
+        dst.setdefault(
+            sym, (label, row.get("trap_reason") or row.get("evidence") or row.get("shape_tag"), row)
+        )
 
     for row in camps["capital_traps"]:
         exclude(row, row["trap_label"])
@@ -171,9 +173,13 @@ def build_focus_watchlist(
         )
     )
     source.update(r["symbol"] for r in space_dragons + broken_board_watch)
-    source.update((capture or {}).get("hard_veto", []))
+    veto = (capture or {}).get("hard_veto", {})
+    source.update(veto)
+    for s in veto:
+        reasons = veto.get(s) if isinstance(veto, dict) else []
+        hard.setdefault(s, ("精选硬否决", "，".join(reasons or ["触发个股风险红线"]), market.get(s, {})))
     for s, f in market.items():
-        if not f["tradable"] or not eligible(s, f["name"]) or s in (capture or {}).get("hard_veto", []):
+        if not f["tradable"] or not eligible(s, f["name"]):
             hard.setdefault(s, ("交易受限", "当日不符合交易或风险条件。", f))
     facts = {s: dict(market[s]) for s in sorted(source) if s in market}
     add_windows(db, target_td, facts)
@@ -185,7 +191,8 @@ def build_focus_watchlist(
         board = sealed.get(s)
         first = first_board(f, board, state["limit_complete"])
         f.update(
-            industry=(snap_by_sym.get(s) or {}).get("industry") or "—",
+            static_industry=(dir_map.get(s) or {}).get("industry") or f.get("static_industry"),
+            industry=(snap_by_sym.get(s) or {}).get("industry") or f.get("industry") or "—",
             locked=s in locked,
             is_sealed_1b=first,
             opened=s in state["broken"] or ((board or {}).get("open_times") or 0) > 0,
@@ -193,14 +200,16 @@ def build_focus_watchlist(
             soft=s in soft and s not in hard,
             latent=latent.get(s),
             trend=trend.get(s),
-            seats_verified=bool(top.get("buy_seats")),
+            seats_verified=flow.get("seats_verified", False),
             lasa_seat_count=top.get("lasa_seat_count"),
             resonance=flow.get("resonance"),
             institutional_days=flow.get("institutional_days", []),
         )
         if flow:
             net = flow["net"]
-            f.update(raw_total_wan=net["INST"] + net["HOT_HIGH"], inst_wan=net["INST"], hot_wan=net["HOT_HIGH"])
+            f.update(
+                raw_total_wan=net["INST"] + net["HOT_HIGH"], inst_wan=net["INST"], hot_wan=net["HOT_HIGH"]
+            )
     assign_roles(state, facts, sealed, stage_key)
     for f in facts.values():
         f["lanes"] = qualify(f, policy)

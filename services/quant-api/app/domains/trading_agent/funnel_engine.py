@@ -145,7 +145,16 @@ async def run_hybrid_funnel(
     live_only = live_only or trade_date == sessions.now_cn().date().isoformat()
     evidence_day = market_gate.get("trade_date") if slot == "PREMARKET_0845" else trade_date
     focus = query_focus(db, query)
-    catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, focus=focus, cutoff_cn=cutoff)
+    all_catalysts = build_structured_catalysts(
+        db, run_id, trade_date, raw_items, focus=focus, cutoff_cn=cutoff,
+        **({"max_catalysts": 2**31-1} if prepare_only else {}),
+    )
+    catalysts = all_catalysts[:8]
+    veto = {
+        symbol: ["个股直接负面催化"]
+        for cat in all_catalysts if cat.get("direction") == "BEAR"
+        for symbol in (cat.get("candidate_symbols") or ())
+    }
 
     candidates = (
         build_market_candidates(
@@ -168,10 +177,22 @@ async def run_hybrid_funnel(
             cutoff_cn=cutoff,
         )
         if evaluated is not None:
+            if prepare_only and ctx["symbol"] in veto:
+                evaluated.update(_has_hard_veto=True, grade="AVOID", auto_sync_eligible=False)
             picks.append(evaluated)
 
     if offline_only and camps is None:
         camps = {}
+    def collect_veto(rows):
+        for r in rows:
+            if r.get("_has_hard_veto") or r.get("has_hard_veto") or (r.get("quant_facts") or {}).get("has_hard_veto"):
+                reasons = list(r.get("risk_counterpoints") or ())
+                if ((r.get("quant_facts") or {}).get("crowd_score") or 0) >= 82:
+                    reasons.insert(0, "交易拥挤度过高")
+                old = veto.get(r["symbol"], [])
+                veto[r["symbol"]] = list(dict.fromkeys(old + reasons)) or ["触发个股风险红线"]
+
+    collect_veto(picks)
     picks = select_balanced_picks(
         picks,
         max_picks=max_picks,
@@ -207,7 +228,8 @@ async def run_hybrid_funnel(
                     or any(k not in sources or uncertain(sources[k].title + sources[k].summary) for k in ids)
                 )
     if prepare_only:
-        return dict(picks=picks, catalysts=catalysts, market_gate=market_gate, context=context)
+        collect_veto(picks)
+        return dict(picks=picks, catalysts=catalysts, market_gate=market_gate, context=context, hard_veto=veto)
     report = {}
     llm_diag: dict[str, Any] = {}
     reset_last_llm_usage()

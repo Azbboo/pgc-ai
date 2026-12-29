@@ -150,7 +150,8 @@ async def process(db, settings, rid, now):
             publish_scheduled(tx, row, funnel, demo=settings.allow_market_demo_seed())
 
     store.publish(db, row, manifest, result, save)
-    effects(db, rid)
+    if row["kind"] == "AUTO":
+        effects(db, rid)
     if (
         row["kind"] == "AUTO"
         and not offline
@@ -186,6 +187,11 @@ async def once(db, settings, day, offline):
         from uuid import uuid4
 
         res = store.request_judge(db, day, uuid4().hex, whole=True, offline=True)
+        if res["kind"] != "REPLAY":
+            raise ValueError("Historical request must be offline")
+        if res["status"] in store.ACTIVE:
+            await process(db, settings, res["run_id"], now)
+        return {"slot_kind": SLOT, **store.poll(db, res["run_id"])}
     elif now.time() < time(17, 15) or not sessions.session_day(now.date()):
         return {"slot_kind": SLOT, "reason": "WAIT_INPUTS"}
     else:

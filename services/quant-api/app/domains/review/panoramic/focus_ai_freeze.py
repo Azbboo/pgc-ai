@@ -4,7 +4,6 @@ import json
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
-from math import isfinite
 
 from app.domains.market.live_enrichment_cache import CACHE_VER, safe_cache_get, validate_cached_qa
 from app.domains.market.live_enrichment_validators import (
@@ -99,51 +98,20 @@ def coverage(db, day, at):
         or not db.fetch_scalar("SELECT count(*) FROM limit_pool_history WHERE trade_date=?", [day])
     ):
         raise MissingInputs("CORE_COVERAGE")
-    summary = db.fetchall_dicts(
-        """SELECT symbol,buy_yi,sell_yi,updated_at FROM intel_lhb_summary
-         WHERE trade_date=? ORDER BY symbol""",
-        [day],
-    )
-    seats = db.fetchall_dicts(
-        """SELECT symbol,side,seat_idx,seat_name,buy_yi,sell_yi,net_yi FROM intel_lhb_seats
-         WHERE trade_date=? ORDER BY symbol,side,seat_idx""",
-        [day],
-    )
-    by_sym = defaultdict(lambda: defaultdict(list))
-    for r in seats:
-        by_sym[r["symbol"]][r["side"]].append(r)
-    if not summary or set(by_sym) != {r["symbol"] for r in summary}:
+    from .lhb_loader import paired_batch, read_batch
+
+    summary, seats = read_batch(db, day)
+    if not summary or {r["symbol"] for r in seats} != {r["symbol"] for r in summary}:
         raise MissingInputs("LHB_MISSING")
-    for row in summary:
-        sides = by_sym[row["symbol"]]
-        if not row["updated_at"] or row["updated_at"] > at.astimezone(UTC).replace(tzinfo=None):
-            raise MissingInputs("LHB_LATE")
-        # Both lists include purchases and sales. Shared seats can appear twice,
-        # so their combined amounts are an upper bound, not an exact sum.
-        if set(sides) != {"BUY", "SELL"}:
-            raise MissingInputs("LHB_PARTIAL")
-        for key in ("BUY", "SELL"):
-            parts = sides.get(key, [])
-            if (
-                len(parts) < 5
-                or [p["seat_idx"] for p in parts[:5]] != list(range(1, 6))
-                or any(
-                    not (p["seat_name"] or "").strip()
-                    or any(p[k] is None or not isfinite(p[k]) for k in ("net_yi", "buy_yi", "sell_yi"))
-                    for p in parts
-                )
-            ):
-                raise MissingInputs("LHB_PARTIAL")
-        combined = sides["BUY"] + sides["SELL"]
-        for field in ("buy_yi", "sell_yi"):
-            if (
-                row[field] is None
-                or not isfinite(row[field])
-                or row[field] < 0
-                or any(p[field] < 0 for p in combined)
-                or sum(p[field] for p in combined) + 0.0001 * (1 + len(combined)) < row[field]
-            ):
-                raise MissingInputs("LHB_PARTIAL")
+    if any(
+        not r["updated_at"]
+        or r["updated_at"] > at.astimezone(UTC).replace(tzinfo=None)
+        or r["updated_at"].replace(tzinfo=UTC).astimezone(at.tzinfo).date() != at.date()
+        for r in summary
+    ):
+        raise MissingInputs("LHB_LATE")
+    if not paired_batch(summary, seats):
+        raise MissingInputs("LHB_PARTIAL")
     return dict(receipt=receipt, counts=coverage, summary=summary, seats=seats)
 
 
@@ -249,7 +217,28 @@ async def freeze(db, run, at, latent_snapshot, settings):
         prepare_only=True,
         nomination=cap["inputs"],
     )
-    hard = [r["symbol"] for r in agent["picks"] if r["grade"] == "AVOID"]
+    hard = agent.setdefault("hard_veto", {})
+    # Tail vetoes also apply to reserves and unselected mainline candidates.
+    from app.domains.intel.dossier_service import get_stock_intel_dossier
+    from app.domains.market.pulse_fields import observed
+    from app.domains.trading_agent.tool_readers_structure import tail_snapshot
+
+    # Dossier crowding requires a dated rank. Inspect every ranked focus
+    # candidate, including those with no nomination in the picks funnel.
+    ranked = db.fetchall_tuples("SELECT DISTINCT symbol FROM intel_hot_ranks WHERE trade_date=?", [day])
+    for (sym,) in ranked:
+        if sym in cap["qualification"] and sym not in hard:
+            dossier = get_stock_intel_dossier(db, sym, as_of=day)
+            heat = observed((dossier.get("crowding") or {}).get("crowd_score"))
+            if str(dossier.get("quote_day"))[:10] == day and heat is not None and heat >= 82:
+                hard[sym] = ["交易拥挤度过高"]
+
+    for (sym,) in db.fetchall_tuples(
+        "SELECT symbol FROM daily_auction_tick_features WHERE trade_date=?", [day]
+    ):
+        tail = tail_snapshot(db, sym, day)
+        if tail.get("hard_block"):
+            hard.setdefault(sym, [tail["tail_label"]])
     if hard:
         cap["hard_veto"] = hard
         review = _build_offline_panoramic(db, day, metadata, capture=cap, at=at)

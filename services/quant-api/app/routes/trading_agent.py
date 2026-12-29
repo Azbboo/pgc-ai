@@ -39,6 +39,7 @@ from app.domains.trading_agent.runtime import stream_trading_advisor_chat
 from app.domains.trading_agent.schemas import (
     AdminAgentConfigUpdateRequest,
     AdminAgentTriggerRequest,
+    AdminAgentTriggerResponse,
     AdvisorChatRequest,
     MemoryStatusRequest,
     MissionRunRequest,
@@ -429,7 +430,7 @@ def admin_put_agent_ops_config(
     return after
 
 
-@router.post("/admin/ops/agent-trigger")
+@router.post("/admin/ops/agent-trigger", response_model=AdminAgentTriggerResponse)
 async def admin_trigger_agent_slot(
     body: AdminAgentTriggerRequest,
     request: Request,
@@ -458,6 +459,11 @@ async def admin_trigger_agent_slot(
             settings=settings,
             bypass_lock=True,
         )
+        res.update(asynchronous=False, reused=False, status="SKIPPED" if res.get("skipped") else "COMPLETED",
+                   offline_only=body.offline_only)
+        res.setdefault("run_id", None)
+        res.setdefault("picks_count", None)
+    res["slot_kind"] = body.slot_kind
     write_audit_log(
         db,
         category="admin_action",

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.domains.market.broken_board_rebound import build_postmarket_broken_watch
+from app.domains.market.sessions import prior_session
 from app.domains.review.panoramic.assembler import _assemble_final_payload
 from app.domains.review.panoramic.briefing import briefing_sections
 from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
@@ -26,7 +27,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewM
     """Deterministic fallback built purely from DuckDB tables (for offline mode & pytest)."""
     quote_td = target_td
     days = local_days(db, target_td)
-    prior = next((day["iso"] for day in reversed(days) if day["iso"] < target_td), None)
+    prior = prior_session(target_td)
     feedback = previous_pool(db, target_td, prior)
     header = classify_days(days, target_td, feedback, local=True)
 

@@ -444,8 +444,8 @@ def record_background_llm_usage(
     db: DuckDBClient | None, *, agent_role: str, symbol: str = "", engine_mode: str = "大模型",
     model_name: str = "", prompt_tokens: int = 0, completion_tokens: int = 0,
     status_str: str = "OK", latency_ms: int | None = None, settings: Settings | None = None,
-    total_tokens: int | None = None,
-) -> None:
+    total_tokens: int | None = None, usage_legs: list[dict] | None = None,
+) -> bool:
     """Track platform/background LLM tokens & cost against daily budget without charging user credits."""
     cfg = settings or get_settings()
     rt = get_redis_runtime(cfg)
@@ -453,12 +453,18 @@ def record_background_llm_usage(
     p_tok = max(0, int(prompt_tokens))
     c_tok = max(0, int(completion_tokens))
     t_tok = max(p_tok + c_tok, int(total_tokens or 0))
-    est_cost = estimate_cost_cny(model_name, p_tok, c_tok, policy) if status_str == "OK" else 0.0
+    if usage_legs:
+        est_cost = math.fsum(estimate_cost_cny(str(leg.get("model") or model_name),
+                            max(0, int(leg.get("prompt_tokens") or 0)),
+                            max(0, int(leg.get("completion_tokens") or 0)), policy) for leg in usage_legs)
+    else:
+        est_cost = estimate_cost_cny(model_name, p_tok, c_tok, policy) if status_str == "OK" else 0.0
     if est_cost > 0 or t_tok > 0:
         rt.record_ai_budget_spend(_today_utc_iso(), cost_cny=est_cost, total_tokens=t_tok)
-    record_ai_usage_event(
+    receipt = record_ai_usage_event(
         db, user_id=None, agent_role=agent_role, symbol=symbol, engine_mode=engine_mode,
         model_name=model_name, status=status_str, latency_ms=latency_ms,
         prompt_tokens=p_tok, completion_tokens=c_tok, total_tokens=t_tok,
         credits_charged=0, est_cost_cny=est_cost,
     )
+    return bool(receipt)

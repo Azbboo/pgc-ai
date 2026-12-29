@@ -6,7 +6,7 @@ from .catalyst_subjects import directory
 from .fact_grounded_validator import check_text, compact, identity
 
 
-def _build_pick_guards(db, picks, catalysts, *, frozen=None):
+def _build_pick_guards(db, picks, catalysts, *, frozen=None, trade_date=None):
     names = defaultdict(set)
     source = frozen["names"] if frozen is not None else directory(db)[1]
     for alias, syms in source.items():
@@ -26,6 +26,7 @@ def _build_pick_guards(db, picks, catalysts, *, frozen=None):
         levels = {k: pick.get(k) for k in ("strike_low", "strike_high", "stop_price", "target_price")}
         guards[sym] = dict(
             symbol=sym,
+            trade_date=(frozen or {}).get("trade_date") or trade_date,
             name=name,
             names=names,
             ids=ids,
@@ -40,12 +41,12 @@ def _narrative_ok(text, guard, *, linked=False):
     return not check_text(text, guard, linked=linked)
 
 
-def _section_ok(text, guards, names=None):
+def _section_ok(text, guards, names=None, trade_date=None):
     if not text:
         return True
     names = names or (next(iter(guards.values()))["names"] if guards else {})
     ids = identity(text, names)
     if len(ids) > 1 or ids - guards.keys():
         return False
-    guard = guards[next(iter(ids))] if ids else {"names": names}
+    guard = guards[next(iter(ids))] if ids else {"names": names, "trade_date": trade_date or next(iter(guards.values()), {}).get("trade_date")}
     return not check_text(text, guard)

@@ -11,7 +11,7 @@ from tests.test_unified_trading_intel_agent import isolated_db as isolated_db
 
 
 def test_golden_10_sse_mission_chat_and_cross_view_endpoints(
-    client: TestClient, isolated_db: DuckDBClient
+    client: TestClient, isolated_db: DuckDBClient, monkeypatch
 ) -> None:
     """Golden 10: End-to-end HTTP + SSE mission/chat + briefings/atlas-overlays/review-picks/stock-verdict."""
     _, tok_admin = _make_user(isolated_db, "ops_admin", role="admin")
@@ -19,9 +19,16 @@ def test_golden_10_sse_mission_chat_and_cross_view_endpoints(
 
     # Previously released brief stays readable while the historical request is queued.
     import asyncio
+    from datetime import datetime
 
-    from app.domains.trading_agent.daily_orchestrator import run_scheduled_slot
-    asyncio.run(run_scheduled_slot(isolated_db,slot_kind="POSTMARKET_1730",offline_only=True,bypass_lock=True))
+    from app.domains.market import sessions
+    from app.domains.trading_agent.daily_orchestrator import _latest_db_trade_date, run_scheduled_slot
+
+    with monkeypatch.context() as setup:
+        original_day = _latest_db_trade_date(isolated_db)
+        setup.setattr(sessions,"now_cn",lambda:datetime.fromisoformat(original_day + "T17:30:00+08:00"))
+        asyncio.run(run_scheduled_slot(isolated_db, slot_kind="POSTMARKET_1730", trade_date=original_day,
+                                       offline_only=True, bypass_lock=True))
     day="2026-12-14"
     isolated_db.execute("""INSERT OR IGNORE INTO screener_daily_snapshot
         (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg)

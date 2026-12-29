@@ -1,6 +1,7 @@
 """Exercise all four scheduled paths and read the persisted report and per-pick evidence back."""
 
 import json
+from datetime import datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -65,6 +66,8 @@ def camps(day):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("slot", SLOTS)
 async def test_scheduled_reports_persist_model_text_and_slot_evidence(monkeypatch, db, model, slot):
+    if slot == "POSTMARKET_1730":
+        monkeypatch.setattr(daily.sessions, "now_cn", lambda: datetime.fromisoformat(DAY + "T17:30:00+08:00"))
     market(db)
     db.execute(
         "INSERT INTO daily_auction_tick_features(trade_date,symbol,tail_pattern,tick_count) VALUES (?,?,'SEVERE_DUMP',9)",
@@ -310,6 +313,7 @@ async def test_missing_optional_flow_preserves_offline_close(db, monkeypatch, op
         return original(query, *args, **kwargs)
 
     monkeypatch.setattr(db, "fetchall_dicts", cropped)
+    monkeypatch.setattr(daily.sessions, "now_cn", lambda: datetime.fromisoformat(DAY + "T17:30:00+08:00"))
     result = await daily.run_scheduled_slot(
         db, slot_kind="POSTMARKET_1730", trade_date=DAY, offline_only=True, bypass_lock=True
     )

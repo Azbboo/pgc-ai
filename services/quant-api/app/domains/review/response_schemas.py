@@ -20,6 +20,8 @@ class FocusWatchlistAiJudge(BaseModel):
     stale: bool = False
     published_at: str | None = None
     observed_at: str | None = None
+    cutoff_at: str | None = None
+    model_invoked: bool
     as_of_cutoff_cn: str | None = None
     market_mainline_summary: str | None = None
 
@@ -87,6 +89,7 @@ class FocusSummary(BaseModel):
 
 class ReviewFocusWatchlist(BaseModel):
     blocked_symbols: list[str]
+    risk_status: Literal["READY", "UNAVAILABLE"]
     risk_version: Literal[2] | None = None
     hard_blocked_symbols: list[str] | None = None
     soft_warning_symbols: list[str] | None = None
@@ -118,17 +121,64 @@ class FocusProgress(BaseModel):
     result: ReviewFocusWatchlist | None = None
 
 
+class ReviewSection(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class MainlineTrendEvidence(ReviewSection):
+    cum_5d_pct: float | None = None
+    cum_10d_pct: float | None = None
+    coverage_note: str = ""
+
+
+class MainlineAnatomyItem(ReviewSection):
+    main_net_yi: float | None = None
+    trend_evidence: MainlineTrendEvidence | None = None
+
+
+class ReviewMainlines(ReviewSection):
+    mainlines: list[MainlineAnatomyItem]
+
+
+class FlowThemeNode(MainlineTrendEvidence):
+    main_net_yi: float | None = None
+
+
+class FlowMap(ReviewSection):
+    theme_nodes: list[FlowThemeNode]
+
+
+class DiffusionBranch(FlowThemeNode):
+    theme_symbol: str
+
+
+class DiffusionLens(ReviewSection):
+    parent_nodes: list[FlowThemeNode]
+    branch_nodes: list[DiffusionBranch]
+
+
+class DiffusionMap(DiffusionLens):
+    lenses: dict[str, DiffusionLens] = Field(default_factory=dict)
+
+
+class DragonTigerSection(ReviewSection):
+    listed_stocks: list[dict[str, Any]]
+    active_traders: list[dict[str, Any]]
+    summary_stats: dict[str, int]
+
+
 class PanoramicReview(BaseModel):
     model_config = ConfigDict(extra="allow")
     trade_date: str
     quote_date: str | None
     emotion_header: dict[str, Any]
-    mainline_and_height: dict[str, Any]
+    market_regime: dict[str, Any]
+    mainline_and_height: ReviewMainlines
     capital_camps: dict[str, Any]
     focus_watchlist: ReviewFocusWatchlist
-    dragon_tiger: dict[str, Any]
-    flow_map: dict[str, Any]
-    diffusion_map: dict[str, Any]
+    dragon_tiger: DragonTigerSection
+    flow_map: FlowMap
+    diffusion_map: DiffusionMap
     broken_board_watch: list[dict[str, Any]]
     noodle_warnings: dict[str, Any]
     play_script: dict[str, Any]

@@ -5,7 +5,7 @@ import json
 import re
 import uuid
 from contextlib import contextmanager
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException
 
@@ -15,8 +15,8 @@ from app.infra.oltp_store import PostgresOLTPStore
 from .focus_ai_ranker import validate_publication
 from .focus_qualification import cutoff
 
-RULES = "focus-v6.1"
-PROMPT = "grounded-1"
+RULES = "focus-v6.2"
+PROMPT = "grounded-2"
 DONE = ("COMPLETED", "DEGRADED", "BUDGET_CAPPED")
 ACTIVE = ("QUEUED", "RUNNING")
 CLOCK = "(CLOCK_TIMESTAMP() AT TIME ZONE 'UTC')"
@@ -27,7 +27,9 @@ class LostLease(Exception):
 
 
 def json_text(data):
-    return json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"), default=str)
+    return json.dumps(
+        data, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"), default=str
+    )
 
 
 def digest(data):
@@ -91,9 +93,10 @@ def enqueue(db, day, kind, client_id="", *, offline=False):
             "SELECT * FROM daily_focus_ai_runs WHERE trade_date=? AND request_key=?", [day, key]
         )
         if existing:
-            return existing
+            return dict(existing, reused=True)
         if tx.fetch_scalar(
-            "SELECT count(*) FROM daily_focus_ai_runs WHERE trade_date=? AND status IN ('QUEUED','RUNNING')", [day]
+            "SELECT count(*) FROM daily_focus_ai_runs WHERE trade_date=? AND status IN ('QUEUED','RUNNING')",
+            [day],
         ):
             raise HTTPException(409, "该日已有研判任务")
         if kind == "MANUAL" and not (auto(tx, day) or {}).get("published_at"):
@@ -140,7 +143,19 @@ def request_judge(db, day, client_id, *, whole=False, offline=False):
     if not db.fetch_scalar("SELECT count(*) FROM screener_daily_snapshot WHERE trade_date=?", [day]):
         raise HTTPException(422, "该日无收盘记录")
     kind = "REPLAY" if d < now.date() else "AUTO" if whole else "MANUAL"
-    return status_view(enqueue(db, day, kind, client_id, offline=offline))
+    row = enqueue(db, day, kind, client_id, offline=offline)
+    view = status_view(row)
+    if whole:
+        view.update(reused=bool(row.get("reused")), picks_count=None, asynchronous=True)
+        if kind == "AUTO" and row["status"] in DONE and row["published_at"]:
+            view["picks_count"] = db.fetch_scalar(
+                """SELECT count(p.pick_id) FROM agent_runs a LEFT JOIN intel_agent_picks p
+                   ON p.run_id=a.run_id AND p.trade_date=a.trade_date AND p.market=a.market
+                   WHERE a.run_id=? AND a.trade_date=? AND a.market='CN_A' AND a.status='COMPLETED'
+                   AND a.run_kind='SCHEDULED_POSTMARKET' GROUP BY a.run_id""",
+                [row["agent_run_id"], day],
+            )
+    return view
 
 
 def iso(value):
@@ -161,10 +176,32 @@ def status_view(row):
 
 
 def sample(db, run_id, manifest):
+    def observation(doc):
+        stamp = datetime.fromisoformat(doc["observed_at"])
+        if stamp.tzinfo is None:
+            raise ValueError("Missing time zone")
+        return stamp.astimezone(UTC).replace(tzinfo=None)
+
     serialized = json_text(manifest)
     with transaction(db) as tx:
         row = find(tx, run_id, lock=True)
         if not row or row["kind"] != "AUTO" or row["status"] != "QUEUED":
+            return False
+        try:
+            stamp = observation(manifest)
+            if (
+                stamp > row["cutoff_at"]
+                or manifest["trade_date"] != str(row["trade_date"])
+                or stamp.replace(tzinfo=UTC).astimezone(sessions.CN).date() != row["trade_date"]
+                or manifest["rules"] != RULES
+                or manifest["prompt"] != PROMPT
+            ):
+                return False
+            if row["input_digest"]:
+                prior = json.loads(row["input_manifest_json"])
+                if digest(prior) != row["input_digest"] or stamp <= observation(prior):
+                    return False
+        except (KeyError, TypeError, ValueError):
             return False
         return bool(
             tx.execute_returning_one(
@@ -265,6 +302,8 @@ def receipt(db, row, role, diag):
                 "prompt_tokens",
                 "completion_tokens",
                 "metering_status",
+                "attempts",
+                "usage_legs",
             )
         }
         owned(tx, row, "usage_summary_json=?", [json_text(stages)])
@@ -299,6 +338,8 @@ def publish(db, row, manifest, result, save_agent=None):
     status = result["status"]
     if digest(manifest) != row["input_digest"] or status not in DONE or row["ruleset_version"] != RULES:
         raise ValueError("INVALID_MANIFEST")
+    if set(manifest.get("hard_veto", {})) - set(manifest["base"]["hard_blocked_symbols"]):
+        raise ValueError("VETO_MISMATCH")
     validate_publication(
         manifest["pool"],
         policy,
@@ -329,7 +370,7 @@ def publish(db, row, manifest, result, save_agent=None):
             ):
                 raise ValueError("AGENT_BINDING")
         now = now_utc()
-        pending = row["kind"] == "AUTO" and not status_view(row)["offline_only"]
+        pending = pg(db) and row["kind"] == "AUTO" and not status_view(row)["offline_only"]
         owned(
             tx,
             row,
@@ -370,7 +411,9 @@ def publish(db, row, manifest, result, save_agent=None):
                     "catalyst_grade",
                 )
             ]
-            extra = [item.get(k) or "" for k in ("decision_code", "mainline_tag", "verdict_reason", "invalidation")]
+            extra = [
+                item.get(k) or "" for k in ("decision_code", "mainline_tag", "verdict_reason", "invalidation")
+            ]
             facts = dict(item["quant_facts"], model_decision_code=item.get("model_decision_code"))
             tx.execute(
                 """INSERT INTO daily_focus_ai_verdicts(run_id,symbol,name,quant_tier,quant_rank,ai_verdict,
@@ -387,7 +430,9 @@ def publish(db, row, manifest, result, save_agent=None):
                     json_text(facts),
                 ],
             )
-        if len(rows) != tx.fetch_scalar("SELECT count(*) FROM daily_focus_ai_verdicts WHERE run_id=?", [row["run_id"]]):
+        if len(rows) != tx.fetch_scalar(
+            "SELECT count(*) FROM daily_focus_ai_verdicts WHERE run_id=?", [row["run_id"]]
+        ):
             raise ValueError("DETAIL_COUNT")
 
 
@@ -409,47 +454,13 @@ def poll(db, run_id):
     if row["kind"] == "REPLAY" and row["status"] in DONE:
         from .focus_watchlist import render_focus
 
-        view["result"] = render_focus(json.loads(row["risk_snapshot_json"]), details(db, run_id), public=True)
+        view["result"] = render_focus(
+            json.loads(row["risk_snapshot_json"]) | {"risk_status": "READY"}, details(db, run_id), public=True
+        )
     return view
 
 
-def project(db, head, *, public, current=None):
-    from .assembler import replace_focus
-    from .focus_watchlist import render_focus
+def project(db, head, *, public, current=None, archive=None):
+    from .focus_projection import project_archive, read_archive
 
-    run = find(db, head["run_id"])
-    manifest = json.loads(run["input_manifest_json"])
-    if digest(manifest) != head["input_digest"] or run["ruleset_version"] != RULES:
-        raise ValueError("ARCHIVE_CHANGED")
-    rows = details(db, run["run_id"])
-    if len(rows) != head["candidate_count"]:
-        raise ValueError("ARCHIVE_INCOMPLETE")
-    base = manifest["base"]
-    stale = False
-    if current is not None:
-        latest = current["focus_watchlist"]
-        banned = set(latest["hard_blocked_symbols"])
-        soft = set(latest["soft_warning_symbols"])
-        for r in rows:
-            s = r["symbol"]
-            if s in banned or (s in soft and r["final_tier"] in ("A", "B")):
-                r["final_tier"] = "RESERVE"
-                stale = True
-        hard = sorted(banned | set(base["hard_blocked_symbols"]))
-        soft = sorted((soft | set(base["soft_warning_symbols"])) - set(hard))
-        base.update(hard_blocked_symbols=hard, soft_warning_symbols=soft, blocked_symbols=sorted(hard + soft))
-    focus = render_focus(base, rows, public=public)
-    if public:
-        focus["ai_judge"] = dict(
-            run_id=head["run_id"],
-            kind=head["kind"],
-            published_at=iso(head["published_at"]),
-            status=head["status"],
-            stale=stale,
-            as_of_cutoff_cn=head["cutoff_at"].replace(tzinfo=UTC).astimezone(sessions.CN).isoformat(),
-            observed_at=manifest["observed_at"],
-            model_used="收盘联合研判" if run["model_used"] else "",
-            note="最新风险已收紧" if stale else head["degrade_label"],
-            market_mainline_summary=run["market_mainline_summary"],
-        )
-    return replace_focus(manifest["review"], focus)
+    return project_archive(head, archive or read_archive(db, head), public=public, current=current)

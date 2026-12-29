@@ -134,6 +134,8 @@ def _assemble_final_payload(
     return {
         "trade_date": target_td,
         "quote_date": quote_td,
+        "market_regime": {"stage_key": stage_key, "stage_label": stage_label, "position_cap_pct": pos_cap,
+                          "index_regime": (focus_watchlist.get("quota_policy") or {}).get("index_regime", "UNKNOWN")},
         "emotion_header": {
             "stage_key": stage_key,
             "stage_label": stage_label,
@@ -151,7 +153,7 @@ def _assemble_final_payload(
             "mainlines": mainlines,
             "height_battle": {
                 "space_dragons": space_dragons,
-                "yesterday_high_feedback": yesterday_high_feedback,
+                "yesterday_high_feedback": yesterday_high_feedback[:10],
                 "ladder_gaps": ladder_gaps,
                 "gap_alert": gap_alert,
                 "relay_difficulty": relay_diff,

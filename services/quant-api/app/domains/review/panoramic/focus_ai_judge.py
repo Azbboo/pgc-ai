@@ -31,7 +31,9 @@ class Decision(BaseModel):
     ai_verdict: Literal["KEEP", "PROMOTE", "DEMOTE", "REJECT"]
     requested_tier: Literal["A", "B", "C"] | None
     mainline_tag: str = Field(max_length=80)
-    mainline_role: Literal["主线总龙", "弹性先锋", "容量中军", "产业链扩散", "低位潜伏", "核心观察", "伪核心杂毛"]
+    mainline_role: Literal[
+        "主线总龙", "弹性先锋", "容量中军", "产业链扩散", "低位潜伏", "核心观察", "伪核心杂毛"
+    ]
     catalyst_grade: Literal["HARD_EVENT", "SECTOR_RESONANCE", "DIFFUSION", "WEAK_NOISE"]
     decision_code: Literal["QUALIFIED", "STRONG_EVIDENCE", "RISK_WARNING", "WEAK_NOISE", "CATALYST_MISMATCH"]
     verdict_reason: str = Field(min_length=1, max_length=80)
@@ -50,13 +52,17 @@ def validate(text, manifest):
     pool = manifest["pool"]
     source = {s["symbol"]: s for s in pool}
     names = manifest["names"]
-    if batch.market_mainline_summary and check_text(batch.market_mainline_summary, {"names": names}):
+    if batch.market_mainline_summary and check_text(
+        batch.market_mainline_summary, {"names": names, "trade_date": manifest.get("trade_date")}
+    ):
         raise ValueError("SUMMARY_REJECTED")
     for d in batch.decisions:
         if d.symbol not in source:
             raise ValueError("UNKNOWN_SYMBOL")
-        if d.symbol in manifest["base"].get("hard_blocked_symbols", []) or (
-            d.ai_verdict == "PROMOTE" and d.symbol in manifest["base"].get("soft_warning_symbols", [])
+        if (
+            d.symbol in manifest.get("hard_veto", {})
+            or d.symbol in manifest["base"].get("hard_blocked_symbols", [])
+            or (d.ai_verdict == "PROMOTE" and d.symbol in manifest["base"].get("soft_warning_symbols", []))
         ):
             raise ValueError("RISK_CONFLICT")
         stock = source[d.symbol]
@@ -110,7 +116,14 @@ def validate(text, manifest):
         }
         if not required.get(d.mainline_role, True):
             raise ValueError("INELIGIBLE_ROLE")
-        guard = dict(symbol=d.symbol, name=stock["name"], names=names, events=selected, facts=f)
+        guard = dict(
+            trade_date=manifest.get("trade_date"),
+            symbol=d.symbol,
+            name=stock["name"],
+            names=names,
+            events=selected,
+            facts=f,
+        )
         for field in (d.verdict_reason, d.invalidation):
             if reason := check_text(field, guard):
                 raise ValueError(reason)
@@ -121,7 +134,10 @@ def validate(text, manifest):
 def fallback(manifest, code="", label=""):
     status = "BUDGET_CAPPED" if code == "BUDGET" else "DEGRADED" if code else "COMPLETED"
     return dict(
-        status=status, code=code, label=label, rows=allocate(manifest["pool"], manifest["base"]["quota_policy"])
+        status=status,
+        code=code,
+        label=label,
+        rows=allocate(manifest["pool"], manifest["base"]["quota_policy"]),
     )
 
 
@@ -164,7 +180,16 @@ def prompt(manifest):
                 + store.json_text(Batch.model_json_schema())
             ),
         ),
-        dict(role="user", content=store.json_text({"stocks": stocks, "policy": manifest["base"]["quota_policy"]})),
+        dict(
+            role="user",
+            content=store.json_text(
+                {
+                    "trade_date": manifest.get("trade_date"),
+                    "stocks": stocks,
+                    "policy": manifest["base"]["quota_policy"],
+                }
+            ),
+        ),
     ]
 
 
@@ -206,7 +231,11 @@ async def judge(db, row, manifest, settings):
         llm_gateway.reset_last_llm_usage()
     elapsed = round((time.perf_counter() - t) * 1000)
     last = (usage.get("attempts") or [{}])[-1]
-    status = last.get("status_code") if "status_code" in last else usage.get("status_code") or (200 if text else None)
+    status = (
+        last.get("status_code")
+        if "status_code" in last
+        else usage.get("status_code") or (200 if text else None)
+    )
     if last.get("error_code") == "timeout":
         status = None
         usage.update(error_code="timeout", status_code=None)
@@ -222,7 +251,9 @@ async def judge(db, row, manifest, settings):
             import re
 
             rejection = (
-                str(exc) if type(exc) is ValueError and re.fullmatch("[A-Z_]{2,48}", str(exc)) else "INVALID_RESPONSE"
+                str(exc)
+                if type(exc) is ValueError and re.fullmatch("[A-Z_]{2,48}", str(exc))
+                else "INVALID_RESPONSE"
             )
             result = fallback(manifest, "CONTENT_REJECTED", "研判内容未通过核验")
     else:
@@ -242,7 +273,7 @@ async def judge(db, row, manifest, settings):
     )
     if usage.get("reason_code") not in ("quota_budget", "no_api_key") or usage.get("attempts"):
         try:
-            metering.record_background_llm_usage(
+            recorded = metering.record_background_llm_usage(
                 db,
                 agent_role=ROLE,
                 settings=settings,
@@ -254,12 +285,13 @@ async def judge(db, row, manifest, settings):
                         "prompt_tokens",
                         "completion_tokens",
                         "total_tokens",
+                        "usage_legs",
                         "status_str",
                         "latency_ms",
                     )
                 },
             )
-            diag["metering_status"] = "RECORDED"
+            diag["metering_status"] = "RECORDED" if recorded else "UNKNOWN"
         except Exception:
             diag["metering_status"] = "UNKNOWN"
     log.info(

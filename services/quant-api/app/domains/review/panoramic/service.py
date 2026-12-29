@@ -43,6 +43,7 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 from .clean_mainlines import build_lines
+from .focus_projection import ArchiveError, _unavailable, read_archive
 
 
 def _default_review_date(db: DuckDBClient) -> str:
@@ -54,43 +55,6 @@ def _default_review_date(db: DuckDBClient) -> str:
 
 class _Drift(Exception):
     pass
-
-
-def _unavailable(day, public, reason):
-    from .focus_qualification import quota_policy
-    from .focus_watchlist import render_focus
-
-    base = dict(
-        avoid_zone=[],
-        risk_version=2,
-        hard_blocked_symbols=[],
-        soft_warning_symbols=[],
-        blocked_symbols=[],
-        quota_policy=quota_policy("unknown", "UNKNOWN", False),
-    )
-    focus = render_focus(base, [])
-    if public:
-        focus["ai_judge"] = dict(
-            status=reason,
-            note="收盘资料尚未核齐，暂停筛选。" if reason == "NOT_PUBLISHED" else "该时点没有可核实的收盘归档。",
-        )
-    return _assemble_final_payload(
-        target_td=day,
-        quote_td=day,
-        **classify_days([], day, [], local=True),
-        mainlines=[],
-        space_dragons=[],
-        yesterday_high_feedback=[],
-        ladder_gaps=[],
-        gap_alert="",
-        capital_camps={},
-        focus_watchlist=focus,
-        dragon_tiger={},
-        flow_map={},
-        broken_boards=[],
-        limit_downs_and_nukes=[],
-        deep_retrace_traps=[],
-    )
 
 
 def get_hotmoney_panoramic_review(db, trade_date=None, settings=None, *, view_as_of=None, projection="internal"):
@@ -116,19 +80,18 @@ def get_hotmoney_panoramic_review(db, trade_date=None, settings=None, *, view_as
     def generation():
         return getattr(getattr(db, "olap", db), "snapshot_version", None)
 
+    def read_head():
+        try:
+            return store.published(db, day, as_of) if as_of else store.published(db, day)
+        except Exception as exc:
+            raise ArchiveError("HEAD_READ_FAILED") from exc
+
     def load(attempt):
         gen = generation()
-        try:
-            head = store.published(db, day, as_of)
-        except Exception:
-            if as_of or waiting:
-                return _unavailable(day, public, "UNAVAILABLE")
-            payload = _build_offline_panoramic(db, day)
-            if public:
-                payload["focus_watchlist"]["ai_judge"] = dict(status="UNAVAILABLE", note="归档暂不可用")
-            return payload
+        head = read_head()
+        archive = read_archive(db, head) if head else None
         if as_of:
-            return store.project(db, head, public=public) if head else _unavailable(day, public, "UNARCHIVED")
+            return store.project(db, head, public=public, archive=archive) if head else _unavailable(day, public, "UNARCHIVED")
         if not head and waiting:
             return _unavailable(day, public, "NOT_PUBLISHED")
         metadata = review_metadata(db, day, cutoff(day) + timedelta(microseconds=1))
@@ -155,19 +118,22 @@ def get_hotmoney_panoramic_review(db, trade_date=None, settings=None, *, view_as
                     return hit
             if head:
                 current = None if past else _build_offline_panoramic(db, day, metadata)
-                data = store.project(db, head, public=public, current=current)
+                data = store.project(db, head, public=public, current=current, archive=archive)
             else:
                 data = (
                     _build_panoramic(db, day, cfg, metadata)
                     if connected
                     else _build_offline_panoramic(db, day, metadata)
                 )
+                if "focus_watchlist" in data:
+                    data["focus_watchlist"]["risk_status"] = "UNAVAILABLE"
                 if public:
                     data["focus_watchlist"]["ai_judge"] = dict(
+                        model_invoked=False, cutoff_at=store.iso(cutoff(day)),
                         status="UNARCHIVED" if past else "NOT_PUBLISHED",
                         note="历史未归档，仅供复盘" if past else "当日收盘研判尚未发布",
                     )
-            if generation() != gen or store.published(db, day) != head:
+            if generation() != gen or read_head() != head:
                 raise _Drift
             if rt is not None:
                 rt.set_json(cache_key, data, ttl_seconds=60.0)
@@ -179,7 +145,7 @@ def get_hotmoney_panoramic_review(db, trade_date=None, settings=None, *, view_as
             result = snapshot_cache(
                 db, "panoramic", key, compute, trade_date=day, swr=False, max_entries=8, postmarket_ttl_s=60
             )
-            if generation() != gen or store.published(db, day) != head:
+            if generation() != gen or read_head() != head:
                 raise _Drift
             return result
         except _Drift:
@@ -187,7 +153,10 @@ def get_hotmoney_panoramic_review(db, trade_date=None, settings=None, *, view_as
                 return load(1)
             return _unavailable(day, public, "UNAVAILABLE")
 
-    return load(0)
+    try:
+        return load(0)
+    except ArchiveError as exc:
+        return _unavailable(day, public, "UNAVAILABLE", str(exc))
 
 
 def _query(

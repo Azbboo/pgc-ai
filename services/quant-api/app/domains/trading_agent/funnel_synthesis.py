@@ -179,26 +179,32 @@ def _record_diag(diag: dict | None, **fields) -> None:
 
 
 def _finish_usage(diag, usage, model, elapsed, delivered, p_tok, c_tok, degraded):
-    attempts = usage.get("attempts") or []
-    receipt = next((a for a in reversed(attempts) if a.get("provider_usage")), None)
-    legacy_metered = not attempts and "provider_usage" not in usage and (p_tok or c_tok)
-    if delivered or legacy_metered or (not attempts and usage.get("provider_usage")):
-        # A gateway receipt is authoritative even when only one count is present.
-        # Older metered callables return their actual counts directly.
-        receipt = dict(
-            model=usage.get("model") or model,
-            prompt_tokens=usage.get("provider_prompt_tokens", 0 if attempts else p_tok),
-            completion_tokens=usage.get("provider_completion_tokens", 0 if attempts else c_tok),
-            total_tokens=usage.get("provider_total_tokens", 0),
-        )
-    if receipt:
-        name = str(receipt["model"])
+    attempts = []
+    legs = []
+    for item in usage.get("attempts") or []:
+        attempt = {k: item.get(k) for k in ("model", "status_code", "provider_usage", "used_llm",
+                   "prompt_tokens", "completion_tokens", "total_tokens", "error_code", "latency_ms")}
+        attempt["content_accepted"] = bool(item.get("used_llm") and delivered)
+        attempts.append(attempt)
+        if item.get("provider_usage"):
+            legs.append(attempt)
+    if not attempts and (usage.get("provider_usage") or ("provider_usage" not in usage and (p_tok or c_tok))):
+        legs.append(dict(model=usage.get("model") or model,
+                         prompt_tokens=usage.get("provider_prompt_tokens", p_tok),
+                         completion_tokens=usage.get("provider_completion_tokens", c_tok),
+                         total_tokens=usage.get("provider_total_tokens", 0)))
+    prompt = completion = total = 0
+    for leg in legs:
+        p = max(0, int(leg.get("prompt_tokens") or 0))
+        c = max(0, int(leg.get("completion_tokens") or 0))
+        prompt += p
+        completion += c
+        total += max(p+c, int(leg.get("total_tokens") or 0))
+    if legs or delivered:
+        name = str((usage.get("model") if delivered else legs[-1]["model"]) or model)
         status, engine = "OK", f"大模型证据链研判({name})"
-        prompt, completion = receipt["prompt_tokens"], receipt["completion_tokens"]
     else:
         status, engine, name = _classify_terminal_failure(usage, model)
-        prompt = completion = 0
-    total = max(prompt + completion, (receipt or {}).get("total_tokens", 0))
     fields = dict(
         attempted=True,
         total_tokens=total,
@@ -211,6 +217,7 @@ def _finish_usage(diag, usage, model, elapsed, delivered, p_tok, c_tok, degraded
         latency_ms=elapsed,
         content_degraded=degraded,
         attempts=attempts,
+        usage_legs=legs,
     )
     try:
         _record_diag(diag, **fields)
@@ -296,7 +303,7 @@ async def _optional_llm_refine_picks(
     prompt = (
         "你是A股实战主裁。按时段任务，基于给定事实用纯股民中文写战报。标题综合主线和情绪，禁止照抄单条公告。"
         "严格区分市场宏观背景(catalysts/slot.events)与逐股获准证据(picks[].approved_evidence)：严禁将他股公告、他股研报或全局新闻归因给无独立催化的个股；无独立催化须明示暂无独立消息。"
-        "区分隔夜美股对照与本地初动，策略集中出现不能替代独立消息。标明数据日期，缺失直说。严守仓位上限，禁止修改评级、价位、代码或建议买入被否决标的。"
+        "区分隔夜美股对照与本地初动，策略集中出现不能替代独立消息。数据日期由服务端标注，缺失直说。严守仓位上限，禁止修改评级、价位、代码或建议买入被否决标的。"
         "对每只股票提炼催化与主线、结构和低吸止损、席位与竞价验证、唯一致命反证。只输出对象："
         '{"brief_title":"标题","market_thesis":"市场判断","sector_playbook":"主线剧本","watch_triggers":"观察触发条件",'
         '"refinements":[{"symbol":"代码","catalyst_id":"获准催化ID","evidence_item_ids":[],"summary":"结论","extra_risk":"反证","four_elements":'
@@ -340,7 +347,8 @@ async def _optional_llm_refine_picks(
     accepted = None
     if text:
         try:
-            accepted = _apply_report(db, picks, catalysts, text, report, usage, frozen=frozen)
+            day = (context or {}).get("trade_date") or market_gate.get("trade_date")
+            accepted = _apply_report(db, picks, catalysts, text, report, usage, frozen=frozen, trade_date=day)
         except Exception:
             # Validation is local. A broken response must never restart the external chain.
             logger.warning("daily_briefing validation_failed")
@@ -351,7 +359,7 @@ async def _optional_llm_refine_picks(
     engine = _finish_usage(diag, usage, model, elapsed, accepted is not None, p_tok, c_tok, degraded)
     _record_diag(
         diag,
-        http_status=usage.get("status_code") or (200 if received else None),
+        http_status=usage.get("status_code") if "status_code" in usage else (200 if received else None),
         provider_usage=bool(
             usage.get("provider_usage") or any(a.get("provider_usage") for a in usage.get("attempts", []))
         ),
@@ -364,7 +372,8 @@ async def _optional_llm_refine_picks(
     return engine, tier.upper(), accepted[0], accepted[1]
 
 
-def _apply_report(db, picks, catalysts, text, report, usage, *, frozen=None):
+def _apply_report(db, picks, catalysts, text, report, usage, *, frozen=None, trade_date=None):
+    trade_date = (frozen or {}).get("trade_date") or trade_date
     if usage.get("truncated"):
         usage["reject_reason_codes"] = ["TRUNCATED"]
         return None
@@ -378,7 +387,7 @@ def _apply_report(db, picks, catalysts, text, report, usage, *, frozen=None):
         "refinements",
     }:
         raise ValueError("UNKNOWN_FIELD")
-    guards = _build_pick_guards(db, picks, catalysts, frozen=frozen) if picks else {}
+    guards = _build_pick_guards(db, picks, catalysts, frozen=frozen, trade_date=trade_date) if picks else {}
     names = frozen["names"] if frozen else next(iter(guards.values()))["names"] if guards else directory(db)[1]
     by_sym = {p["symbol"]: p for p in picks}
     updates, rejected = {}, False
@@ -439,7 +448,7 @@ def _apply_report(db, picks, catalysts, text, report, usage, *, frozen=None):
     if title and (
         not isinstance(parsed["brief_title"], str)
         or len(parsed["brief_title"]) > 120
-        or not _section_ok(title, guards, names)
+        or not _section_ok(title, guards, names, trade_date)
     ):
         title, rejected = "", True
     sections = {k: clean(parsed.get(k), 800) for k in ("market_thesis", "sector_playbook", "watch_triggers")}
@@ -448,12 +457,14 @@ def _apply_report(db, picks, catalysts, text, report, usage, *, frozen=None):
         if val and (
             not isinstance(parsed.get(k, parsed.get("brief_summary")), str)
             or len(parsed.get(k, parsed.get("brief_summary", ""))) > 800
-            or not _section_ok(val, guards, names)
+            or not _section_ok(val, guards, names, trade_date)
         ):
             sections[k], rejected = "", True
     summary = "\n\n".join(v for v in sections.values() if v)
     if not any(updates.values()) and not summary:
         return None
+    if trade_date and summary and str(trade_date) not in summary:
+        summary = f"数据日期 {trade_date}\n{summary}"
     for symbol, changes in updates.items():
         pick = by_sym[symbol]
         if "summary" in changes:

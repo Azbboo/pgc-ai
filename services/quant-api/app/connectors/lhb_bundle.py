@@ -1,7 +1,9 @@
 """Parse daily Dragon-Tiger data before the archive discards source ranks and reasons."""
+
 from __future__ import annotations
 
 from collections import defaultdict
+from math import isfinite
 from typing import Any
 
 from app.domains.review.seat_registry import normalize_seat_pattern, resolve_seat_identity
@@ -73,8 +75,13 @@ def _merge_reports(rows: list[Row]) -> list[Row]:
 
 
 def parse_lhb_bundle(
-    trade_date_iso: str, stock_raw: list[Row], seat_raw: list[Row], hot_money_map: dict[str, str],
-    alias_rows: list[Row] | None, local_hm_entries: list[tuple[str, str, str]], stock_ctx_map: dict[str, Row] | None,
+    trade_date_iso: str,
+    stock_raw: list[Row],
+    seat_raw: list[Row],
+    hot_money_map: dict[str, str],
+    alias_rows: list[Row] | None,
+    local_hm_entries: list[tuple[str, str, str]],
+    stock_ctx_map: dict[str, Row] | None,
 ) -> tuple[list[Row], list[Row]]:
     def same_day(row: Row) -> bool:
         day = row.get("tradedate") or row.get("trade_date") or trade_date_iso
@@ -89,9 +96,15 @@ def parse_lhb_bundle(
         sym = normalize_symbol(raw_sym)
         if len(sym) < 6:
             continue
-        buy_yi = _to_yi(_pick_first(r, ("lhb_buy", "buy_amount", "buy", "l_buy"), 0.0))
-        sell_yi = _to_yi(_pick_first(r, ("lhb_sell", "sell_amount", "sell", "l_sell"), 0.0))
+        buy_raw = _pick_first(r, ("lhb_buy", "buy_amount", "buy", "l_buy"))
+        buy_yi = _to_yi(buy_raw)
+        sell_raw = _pick_first(r, ("lhb_sell", "sell_amount", "sell", "l_sell"))
+        sell_yi = _to_yi(sell_raw)
         net_raw = _pick_first(r, ("net_buy_amount", "net_amount", "net_buy", "lhb_net"), None)
+        complete = all(
+            not isinstance(x, bool) and isfinite(safe_float(x, float("nan")))
+            for x in (buy_raw, sell_raw, net_raw)
+        )
         net_yi = _to_yi(net_raw) if net_raw is not None else round(buy_yi - sell_yi, 3)
         row_sum = {
             "symbol": sym,
@@ -102,7 +115,13 @@ def parse_lhb_bundle(
             "buy_yi": buy_yi,
             "sell_yi": sell_yi,
             "net_yi": net_yi,
+            "amounts_complete": complete,
         }
+        if sym in summary_ctx:
+            previous = summary_ctx[sym]
+            if not complete or any(previous[k] != row_sum[k] for k in ("buy_yi", "sell_yi", "net_yi")):
+                previous["amounts_complete"] = False
+            continue
         summary_rows.append(row_sum)
         summary_ctx[sym] = row_sum
 
@@ -117,10 +136,12 @@ def parse_lhb_bundle(
         sym = normalize_symbol(raw_sym)
         if len(sym) < 6:
             continue
-        raw_side = str(_pick_first(r, ("side", "direction", "type", "bs_flag"), "BUY")).strip().upper()
+        raw_side = str(_pick_first(r, ("side", "direction", "type", "bs_flag"), "")).strip().upper()
         side = "SELL" if raw_side in ("SELL", "S", "1", "2", "卖出", "卖") else "BUY"
         sname = str(_pick_first(r, ("seat_name", "dept_name", "exalter", "org_name"), "未知营业部"))[:128]
-        api_tag = str(_pick_first(r, ("hot_money", "hot_money_name", "tag"), "")) or hot_money_map.get(sname, "")
+        api_tag = str(_pick_first(r, ("hot_money", "hot_money_name", "tag"), "")) or hot_money_map.get(
+            sname, ""
+        )
         role_type, trader_label, _desc, _meta = resolve_seat_identity(
             sname,
             alias_rows=alias_rows,
@@ -132,10 +153,29 @@ def parse_lhb_bundle(
             alias_rows=alias_rows,
             hm_entries=local_hm_entries,
         )
-        buy_yi = _to_yi(_pick_first(r, ("buy_amount", "buy", "buy_amt"), 0.0))
-        sell_yi = _to_yi(_pick_first(r, ("sell_amount", "sell", "sell_amt"), 0.0))
+        buy_raw = _pick_first(r, ("buy_amount", "buy", "buy_amt"))
+        buy_yi = _to_yi(buy_raw)
+        sell_raw = _pick_first(r, ("sell_amount", "sell", "sell_amt"))
+        sell_yi = _to_yi(sell_raw)
         net_raw = _pick_first(r, ("net_amount", "net_buy", "net_amt"), None)
+        complete = all(
+            not isinstance(x, bool) and isfinite(safe_float(x, float("nan")))
+            for x in (buy_raw, sell_raw, net_raw)
+        )
         net_yi = _to_yi(net_raw) if net_raw is not None else round(buy_yi - sell_yi, 3)
+        complete = complete and raw_side in (
+            "BUY",
+            "B",
+            "0",
+            "买入",
+            "买",
+            "SELL",
+            "S",
+            "1",
+            "2",
+            "卖出",
+            "卖",
+        )
         parsed_raw_seats.append(
             {
                 "sym": sym,
@@ -149,9 +189,31 @@ def parse_lhb_bundle(
                 "buy_yi": buy_yi,
                 "sell_yi": sell_yi,
                 "net_yi": net_yi,
+                "amounts_complete": complete,
             }
         )
 
+    # Check the source reports before renumbering. Repeated reasons can hide
+    # a missing rank or a contradictory copy inside the multiset merge.
+    reports = defaultdict(set)
+    invalid = set()
+    for row in parsed_raw_seats:
+        rank = str(row["rank"] or "")
+        sym = row["sym"]
+        if (
+            not row["amounts_complete"]
+            or not rank.isdigit()
+            or int(rank) <= 0
+            or abs(row["buy_yi"] - row["sell_yi"] - row["net_yi"]) > 0.00015001
+        ):
+            invalid.add(sym)
+            continue
+        reports[sym, row["side"], row["reason"]].add(int(rank))
+    for (sym, _, _), ranks in reports.items():
+        if not set(range(1, 6)).issubset(ranks):
+            invalid.add(sym)
+    for sym in invalid & summary_ctx.keys():
+        summary_ctx[sym]["amounts_complete"] = False
     parsed_raw_seats = _merge_reports(parsed_raw_seats)
     for ps in parsed_raw_seats:
         if ps["side"] == "BUY":
@@ -204,6 +266,7 @@ def parse_lhb_bundle(
                 "buy_yi": ps["buy_yi"],
                 "sell_yi": ps["sell_yi"],
                 "net_yi": ps["net_yi"],
+                "amounts_complete": ps["amounts_complete"],
                 "auth_grade": str(auth.get("auth_grade") or "NORMAL"),
                 "auth_label": str(auth.get("auth_label") or ""),
             }

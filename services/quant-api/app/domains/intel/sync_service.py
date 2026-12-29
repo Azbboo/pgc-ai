@@ -17,6 +17,8 @@ from app.domains.intel.baseline_seed import (
     ensure_intel_baseline_if_empty,
     logger,
 )
+from app.domains.market import sessions
+from app.domains.review.panoramic.lhb_loader import paired_batch, read_batch
 from app.engines.intel_crosscheck import summarize_lhb_profile
 from app.storage.duckdb_client import DuckDBClient
 
@@ -159,10 +161,7 @@ def sync_postmarket_intel(
     td_iso = date.fromisoformat(trade_date).isoformat() if trade_date else _latest_db_trade_date(db, cfg)
     has_hot = db.fetch_scalar("SELECT COUNT(*) FROM intel_hot_ranks WHERE trade_date = ?", [td_iso])
     if not force and _last_postmarket_date == td_iso:
-        existing_lhb = int(
-            db.fetch_scalar("SELECT COUNT(*) FROM intel_lhb_summary WHERE trade_date = ?", [td_iso]) or 0
-        )
-        if existing_lhb > 0 and has_hot:
+        if paired_batch(*read_batch(db, td_iso)) and has_hot:
             return {"synced": False, "reason": "already_archived", "trade_date": td_iso}
 
     intraday_res = sync_intraday_intel(db, settings=cfg, force=force or not has_hot, trade_date=td_iso)
@@ -208,58 +207,62 @@ def sync_postmarket_intel(
         for s in lhb_seats:
             seats_by_sym.setdefault(s["symbol"], []).append(s)
 
-        if lhb_seats:
-            db.executemany(
-                """
-                INSERT OR REPLACE INTO intel_lhb_seats
-                (trade_date, symbol, side, seat_idx, seat_name, hot_money_tag, seat_category, buy_yi, sell_yi, net_yi)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        td_obj,
-                        s["symbol"],
-                        s["side"],
-                        s["seat_idx"],
-                        s["seat_name"],
-                        s["hot_money_tag"],
-                        s["seat_category"],
-                        s["buy_yi"],
-                        s["sell_yi"],
-                        s["net_yi"],
-                    )
-                    for s in lhb_seats
-                ],
-            )
-
-        if lhb_summary:
-            summary_batch = []
-            for item in lhb_summary:
-                verdict = summarize_lhb_profile(seats_by_sym.get(item["symbol"], []), item["net_yi"])
-                summary_batch.append(
-                    (
-                        td_obj,
-                        item["symbol"],
-                        item["name"],
-                        item["reason"],
-                        item["close"],
-                        item["pct_chg"],
-                        item["buy_yi"],
-                        item["sell_yi"],
-                        item["net_yi"],
-                        verdict.seat_profile,
-                        verdict.profile_note,
-                        now,
-                    )
+        complete = paired_batch(lhb_summary, lhb_seats)
+        now = sessions.now_cn().astimezone(UTC).replace(tzinfo=None)
+        if complete:
+            with getattr(db, "olap", db).oltp_transaction() as tx:
+                tx.execute("DELETE FROM intel_lhb_seats WHERE trade_date=?", [td_obj])
+                tx.execute("DELETE FROM intel_lhb_summary WHERE trade_date=?", [td_obj])
+                tx.executemany(
+                    """
+                    INSERT OR REPLACE INTO intel_lhb_seats
+                    (trade_date, symbol, side, seat_idx, seat_name, hot_money_tag, seat_category, buy_yi, sell_yi, net_yi)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            td_obj,
+                            s["symbol"],
+                            s["side"],
+                            s["seat_idx"],
+                            s["seat_name"],
+                            s["hot_money_tag"],
+                            s["seat_category"],
+                            s["buy_yi"],
+                            s["sell_yi"],
+                            s["net_yi"],
+                        )
+                        for s in lhb_seats
+                    ],
                 )
-            db.executemany(
-                """
-                INSERT OR REPLACE INTO intel_lhb_summary
-                (trade_date, symbol, name, reason, close, pct_chg, buy_yi, sell_yi, net_yi, seat_profile, profile_note, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                summary_batch,
-            )
+
+                summary_batch = []
+                for item in lhb_summary:
+                    verdict = summarize_lhb_profile(seats_by_sym.get(item["symbol"], []), item["net_yi"])
+                    summary_batch.append(
+                        (
+                            td_obj,
+                            item["symbol"],
+                            item["name"],
+                            item["reason"],
+                            item["close"],
+                            item["pct_chg"],
+                            item["buy_yi"],
+                            item["sell_yi"],
+                            item["net_yi"],
+                            verdict.seat_profile,
+                            verdict.profile_note,
+                            now,
+                        )
+                    )
+                tx.executemany(
+                    """
+                    INSERT OR REPLACE INTO intel_lhb_summary
+                    (trade_date, symbol, name, reason, close, pct_chg, buy_yi, sell_yi, net_yi, seat_profile, profile_note, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    summary_batch,
+                )
 
         if anom_rows:
             db.executemany(
@@ -291,13 +294,15 @@ def sync_postmarket_intel(
             )
             if snap_cnt == 0:
                 ensure_intel_baseline_if_empty(db, settings=cfg)
-        _last_postmarket_date = td_iso
+        if complete:
+            _last_postmarket_date = td_iso
         return {
-            "synced": bool(intraday_res.get("synced") or lhb_summary or lhb_seats or anom_rows),
+            "lhb_complete": complete,
+            "synced": bool(intraday_res.get("synced") or complete or anom_rows),
             "trade_date": td_iso,
             "hot_count": intraday_res.get("hot_count", 0),
-            "lhb_count": len(lhb_summary),
-            "seat_count": len(lhb_seats),
+            "lhb_count": len(lhb_summary) if complete else 0,
+            "seat_count": len(lhb_seats) if complete else 0,
             "anomaly_count": len(anom_rows),
             "intraday": intraday_res,
         }
@@ -306,11 +311,12 @@ def sync_postmarket_intel(
 class IntelBackgroundScheduler:
     """Lightweight daemon scheduler:
       - CN trading hours (09:25~15:00 Mon-Fri): refresh hot ranks & news every 5 min
-      - Post-market (>=17:35 Mon-Fri): auto-archive LHB, theme reasons & anomaly redlines once per day
+      - Post-market: retry incomplete batches each minute from 17:05. Late archives never enter the freeze.
       Cleanly stops via threading.Event on server shutdown.
     """
 
     def __init__(self, db: DuckDBClient, settings: Settings) -> None:
+        self._completed = None
         self._db = db
         self._settings = settings
         self._stop_event = threading.Event()
@@ -331,29 +337,26 @@ class IntelBackgroundScheduler:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
+    def tick_once(self, now=None):
+        now = now or sessions.now_cn()
+        day = now.date().isoformat()
+        if not self._settings.has_meoz_api_key() or not sessions.session_day(now.date()):
+            return
+        minute = now.hour * 60 + now.minute
+        if 9 * 60 + 25 <= minute <= 15 * 60 + 5:
+            return sync_intraday_intel(self._db, settings=self._settings, force=False)
+        if 17 * 60 + 5 <= minute <= 20 * 60 and self._completed != day:
+            result = sync_postmarket_intel(self._db, settings=self._settings, trade_date=day)
+            if result.get("lhb_complete") or result.get("reason") == "already_archived":
+                self._completed = day
+            return result
+
     def _run_loop(self) -> None:
-        # Initial non-blocking warm sync
-        try:
-            if self._settings.has_meoz_api_key():
-                sync_postmarket_intel(self._db, settings=self._settings, force=False)
-            elif self._settings.allow_market_demo_seed():
-                ensure_intel_baseline_if_empty(self._db, settings=self._settings)
-        except Exception:
-            logger.debug("Initial intel warm-up skipped gracefully")
-
-        while not self._stop_event.wait(timeout=60.0):
-            if not self._settings.has_meoz_api_key():
-                continue
+        if not self._settings.has_meoz_api_key() and self._settings.allow_market_demo_seed():
+            ensure_intel_baseline_if_empty(self._db, settings=self._settings)
+        while not self._stop_event.is_set():
             try:
-                now_cn = datetime.fromtimestamp(datetime.now(UTC).timestamp() + 8 * 3600, tz=UTC)
-                if now_cn.weekday() >= 5:
-                    continue
-                hhmm = now_cn.hour * 60 + now_cn.minute
-                if 9 * 60 + 25 <= hhmm <= 15 * 60 + 5:
-                    sync_intraday_intel(self._db, settings=self._settings, force=False)
-                elif hhmm >= 17 * 60 + 35:
-                    sync_postmarket_intel(self._db, settings=self._settings, force=False)
+                self.tick_once()
             except Exception:
-                logger.debug("Scheduled intel cycle failed gracefully")
-
-
+                logger.warning("Scheduled intel cycle incomplete, retrying next minute")
+            self._stop_event.wait(timeout=60.0)
