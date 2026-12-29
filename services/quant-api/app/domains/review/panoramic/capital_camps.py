@@ -44,7 +44,7 @@ def stock_flows(stocks: list[Row]) -> dict[str, Row]:
         for seat in distinct:
             if key := _camp(seat):
                 grouped[key].append(seat)
-        net = {key: round(sum(s["net_wan"] for s in grouped[key]), 1) for key in CAMPS}
+        net = {key: sum(s["net_wan"] for s in grouped[key]) for key in CAMPS}
         result[sym] = dict(
             stock=stock,
             grouped=grouped,
@@ -124,8 +124,10 @@ def _accumulations(
         values = [r.get("INST", 0) + r.get("NORTH", 0) for r in totals]
         if signals is not None and len(days) == 3 and all(sym in d for d in days):
             signals.setdefault(sym, {})["three_day_buy"] = all(v > 0 for v in values)
+        if sym in today:
+            today[sym]["institutional_days"] = values
         n = sum(v > 0 for v in values)
-        total = round(sum(values), 1)
+        total = sum(values)
         if n < 2 or total < 3000 or values[0] <= -1500:
             continue
         st = today.get(sym, {}).get("stock", {})
@@ -158,7 +160,8 @@ def _resonance_and_traps(flows: dict[str, Row], signals: dict[str, Row] | None =
         inst, hot = net["INST"], net["HOT_HIGH"]
         traders = list(dict.fromkeys(s["trader_name"] for s in grouped["HOT_HIGH"] if s["net_wan"] > 0))
         lasa = st["lasa_seat_count"]
-        if inst >= 1500 and traders and hot > 0 and lasa < 2 and net["LASA"] < inst + hot:
+        flow["resonance"] = bool(inst >= 1500 and traders and hot > 0 and lasa < 2 and net["LASA"] < inst + hot)
+        if flow["resonance"]:
             locks.append(dict(**base, industry=st["industry"], close=observed(st["close"], positive=True),
                               inst_net_yi=round(inst / 10000, 2), hot_net_yi=round(hot / 10000, 2),
                               hot_traders=traders, total_wan=inst + hot,

@@ -29,14 +29,14 @@ def selected(rows: list[Row], day: str) -> list[Row]:
     return [r for r in rows if _iso_from_compact(r.get("tradedate") or r.get("trade_date") or day) == day]
 
 
-def alias_window(db: DuckDBClient, days: list[str]) -> dict[str, list[Row]]:
+def alias_window(db: DuckDBClient, days: list[str], until=None) -> dict[str, list[Row]]:
     """Resolve each session from the same OLTP evidence, before filtering inactive rows."""
     configured = list_seat_aliases(db)
     revisions = read_revisions(db) or []
     # Only panoramic reviews suppress archived tags for disabled pre-journal
     # aliases. Strategy replay must still ignore changes made after the cutoff.
     return {
-        day: identities_at(configured, revisions, str(review_day_cutoff(day)), keep_legacy_disabled=True)
+        day: identities_at(configured, revisions, str(min(review_day_cutoff(day),until) if until else review_day_cutoff(day)), keep_legacy_disabled=True)
         for day in days
     }
 

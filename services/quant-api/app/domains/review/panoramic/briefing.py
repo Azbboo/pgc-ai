@@ -28,7 +28,7 @@ def briefing_sections(
     limit_downs_and_nukes: list[Row], deep_retrace_traps: list[Row],
     metadata: ReviewMetadata | None = None, industries: dict[str, str] | None = None,
     lhb_stocks: list[Row] | None = None, lhb_seats: list[Row] | None = None,
-    hm_entries: list[tuple[str, str, str]] | None = None,
+    hm_entries: list[tuple[str, str, str]] | None = None, state=None,capture=None,
 ) -> Row:
     if industries is None:
         industries = industries_at(db, target_td)
@@ -52,7 +52,7 @@ def briefing_sections(
     focus = build_focus_watchlist(
         db, target_td, capital_camps=camps, flows=flows, versions=metadata.versions, stage_key=stage_key, mainlines=mainlines,
         space_dragons=space_dragons, snap_by_sym=snap_by_sym, dir_map=dir_map, sealed=sealed,
-        broken_board_watch=broken_board_watch, noodle_warnings=dict(
+        broken_board_watch=broken_board_watch,state=state,capture=capture, noodle_warnings=dict(
             broken_boards=broken_boards, limit_downs_and_nukes=limit_downs_and_nukes,
             deep_retrace_traps=deep_retrace_traps,
         ),

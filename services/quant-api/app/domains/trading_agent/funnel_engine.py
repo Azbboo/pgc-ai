@@ -70,9 +70,7 @@ def get_current_market_gate(
         except Exception:
             report = {}
         report_date = str(report.get("trade_date") or "")[:10]
-        header = (
-            (report.get("emotion_header") or {}) if report_date and (not day or day == report_date) else {}
-        )
+        header = (report.get("emotion_header") or {}) if report_date and (not day or day == report_date) else {}
         if header.get("stage_key") in EMOTION_LABEL_MAP:
             day, key = report_date, header["stage_key"]
             score = header.get("temperature")
@@ -84,9 +82,7 @@ def get_current_market_gate(
     known = key in EMOTION_LABEL_MAP
     label = EMOTION_LABEL_MAP.get(key, "待补")
     mode = normalize_emotion_stage(label) if known else "待核验"
-    index = {"BULL": "双指数多头", "BEAR": "单边熊市破位", "NEUTRAL": "震荡分化"}.get(
-        daily.get("index_regime")
-    )
+    index = {"BULL": "双指数多头", "BEAR": "单边熊市破位", "NEUTRAL": "震荡分化"}.get(daily.get("index_regime"))
     if not index and daily.get("sh_pct") is not None and daily.get("cy_pct") is not None:
         index = normalize_index_regime(sh_pct=daily["sh_pct"], cy_pct=daily["cy_pct"])
     gate = evaluate_hard_risk_gate(
@@ -131,6 +127,8 @@ async def run_hybrid_funnel(
     offline_only: bool = False,
     live_only: bool = False,
     on_llm_done=None,
+    prepare_only=False,
+    nomination=None,
 ) -> dict[str, Any]:
     """Execute full 4-stage hybrid funnel and persist `intel_agent_catalysts` + `intel_agent_picks`."""
     market_gate = (context or {}).get("gate") or get_current_market_gate(
@@ -150,8 +148,11 @@ async def run_hybrid_funnel(
     catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, focus=focus, cutoff_cn=cutoff)
 
     candidates = (
-        build_market_candidates(db, evidence_day, catalysts, cutoff_cn=cutoff, live_only=live_only)
-        if evidence_day else []
+        build_market_candidates(
+            db, evidence_day, catalysts, cutoff_cn=cutoff, live_only=live_only, **(nomination or {})
+        )
+        if evidence_day
+        else []
     )
     pairs = match_candidates(candidates, catalysts, run_id=run_id, trade_date=trade_date, focus=focus)
     picks: list[dict[str, Any]] = []
@@ -185,15 +186,58 @@ async def run_hybrid_funnel(
     catalysts.extend(c for key, c in market_buckets.items() if key in chosen)
 
     enrich_picks(db, picks, catalysts, evidence_day, camps, intraday=slot == "INTRADAY_ALERT")
+    if slot == "INTRADAY_ALERT":
+        from .fact_grounded_validator import uncertain
+
+        sources = {r.item_id: r for r in raw_items}
+        for p in picks:
+            direct = next(
+                (
+                    c
+                    for c in catalysts
+                    if c["catalyst_id"] == p["catalyst_id"] and p["symbol"] in (c.get("candidate_symbols") or ())
+                ),
+                None,
+            )
+            if direct:
+                ids = direct.get("evidence_item_ids") or []
+                p["quant_facts"]["unconfirmed_event"] = bool(
+                    direct.get("catalyst_scope") != "ENTITY"
+                    or not ids
+                    or any(k not in sources or uncertain(sources[k].title + sources[k].summary) for k in ids)
+                )
+    if prepare_only:
+        return dict(picks=picks, catalysts=catalysts, market_gate=market_gate, context=context)
     report = {}
     llm_diag: dict[str, Any] = {}
     reset_last_llm_usage()
     try:
         params = inspect.signature(_optional_llm_refine_picks).parameters
+        proof = {}
+        if "frozen" in params and picks and raw_items:
+            from .catalyst_subjects import directory
+            from .fact_grounded_validator import evidence
+
+            names = directory(db)[1]
+            eligible = [
+                r
+                for r in raw_items
+                if r.observed_utc and r.observed_utc.replace(tzinfo=r.observed_utc.tzinfo or UTC) <= cutoff
+            ]
+            proof["frozen"] = dict(names=names, events=evidence(eligible, names))
         accepts_diag = "diag" in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
         engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
-            db, picks, catalysts, market_gate, tier=model_tier, context=context, report=report,
-            user_id=owner_user_id or None, settings=settings, **({"diag": llm_diag} if accepts_diag else {}),
+            db,
+            picks,
+            catalysts,
+            market_gate,
+            tier=model_tier,
+            context=context,
+            report=report,
+            user_id=owner_user_id or None,
+            settings=settings,
+            **proof,
+            **({"diag": llm_diag} if accepts_diag else {}),
         )
         p_tok, c_tok = pop_last_llm_usage()
     finally:
@@ -223,6 +267,38 @@ async def run_hybrid_funnel(
             )
         on_llm_done(llm_diag)
 
+    for p in picks:
+        if p["quant_facts"].get("unconfirmed_event"):
+            p["conviction_summary"] = "相关消息尚未核实，仅观察盘面变化"
+    persist_selections(db, run_id, trade_date, picks, catalysts)
+    for p in picks:
+        p.pop("_has_hard_veto", None)
+
+    s_cnt = sum(1 for p in picks if p["grade"] == "S")
+    a_cnt = sum(1 for p in picks if p["grade"] == "A")
+    avoid_cnt = sum(1 for p in picks if p["grade"] == "AVOID")
+    brief_title = llm_title or title_for(trade_date, market_gate, context, picks, catalysts)
+    brief_summary = llm_summary or (
+        f"市场阶段「{market_gate['emotion_stage']}」（{market_gate['index_regime']}，仓位硬顶 {market_gate['position_cap_pct']}%）。"
+        f"共提炼 {len(catalysts)} 条主线催化，核验输出 S级 {s_cnt} 只、A级 {a_cnt} 只、排雷回避 {avoid_cnt} 只。"
+    )
+
+    return {
+        "market_gate": market_gate,
+        "report": report,
+        "catalysts": [public_catalyst(c) for c in catalysts],
+        "picks": picks,
+        "engine_mode": engine_mode,
+        "model_tier": resolved_tier,
+        "model_name": model_name,
+        "prompt_tokens": p_tok,
+        "completion_tokens": c_tok,
+        "brief_title": brief_title,
+        "brief_summary": brief_summary,
+    }
+
+
+def persist_selections(db, run_id, trade_date, picks, catalysts):
     # Persist catalysts & picks
     now = datetime.now(UTC).replace(tzinfo=None)
     td_obj = date.fromisoformat(trade_date[:10])
@@ -302,28 +378,75 @@ async def run_hybrid_funnel(
             ],
         )
 
+
+def apply_focus(picks, rows, focus_run_id):
+    indexed = {r["symbol"]: r for r in rows}
     for p in picks:
-        p.pop("_has_hard_veto", None)
+        facts = p["quant_facts"]
+        decision = indexed.get(p["symbol"])
+        facts.update(focus_run_id=focus_run_id, original_grade=p["grade"], original_score=p["composite_score"])
+        if not decision or not decision.get("ai_verdict"):
+            facts["focus_review"] = "未参与联合裁决"
+            continue
+        code = decision["decision_code"]
+        facts.update(focus_review="已参与联合裁决", focus_decision_code=code)
+        if (
+            decision["ai_verdict"] != "REJECT"
+            or code not in ("WEAK_NOISE", "CATALYST_MISMATCH")
+            or p["grade"] not in ("S", "A")
+            or facts.get("has_hard_veto")
+        ):
+            continue
+        reason = "个股催化证据不足" if code == "WEAK_NOISE" else "题材与个股催化不匹配"
+        p.update(grade="B", auto_sync_eligible=False, conviction_summary=f"【B级 · 仅观察】{reason}，等待独立证据。")
+        p["risk_counterpoints"].insert(0, reason)
+        facts["four_elements"] = {
+            **facts.get("four_elements", {}),
+            "core_catalyst": reason,
+            "structure_entry": "仅观察量价变化，等待重新核实",
+            "fatal_counterpoint": "未核实独立催化前不参与",
+        }
+    order = {"S": 0, "A": 1, "B": 2, "AVOID": 3}
+    picks.sort(key=lambda p: (order[p["grade"]], -p["composite_score"], p["symbol"]))
 
-    s_cnt = sum(1 for p in picks if p["grade"] == "S")
-    a_cnt = sum(1 for p in picks if p["grade"] == "A")
-    avoid_cnt = sum(1 for p in picks if p["grade"] == "AVOID")
-    brief_title = llm_title or title_for(trade_date, market_gate, context, picks, catalysts)
-    brief_summary = llm_summary or (
-        f"市场阶段「{market_gate['emotion_stage']}」（{market_gate['index_regime']}，仓位硬顶 {market_gate['position_cap_pct']}%）。"
-        f"共提炼 {len(catalysts)} 条主线催化，核验输出 S级 {s_cnt} 只、A级 {a_cnt} 只、排雷回避 {avoid_cnt} 只。"
+
+async def finish_frozen(db, prepared, rows, focus_run_id, *, settings, frozen, offline, before_call, on_receipt):
+    from copy import deepcopy
+
+    data = deepcopy(prepared)
+    picks, gate, context = data["picks"], data["market_gate"], data["context"]
+    apply_focus(picks, rows, focus_run_id)
+    context["offline_only"] = offline
+    report, diag = {}, {}
+    engine, tier, title, summary = await _optional_llm_refine_picks(
+        db,
+        picks,
+        data["catalysts"],
+        gate,
+        tier="brief",
+        settings=settings,
+        context=context,
+        report=report,
+        diag=diag,
+        frozen=frozen,
+        before_call=before_call,
     )
-
-    return {
-        "market_gate": market_gate,
-        "report": report,
-        "catalysts": [public_catalyst(c) for c in catalysts],
-        "picks": picks,
-        "engine_mode": engine_mode,
-        "model_tier": resolved_tier,
-        "model_name": model_name,
-        "prompt_tokens": p_tok,
-        "completion_tokens": c_tok,
-        "brief_title": brief_title,
-        "brief_summary": brief_summary,
-    }
+    if diag.get("attempted"):
+        on_receipt(diag)
+    for pick in picks:
+        if pick["grade"] == "B" and pick["quant_facts"].get("original_grade") in ("S", "A"):
+            orig = next(p for p in prepared["picks"] if p["symbol"] == pick["symbol"])
+            restored = deepcopy(orig)
+            apply_focus([restored], rows, focus_run_id)
+            pick.update(restored)
+        pick.pop("_has_hard_veto", None)
+    title = title or title_for(context["trade_date"], gate, context, picks, data["catalysts"])
+    counts = "、".join(f"{grade}级 {sum(p['grade'] == grade for p in picks)} 只" for grade in ("S", "A", "B"))
+    data.update(
+        report=report,
+        engine_mode=engine,
+        model_tier=tier,
+        brief_title=title,
+        brief_summary=summary or f"收盘核验，{counts}。",
+    )
+    return data

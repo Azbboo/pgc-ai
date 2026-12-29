@@ -439,15 +439,25 @@ async def admin_trigger_agent_slot(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
-    res = await run_scheduled_slot(
-        db,
-        slot_kind=body.slot_kind,
-        trade_date=body.trade_date,
-        style_mode=body.style_mode,
-        offline_only=body.offline_only,
-        settings=settings,
-        bypass_lock=True,
-    )
+    if body.slot_kind == "POSTMARKET_1730":
+        from uuid import uuid4
+
+        from app.domains.market import sessions
+        from app.domains.review.panoramic.focus_ai_store import request_judge
+
+        res = request_judge(
+            db, body.trade_date or str(sessions.now_cn().date()), uuid4().hex, whole=True, offline=body.offline_only
+        )
+    else:
+        res = await run_scheduled_slot(
+            db,
+            slot_kind=body.slot_kind,
+            trade_date=body.trade_date,
+            style_mode=body.style_mode,
+            offline_only=body.offline_only,
+            settings=settings,
+            bypass_lock=True,
+        )
     write_audit_log(
         db,
         category="admin_action",

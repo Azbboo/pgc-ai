@@ -27,7 +27,7 @@ REPORT = dict(
     watch_triggers="若缩量回踩则核验承接",
 )
 ELEMENTS = dict(
-    core_catalyst="中标与板块共振",
+    core_catalyst="量价与板块共振",
     structure_entry="低点上抬",
     capital_verify="机构买入",
     fatal_counterpoint="若跌破前低则失效",
@@ -42,9 +42,9 @@ def model(monkeypatch, open_gate):
     monkeypatch.setattr(synthesis, "should_degrade_llm_for_budget", lambda *a, **kw: (False, ""))
     payload = {
         **REPORT,
-        "refinements": [dict(symbol=LEADER, grade="S", summary="情绪回暖", four_elements=ELEMENTS)],
+        "refinements": [dict(symbol=LEADER, summary="情绪回暖", four_elements=ELEMENTS)],
     }
-    fake = AsyncMock(return_value=(FENCE + "json\n" + json.dumps(payload) + "\n" + FENCE, 120, 45))
+    fake = AsyncMock(return_value=(json.dumps(payload), 120, 45))
     monkeypatch.setattr(synthesis, "call_openai_chat_metered", fake)
     return fake
 

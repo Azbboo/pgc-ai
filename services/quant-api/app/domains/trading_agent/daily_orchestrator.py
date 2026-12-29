@@ -34,12 +34,12 @@ from app.domains.trading_agent.brief_synthesizer import (
     render_brief,
     slot_context,
 )
-from app.domains.trading_agent.catalyst_subjects import unconfirmed_claim
 from app.domains.trading_agent.collector_service import (
     collect_multilayer_intel,
     slot_cutoff_cn,
     slot_deadline_cn,
 )
+from app.domains.trading_agent.fact_grounded_validator import uncertain
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
 from app.domains.trading_agent.funnel_synthesis import _optional_llm_refine_picks
 from app.domains.trading_agent.ledger_memory_service import (
@@ -73,6 +73,8 @@ def _record_brief_llm_usage(db: DuckDBClient, diag: dict[str, Any], *, settings:
     status_str = str(diag.get("status_str") or "ERROR")
     if status_str not in ("OK", "ERROR", "RATE_LIMITED"):
         status_str = "ERROR"
+    logger.info("daily_briefing http_status=%s provider_usage=%s content_accepted=%s reject_reason_codes=%s",
+                *(diag.get(k) for k in ("http_status","provider_usage","content_accepted","reject_reason_codes")))
     if diag.get("usage_degraded"):
         logger.info("daily_briefing usage_degraded status=%s total_only=True", status_str)
     if diag.get("content_degraded"):
@@ -155,6 +157,12 @@ async def run_scheduled_slot(
     bypass_lock: bool = False,
 ) -> dict[str, Any]:
     """Execute one unified daily schedule slot with Redis Single-Flight protection."""
+    if slot_kind == "POSTMARKET_1730" and hasattr(db, "oltp"):
+        from app.domains.review.panoramic.focus_ai_store import request_judge
+
+        return request_judge(
+            db, trade_date or str(sessions.now_cn().date()), uuid.uuid4().hex, whole=True, offline=offline_only
+        )
     ensure_intel_baseline_if_empty(db)
     td_iso = trade_date or _latest_db_trade_date(db, settings)
     live_only = not trade_date or td_iso == sessions.now_cn().date().isoformat()
@@ -458,13 +466,15 @@ async def run_scheduled_slot(
             direct = next((c for c in catalysts if c["catalyst_id"] == top_p.get("catalyst_id")
                            and top_p["symbol"] in (c.get("candidate_symbols") or ())), None)
             alert_prefix = "盘中突发催化" if direct else "盘中异动观察"
-            unsupported = direct and unconfirmed_claim(direct.get("title"), direct.get("summary"))
+            unsupported = top_p["quant_facts"].get("unconfirmed_event") or (
+                direct and uncertain(str(direct.get("title")) + str(direct.get("summary")))
+            )
             if unsupported:
                 alert_prefix = "盘中异动观察"
             emit_intraday_sentinel_alert(
                 top_p["symbol"],
                 "CATALYST_ALERT",
-                f"{alert_prefix} · {top_p['name']} ({top_p['grade']}级)",
+                f"{alert_prefix} · {top_p['name']}" if unsupported else f"{alert_prefix} · {top_p['name']} ({top_p['grade']}级)",
                 "相关消息尚未核实，仅观察盘面变化" if unsupported else top_p["conviction_summary"],
             )
 

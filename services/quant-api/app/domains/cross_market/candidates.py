@@ -37,7 +37,7 @@ def is_quasi_zt_move(row):
 
 def add_subtheme_candidates(
     db, day, catalysts, candidates, add, eligible, *, cutoff_cn=None, pools=None, pulses=None, unsealed=(),
-    live_only=False,
+    live_only=False, continuation_codes=frozenset(), continuation_reasons=None, clean_members_by_code=None,
 ):
     pools = constituents(db, day) if pools is None else pools
     if pulses is not None:
@@ -53,6 +53,10 @@ def add_subtheme_candidates(
         | grouped.keys()
         | {k for k, p in index.items() if p["stage"] in ("EARLY_IGNITION", "FERMENTING")}
     )
+    if clean_members_by_code is not None:
+        pools = clean_members_by_code
+    continuing = set(continuation_codes) & index.keys() & BY_CODE.keys()
+    active |= continuing
     # An unsealed surge must first win a watch slot. Never nominate it as a trend leader.
     quotes = {q["sym"]: q for q in eligible if q["amount_yi"] >= 1.5 and not is_quasi_zt_move(q)}
     # The independent selector already excludes sealed stocks. A broken board can still qualify.
@@ -92,6 +96,8 @@ def add_subtheme_candidates(
         p = index.get(code, {})
         name = BY_CODE[code].name
         for sym in sorted(set(leaders + cores) | (cluster & set(strong))):
+            if code in continuing:
+                add(sym,(continuation_reasons or {}).get(code,"主升延续·"+name),source="MAINLINE_CONTINUATION")
             if code in evidence:
                 add(sym, "消息催化·" + name)
             if p.get("stage") in ("EARLY_IGNITION", "FERMENTING"):
@@ -107,6 +113,8 @@ def add_subtheme_candidates(
                 continue
             ctx.setdefault("subtheme_codes", []).append(code)
             name = BY_CODE[code].name
+            if code in continuing:
+                add(sym,(continuation_reasons or {}).get(code,"主升延续·"+name),source="MAINLINE_CONTINUATION")
             if code in evidence:
                 add(sym, "消息催化·" + name)
             if p.get("stage") == "EARLY_IGNITION":

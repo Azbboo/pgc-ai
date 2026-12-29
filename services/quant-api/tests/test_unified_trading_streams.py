@@ -17,13 +17,23 @@ def test_golden_10_sse_mission_chat_and_cross_view_endpoints(
     _, tok_admin = _make_user(isolated_db, "ops_admin", role="admin")
     _, tok_user = _make_user(isolated_db, "live_trader", role="trader")
 
+    # Previously released brief stays readable while the historical request is queued.
+    import asyncio
+
+    from app.domains.trading_agent.daily_orchestrator import run_scheduled_slot
+    asyncio.run(run_scheduled_slot(isolated_db,slot_kind="POSTMARKET_1730",offline_only=True,bypass_lock=True))
+    day="2026-12-14"
+    isolated_db.execute("""INSERT OR IGNORE INTO screener_daily_snapshot
+        (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg)
+        VALUES (?, '600001.SH','样本',10,10,10,10,10,0)""",[day])
     # 1. Admin triggers offline postmarket slot
     r_trig = client.post(
         "/api/v1/admin/ops/agent-trigger",
         headers={"Authorization": f"Bearer {tok_admin}"},
-        json={"slot_kind": "POSTMARKET_1730", "offline_only": True},
+        json={"slot_kind": "POSTMARKET_1730", "offline_only": True,"trade_date":day},
     )
     assert r_trig.status_code == 200
+    assert r_trig.json()["kind"]=="REPLAY" and r_trig.json()["status"]=="QUEUED"
 
     # 2. Briefings latest, atlas-overlays, review-picks all return valid structures
     r_brf = client.get("/api/v1/trading-agent/briefings/latest", headers={"Authorization": f"Bearer {tok_user}"})

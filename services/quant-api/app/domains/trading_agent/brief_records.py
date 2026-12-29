@@ -107,3 +107,64 @@ def _persist_scheduled_run(
             now,
         ],
     )
+
+
+def publish_scheduled(tx, run, funnel, *, demo):
+    from app.utils.math_safe import safe_float
+
+    from .brief_synthesizer import render_brief
+    from .funnel_engine import persist_selections
+    from .ledger_memory_service import record_decision_ledger_entry
+
+    run_id = run["agent_run_id"]
+    day = str(run["trade_date"])
+    gate, picks = funnel["market_gate"], funnel["picks"]
+    persist_selections(tx, run_id, day, picks, funnel["catalysts"])
+    body, structured = render_brief(funnel["context"], funnel)
+    _persist_scheduled_run(
+        tx,
+        run_id=run_id,
+        trade_date=day,
+        run_kind="SCHEDULED_POSTMARKET",
+        style_mode="short_mainline",
+        engine_mode=funnel["engine_mode"],
+        model_tier=funnel["model_tier"],
+        brief_title=funnel["brief_title"],
+        brief_summary=funnel["brief_summary"],
+        market_gate=gate,
+        steps=[{"step": "收盘联合核验", "ok": True}],
+        source_stats={"focus_run_id": run["run_id"], "picks": len(picks)},
+        latency_ms=0,
+    )
+    _persist_daily_brief(
+        tx,
+        trade_date=day,
+        slot_kind="POSTMARKET_1730",
+        run_id=run_id,
+        market_gate=gate,
+        engine_mode=funnel["engine_mode"],
+        title=funnel["brief_title"],
+        summary_md=body,
+        structured=structured,
+    )
+    for p in picks:
+        facts = p["quant_facts"]
+        price = round(safe_float(facts.get("price")), 2)
+        if demo or price <= 0 or p["grade"] not in ("S", "A", "AVOID"):
+            continue
+        if str(facts.get("price_source") or facts.get("source") or "").lower() in {"seed", "demo", "offline_seed"}:
+            continue
+        record_decision_ledger_entry(
+            tx,
+            run_id=run_id,
+            pick_id=p["pick_id"],
+            trade_date=day,
+            symbol=p["symbol"],
+            name=p["name"],
+            action_verdict="HARD_VETO" if p["grade"] == "AVOID" else "BUY_PLAN",
+            primary_persona="emotion_cycle",
+            arbitration_rule_id=p["arbitration_rule_id"],
+            emotion_stage=gate["emotion_stage"],
+            ref_price=price,
+            stop_price=safe_float(p.get("stop_price")),
+        )

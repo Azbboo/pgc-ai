@@ -1,8 +1,8 @@
 """Personal trade, comparison, archive and confirmed-plan responses."""
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.domains.monitor.response_schemas import DisciplineCheck
 from app.domains.research.response_schemas import PlanChallenge
@@ -11,14 +11,111 @@ from app.schemas import PositionSlot, TradeMirrorEntry
 from .plan_versions import PlanTerms
 
 
+class FocusWatchlistAiJudge(BaseModel):
+    status: str
+    run_id: str | None = None
+    kind: str | None = None
+    model_used: str | None = None
+    note: str = ""
+    stale: bool = False
+    published_at: str | None = None
+    observed_at: str | None = None
+    as_of_cutoff_cn: str | None = None
+    market_mainline_summary: str | None = None
+
+
+class FocusQuotaPolicy(BaseModel):
+    A: int
+    B: int
+    C: int
+    stage_key: str
+    index_regime: str
+    ban_1b_resonance_today: bool
+    note: str
+
+
+class FocusWatchlistItem(BaseModel):
+    symbol: str
+    name: str
+    code: str
+    industry: str | None = None
+    close: float | None = None
+    pct_chg: float | None = None
+    amount_yi: float | None = None
+    tier: Literal["A", "B", "C"]
+    badges: list[str]
+    evidence: str
+    watch_anchor: str
+    risk_line: str
+    mainline_tag: str | None = None
+    ai_verdict: Literal["KEEP", "PROMOTE", "DEMOTE"] | None = None
+    mainline_role: str | None = None
+    catalyst_grade: str | None = None
+    ai_reason: str | None = None
+    invalidation: str | None = None
+
+
+class FocusRejectedItem(BaseModel):
+    symbol: str
+    code: str
+    name: str
+    mainline_tag: str
+    ai_reason: str
+    ai_verdict: Literal["REJECT"]
+
+
+class FocusRisk(BaseModel):
+    symbol: str
+    code: str
+    name: str
+    industry: str
+    pct_chg: float | None
+    close: float | None
+    tags: list[str]
+    reason: str
+    risk_line: str
+
+
+class FocusSummary(BaseModel):
+    tier_a_count: int
+    tier_b_count: int
+    tier_c_count: int
+    avoid_count: int
+    emotion_stance: str
+    quota_note: str | None = None
+
+
 class ReviewFocusWatchlist(BaseModel):
-    model_config = ConfigDict(extra="allow")
     blocked_symbols: list[str]
-    tier_a: list[dict[str, Any]]
-    tier_b: list[dict[str, Any]]
-    tier_c: list[dict[str, Any]]
-    avoid_zone: list[dict[str, Any]]
-    summary: dict[str, Any]
+    risk_version: Literal[2] | None = None
+    hard_blocked_symbols: list[str] | None = None
+    soft_warning_symbols: list[str] | None = None
+    ai_judge: FocusWatchlistAiJudge | None = None
+    quota_policy: FocusQuotaPolicy | None = None
+    tier_a: list[FocusWatchlistItem]
+    tier_b: list[FocusWatchlistItem]
+    tier_c: list[FocusWatchlistItem]
+    avoid_zone: list[FocusRisk]
+    rejected_items: list[FocusRejectedItem] | None = None
+    summary: FocusSummary
+
+
+class FocusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    trade_date: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    client_request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class FocusProgress(BaseModel):
+    run_id: str
+    trade_date: str
+    kind: str
+    status: str
+    offline_only: bool
+    cutoff_at: str
+    published_at: str | None
+    note: str
+    result: ReviewFocusWatchlist | None = None
 
 
 class PanoramicReview(BaseModel):

@@ -113,6 +113,7 @@ def _dissect_theme_roles(
     members: list[dict[str, Any]],
     zt_by_sym: dict[str, dict[str, Any]],
     brk_by_sym: dict[str, dict[str, Any]],
+    *, stage: str = "",
 ) -> list[dict[str, Any]]:
     """Dissect a theme's stocks into veteran roles: 点火先锋 / 空间高度 / 容量中军 / 20cm弹性 / 跟风警示."""
     if not members:
@@ -186,13 +187,11 @@ def _dissect_theme_roles(
         used.add(sym)
         roles.append(_make_item(el, "20cm弹性", "purple", "大号高弹性先锋"))
 
-    # 4. 容量中军 (highest turnover >= 8亿 with positive gain)
-    cap_cands = [
-        m for m in members
-        if normalize_symbol(str(m["symbol"])) not in used and safe_float(m.get("pct_chg"), 0.0) >= 1.5
-    ]
+    from .focus_qualification import qualifies_b1
+    cap_cands = [m for m in members if m["symbol"] not in used and not m.get("soft")
+                 and not m.get("hard") and qualifies_b1(m,stage)]
     if cap_cands:
-        cap_cands.sort(key=lambda m: -safe_float(m.get("amount_yi"), 0.0))
+        cap_cands.sort(key=lambda m: (-m["amount_yi"], m["symbol"]))
         cap = cap_cands[0]
         sym = normalize_symbol(str(cap["symbol"]))
         used.add(sym)

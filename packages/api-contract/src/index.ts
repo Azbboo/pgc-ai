@@ -233,6 +233,8 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/research-pool/{symbol}/meta",
   "/api/v1/review/daily-summary",
   "/api/v1/review/diffusion-ai-deepdive",
+  "/api/v1/review/focus-watchlist/ai-judge",
+  "/api/v1/review/focus-watchlist/ai-judge/{run_id}",
   "/api/v1/review/hardware-anatomy",
   "/api/v1/review/holdings/stock/{symbol}",
   "/api/v1/review/holdings/stocks",

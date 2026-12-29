@@ -149,6 +149,16 @@ def test_seven_flow_readers(db, monkeypatch, reader):
     quotes(db, [SYM])
     db.execute("UPDATE screener_daily_snapshot SET pct_chg=.5 WHERE trade_date=?", [DAY])
 
+    if reader == "focus":
+        # The focus reader now requires 25 continuous sessions and a traded turnover rate.
+        db.executemany(
+            """INSERT INTO screener_daily_snapshot
+            (trade_date,symbol,name,open,high,low,prev_close,close,vol,amount_yi,pct_chg)
+            VALUES(?,?,'样本',10,10.1,9.8,10,10,100,1,0)""",
+            [(day, SYM) for day in sessions.recent_sessions(DAY, 25)[:-len(DATES)]],
+        )
+        db.execute("INSERT INTO daily_valuation(trade_date,symbol,turnover_rate) VALUES (?,?,3)", [DAY, SYM])
+
     def read():
         if reader == "pulse":
             return subtheme_pulse._history(db, DAY, [SYM])[1][DAY][SYM]["flow"]
@@ -157,13 +167,21 @@ def test_seven_flow_readers(db, monkeypatch, reader):
         if reader == "tool":
             return capital_evidence(db, SYM, DAY, {})["main_flow_5d"][0]["main_net_yi"]
         if reader == "focus":
+            from app.domains.review.panoramic.focus_qualification import observed_market
+
+            db.execute("UPDATE stock_capital_flow_daily SET source_flags='kp' WHERE trade_date=?", [DAY])
+            market = observed_market(db, DAY)
+            market[SYM].update(mainline_tag="网络安全", theme_code=CODE)
+            lines = [dict(theme_symbol=CODE, theme_name="网络安全", pct_chg=2, tier_tag="主线", trend_pos="上升通道")]
+            state = dict(market=market, lines=lines, members={CODE: [SYM]}, broken={}, index="NEUTRAL", limit_complete=False)
             return build_focus_watchlist(
                 db,
                 DAY,
                 capital_camps=dict(capital_traps=[], resonance_locks=[], multi_day_accumulations=[]),
                 flows={},
-                stage_key="",
-                mainlines=[dict(roles=[dict(symbol=SYM, role="容量中军", pct_chg=0.5)])],
+                stage_key="start",
+                mainlines=lines,
+                state=state,
                 space_dragons=[],
                 snap_by_sym={SYM: dict(name="样本")},
                 dir_map={},

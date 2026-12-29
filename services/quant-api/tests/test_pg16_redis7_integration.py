@@ -38,7 +38,7 @@ from app.storage.duckdb_client import DuckDBClient
 from tests.test_sector_catalyst_edges import EDGE_CASES, assert_catalyst_edge
 
 BASE = "0011_dual_engine_track"
-HEAD = "0037_global_barrage"
+HEAD = "0038_daily_focus_ai_verdicts"
 NOW = datetime(2026, 5, 12, 10)
 OWNER = str(uuid4())
 
@@ -97,7 +97,7 @@ def test_migrations_and_conflict_keys(pg):
         }
 
     assert db.read_only and db.fetch_scalar("SELECT price FROM quotes") == 12
-    assert len(OLTP_TABLES) == 83
+    assert len(OLTP_TABLES) == 85
     assert set(_OLTP_CONFLICT_KEYS) == OLTP_TABLES <= tables()
     assert store.fetch_scalar("SELECT version_num FROM alembic_version") == HEAD
     inspector = inspect(store._engine)
@@ -106,7 +106,7 @@ def test_migrations_and_conflict_keys(pg):
     command.downgrade(cfg, BASE)
     assert store.fetch_scalar("SELECT version_num FROM alembic_version") == BASE
     removed = OLTP_TABLES - tables()
-    assert len(removed) == 36
+    assert len(removed) == 38
     # Simulate an interrupted installation with nullable columns and actual old rows.
     store.execute("ALTER TABLE user_risk_book ADD COLUMN revision BIGINT")
     store.execute(

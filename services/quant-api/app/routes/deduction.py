@@ -6,7 +6,7 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.auth.owner import Owner
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
@@ -21,6 +21,7 @@ from app.domains.review.auction_service import (
 from app.domains.review.book_changes import BookChange, apply_change
 from app.domains.review.daily_summary_service import build_daily_review_summary
 from app.domains.review.diffusion_ai_service import run_diffusion_ai_deepdive
+from app.domains.review.panoramic import focus_ai_store
 from app.domains.review.risk_book_service import (
     load_risk_book,
     save_risk_book,
@@ -156,12 +157,22 @@ def get_daily_review_summary(
 
 
 @router.get("/review/hotmoney-panoramic", response_model=responses.PanoramicReview)
-def get_review_hotmoney_panoramic(
-    trade_date: str | None = Query(default=None),
-    db: DuckDBClient = Depends(get_db),
-) -> dict[str, Any]:
-    """Veteran Hot-Money Panoramic Post-Market Review (Emotion Cycle / Mainlines / Height / Dragon-Tiger / Noodles / Script)."""
-    return get_hotmoney_panoramic_review(db, trade_date=trade_date)
+def get_review_hotmoney_panoramic(trade_date:str|None=Query(default=None),view_as_of:AwareDatetime|None=None,
+                                    db:DuckDBClient=Depends(get_db))->dict[str,Any]:
+    return get_hotmoney_panoramic_review(db,trade_date=trade_date,view_as_of=view_as_of,projection="public")
+
+
+@router.post("/review/focus-watchlist/ai-judge",status_code=202,response_model=responses.FocusProgress)
+def request_focus(body:responses.FocusRequest,admin:AuthUser=Depends(require_admin),db:DuckDBClient=Depends(get_db)):
+    result=focus_ai_store.request_judge(db,body.trade_date,body.client_request_id)
+    write_audit_log(db,category="admin_action",action="focus_judge",actor_user_id=admin.user_id,
+                    resource_type="focus",resource_id=result["run_id"],detail={"kind":result["kind"],"day":body.trade_date})
+    return result
+
+
+@router.get("/review/focus-watchlist/ai-judge/{run_id}",response_model=responses.FocusProgress)
+def focus_progress(run_id:str,admin:AuthUser=Depends(require_admin),db:DuckDBClient=Depends(get_db)):
+    return focus_ai_store.poll(db,run_id)
 
 
 @router.get("/review/seat-dossier")

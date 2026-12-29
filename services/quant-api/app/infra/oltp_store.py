@@ -90,6 +90,7 @@ OLTP_TABLES: frozenset[str] = frozenset(
         "user_advisor_profile_versions",
         "user_agent_sync_log",
         "agent_daily_briefs",
+        "daily_focus_ai_runs", "daily_focus_ai_verdicts",
         "agent_sessions",
         "agent_runs",
         "agent_proposals",
@@ -122,6 +123,7 @@ PUBLIC_CACHE_OLTP_TABLES: frozenset[str] = frozenset(
         "intel_agent_catalysts",
         "intel_agent_picks",
         "agent_daily_briefs",
+        "daily_focus_ai_runs", "daily_focus_ai_verdicts",
         "agent_episodic_memories",
         "kol_authors",
         "stock_kol_reviews",
@@ -140,6 +142,8 @@ _TABLE_REF_RE = re.compile(
 
 # Primary keys used to rewrite DuckDB `INSERT OR REPLACE INTO tbl (...) VALUES (...)` for PostgreSQL
 _OLTP_CONFLICT_KEYS: dict[str, tuple[str, ...]] = {
+    "daily_focus_ai_runs": ("run_id",),
+    "daily_focus_ai_verdicts": ("run_id", "symbol"),
     "users": ("user_id",),
     "refresh_tokens": ("token_id",),
     "user_risk_book": ("user_id",),

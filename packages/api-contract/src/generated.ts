@@ -1814,6 +1814,89 @@ export interface components {
       side: string;
       symbol: string;
     };
+    FocusProgress: {
+      cutoff_at: string;
+      kind: string;
+      note: string;
+      offline_only: boolean;
+      published_at: string | null;
+      result?: components["schemas"]["ReviewFocusWatchlist"] | null;
+      run_id: string;
+      status: string;
+      trade_date: string;
+    };
+    FocusQuotaPolicy: {
+      A: number;
+      B: number;
+      C: number;
+      ban_1b_resonance_today: boolean;
+      index_regime: string;
+      note: string;
+      stage_key: string;
+    };
+    FocusRejectedItem: {
+      ai_reason: string;
+      ai_verdict: "REJECT";
+      code: string;
+      mainline_tag: string;
+      name: string;
+      symbol: string;
+    };
+    FocusRequest: {
+      client_request_id: string;
+      trade_date: string;
+    };
+    FocusRisk: {
+      close: number | null;
+      code: string;
+      industry: string;
+      name: string;
+      pct_chg: number | null;
+      reason: string;
+      risk_line: string;
+      symbol: string;
+      tags: string[];
+    };
+    FocusSummary: {
+      avoid_count: number;
+      emotion_stance: string;
+      quota_note?: string | null;
+      tier_a_count: number;
+      tier_b_count: number;
+      tier_c_count: number;
+    };
+    FocusWatchlistAiJudge: {
+      as_of_cutoff_cn?: string | null;
+      kind?: string | null;
+      market_mainline_summary?: string | null;
+      model_used?: string | null;
+      note?: string;
+      observed_at?: string | null;
+      published_at?: string | null;
+      run_id?: string | null;
+      stale?: boolean;
+      status: string;
+    };
+    FocusWatchlistItem: {
+      ai_reason?: string | null;
+      ai_verdict?: "KEEP" | "PROMOTE" | "DEMOTE" | null;
+      amount_yi?: number | null;
+      badges: string[];
+      catalyst_grade?: string | null;
+      close?: number | null;
+      code: string;
+      evidence: string;
+      industry?: string | null;
+      invalidation?: string | null;
+      mainline_role?: string | null;
+      mainline_tag?: string | null;
+      name: string;
+      pct_chg?: number | null;
+      risk_line: string;
+      symbol: string;
+      tier: "A" | "B" | "C";
+      watch_anchor: string;
+    };
     FollowCreateRequest: {
       note?: string;
       target_key: string;
@@ -3561,13 +3644,18 @@ export interface components {
       labels: string[];
     };
     ReviewFocusWatchlist: {
-      [key: string]: unknown;
-      avoid_zone: Record<string, unknown>[];
+      ai_judge?: components["schemas"]["FocusWatchlistAiJudge"] | null;
+      avoid_zone: components["schemas"]["FocusRisk"][];
       blocked_symbols: string[];
-      summary: Record<string, unknown>;
-      tier_a: Record<string, unknown>[];
-      tier_b: Record<string, unknown>[];
-      tier_c: Record<string, unknown>[];
+      hard_blocked_symbols?: string[] | null;
+      quota_policy?: components["schemas"]["FocusQuotaPolicy"] | null;
+      rejected_items?: components["schemas"]["FocusRejectedItem"][] | null;
+      risk_version?: 2 | null;
+      soft_warning_symbols?: string[] | null;
+      summary: components["schemas"]["FocusSummary"];
+      tier_a: components["schemas"]["FocusWatchlistItem"][];
+      tier_b: components["schemas"]["FocusWatchlistItem"][];
+      tier_c: components["schemas"]["FocusWatchlistItem"][];
     };
     ReviewPick: {
       [key: string]: unknown;
@@ -6487,6 +6575,18 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/review/focus-watchlist/ai-judge": {
+    post: {
+      requestBody: components["schemas"]["FocusRequest"];
+      response: unknown;
+    };
+  };
+  "/api/v1/review/focus-watchlist/ai-judge/{run_id}": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["FocusProgress"];
+    };
+  };
   "/api/v1/review/hardware-anatomy": {
     get: {
       requestBody: never;
@@ -7696,6 +7796,14 @@ export type ApiExportSelection = components["schemas"]["ExportSelection"];
 export type ApiFiling = components["schemas"]["Filing"];
 export type ApiFill = components["schemas"]["Fill"];
 export type ApiFillDetails = components["schemas"]["FillDetails"];
+export type ApiFocusProgress = components["schemas"]["FocusProgress"];
+export type ApiFocusQuotaPolicy = components["schemas"]["FocusQuotaPolicy"];
+export type ApiFocusRejectedItem = components["schemas"]["FocusRejectedItem"];
+export type ApiFocusRequest = components["schemas"]["FocusRequest"];
+export type ApiFocusRisk = components["schemas"]["FocusRisk"];
+export type ApiFocusSummary = components["schemas"]["FocusSummary"];
+export type ApiFocusWatchlistAiJudge = components["schemas"]["FocusWatchlistAiJudge"];
+export type ApiFocusWatchlistItem = components["schemas"]["FocusWatchlistItem"];
 export type ApiFollowCreateRequest = components["schemas"]["FollowCreateRequest"];
 export type ApiFollowMarkReadRequest = components["schemas"]["FollowMarkReadRequest"];
 export type ApiForceLogoutRequest = components["schemas"]["ForceLogoutRequest"];

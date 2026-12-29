@@ -43,6 +43,10 @@ def run_agent_slot_sync(
     offline_only: bool = False,
 ) -> dict[str, Any]:
     """Synchronously execute one Agent schedule slot (used by `--once` and scheduler ticks)."""
+    if slot_kind == "POSTMARKET_1730":
+        from worker.focus_ai_runner import once
+
+        return asyncio.run(once(db, settings, trade_date, offline_only))
     return asyncio.run(
         run_scheduled_slot(
             db,
@@ -91,6 +95,13 @@ class UnifiedAgentScheduler:
         """Evaluate current Asia/Shanghai clock and trigger due slots (returns triggered slot names)."""
         now = now_cn or datetime.now(CN_TZ)
         now = now.astimezone(CN_TZ) if now.tzinfo else now.replace(tzinfo=CN_TZ)
+        from worker import focus_ai_runner as runner
+
+        fired = False
+        try:
+            fired = asyncio.run(runner.drain(self.db, self.settings, now))
+        except Exception as exc:
+            logger.warning("focus queue scan unavailable (%s)", type(exc).__name__)
         if not sessions.session_day(now.date()):
             return []
         day_str = now.strftime("%Y-%m-%d")
@@ -122,8 +133,16 @@ class UnifiedAgentScheduler:
                     logger.warning("Intraday agent check failed: %s", exc)
         if policy.get("enable_postmarket", True) and "15:25" <= hhmm <= "16:30" and not self._is_done(day_str, "POSTMARKET_1525"):
             _fire("POSTMARKET_1525")
-        if policy.get("enable_postmarket", True) and "17:15" <= hhmm <= "20:00" and not self._is_done(day_str, "POSTMARKET_1730"):
-            _fire("POSTMARKET_1730")
+        if fired:
+            self._mark_done(day_str, runner.SLOT)
+            triggered.append(runner.SLOT)
+        elif policy.get("enable_postmarket", True) and "17:15" <= hhmm <= "20:00" and not self._is_done(day_str, runner.SLOT):
+            try:
+                row = asyncio.run(runner.prepare(self.db, self.settings, now))
+                if row["status"] in ("COMPLETED", "DEGRADED", "BUDGET_CAPPED"):
+                    self._mark_done(day_str, runner.SLOT)
+            except Exception as exc:
+                logger.warning("focus preparation unavailable (%s)", type(exc).__name__)
 
         return triggered
 

@@ -97,8 +97,11 @@ def picks(db):
                           VALUES (?,?,?,?,'样本',90,'{}')""", [day, vid, SID, symbol])
 
 
-def tier_b(db, day):
-    return [row["symbol"] for row in offline(db, day)["focus_watchlist"]["tier_b"]]
+def active_members(db, day):
+    assert not offline(db, day)["focus_watchlist"]["tier_b"]  # No dated close signal or complete window.
+    version_id = review_metadata(db, day).versions.get(SID)
+    return [r[0] for r in db.fetchall_tuples(
+        "SELECT symbol FROM strategy_daily_picks WHERE trade_date=? AND version_id=?", [day,version_id])]
 
 
 def switch(db, monkeypatch, day, vid):
@@ -127,9 +130,9 @@ def test_rollback_preserves_historical_membership_and_survives_rescans(db, monke
         monkeypatch.setattr(lifecycle_service.tracking, "observations", lambda *_: [])
         monkeypatch.setattr(lifecycle_service.tracking, "shadow_verdict", lambda *_: {"verdict": "READY_TO_PROMOTE"})
         assert switch(db, monkeypatch, 10, "v2")["ok"]
-        assert tier_b(db, DAY) == ["600003.SH"]
+        assert active_members(db, DAY) == ["600003.SH"]
         assert switch(db, monkeypatch, 15, "v3")["ok"]
-    assert tier_b(db, DAY) == ["600003.SH"]
+    assert active_members(db, DAY) == ["600003.SH"]
     assert switch(db, monkeypatch, 16, target)["ok"]
     assert switch(db, monkeypatch, 16, target)["unchanged"]
     old = saved(db, target)
@@ -154,9 +157,9 @@ def test_rollback_preserves_historical_membership_and_survives_rescans(db, monke
     assert evaluate.call_args.args[1::2] == (SID, day)
     refreshed = saved(db, target)
     assert refreshed["verified_picks"] == 42 and refreshed["activation_windows"] == old["activation_windows"]
-    assert tier_b(db, DAY) == ["600003.SH"]
-    assert tier_b(db, "2026-12-15") == ["600004.SH"]
-    assert tier_b(db, "2026-12-16") == (["600002.SH"] if target == "v1" else ["600003.SH"])
+    assert active_members(db, DAY) == ["600003.SH"]
+    assert active_members(db, "2026-12-15") == ["600004.SH"]
+    assert active_members(db, "2026-12-16") == (["600002.SH"] if target == "v1" else ["600003.SH"])
     assert review_metadata(db, "2026-12-09").versions[SID] == "v1"
 
 
@@ -183,9 +186,9 @@ def test_legacy_rollback_without_evidence_does_not_resurrect_an_older_version(db
     version(db, "v3", "ARCHIVED", "2026-12-15", "2026-12-15", "v2")
     version(db, "shadow-never", "ARCHIVED", "2026-12-13", None, "v1")
     version(db, "other", "SHADOW", "2026-12-14", None)
-    assert tier_b(db, DAY) == []
-    assert tier_b(db, "2026-12-15") == ["600004.SH"]
-    assert tier_b(db, "2026-12-16") == ["600003.SH"]
+    assert active_members(db, DAY) == []
+    assert active_members(db, "2026-12-15") == ["600004.SH"]
+    assert active_members(db, "2026-12-16") == ["600003.SH"]
     if adopt:
         from tests.test_strategy_impact import proposal
 
@@ -202,9 +205,9 @@ def test_legacy_rollback_without_evidence_does_not_resurrect_an_older_version(db
         db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id='v2'")
         version(db, "v4", "ACTIVE", "2026-12-17", "2026-12-17", "v2")
         v4 = "v4"
-    assert tier_b(db, DAY) == []
-    assert tier_b(db, "2026-12-15") == ["600004.SH"]
-    assert tier_b(db, "2026-12-16") == ["600003.SH"]
+    assert active_members(db, DAY) == []
+    assert active_members(db, "2026-12-15") == ["600004.SH"]
+    assert active_members(db, "2026-12-16") == ["600003.SH"]
     assert review_metadata(db, "2026-12-17").versions[SID] == v4
 
 

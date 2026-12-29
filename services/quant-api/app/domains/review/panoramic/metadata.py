@@ -36,7 +36,7 @@ def _version_history(db: DuckDBClient) -> list[Row]:
     )
 
 
-def review_metadata(db: DuckDBClient, day: str) -> ReviewMetadata:
+def review_metadata(db: DuckDBClient, day: str, until=None) -> ReviewMetadata:
     # Include the two earlier sessions used by the accumulation scanner. A
     # later rename must neither change those identities nor poison the cache.
     prior_days = []
@@ -45,7 +45,7 @@ def review_metadata(db: DuckDBClient, day: str) -> ReviewMetadata:
             """SELECT DISTINCT trade_date FROM intel_lhb_seats
                WHERE trade_date < ? ORDER BY trade_date DESC LIMIT 2""", [day],
         )]
-        prior = alias_window(db, [day, *prior_days])
+        prior = alias_window(db, [day, *prior_days],until) if until else alias_window(db,[day,*prior_days])
         rows = prior.pop(day)
         aliases_available = True
     except Exception:
@@ -55,7 +55,7 @@ def review_metadata(db: DuckDBClient, day: str) -> ReviewMetadata:
         versions_available = True
     except Exception:
         history, versions_available = [], False
-    versions = effective_versions(history, review_day_cutoff(day))
+    versions = effective_versions(history, until or review_day_cutoff(day))
     evidence = [aliases_available, rows, prior, versions_available, history]
     serialized = json.dumps(evidence, sort_keys=True, default=str, separators=(",", ":"))
     fingerprint = hashlib.blake2s(serialized.encode(), digest_size=16).hexdigest()

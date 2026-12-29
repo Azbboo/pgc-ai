@@ -44,11 +44,11 @@ def _close_pos(row: Row) -> float:
     return round((close - low) / (high - low), 10)
 
 
-def _quasi_zt(quotes, themes, pools, pulses, trade_date, cutoff_cn=None):
+def _quasi_zt(quotes, themes, pools, pulses, trade_date, cutoff_cn=None, continuation_codes=()):
     # The extra subthemes must never change the original breakout or pullback queues.
     strongest = {}
     for pulse in visible_pulses(trade_date, pulses, cutoff_cn):
-        if pulse["stage"] not in {"EARLY_IGNITION", "IGNITION", "FERMENTING"}:
+        if pulse["subtheme_code"] not in continuation_codes and pulse["stage"] not in {"EARLY_IGNITION", "IGNITION", "FERMENTING"}:
             continue
         name = str(pulse.get("subtheme_name") or "").strip()
         if not name:
@@ -77,7 +77,8 @@ def _quasi_zt(quotes, themes, pools, pulses, trade_date, cutoff_cn=None):
 
 
 def build_market_candidates(
-    db: DuckDBClient, trade_date: str, catalysts: list[Row], *, cutoff_cn=None, live_only=False
+    db: DuckDBClient, trade_date: str, catalysts: list[Row], *, cutoff_cn=None, live_only=False,
+    continuation_codes=frozenset(), continuation_reasons=None, clean_members_by_code=None,
 ) -> list[Row]:
     """Rank each feed independently, then merge tags without counting a ticker twice."""
     now = cn_time()
@@ -217,9 +218,9 @@ def build_market_candidates(
         for name in themes[sym]:
             add(sym, f"主线首动·{name}", resonance_sector=next(iter(themes[sym])))
 
-    pools = constituents(db, trade_date)
+    pools = constituents(db, trade_date) if clean_members_by_code is None else clean_members_by_code
     pulses = pulse_rows(db, trade_date, at, live_only=live_only)
-    for _, _, sym, name, pos in _quasi_zt(unsealed.values(), themes, pools, pulses, trade_date, at):
+    for _, _, sym, name, pos in _quasi_zt(unsealed.values(), themes, pools, pulses, trade_date, at, continuation_codes):
         add(sym, f"强攻未封观察·{name}", resonance_sector=name, quasi_zt_watch=True, close_pos=pos)
 
     dips = [
@@ -294,7 +295,8 @@ def build_market_candidates(
     ]
     add_subtheme_candidates(
         db, trade_date, industry_catalysts, candidates, add, eligible, pools=pools, pulses=pulses, cutoff_cn=at,
-        unsealed=unsealed, live_only=live_only,
+        unsealed=unsealed, live_only=live_only, continuation_codes=continuation_codes,
+        continuation_reasons=continuation_reasons,clean_members_by_code=clean_members_by_code,
     )
     allowed = _rows(
         db,
