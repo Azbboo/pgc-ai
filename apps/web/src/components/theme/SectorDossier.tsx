@@ -34,8 +34,32 @@ export function SectorDossier({ row }: { row?: SectorResonanceItem }) {
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="pgc-overlay-backdrop fixed inset-0 z-[120] bg-black/50" />
-        <Dialog.Content className="pgc-overlay-drawer fixed inset-y-0 right-0 z-[121] flex w-full max-w-[620px] flex-col bg-panel text-xs text-ink1 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card">
+        <Dialog.Overlay
+          aria-hidden={!open || undefined}
+          className="pgc-overlay-backdrop fixed inset-0 z-[120] bg-black/50"
+        />
+        <Dialog.Content
+          inert={!open || undefined}
+          onClickCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onKeyDownCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onSubmitCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          className="pgc-overlay-drawer fixed inset-y-0 right-0 z-[121] flex w-full max-w-[620px] flex-col bg-panel text-xs text-ink1 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card"
+        >
           <header className="flex items-center justify-between gap-3 p-5 pb-3">
             <div>
               <Dialog.Title className="text-base font-bold">
@@ -53,21 +77,23 @@ export function SectorDossier({ row }: { row?: SectorResonanceItem }) {
               </Dialog.Description>
             </div>
             <Dialog.Close
+              disabled={!open}
               className="grid size-9 shrink-0 place-items-center rounded-full bg-subtle hover:text-optic"
               aria-label="关闭板块复核"
             >
               <X size={16} />
             </Dialog.Close>
           </header>
-          {row && (
+          {open && row && (
             <nav className="mx-4 flex gap-1 rounded-subtle bg-subtle/75 p-1" aria-label="板块复核视图">
               {tabs.map((title) => (
                 <button
                   type="button"
+                  disabled={!open}
                   className="h-8 flex-1 rounded-subtle text-ink2 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
                   key={title}
                   aria-pressed={section === title}
-                  onClick={() => setSelected(title)}
+                  onClick={() => { if (open) setSelected(title); }}
                 >
                   {title}
                 </button>
@@ -75,10 +101,12 @@ export function SectorDossier({ row }: { row?: SectorResonanceItem }) {
             </nav>
           )}
           <div
-            key={section}
+            key={open ? section : "closing"}
             className="min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
           >
-            {row && audit.isPending ? (
+            {!open ? (
+              <p className="text-ink2">正在关闭板块复核…</p>
+            ) : row && audit.isPending ? (
               <p className="text-ink2">正在核对交易日和成分记录…</p>
             ) : section === "我的复核" ? (
               <SectorCases data={data} refresh={() => void audit.refetch()} />

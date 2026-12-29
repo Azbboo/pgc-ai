@@ -61,15 +61,19 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
     });
 
   const owner = !hidden && accessToken ? (authUser?.user_id ?? null) : null;
+  const briefingOpts = briefingQuery(owner, accessToken);
   const {
     data: bundle,
+    dataUpdatedAt: bundleUpdatedAt,
     isFetching: loading,
     isError,
     refetch: loadBundle,
   } = useQuery({
-    ...briefingQuery(owner, accessToken),
+    ...briefingOpts,
     placeholderData: keepPreviousData,
   });
+  const bundleState = client.getQueryState(briefingOpts.queryKey);
+  const refreshEpoch = (bundleState?.dataUpdateCount ?? 0) + (bundleState?.errorUpdateCount ?? 0) + (bundleUpdatedAt ? 0 : 0);
   const fetchingIntel = useIsFetching({ queryKey: ["intel"] });
   const {
     advisor,
@@ -275,6 +279,8 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
           catalysts={mergedCatalysts}
           picks={mergedPicks}
           loading={loading && !bundle}
+          refreshEpoch={refreshEpoch}
+          refreshFetching={loading}
           selectedPick={selectedPick}
           selectedCatalyst={selectedCatalyst}
           stockVerdict={stockVerdict}

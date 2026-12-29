@@ -137,6 +137,7 @@ export function StrategyReport({
   active?: string | null;
   onEvolution?: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const row =
     strategies.find((s) => s.strategy_id === selected) ??
@@ -145,8 +146,10 @@ export function StrategyReport({
   if (!row) return null;
   return (
     <Dialog.Root
-      onOpenChange={(open) => {
-        if (open) setSelected(active || "");
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setSelected(active || "");
       }}
     >
       <Dialog.Trigger className="desk-button text-optic">
@@ -154,8 +157,32 @@ export function StrategyReport({
         策略成绩单
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="pgc-overlay-backdrop fixed inset-0 z-[122] bg-black/50" />
-        <Dialog.Content className="pgc-overlay-drawer fixed inset-y-0 right-0 z-[123] flex w-full max-w-[580px] flex-col gap-3 bg-panel p-4 text-xs text-ink2 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card sm:p-5">
+        <Dialog.Overlay
+          aria-hidden={!open || undefined}
+          className="pgc-overlay-backdrop fixed inset-0 z-[122] bg-black/50"
+        />
+        <Dialog.Content
+          inert={!open || undefined}
+          onClickCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onKeyDownCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onSubmitCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          className="pgc-overlay-drawer fixed inset-y-0 right-0 z-[123] flex w-full max-w-[580px] flex-col gap-3 bg-panel p-4 text-xs text-ink2 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card sm:p-5"
+        >
           <div className="flex items-center justify-between">
             <div>
               <Dialog.Title className="text-base font-bold text-ink1">策略成绩单</Dialog.Title>
@@ -164,6 +191,7 @@ export function StrategyReport({
               </Dialog.Description>
             </div>
             <Dialog.Close
+              disabled={!open}
               className="grid size-9 place-items-center rounded-full bg-subtle hover:text-optic"
               aria-label="关闭策略成绩单"
             >
@@ -174,17 +202,24 @@ export function StrategyReport({
             aria-label="查看策略成绩"
             variant="field"
             size="md"
+            disabled={!open}
             value={row.strategy_id}
-            onChange={setSelected}
+            onChange={(next) => { if (open) setSelected(next); }}
             options={strategies.map((s) => [s.strategy_id, s.name + " · " + s.version_tag] as const)}
           />
           <div
-            key={row.strategy_id}
+            key={open ? row.strategy_id : "closing"}
             className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-6"
           >
-            {row.tracking?.through && (
+            {open && row.tracking?.through && (
               <Link
                 className="desk-button !text-optic"
+                onClick={(event) => {
+                  if (!open) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
+                }}
                 href={
                   "/review?" +
                   new URLSearchParams({
@@ -214,8 +249,12 @@ export function StrategyReport({
                 事后按策略重新筛选，与实际跟踪分开统计。不能用回测胜率推算个股上涨概率。
               </p>
             </section>
-            {onEvolution && (
-              <Dialog.Close className="desk-button text-optic" onClick={onEvolution}>
+            {open && onEvolution && (
+              <Dialog.Close
+                disabled={!open}
+                className="desk-button text-optic"
+                onClick={() => { if (open) onEvolution(); }}
+              >
                 查看回测和版本记录
                 <ChevronRight size={14} />
               </Dialog.Close>

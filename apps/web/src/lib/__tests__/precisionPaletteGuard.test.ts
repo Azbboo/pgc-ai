@@ -402,16 +402,20 @@ describe("Precision Desk 调色板", () => {
     const sel10Weight = sel10Match ? Number(sel10Match[1]) / 100 : 0.1;
     expect(sel10Match, "WarRoomPickList 10% selected rule").toBeTruthy();
 
-    const dirTintMatch = chartDeskCss.match(/rgb\(var\(--up-rgb\)\s*\/\s*([\d.]+)\)/);
-    const dirTintWeight = dirTintMatch ? Number(dirTintMatch[1]) : 0.08;
-    expect(dirTintMatch, "ChartDesk 8% direction tint rule").toBeTruthy();
+    const parseDirectionTintAlpha = (source: string) => {
+      const up = source.match(/\.price:global\(\.text-up\)\s+\.percent\s*\{[^}]*rgb\(var\(--up-rgb\)\s*\/\s*([\d.]+)\)/);
+      const down = source.match(/\.price:global\(\.text-down\)\s+\.percent\s*\{[^}]*rgb\(var\(--down-rgb\)\s*\/\s*([\d.]+)\)/);
+      return { upAlpha: up ? Number(up[1]) : NaN, downAlpha: down ? Number(down[1]) : NaN };
+    };
+    const { upAlpha, downAlpha } = parseDirectionTintAlpha(chartDeskCss);
+    expect(Number.isFinite(upAlpha), "ChartDesk --up-rgb tint rule").toBe(true);
+    expect(Number.isFinite(downAlpha), "ChartDesk --down-rgb tint rule").toBe(true);
 
     const panelSurfaces = [t["bg-panel"]];
     if (theme === "daylight") {
       panelSurfaces.push(mix(t["bg-panel"], t["bg-app"], 0.88));
     }
 
-    // Verify ALL keyframe blocks (0%, mid, 100%) in tick-flash-up and tick-flash-down keep background-color: transparent
     for (const kfName of ["tick-flash-up", "tick-flash-down"]) {
       const startIdx = globalsCss.indexOf(`@keyframes ${kfName}`);
       expect(startIdx, kfName).toBeGreaterThanOrEqual(0);
@@ -429,38 +433,50 @@ describe("Precision Desk 调色板", () => {
       expect(stops.length, `${kfName} stops`).toBeGreaterThanOrEqual(2);
       const bgDecls = Array.from(kfBody.matchAll(/background(?:-color)?\s*:\s*([^;]+)/gi), (m) => m[1].trim());
       expect(bgDecls.length, `${kfName} bg decls`).toBeGreaterThanOrEqual(stops.length);
-      for (const val of bgDecls) {
-        expect(val, `${kfName} backdrop must stay transparent`).toBe("transparent");
-      }
+      for (const val of bgDecls) expect(val, `${kfName} backdrop must stay transparent`).toBe("transparent");
     }
 
     for (const surface of panelSurfaces) {
       const hoverSubtle = t["bg-subtle"];
       const selected85 = mix(t["control-rgb"], surface, sel85Weight);
       const selected10 = mix(t["optic-rgb"], surface, sel10Weight);
-      const upTint8 = mix(t["up-rgb"], surface, dirTintWeight);
-      const downTint8 = mix(t["down-rgb"], surface, dirTintWeight);
+      const upTint = mix(t["up-rgb"], surface, upAlpha);
+      const downTint = mix(t["down-rgb"], surface, downAlpha);
 
       for (const [label, bg] of [
-        ["panel", surface],
-        ["hover-subtle", hoverSubtle],
-        ["selected-8.5%", selected85],
-        ["selected-10%", selected10],
+        ["panel", surface], ["hover-subtle", hoverSubtle],
+        ["selected-8.5%", selected85], ["selected-10%", selected10],
       ] as const) {
         expect(contrast(t["ink-1"], bg), `${label} ink-1`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(upInk, bg), `${label} up-ink`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(downInk, bg), `${label} down-ink`).toBeGreaterThanOrEqual(4.5);
       }
-      expect(contrast(upInk, upTint8), "8% up-tint up-ink").toBeGreaterThanOrEqual(4.5);
-      expect(contrast(downInk, downTint8), "8% down-tint down-ink").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(upInk, upTint), "up-tint up-ink").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(downInk, downTint), "down-tint down-ink").toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it("真实 --direction-tone 守卫可捕获 paper 涨色混色退化反例（100% 跌破 4.5）", () => {
+  it("真实 --direction-tone 与独立 --down-rgb 守卫可捕获单边退化反例", () => {
     const paper = { ...themeTokens("midnight"), ...themeTokens("paper") };
     const rawTone = parseFloat(paper["direction-tone"]) / 100;
     expect(rawTone).toBeLessThan(1);
     expect(contrast(mix(paper.up, paper["ink-1"], rawTone), paper["bg-subtle"])).toBeGreaterThanOrEqual(4.5);
     expect(contrast(mix(paper.up, paper["ink-1"], 1.0), paper["bg-subtle"])).toBeLessThan(4.5);
+
+    const chartDeskCss = readFileSync(resolve(src, "components/workstation/ChartDesk.module.css"), "utf8");
+    const mutated = chartDeskCss.replace(/(--down-rgb\)\s*\/\s*)[\d.]+/, "$1.28");
+    const upMatch = mutated.match(/\.price:global\(\.text-up\)\s+\.percent\s*\{[^}]*rgb\(var\(--up-rgb\)\s*\/\s*([\d.]+)\)/);
+    const downMatch = mutated.match(/\.price:global\(\.text-down\)\s+\.percent\s*\{[^}]*rgb\(var\(--down-rgb\)\s*\/\s*([\d.]+)\)/);
+    expect(Number(upMatch?.[1])).toBeCloseTo(0.08, 4);
+    expect(Number(downMatch?.[1])).toBeCloseTo(0.28, 4);
+    const daylightGreen = {
+      ...themeTokens("midnight"),
+      ...themeTokens("daylight"),
+      ...declarations('[data-optic="daylight"][data-color-scheme="green-up"]'),
+    };
+    const downInk = mix(daylightGreen.down, daylightGreen["ink-1"], parseFloat(daylightGreen["direction-tone"] || "100%") / 100);
+    const panel88 = mix(daylightGreen["bg-panel"], daylightGreen["bg-app"], 0.88);
+    expect(contrast(downInk, mix(daylightGreen["down-rgb"], daylightGreen["bg-panel"], Number(downMatch![1])))).toBeLessThan(4.5);
+    expect(contrast(downInk, mix(daylightGreen["down-rgb"], panel88, Number(downMatch![1])))).toBeLessThan(4.5);
   });
 });

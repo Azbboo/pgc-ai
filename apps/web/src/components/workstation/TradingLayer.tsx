@@ -1,7 +1,7 @@
 "use client";
 
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { X } from "lucide-react";
@@ -73,6 +73,8 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
   const [showPlan, setShowPlan] = useState(true);
   const [scene, setScene] = useState<Scene>(empty);
   const [activeDay, setActiveDay] = useState("");
+  const [pendingLocate, setPendingLocate] = useState<{ owner: string; symbol: string; day: string; reqSeq: number } | null>(null);
+  const locateSeqRef = useRef(0);
   const [editing, setEditing] = useState<{ plan?: Plan; draft: Terms; change?: string } | null>(null);
   const [price, setPrice] = useState<PricePick | null>(null);
   const expected = useTerminalStore((s) => s.chartAlertVersion);
@@ -89,8 +91,22 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
     [owner, showFills, journal.data, symbol]
   );
   const validDays = useMemo(() => new Set(bars.map((b) => b.iso)), [bars]);
+  const journalPending = journal.isPending || (journal.data === undefined && !journal.isError);
   const activeFills = activeDay && validDays.has(activeDay) ? (groups.get(activeDay) ?? []) : [];
   const fillsDialogOpen = Boolean(journal.data && showFills && activeDay && activeFills.length > 0);
+  useEffect(() => {
+    if (!pendingLocate) return;
+    if (pendingLocate.owner !== (owner ?? "") || pendingLocate.symbol !== symbol || !showFills || !active) {
+      setPendingLocate(null);
+      return;
+    }
+    if (journalPending) return;
+    const targetDay = pendingLocate.day;
+    setPendingLocate(null);
+    if (!journal.isError && journal.data && validDays.has(targetDay) && (groups.get(targetDay)?.length ?? 0) > 0) {
+      setActiveDay(targetDay);
+    }
+  }, [pendingLocate, owner, symbol, showFills, active, journalPending, journal.isError, journal.data, validDays, groups]);
   useEffect(() => {
     if (activeDay && !fillsDialogOpen) setActiveDay("");
   }, [activeDay, fillsDialogOpen]);
@@ -193,10 +209,10 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
       chart.current
         ?.timeScale()
         .setVisibleLogicalRange({ from: index - 32, to: Math.min(index + 16, bars.length + 4) });
-      setActiveDay(day);
+      setPendingLocate({ owner: owner ?? "", symbol, day, reqSeq: ++locateSeqRef.current });
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, bars, chart, setActive, symbol]);
+  }, [active, bars, chart, owner, setActive, symbol]);
 
   // Shift only the draggable labels, never the actual price lines.
   const inset = Math.min(legendInset, Math.max(0, scene.height - lines.length * 23));
@@ -405,7 +421,10 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
           open={fillsDialogOpen}
           day={fillsDialogOpen ? activeDay : ""}
           fills={fillsDialogOpen ? activeFills : []}
-          close={() => setActiveDay("")}
+          close={() => {
+            setPendingLocate(null);
+            setActiveDay("");
+          }}
         />
       )}
     </>

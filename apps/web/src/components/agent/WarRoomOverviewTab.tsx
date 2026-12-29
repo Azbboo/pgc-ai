@@ -59,6 +59,8 @@ interface WarRoomOverviewTabProps {
   catalysts: AgentCatalystItem[];
   picks: AgentPickItem[];
   loading: boolean;
+  refreshEpoch?: number;
+  refreshFetching?: boolean;
   selectedPick: AgentPickItem | null;
   selectedCatalyst: AgentCatalystItem | null;
   stockVerdict: StockAgentVerdictPayload | null;
@@ -84,6 +86,8 @@ export function WarRoomOverviewTab({
   catalysts,
   picks,
   loading,
+  refreshEpoch = 0,
+  refreshFetching = false,
   selectedPick,
   selectedCatalyst,
   stockVerdict,
@@ -130,7 +134,8 @@ export function WarRoomOverviewTab({
     getId: pickIdOf,
     displayContext,
     motionPaused,
-    refreshKey: gate,
+    refreshEpoch,
+    refreshFetching,
   });
 
   const handlePickActionWithCollapse = useCallback(

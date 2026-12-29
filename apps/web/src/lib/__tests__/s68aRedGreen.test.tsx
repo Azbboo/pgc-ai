@@ -74,6 +74,7 @@ describe("PGC-S68A red-to-green baseline business invariants", () => {
   });
 
   it("M3 (R0-01/R0-02): overlays enforce closed pointer-events !important, inert dialogs, and valid FillsDialog binding", () => {
+    expect(existsSync(resolve(SRC_ROOT, "app/motionOverlays.css")), "app/motionOverlays.css must exist").toBe(true);
     const css = readSrc("app/motionOverlays.css");
     expect(css).toContain("pointer-events: none !important;");
     expect(css).toContain('html[data-theme-switching="true"]');
@@ -86,12 +87,21 @@ describe("PGC-S68A red-to-green baseline business invariants", () => {
     expect(atlasModal).toContain("if (!open || !draft) return;");
     expect(atlasModal).toContain("if (!open || !accessToken || !editingTrack?.track_key) return;");
 
+    const sectorDossier = readSrc("components/theme/SectorDossier.tsx");
+    expect(sectorDossier).toContain("inert={!open || undefined}");
+    expect(sectorDossier).toContain("onKeyDownCapture");
+
+    const strategyReport = readSrc("components/screener/StrategyReport.tsx");
+    expect(strategyReport).toContain("inert={!open || undefined}");
+    expect(strategyReport).toContain("onKeyDownCapture");
+
     const calibrate = readSrc("components/onboarding/WorkbenchCalibrateModal.tsx");
     expect(calibrate).toContain('open ? "z-[95]" : "z-[92]"');
     expect(calibrate).toContain("inert={!open || undefined}");
 
     const tradingLayer = readSrc("components/workstation/TradingLayer.tsx");
     expect(tradingLayer).toContain("validDays.has(activeDay)");
+    expect(tradingLayer).toContain("pendingLocate");
     const fillsDialog = readSrc("components/workstation/FillsDialog.tsx");
     expect(fillsDialog).toContain("first?.seq != null");
   });
@@ -109,6 +119,8 @@ describe("PGC-S68A red-to-green baseline business invariants", () => {
   });
 
   it("M5/M6 (R0-03/R0-05): agent dismiss uses same-round controller and RevealBlock cancels WAAPI handle on pause/focus", () => {
+    const workspace = readSrc("components/agent/AgentWarRoomWorkspace.tsx");
+    expect(workspace).toContain("refreshEpoch");
     const overview = readSrc("components/agent/WarRoomOverviewTab.tsx");
     expect(overview).toContain("useDismissCollapse");
 

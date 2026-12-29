@@ -140,20 +140,29 @@ export function useExitPresence(open: boolean, durationMs: number, immediate: bo
 }
 
 interface PendingDismiss<T> {
+  id: string;
   round: number;
   context: string;
   item: T;
   index: number;
-  succeeded: boolean;
-  waitVersion: number;
+  phase: "inflight" | "awaiting_refresh";
+  startEpoch: number;
+  resolvedEpoch: number;
+}
+
+interface CollapsingEntry<T> {
+  id: string;
+  context: string;
+  item: T;
+  index: number;
 }
 
 /**
  * Same-round dismiss row collapse controller:
- * - Only collapses once when THIS round's dismiss returns `true` and unfiltered `allItems` drops the ID.
- * - Immediately settles if the round's refresh still retains the ID (so later unrelated refreshes produce 0 collapses).
- * - Synthesizes exiting rows synchronously during render (preventing empty-state flash on the last row).
- * - Immediately restores interactivity if the item reappears, and immediately clears on `motionPaused` or context change.
+ * - Tracks real parent query refresh completion (`refreshEpoch` + `refreshFetching`) rather than object identity or short timeouts.
+ * - Keeps an inflight placeholder in render when the item disappears before `DISMISS` resolves (zero empty-state flicker on last row).
+ * - Settles immediately once the associated refresh finishes and still contains the item (0 collapse on later unrelated refreshes).
+ * - Filters both inflight placeholders and collapsing rows by `displayContext` during render so filter/date/user switches never flash old rows.
  */
 export function useDismissCollapse<T>({
   allItems,
@@ -161,37 +170,43 @@ export function useDismissCollapse<T>({
   getId,
   displayContext,
   motionPaused,
-  refreshKey,
+  refreshEpoch = 0,
+  refreshFetching = false,
   collapseMs = 190,
-  settleMs = 450,
+  stallGuardMs = 15_000,
 }: {
   allItems: T[];
   visibleItems: T[];
   getId: (item: T) => string;
   displayContext: string;
   motionPaused: boolean;
-  refreshKey?: unknown;
+  refreshEpoch?: number;
+  refreshFetching?: boolean;
   collapseMs?: number;
-  settleMs?: number;
+  stallGuardMs?: number;
 }) {
   const motionPausedRef = useRef(motionPaused);
   motionPausedRef.current = motionPaused;
   const contextRef = useRef(displayContext);
   const allRef = useRef(allItems);
   allRef.current = allItems;
-  const prevRefreshKeyRef = useRef(refreshKey);
-  const versionRef = useRef(0);
-  if (prevRefreshKeyRef.current !== refreshKey) {
-    prevRefreshKeyRef.current = refreshKey;
-    versionRef.current += 1;
-  }
+  const epochRef = useRef(refreshEpoch);
+  epochRef.current = refreshEpoch;
+  const fetchingRef = useRef(refreshFetching);
+  fetchingRef.current = refreshFetching;
+
   const mountedRef = useRef(true);
   const roundRef = useRef(0);
   const pendingRef = useRef(new Map<string, PendingDismiss<T>>());
   const settleTimersRef = useRef(new Map<string, number>());
   const collapseTimersRef = useRef(new Map<string, number>());
-  const [armed, setArmed] = useState<Array<PendingDismiss<T>>>([]);
-  const [collapsing, setCollapsing] = useState<Array<{ item: T; index: number }>>([]);
+  const [pendingList, setPendingList] = useState<Array<PendingDismiss<T>>>([]);
+  const [collapsing, setCollapsing] = useState<Array<CollapsingEntry<T>>>([]);
+
+  const syncPendingState = useCallback(() => {
+    if (!mountedRef.current) return;
+    setPendingList(Array.from(pendingRef.current.values(), (entry) => ({ ...entry })));
+  }, []);
 
   const clearAll = useCallback(() => {
     pendingRef.current.clear();
@@ -199,7 +214,7 @@ export function useDismissCollapse<T>({
     settleTimersRef.current.clear();
     for (const timer of collapseTimersRef.current.values()) window.clearTimeout(timer);
     collapseTimersRef.current.clear();
-    setArmed([]);
+    setPendingList([]);
     setCollapsing([]);
   }, []);
 
@@ -230,22 +245,22 @@ export function useDismissCollapse<T>({
         window.clearTimeout(st);
         settleTimersRef.current.delete(id);
       }
-      if (mountedRef.current) setArmed((prev) => prev.filter((e) => getId(e.item) !== id));
+      syncPendingState();
     },
-    [getId]
+    [syncPendingState]
   );
 
   const triggerCollapse = useCallback(
-    (item: T, index: number) => {
-      if (motionPausedRef.current || !mountedRef.current) return;
+    (item: T, index: number, context: string) => {
+      if (motionPausedRef.current || !mountedRef.current || contextRef.current !== context) return;
       const id = getId(item);
-      setCollapsing((prev) => (prev.some((e) => getId(e.item) === id) ? prev : [...prev, { item, index }]));
+      setCollapsing((prev) => (prev.some((e) => e.id === id) ? prev : [...prev, { id, context, item, index }]));
       const prevTimer = collapseTimersRef.current.get(id);
       if (prevTimer !== undefined) window.clearTimeout(prevTimer);
       const timer = window.setTimeout(() => {
         collapseTimersRef.current.delete(id);
         if (!mountedRef.current) return;
-        setCollapsing((prev) => prev.filter((e) => getId(e.item) !== id));
+        setCollapsing((prev) => prev.filter((e) => e.id !== id));
       }, collapseMs);
       collapseTimersRef.current.set(id, timer);
     },
@@ -261,12 +276,11 @@ export function useDismissCollapse<T>({
     const unfilteredIds = new Set(allItems.map(getId));
     setCollapsing((prev) => {
       const next = prev.filter((entry) => {
-        const id = getId(entry.item);
-        if (!unfilteredIds.has(id)) return true;
-        const timer = collapseTimersRef.current.get(id);
+        if (entry.context === displayContext && !unfilteredIds.has(entry.id)) return true;
+        const timer = collapseTimersRef.current.get(entry.id);
         if (timer !== undefined) {
           window.clearTimeout(timer);
-          collapseTimersRef.current.delete(id);
+          collapseTimersRef.current.delete(entry.id);
         }
         return false;
       });
@@ -277,15 +291,16 @@ export function useDismissCollapse<T>({
         dropPending(id);
         continue;
       }
-      if (!entry.succeeded) continue;
+      if (entry.phase !== "awaiting_refresh") continue;
       if (!unfilteredIds.has(id)) {
         dropPending(id);
-        triggerCollapse(entry.item, entry.index);
-      } else if (versionRef.current > entry.waitVersion) {
+        triggerCollapse(entry.item, entry.index, entry.context);
+      } else if (!refreshFetching && refreshEpoch > entry.resolvedEpoch) {
+        // Real query refresh finished and still contains this item -> settle immediately so later refreshes never collapse it.
         dropPending(id);
       }
     }
-  }, [allItems, displayContext, refreshKey, getId, clearAll, dropPending, triggerCollapse]);
+  }, [allItems, displayContext, refreshEpoch, refreshFetching, getId, clearAll, dropPending, triggerCollapse]);
 
   const runDismiss = useCallback(
     async (item: T, perform: () => void | Promise<boolean | void>) => {
@@ -294,14 +309,17 @@ export function useDismissCollapse<T>({
       const capturedContext = contextRef.current;
       const visibleIndex = visibleItems.findIndex((x) => getId(x) === id);
       const entry: PendingDismiss<T> = {
+        id,
         round,
         context: capturedContext,
         item,
         index: visibleIndex >= 0 ? visibleIndex : 0,
-        succeeded: false,
-        waitVersion: versionRef.current,
+        phase: "inflight",
+        startEpoch: epochRef.current,
+        resolvedEpoch: epochRef.current,
       };
       pendingRef.current.set(id, entry);
+      syncPendingState();
       let result: boolean | void = false;
       try {
         result = await perform();
@@ -315,47 +333,62 @@ export function useDismissCollapse<T>({
         dropPending(id);
         return;
       }
-      current.succeeded = true;
-      current.waitVersion = versionRef.current;
       if (!allRef.current.some((x) => getId(x) === id)) {
         dropPending(id);
-        triggerCollapse(current.item, current.index);
+        triggerCollapse(current.item, current.index, capturedContext);
         return;
       }
-      setArmed((prev) => [...prev.filter((x) => getId(x.item) !== id), { ...current }]);
+      // If a real refresh already completed during perform() and is no longer fetching while item remains, settle immediately.
+      if (!fetchingRef.current && epochRef.current > current.startEpoch) {
+        dropPending(id);
+        return;
+      }
+      current.phase = "awaiting_refresh";
+      current.resolvedEpoch = epochRef.current;
+      syncPendingState();
+      const prevSt = settleTimersRef.current.get(id);
+      if (prevSt !== undefined) window.clearTimeout(prevSt);
       const st = window.setTimeout(() => {
         if (pendingRef.current.get(id)?.round === round) dropPending(id);
-      }, settleMs);
+      }, stallGuardMs);
       settleTimersRef.current.set(id, st);
     },
-    [getId, visibleItems, settleMs, dropPending, triggerCollapse]
+    [getId, visibleItems, stallGuardMs, syncPendingState, dropPending, triggerCollapse]
   );
 
-  const effectiveCollapsing = useMemo(() => {
-    if (motionPaused) return [] as Array<{ item: T; index: number }>;
+  const { displayedItems, collapsingIds } = useMemo(() => {
     const unfilteredIds = new Set(allItems.map(getId));
-    const list = collapsing.filter((e) => !unfilteredIds.has(getId(e.item)));
-    for (const a of armed) {
-      const id = getId(a.item);
-      if (a.succeeded && a.context === displayContext && !unfilteredIds.has(id)) {
-        if (!list.some((e) => getId(e.item) === id)) list.push({ item: a.item, index: a.index });
+    const activeCollapsing: Array<{ id: string; item: T; index: number }> = [];
+    const inflightHold: Array<{ id: string; item: T; index: number }> = [];
+
+    if (!motionPaused) {
+      for (const e of collapsing) {
+        if (e.context === displayContext && !unfilteredIds.has(e.id)) {
+          activeCollapsing.push(e);
+        }
+      }
+      for (const p of pendingList) {
+        if (p.context !== displayContext || unfilteredIds.has(p.id)) continue;
+        if (p.phase === "awaiting_refresh") {
+          if (!activeCollapsing.some((e) => e.id === p.id)) activeCollapsing.push(p);
+        } else if (p.phase === "inflight") {
+          if (!activeCollapsing.some((e) => e.id === p.id)) inflightHold.push(p);
+        }
       }
     }
-    return list;
-  }, [motionPaused, allItems, collapsing, armed, displayContext, getId]);
 
-  const displayedItems = useMemo(() => {
-    if (!effectiveCollapsing.length) return visibleItems;
-    const existing = new Set(visibleItems.map(getId));
     const list = [...visibleItems];
-    for (const { item, index } of effectiveCollapsing) {
-      if (existing.has(getId(item))) continue;
-      list.splice(Math.min(index, list.length), 0, item);
+    const existing = new Set(list.map(getId));
+    for (const entry of [...inflightHold, ...activeCollapsing]) {
+      if (existing.has(entry.id)) continue;
+      existing.add(entry.id);
+      list.splice(Math.min(entry.index, list.length), 0, entry.item);
     }
-    return list;
-  }, [visibleItems, effectiveCollapsing, getId]);
-
-  const collapsingIds = useMemo(() => new Set(effectiveCollapsing.map((e) => getId(e.item))), [effectiveCollapsing, getId]);
+    return {
+      displayedItems: list,
+      collapsingIds: new Set(activeCollapsing.map((e) => e.id)),
+    };
+  }, [motionPaused, allItems, visibleItems, collapsing, pendingList, displayContext, getId]);
 
   return { displayedItems, collapsingIds, runDismiss };
 }
