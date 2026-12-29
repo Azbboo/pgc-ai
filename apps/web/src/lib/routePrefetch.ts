@@ -48,7 +48,7 @@ export function prefetchRouteData(client: QueryClient, href: string) {
     }
     case "/review": {
       const date = day ?? calendarDay ?? rollingDays.at(-1)?.iso;
-      if (date && params.get("tab") !== "signals") {
+      if (date) {
         void client.prefetchQuery(cycleQuery(date));
       }
       break;

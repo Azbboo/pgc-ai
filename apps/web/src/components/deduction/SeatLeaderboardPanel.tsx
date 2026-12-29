@@ -27,6 +27,9 @@ export function SeatLeaderboardPanel({
   desktopRightSlot,
   tradeDate,
   historical = false,
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
   sopPicks = [],
   onAddToPlan,
   onSelectStock,
@@ -36,6 +39,9 @@ export function SeatLeaderboardPanel({
   desktopRightSlot?: ReactNode;
   tradeDate?: string;
   historical?: boolean;
+  riskReady?: boolean;
+  riskReason?: string;
+  blockedSymbols?: ReadonlySet<string>;
   sopPicks?: string[];
   onAddToPlan?: (symbol: string, name: string) => void;
   onSelectStock: (symbol: string) => void;
@@ -49,7 +55,7 @@ export function SeatLeaderboardPanel({
   const inspectStock = onInspectStock ?? openQuickView;
   const isAdmin = authUser?.role === "admin";
   const activeDay = tradeDate || rollingDays[dayIdx]?.iso || rollingDays.at(-1)?.iso || "";
-  const { onTactical, pendingSymbol } = useRankingTactical(activeDay, historical, "review", "席位推演");
+  const { onTactical, pendingSymbol } = useRankingTactical(activeDay, historical || !riskReady, "review", "席位推演");
 
   const [subView, setSubView] = useState<SubView>("leaderboard");
   const [days, setDays] = useState<10 | 30 | 60>(30);
@@ -410,10 +416,13 @@ export function SeatLeaderboardPanel({
             days={days}
             verifiedOnly={verifiedOnly}
             sopPicks={sopPicks}
+            riskReady={riskReady}
+            riskReason={riskReason}
+            blockedSymbols={blockedSymbols}
             inspectStock={inspectStock}
             onSelectStock={onSelectStock}
             onAddToPlan={onAddToPlan}
-            onTactical={onTactical}
+            onTactical={riskReady ? onTactical : undefined}
             pendingSymbol={pendingSymbol}
           />
         </div>

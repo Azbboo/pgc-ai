@@ -125,8 +125,8 @@ export interface MainlineRoleStock {
 }
 
 export interface MainlineTrendEvidence {
-  cum_5d_pct: number;
-  cum_10d_pct: number;
+  cum_5d_pct: number | null;
+  cum_10d_pct: number | null;
   prior_4d_pct?: number | null;
   prior_9d_pct: number | null;
   net_5d_yi: number | null;
@@ -180,7 +180,7 @@ export interface YesterdayHighFeedbackItem {
   code: string;
   name: string;
   pre_boards: number;
-  auc_pct: number;
+  auc_pct: number | null;
   close_pct: number;
   is_break: boolean;
   promoted: boolean;
@@ -305,9 +305,11 @@ export interface FlowThemeNode {
   tier_tag: string;
   trend_pos: string;
   pct_chg: number;
-  cum_5d_pct: number;
-  cum_10d_pct: number;
+  cum_5d_pct: number | null;
+  cum_10d_pct: number | null;
   net_wan: number;
+  main_net_yi?: number | null;
+  coverage_note?: string;
 }
 
 export interface FlowStockNode {
@@ -377,6 +379,7 @@ export interface NoodleNukeItem {
   amount_yi: number;
   trap_reason: string;
   risk_tag: string;
+  is_limit_down?: boolean;
 }
 
 export interface NoodleRetraceItem {
@@ -444,6 +447,7 @@ export interface BrokenBoardWatchItem {
 export interface HotmoneyReviewPayload {
   capital_camps?: CapitalCampsSection;
   focus_watchlist?: FocusWatchlistSection;
+  market_regime?: Record<string, unknown>;
   industry_sample?: {
     name: string;
     total: number;

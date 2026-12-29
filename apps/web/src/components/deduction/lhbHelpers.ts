@@ -83,10 +83,10 @@ export function turnover(value: number) {
   return Number.isFinite(value) ? value.toFixed(1) + "%" : "—";
 }
 
-export function seatBalance(stock: Pick<DragonTigerStockItem, "buy_seats" | "sell_seats">) {
+export function seatBalance(stock?: Partial<Pick<DragonTigerStockItem, "buy_seats" | "sell_seats">> | null) {
   const valid = (n: number) => Number.isFinite(n) && n > 0 ? n : 0;
-  const buy = stock.buy_seats.slice(0, 5).reduce((sum, seat) => sum + valid(seat.buy_wan), 0);
-  const sell = stock.sell_seats.slice(0, 5).reduce((sum, seat) => sum + valid(seat.sell_wan), 0);
+  const buy = (stock?.buy_seats ?? []).slice(0, 5).reduce((sum, seat) => sum + valid(seat.buy_wan), 0);
+  const sell = (stock?.sell_seats ?? []).slice(0, 5).reduce((sum, seat) => sum + valid(seat.sell_wan), 0);
   const total = buy + sell;
   return { buy, sell, net: buy - sell, buyPct: total > 0 && Number.isFinite(total) ? (buy / total) * 100 : 0 };
 }
@@ -104,7 +104,7 @@ export function seatLeaderboardQueryKey(
 
 export function hasCampSeat(stock: DragonTigerStockItem, camp: CampFilterKey): boolean {
   if (!stock.has_seats) return false;
-  const seats = [...stock.buy_seats, ...stock.sell_seats];
+  const seats = [...(stock.buy_seats ?? []), ...(stock.sell_seats ?? [])];
   if (camp === "QUANT") {
     return (
       stock.quant_seat_count > 0 ||
@@ -128,9 +128,10 @@ export function hasCampSeat(stock: DragonTigerStockItem, camp: CampFilterKey): b
 }
 
 export function isQuantMixedStock(stock: DragonTigerStockItem): boolean {
-  if (stock.structure_tag.includes("量化") || stock.structure_tag.includes("混居")) return true;
+  const tag = stock.structure_tag ?? "";
+  if (tag.includes("量化") || tag.includes("混居")) return true;
   if (stock.category === "mixed" && (stock.quant_seat_count > 0 || hasCampSeat(stock, "QUANT"))) return true;
-  if (stock.category === "suspect" && stock.buy_seats.some((s) => s.auth_grade === "MIXED_QUANT")) return true;
+  if (stock.category === "suspect" && (stock.buy_seats ?? []).some((s) => s.auth_grade === "MIXED_QUANT")) return true;
   return false;
 }
 
@@ -176,14 +177,16 @@ export type BoardFilter = {
 };
 
 export function boardRows(
-  data: DragonTigerSection,
+  data: Partial<DragonTigerSection> | null | undefined,
   filter: BoardFilter,
   flagSets?: { threeDayAdd: Set<string>; resonance: Set<string> }
 ) {
   const { trader, query, category, sort, ascending, realMainOnly, camp, flag } = filter;
-  const symbols = new Set(data.active_traders.find((t) => t.name === trader)?.stocks.map((s) => s.symbol));
+  const traders = Array.isArray(data?.active_traders) ? data.active_traders : [];
+  const listed = Array.isArray(data?.listed_stocks) ? data.listed_stocks : [];
+  const symbols = new Set(traders.find((t) => t.name === trader)?.stocks?.map((s) => s.symbol) ?? []);
   const term = query.trim().toLowerCase();
-  return data.listed_stocks.filter((stock) => {
+  return listed.filter((stock) => {
     if (category !== "all") {
       if (category === "quant") {
         if (!isQuantMixedStock(stock)) return false;
@@ -201,7 +204,7 @@ export function boardRows(
     if (
       trader &&
       !symbols.has(stock.symbol) &&
-      ![...stock.buy_seats, ...stock.sell_seats].some((seat) => seat.trader_name === trader)
+      ![...(stock.buy_seats ?? []), ...(stock.sell_seats ?? [])].some((seat) => seat.trader_name === trader)
     ) {
       return false;
     }
@@ -215,7 +218,7 @@ export function boardRows(
 }
 
 export function keySeats(stock: DragonTigerStockItem) {
-  const tags = [...stock.hot_money_tags];
+  const tags = [...(stock.hot_money_tags ?? [])];
   if (Math.abs(stock.inst_net_wan) >= 1500) tags.push("机构 " + fmtWan(stock.inst_net_wan));
   if (stock.lasa_seat_count) tags.push("拉萨 ×" + stock.lasa_seat_count);
   return tags.slice(0, 2);

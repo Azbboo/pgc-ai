@@ -89,6 +89,25 @@ export function BriefingFocusPool({
 
   const totalCandidates = data.tier_a.length + data.tier_b.length + data.tier_c.length;
   const rejectedItems = data.rejected_items ?? [];
+  const judgeStatus = data.ai_judge?.status;
+  const isUnavailableState =
+    actions.riskReady === false ||
+    data.risk_status === "UNAVAILABLE" ||
+    judgeStatus === "NOT_PUBLISHED" ||
+    judgeStatus === "UNAVAILABLE" ||
+    judgeStatus === "UNARCHIVED";
+
+  const emptyBannerText = isUnavailableState
+    ? judgeStatus === "NOT_PUBLISHED"
+      ? "当日收盘归档尚未发布，暂不展示筛选结论与次日关注名单"
+      : judgeStatus === "UNARCHIVED"
+        ? "该历史交易日未归档，暂不展示筛选结论"
+        : "收盘归档暂不可用，已暂停筛选与风险判断"
+    : data.ai_judge?.model_invoked === false
+      ? "量化规则筛选完成 · 无达标标的，严守空仓纪律"
+      : data.ai_judge?.model_invoked === true && rejectedItems.length > 0
+        ? "联合研判完成 · 候选全部降噪剔除，严守空仓纪律"
+        : "今日无满足主线与风控门槛的次日关注标的，严守空仓纪律";
 
   return (
     <section className="panel-card" aria-label="次日分层关注池">
@@ -115,7 +134,7 @@ export function BriefingFocusPool({
 
       {totalCandidates === 0 && filter === "all" && (
         <div className={css.vacuumNote} role="status">
-          今日无满足主线与风控门槛的次日关注标的，严守空仓纪律
+          {emptyBannerText}
         </div>
       )}
 

@@ -21,18 +21,17 @@ export interface FocusAiJudgeBarProps {
   maxPollAttempts?: number;
 }
 
-function formatPublishedCn(iso?: string | null): string {
+function formatCnClock(iso?: string | null): string {
   if (!iso) return "";
   const dt = new Date(iso);
   if (!Number.isFinite(dt.getTime())) return "";
   try {
-    const formatted = new Intl.DateTimeFormat("zh-CN", {
+    return new Intl.DateTimeFormat("zh-CN", {
       timeZone: "Asia/Shanghai",
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
     }).format(dt);
-    return `${formatted} 定格`;
   } catch {
     return "";
   }
@@ -49,18 +48,38 @@ function summarizeVerdicts(data: FocusWatchlistSection) {
     else if (item.ai_verdict === "DEMOTE") demote += 1;
   }
   const rejected = data.rejected_items?.length ?? 0;
-  return { keep, promote, demote, rejected, hasAny: keep + promote + demote + rejected > 0 };
+  return { keep, promote, demote, rejected, total: all.length, hasAny: keep + promote + demote + rejected > 0 };
 }
 
-function statusMeta(data: FocusWatchlistSection, historical: boolean) {
+function statusMeta(data: FocusWatchlistSection, historical: boolean, counts: ReturnType<typeof summarizeVerdicts>) {
   const judge = data.ai_judge;
-  const status = judge?.status ?? (historical ? "UNARCHIVED" : "NOT_PUBLISHED");
+  const status =
+    judge?.status ?? (data.risk_status === "UNAVAILABLE" ? "UNAVAILABLE" : historical ? "UNARCHIVED" : "NOT_PUBLISHED");
+
   if (status === "COMPLETED") {
+    if (judge?.model_invoked === false) {
+      return {
+        dot: "bg-optic",
+        pill: "border-optic/35 bg-optic/10 text-ink1",
+        title: "量化规则筛选完成",
+        reason:
+          judge.stale
+            ? judge.note || "最新风险已收紧"
+            : counts.total === 0
+              ? judge.note || "无满足主线与风控门槛的候选标的，未调用联合研判模型。"
+              : judge.note || "",
+      };
+    }
     return {
       dot: "bg-optic",
       pill: "border-optic/40 bg-optic/10 text-ink1",
       title: "盘后联合研判已完成",
-      reason: judge?.stale ? (judge.note || "最新风险已收紧") : "",
+      reason:
+        judge?.stale
+          ? judge.note || "最新风险已收紧"
+          : counts.total === 0 && counts.rejected > 0
+            ? "联合研判已将全部候选降噪剔除。"
+            : "",
     };
   }
   if (status === "BUDGET_CAPPED") {
@@ -83,8 +102,8 @@ function statusMeta(data: FocusWatchlistSection, historical: boolean) {
     return {
       dot: "bg-ink2",
       pill: "border-hairline bg-subtle text-ink1",
-      title: "历史日无联合研判归档 · 当前展示量化规则基准视图",
-      reason: judge?.note || "该历史交易日未归档联合研判记录，仅展示规则基准结果。",
+      title: "历史交易日未归档",
+      reason: judge?.note || "该历史交易日无收盘归档记录，暂不展示筛选结论。",
     };
   }
   if (status === "UNAVAILABLE") {
@@ -92,14 +111,14 @@ function statusMeta(data: FocusWatchlistSection, historical: boolean) {
       dot: "bg-purpleWarn",
       pill: "border-purpleWarn/45 bg-purpleWarn/10 text-ink1",
       title: "收盘研判归档暂不可用",
-      reason: judge?.note || "收盘资料暂未就绪，请稍后刷新核对。",
+      reason: judge?.note || "收盘归档暂不可用，已暂停筛选与风险判断。",
     };
   }
   return {
     dot: "bg-ink2",
     pill: "border-hairline bg-subtle text-ink1",
-    title: "待盘后定格 · 当前展示量化规则基准视图",
-    reason: judge?.note || "当日尚未到 17:30 盘后定格或收盘核验中，暂未生成联合研判结论。",
+    title: "盘后归档尚未发布 · 暂停筛选",
+    reason: judge?.note || "当日收盘资料尚未核齐，暂未生成筛选与风险结论。",
   };
 }
 
@@ -116,6 +135,8 @@ export function FocusAiJudgeBar({
 }: FocusAiJudgeBarProps) {
   const queryClient = useQueryClient();
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const storeHidden = useTerminalStore(reviewHidden);
+  const effectiveHidden = hidden || storeHidden;
   const ownerUserId = useAuthStore((s) => s.authUser?.user_id ?? "");
   const [runPhase, setRunPhase] = useState<"idle" | "submitting" | "polling" | "done">("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -133,14 +154,22 @@ export function FocusAiJudgeBar({
     setRunPhase("idle");
     setErrorText(null);
     return cancel;
-  }, [tradeDate, selectedDay, ownerUserId, hidden]);
+  }, [tradeDate, selectedDay, ownerUserId, effectiveHidden]);
 
-  if (hidden) return null;
+  if (effectiveHidden) return null;
 
   const judge = data.ai_judge;
-  const meta = statusMeta(data, historical);
   const counts = summarizeVerdicts(data);
-  const publishedText = formatPublishedCn(judge?.published_at);
+  const meta = statusMeta(data, historical, counts);
+  const observedClock = formatCnClock(judge?.observed_at);
+  const cutoffClock = formatCnClock(judge?.cutoff_at);
+  const publishedClock = formatCnClock(judge?.published_at);
+  const timeBadges = [
+    observedClock ? `观测 ${observedClock}` : "",
+    cutoffClock ? `截止 ${cutoffClock}` : "",
+    publishedClock ? `发布 ${publishedClock}` : "",
+  ].filter(Boolean);
+
   const quotaNote = data.quota_policy?.note || data.summary.quota_note || "";
   const dateMismatch = !selectedDay || selectedDay !== tradeDate;
   const busy = runPhase === "submitting" || runPhase === "polling";
@@ -242,11 +271,11 @@ export function FocusAiJudgeBar({
             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot}`} aria-hidden />
             <span>{meta.title}</span>
           </span>
-          {judge?.status === "COMPLETED" && judge.model_used && (
+          {judge?.status === "COMPLETED" && judge.model_invoked !== false && judge.model_used && (
             <span className="text-[11px] font-medium text-ink1">{judge.model_used}</span>
           )}
-          {judge?.status === "COMPLETED" && publishedText && (
-            <span className="font-mono-num text-[11px] text-ink2">{publishedText}</span>
+          {timeBadges.length > 0 && (
+            <span className="font-mono-num text-[11px] text-ink2">{timeBadges.join(" · ")}</span>
           )}
           {judge?.stale && (
             <span className="inline-flex items-center gap-1 rounded-subtle border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-ink1">
@@ -287,7 +316,7 @@ export function FocusAiJudgeBar({
 
       {meta.reason && <p className="mt-1.5 text-[11px] text-ink2">{meta.reason}</p>}
       {quotaNote && <p className="mt-1 text-[11px] text-ink2">动态配额策略：{quotaNote}</p>}
-      {judge?.status === "COMPLETED" && judge.market_mainline_summary && (
+      {judge?.status === "COMPLETED" && judge.model_invoked !== false && judge.market_mainline_summary && (
         <p className="mt-1.5 border-t border-hairline pt-1.5 text-[12px] text-ink1">
           <span className="font-semibold text-ink2">主线研判摘要：</span>
           {judge.market_mainline_summary}

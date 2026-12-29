@@ -58,13 +58,15 @@ function Highlights({ loss, ranked, preview, scale }: {
   );
 }
 
-function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale }: {
+function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale, canWrite, blockTitle }: {
   item: Item;
   preview: Preview;
   onAddToPlan: SignalActions["onAddToPlan"];
   onTactical?: (symbol: string) => void;
   busy: boolean;
   scale: number;
+  canWrite: boolean;
+  blockTitle?: string;
 }) {
   const added = useTerminalStore((s) => s.sopPicks.includes(item.symbol.toUpperCase()));
   const result = primary(item);
@@ -103,10 +105,14 @@ function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale }: {
         <Link prefetch={false} href={"/?symbol=" + encodeURIComponent(item.symbol)}>
           实盘看图
         </Link>
-        <button disabled={added} onClick={() => onAddToPlan(item.symbol, item.name)}>
+        <button
+          disabled={added || !canWrite}
+          title={blockTitle}
+          onClick={() => canWrite && onAddToPlan(item.symbol, item.name)}
+        >
           {added ? "已加计划" : "+ 明日观察"}
         </button>
-        {onTactical && validTicker(item.symbol, "CN_A") && (
+        {canWrite && onTactical && validTicker(item.symbol, "CN_A") && (
           <button disabled={busy} aria-busy={busy} onClick={() => onTactical(item.symbol)}>
             {busy ? "核对中…" : "推演"}
           </button>
@@ -116,11 +122,22 @@ function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale }: {
   );
 }
 
-export function SignalOutcomeShowcase({ items, total, date, day, historical, clearDate, onSelectStock, onAddToPlan }:
-  SignalActions & { items: Item[]; total: number; date: string; day: string; clearDate: () => void }) {
+export function SignalOutcomeShowcase({
+  items,
+  total,
+  date,
+  day,
+  historical,
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
+  clearDate,
+  onSelectStock,
+  onAddToPlan,
+}: SignalActions & { items: Item[]; total: number; date: string; day: string; clearDate: () => void }) {
   const [limit, setLimit] = useState(24);
   const [verifiedFirst, setVerifiedFirst] = useState(true);
-  const { onTactical, pendingSymbol } = useRankingTactical(day, historical, "review", "信号推演");
+  const { onTactical, pendingSymbol } = useRankingTactical(day, historical || !riskReady, "review", "信号推演");
   const ranked = items.flatMap((item) => {
     const value = primary(item);
     return value == null ? [] : [{ item, value }];
@@ -163,11 +180,30 @@ export function SignalOutcomeShowcase({ items, total, date, day, historical, cle
           )}
           {date && <button className={css.reset} onClick={clearDate}><time>{date}</time> 查看全窗口</button>}
         </header>
+        {!riskReady && (
+          <p className={css.notice} role="status">
+            {riskReason || "正在核验当日风险清单，暂不可加入明日观察或推演"}
+          </p>
+        )}
         <div className="mt-2 grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-          {visible.map((item) => (
-            <OutcomeCard key={keyOf(item)} item={item} scale={scale} preview={preview} onAddToPlan={onAddToPlan}
-              busy={pendingSymbol === item.symbol} onTactical={item.trade_date === day && !historical ? onTactical : undefined} />
-          ))}
+          {visible.map((item) => {
+            const hardBlocked = Boolean(blockedSymbols?.has(item.symbol.toUpperCase()));
+            const canWrite = riskReady && !hardBlocked;
+            const blockTitle = !riskReady ? (riskReason || "当日风险清单暂未就绪") : hardBlocked ? "触发当日硬风控拦截" : undefined;
+            return (
+              <OutcomeCard
+                key={keyOf(item)}
+                item={item}
+                scale={scale}
+                preview={preview}
+                onAddToPlan={onAddToPlan}
+                canWrite={canWrite}
+                blockTitle={blockTitle}
+                busy={pendingSymbol === item.symbol}
+                onTactical={canWrite && item.trade_date === day && !historical ? onTactical : undefined}
+              />
+            );
+          })}
         </div>
         {!visible.length && (
           <p className={css.notice} role="status">{date

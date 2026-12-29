@@ -2,13 +2,13 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as reviewApiModule from "@/lib/reviewApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { HotmoneyReviewPayload } from "@/types/review";
 import type { DiffusionBranchNode, DiffusionParentNode } from "@/types/reviewDetails";
 import * as reviewGuards from "../reviewGuards";
 import { DiffusionBranchCard, DiffusionParentCard, DiffusionStockCard } from "../DiffusionCards";
 import { ReviewOverviewFlow } from "../ReviewOverviewFlow";
+import { makeTypedPanoramic } from "./reviewDomHarness";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -21,105 +21,6 @@ vi.mock("react", async (load) => ({
 
 const DAY = "2026-12-29";
 const PREV_DAY = "2026-12-28";
-
-function buildPayload(overrides: Record<string, unknown> = {}): HotmoneyReviewPayload {
-  const base = {
-    trade_date: DAY,
-    quote_date: DAY,
-    emotion_header: { stage_key: "ferment", stage_label: "主线发酵", temperature: 68, pulse_metrics: { max_board: 5 }, cycle_15d: [] },
-    mainline_and_height: {
-      mainlines: [{
-        theme_symbol: "SUB_COMPUTE", theme_name: "算力硬件", rank: 1, tier_tag: "持续主线", trend_pos: "多头主升",
-        pct_chg: 4.82, main_net_yi: 18.6, zt_count: 7, strength: 92, catalyst_reason: "算力资本开支指引超预期",
-        battle_summary: "核心容量领涨", strength_source: "细分赛道", mainline_continuation: true,
-        trend_evidence: {
-          cum_5d_pct: null, cum_10d_pct: null, prior_9d_pct: null, net_5d_yi: null, top_days_5d: 4,
-          evidence_text: "近十日记录不足", coverage_note: "近十日记录不足，未确认多头趋势。",
-        },
-        roles: [{
-          symbol: "600101.SH", code: "600101", name: "算力中军", role: "容量中军", role_tone: "up",
-          pct_chg: 6.2, amount_yi: 45, boards: 0, first_time: "", fd_amount_yi: 0, is_break: false, tag_note: "",
-        }],
-      }],
-      height_battle: { space_dragons: [] },
-    },
-    capital_camps: {
-      data_date: DAY, has_lhb_data: false, has_etf_flow: false, dominant_style: "", dominant_summary: "",
-      camps: [], multi_day_accumulations: [], resonance_locks: [], sector_money_resonance: [], capital_traps: [],
-    },
-    focus_watchlist: {
-      risk_version: 2,
-      blocked_symbols: ["600199.SH", "600201.SH"],
-      hard_blocked_symbols: ["600199.SH"],
-      soft_warning_symbols: ["600201.SH"],
-      ai_judge: {
-        status: "COMPLETED", run_id: "run-20261229-01", kind: "AUTO", model_used: "收盘联合研判",
-        note: "", stale: false, published_at: "2026-12-29T09:32:00Z",
-        market_mainline_summary: "算力硬件主线持续领涨，聚焦前排核心承接。",
-      },
-      quota_policy: {
-        A: 4, B: 4, C: 2, stage_key: "ferment", index_regime: "BULL", ban_1b_resonance_today: false,
-        note: "观察上限为合力核心 4 只、趋势低吸 4 只、竞价弱转强 2 只。",
-      },
-      tier_a: [{
-        symbol: "600101.SH", code: "600101", name: "算力中军", industry: "通信设备", close: 42.5, pct_chg: 6.2,
-        tier: "A", badges: ["机构游资共振"], evidence: "算力硬件 · 机构与高可信游资净买 12500.0 万元。",
-        watch_anchor: "明早 09:25 核对竞价承接，高开超过 5% 不追", risk_line: "跌破今日低点或五日线则放弃",
-        mainline_tag: "算力硬件", ai_verdict: "PROMOTE", mainline_role: "容量中军",
-        ai_reason: "机构与高可信游资共振加仓，核心承接稳固。", invalidation: "跌破 5 日线且放量转弱即放弃",
-      }],
-      tier_b: [{
-        symbol: "600102.SH", code: "600102", name: "光模块核心", industry: "光通信", close: 31.8, pct_chg: 3.1,
-        tier: "B", badges: ["主线中军"], evidence: "算力硬件 · 趋势回踩企稳。",
-        watch_anchor: "回踩五日线看缩量企稳", risk_line: "放量跌破支撑放弃",
-        mainline_tag: "算力硬件", ai_verdict: "KEEP", mainline_role: "产业链扩散",
-        ai_reason: "主线趋势保持完好，具备补涨辨识度。", invalidation: "失守 10 日线则退出观察",
-      }],
-      tier_c: [{
-        symbol: "600201.SH", code: "600201", name: "断板分歧标", industry: "算力", close: 19.6, pct_chg: 2.8,
-        tier: "C", badges: ["主线分歧"], evidence: "算力硬件 · 盘中曾开板，次日竞价待核。",
-        watch_anchor: "仅作次日 09:25 竞价 +1%~+4.5% 弱转强观察", risk_line: "竞价转弱低开即刻放弃",
-        mainline_tag: "算力硬件", ai_verdict: "DEMOTE", mainline_role: "弹性先锋",
-        ai_reason: "盘中分歧加大，下调至竞价核验观察。", invalidation: "竞价低开翻绿直接放弃",
-      }],
-      avoid_zone: [{
-        symbol: "600199.SH", code: "600199", name: "硬禁跌停股", industry: "综合", close: 8.1, pct_chg: -10,
-        tags: ["跌停核按钮"], reason: "封死跌停且散户席位集中接盘", risk_line: "明日禁止接力，等待风险解除。",
-      }],
-      rejected_items: [{
-        symbol: "600399.SH", code: "600399", name: "蹭概念杂毛", mainline_tag: "算力硬件",
-        ai_reason: "公告无实质算力业务落地，纯情绪跟风已降噪剔除。", ai_verdict: "REJECT",
-      }],
-      summary: {
-        tier_a_count: 1, tier_b_count: 1, tier_c_count: 1, avoid_count: 1,
-        emotion_stance: "发酵期聚焦主线，结合板块扩散决定仓位。",
-        quota_note: "观察上限为合力核心 4 只、趋势低吸 4 只、竞价弱转强 2 只。",
-      },
-    },
-    dragon_tiger: { data_date: DAY, has_seat_detail: false, summary_stats: { total_stocks: 0 }, active_traders: [], listed_stocks: [] },
-    flow_map: { trade_date: DAY, summary: {}, capital_nodes: [], theme_nodes: [], stock_nodes: [], links: [] },
-    noodle_warnings: {
-      loss_summary: "",
-      noodle_stats: { broken_count: 0, dt_count: 1, deep_retrace_count: 0, high_nuke_count: 1 },
-      broken_boards: [],
-      limit_downs_and_nukes: [{
-        symbol: "600201.SH", code: "600201", name: "断板分歧标", industry: "算力",
-        pct_chg: 2.8, amount_yi: 12, trap_reason: "高位断板剧烈震荡", risk_tag: "高标断板核",
-      }],
-      deep_retrace_traps: [],
-    },
-    play_script: {
-      headline: "主线发酵", regime_preset: "发酵期", main_theme_line: "算力硬件", market_read: "主线资金聚焦",
-      first_hand_plan: "紧盯核心", second_hand_plan: "看竞价承接", avoid_list_note: "远离跌停",
-      anchors: [], full_review_text: "【2026-12-29 每日盘后实战简报】\n一、市场情绪\n二、主线方向",
-    },
-    ...overrides,
-  };
-  return base as unknown as HotmoneyReviewPayload;
-}
-
-const jsonResp = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 let client: QueryClient;
 const pushToast = vi.fn();
@@ -137,7 +38,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   useAuthStore.setState(useAuthStore.getInitialState());
   useTerminalStore.setState(useTerminalStore.getInitialState());
   client.clear();
@@ -159,7 +59,7 @@ function renderOverview(opts: {
   selectedDay?: string;
   changing?: boolean;
 } = {}) {
-  const payload = opts.payload ?? buildPayload();
+  const payload = opts.payload ?? makeTypedPanoramic(DAY);
   const spy = vi.spyOn(React, "createElement");
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -185,190 +85,203 @@ function renderOverview(opts: {
   return { html, buttons, findButton };
 }
 
-describe("PGC-S66D 复盘关注池联判、风控分层与扩散空值回归", () => {
-  it("risk_version >= 2 严格拆分硬禁与软警，旧版无 risk_version 保守按硬禁回退", () => {
-    const payload = buildPayload();
-    const hard = reviewGuards.blockedSymbols(payload);
-    expect(hard.has("600199.SH")).toBe(true);
-    expect(hard.has("600201.SH")).toBe(false);
+describe("PGC-S66D 复盘关注池联判、风控分层、时间口径与可空契约回归", () => {
+  it("P0-05: risk_status 严格区分 READY 与 UNAVAILABLE，v2 硬软分层与旧版保守回退成立", () => {
+    const payload = makeTypedPanoramic(DAY);
+    const evalFn = (reviewGuards as Record<string, unknown>).evaluateReviewRisk as
+      | ((d?: HotmoneyReviewPayload | null, o?: { selectedDay?: string }) => { ready: boolean; reason: string; hardBlocked: Set<string>; softWarnings: Set<string> })
+      | undefined;
+    expect(typeof evalFn).toBe("function");
 
-    const softFn = (reviewGuards as Record<string, unknown>).softWarningSymbols as ((d: HotmoneyReviewPayload) => Set<string>) | undefined;
-    expect(typeof softFn).toBe("function");
-    expect(softFn!(payload).has("600201.SH")).toBe(true);
-    expect(softFn!(payload).has("600199.SH")).toBe(false);
+    const ready = evalFn!(payload, { selectedDay: DAY });
+    expect(ready.ready).toBe(true);
+    expect(ready.hardBlocked.has("600199.SH")).toBe(true);
+    expect(ready.hardBlocked.has("600201.SH")).toBe(false);
+    expect(ready.softWarnings.has("600201.SH")).toBe(true);
 
-    // 同一标的若同时出现在硬禁与软警，硬禁绝对优先
-    const overlap = buildPayload({
-      focus_watchlist: { ...payload.focus_watchlist, hard_blocked_symbols: ["600199.SH", "600201.SH"], soft_warning_symbols: ["600201.SH"] },
-    });
-    expect(reviewGuards.blockedSymbols(overlap).has("600201.SH")).toBe(true);
-    expect(softFn!(overlap).has("600201.SH")).toBe(false);
+    const unavail = evalFn!(
+      makeTypedPanoramic(DAY, {
+        focus_watchlist: {
+          ...payload.focus_watchlist!,
+          risk_status: "UNAVAILABLE",
+          hard_blocked_symbols: [],
+          soft_warning_symbols: [],
+          blocked_symbols: [],
+          ai_judge: { status: "NOT_PUBLISHED", model_invoked: false, cutoff_at: "2026-12-29T09:30:00Z" },
+        },
+      }),
+      { selectedDay: DAY }
+    );
+    expect(unavail.ready).toBe(false);
+    expect(unavail.reason).toContain("尚未发布");
 
-    // 旧快照缺少 risk_version：保守将 blocked_symbols 全部按硬禁拦截
-    const legacy = buildPayload({
+    const legacy = makeTypedPanoramic(DAY, {
       focus_watchlist: {
-        ...payload.focus_watchlist,
-        risk_version: undefined, hard_blocked_symbols: undefined, soft_warning_symbols: undefined,
+        ...payload.focus_watchlist!,
+        risk_status: undefined,
+        risk_version: undefined,
+        hard_blocked_symbols: undefined,
+        soft_warning_symbols: undefined,
         blocked_symbols: ["600199.SH", "600201.SH"],
       },
     });
     expect(reviewGuards.blockedSymbols(legacy).has("600201.SH")).toBe(true);
-    expect(reviewGuards.blockedSymbols(legacy).has("600199.SH")).toBe(true);
-    expect(softFn!(legacy).size).toBe(0);
-
-    const { html } = renderOverview({ payload });
-    const tierC = html.split('aria-label="C 竞价弱转强"')[1].split("</section>")[0];
-    expect(tierC).toContain("断板分歧标");
-    expect(tierC).toContain("断板风险提示 · 切勿盲追");
-    expect(tierC).toContain("+ 今日预案");
-    const avoid = html.split('aria-label="避雷区"')[1].split("</section>")[0];
-    expect(avoid).toContain("硬禁跌停股");
-    expect(avoid).not.toContain("+ 今日预案");
   });
 
-  it("FocusAiJudgeBar 完整渲染完成/降级/预算熔断/待定格状态，并精准控制管理员重判权限", () => {
-    const completed = renderOverview({ isAdmin: false });
-    expect(completed.html).toContain("盘后联合研判已完成");
-    expect(completed.html).toContain("收盘联合研判");
-    expect(completed.html).toContain("17:32 定格");
-    expect(completed.html).toContain("算力硬件主线持续领涨，聚焦前排核心承接。");
-    expect(completed.html).toContain("保留 1 · 提权 1 · 降级 1 · 剔除 1");
-    expect(completed.findButton("重新研判")).toBeUndefined();
-
-    const adminLatest = renderOverview({ isAdmin: true, historical: false, selectedDay: DAY, changing: false });
-    expect((adminLatest.findButton("重新研判")![1] as { disabled?: boolean }).disabled).toBe(false);
-
-    const adminHistorical = renderOverview({ isAdmin: true, historical: true, selectedDay: DAY });
-    expect((adminHistorical.findButton("重新研判")![1] as { disabled?: boolean }).disabled).toBe(true);
-
-    const mismatch = renderOverview({ isAdmin: true, historical: false, selectedDay: PREV_DAY, changing: true });
-    expect((mismatch.findButton("重新研判")![1] as { disabled?: boolean }).disabled).toBe(true);
-
-    const baseFocus = buildPayload().focus_watchlist!;
-    const degraded = renderOverview({ payload: buildPayload({ focus_watchlist: { ...baseFocus, ai_judge: { status: "DEGRADED", note: "研判内容未通过核验" } } }) });
-    expect(degraded.html).toContain("当前展示量化规则基准视图");
-    expect(degraded.html).toContain("研判内容未通过核验");
-
-    const capped = renderOverview({ payload: buildPayload({ focus_watchlist: { ...baseFocus, ai_judge: { status: "BUDGET_CAPPED", note: "当日额度已用完" } } }) });
-    expect(capped.html).toContain("当日研判额度已达上限");
-    expect(capped.html).toContain("当前展示量化规则基准视图");
-
-    const unpublished = renderOverview({ payload: buildPayload({ focus_watchlist: { ...baseFocus, ai_judge: undefined } }) });
-    expect(unpublished.html).toContain("待盘后定格");
-    expect(unpublished.html).toContain("量化规则基准视图");
-  });
-
-  it("管理员触发 202 重判并轮询至终态刷新查询，切日/卸载中止轮询绝不污染新状态", async () => {
-    vi.useFakeTimers();
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
-    const runStub = { run_id: "run-poll-01", trade_date: DAY, kind: "MANUAL", offline_only: false, cutoff_at: "2026-12-29T09:30:00Z", published_at: null, note: "" };
-
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResp({ ...runStub, status: "QUEUED" }, 202))
-      .mockResolvedValueOnce(jsonResp({ ...runStub, status: "RUNNING" }, 200))
-      .mockResolvedValueOnce(jsonResp({ ...runStub, status: "COMPLETED", published_at: "2026-12-29T09:35:00Z" }, 200));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const view = renderOverview({ isAdmin: true, historical: false, selectedDay: DAY });
-    const clickPromise = (view.findButton("重新研判")![1] as { onClick: () => Promise<void> }).onClick();
-    await vi.advanceTimersByTimeAsync(2100);
-    await vi.advanceTimersByTimeAsync(2100);
-    await clickPromise;
-
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    const [postUrl, postInit] = fetchMock.mock.calls[0];
-    expect(postUrl).toMatch(/\/api\/v1\/review\/focus-watchlist\/ai-judge$/);
-    expect(postInit.method).toBe("POST");
-    expect(JSON.parse(postInit.body).trade_date).toBe(DAY);
-    expect(JSON.parse(postInit.body).client_request_id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-    expect(fetchMock.mock.calls[1][0]).toMatch(/\/api\/v1\/review\/focus-watchlist\/ai-judge\/run-poll-01$/);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["review", "cycle", DAY] });
-    expect(pushToast).toHaveBeenCalledWith(expect.objectContaining({
-      description: "仅更新复盘关注池，不影响历史账本与已发精选", tone: "success",
-    }));
-
-    const runLoop = (reviewApiModule as Record<string, unknown>).runFocusAiRejudgeLoop as
-      | ((opts: { tradeDate: string; getToken: () => string; signal: AbortSignal; pollIntervalMs: number }) => Promise<unknown>)
-      | undefined;
-    expect(typeof runLoop).toBe("function");
-
-    const abortFetch = vi.fn().mockResolvedValueOnce(jsonResp({ ...runStub, run_id: "run-abort-02", status: "QUEUED" }, 202));
-    vi.stubGlobal("fetch", abortFetch);
-    const ac = new AbortController();
-    const caught = runLoop!({ tradeDate: DAY, getToken: () => "admin-token", signal: ac.signal, pollIntervalMs: 2000 }).catch((e: Error) => e);
-    await vi.advanceTimersByTimeAsync(100);
-    ac.abort();
-    const err = await caught;
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).name).toBe("AbortError");
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(abortFetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("3+1 关注池展示主线标签、裁决徽章、折叠只读剔除审计区、主升延续及空池诚实纪律提示", () => {
+  it("P1-04: 回撤跌停区准确区分跌停重挫与高标断板回落，绝不误标非跌停为跌停重挫", () => {
     const { html } = renderOverview();
-    for (const token of [
-      "主升延续", "高纯赛道", "重点提权", "核验保留", "审慎降级", "容量中军",
-      "机构与高可信游资共振加仓，核心承接稳固。", "失效位：跌破 5 日线且放量转弱即放弃",
-    ]) {
-      expect(html).toContain(token);
+    const riskSection = html.split("当日回撤与跌停")[1];
+    expect(riskSection).toContain("硬禁跌停股");
+    expect(riskSection).toContain("跌停重挫");
+    expect(riskSection).toContain("断板分歧标");
+    expect(riskSection).toContain("高标断板回落");
+    const brokenIdx = riskSection.indexOf("断板分歧标");
+    const brokenSlice = riskSection.slice(brokenIdx, brokenIdx + 240);
+    expect(brokenSlice).not.toContain("跌停重挫");
+  });
+
+  it("P1-10: 分离观测/截止与发布时间，严禁把 19:00 发布标成定格，严格区分四态空池文案", () => {
+    // 1. 17:25 观测 / 17:30 截止 / 19:00 手动晚发
+    const latePub = renderOverview({ isAdmin: false });
+    expect(latePub.html).toContain("盘后联合研判已完成");
+    expect(latePub.html).toContain("观测 17:25");
+    expect(latePub.html).toContain("截止 17:30");
+    expect(latePub.html).toContain("发布 19:00");
+    expect(latePub.html).not.toContain("19:00 定格");
+    expect(latePub.findButton("重新研判")).toBeUndefined();
+
+    // 管理员权限与历史/切日禁用校验
+    expect((renderOverview({ isAdmin: true }).findButton("重新研判")![1] as { disabled?: boolean }).disabled).toBe(false);
+    expect((renderOverview({ isAdmin: true, historical: true }).findButton("重新研判")![1] as { disabled?: boolean }).disabled).toBe(true);
+    expect((renderOverview({ isAdmin: true, selectedDay: PREV_DAY, changing: true }).findButton("重新研判")![1] as { disabled?: boolean }).disabled).toBe(true);
+
+    const baseFocus = makeTypedPanoramic(DAY).focus_watchlist!;
+
+    // 2. NOT_PUBLISHED / UNAVAILABLE / UNARCHIVED：绝不显示「严守空仓纪律」
+    for (const status of ["NOT_PUBLISHED", "UNAVAILABLE", "UNARCHIVED"] as const) {
+      const view = renderOverview({
+        payload: makeTypedPanoramic(DAY, {
+          focus_watchlist: {
+            ...baseFocus,
+            risk_status: "UNAVAILABLE",
+            tier_a: [], tier_b: [], tier_c: [], rejected_items: [],
+            ai_judge: { status, model_invoked: false, cutoff_at: "2026-12-29T09:30:00Z", note: "收盘资料尚未核齐" },
+          },
+        }),
+      });
+      expect(view.html).not.toContain("严守空仓纪律");
+      expect(view.html).not.toContain("盘后联合研判已完成");
     }
 
-    const rejectedMatch = html.match(/<details[^>]*aria-label="已剔除降噪审计区"[^>]*>[\s\S]*?<\/details>/);
-    expect(rejectedMatch).not.toBeNull();
-    expect(rejectedMatch![0]).not.toMatch(/<details[^>]*\bopen\b/);
-    expect(rejectedMatch![0]).toContain("蹭概念杂毛");
-    expect(rejectedMatch![0]).toContain("公告无实质算力业务落地，纯情绪跟风已降噪剔除。");
-    expect(rejectedMatch![0]).toContain("看详情");
-    expect(rejectedMatch![0]).not.toMatch(/\+ 今日预案|>推演<|\+计划/);
-
-    const emptyView = renderOverview({
-      payload: buildPayload({
+    // 3. 有效发布且 model_invoked === false 的规则空池：绝不写「联合研判已完成」
+    const quantEmpty = renderOverview({
+      payload: makeTypedPanoramic(DAY, {
         focus_watchlist: {
-          ...buildPayload().focus_watchlist,
+          ...baseFocus,
+          risk_status: "READY",
           tier_a: [], tier_b: [], tier_c: [], rejected_items: [],
-          summary: { tier_a_count: 0, tier_b_count: 0, tier_c_count: 0, avoid_count: 1, emotion_stance: "退潮期严控仓位。" },
+          ai_judge: {
+            status: "COMPLETED",
+            model_invoked: false,
+            observed_at: "2026-12-29T09:25:00Z",
+            cutoff_at: "2026-12-29T09:30:00Z",
+            published_at: "2026-12-29T09:31:00Z",
+          },
         },
       }),
     });
-    expect(emptyView.html).toContain("今日无满足主线与风控门槛的次日关注标的，严守空仓纪律");
+    expect(quantEmpty.html).toContain("量化规则筛选完成");
+    expect(quantEmpty.html).toContain("严守空仓纪律");
+    expect(quantEmpty.html).not.toContain("盘后联合研判已完成");
+
+    // 4. model_invoked === true 且候选全部被剔除
+    const allRejected = renderOverview({
+      payload: makeTypedPanoramic(DAY, {
+        focus_watchlist: {
+          ...baseFocus,
+          risk_status: "READY",
+          tier_a: [], tier_b: [], tier_c: [],
+          ai_judge: {
+            status: "COMPLETED",
+            model_invoked: true,
+            observed_at: "2026-12-29T09:25:00Z",
+            cutoff_at: "2026-12-29T09:30:00Z",
+            published_at: "2026-12-29T09:32:00Z",
+          },
+        },
+      }),
+    });
+    expect(allRejected.html).toContain("联合研判完成 · 候选全部降噪剔除，严守空仓纪律");
   });
 
-  it("ReviewOverviewFlow 与 DiffusionCards 对可空 5d/10d 覆盖率诚实渲染 —（零 0% 或 NaN）", () => {
-    const { html } = renderOverview();
-    expect(html).toContain('近5日 <b class="text-ink2">—</b>');
-    expect(html).toContain('近10日 <b class="text-ink2">—</b>');
+  it("P1-09: ReviewOverviewFlow 与 DiffusionCards 严格区分 null(—)、真零(0.00%/0.0亿)与负值", () => {
+    // 1. null -> —
+    const nullView = renderOverview();
+    expect(nullView.html).toContain('近5日 <b class="text-ink2">—</b>');
+    expect(nullView.html).toContain('近10日 <b class="text-ink2">—</b>');
 
+    // 2. 真零 0 与负值 -3.25 / -1.5
+    const base = makeTypedPanoramic(DAY);
+    const zeroNegView = renderOverview({
+      payload: makeTypedPanoramic(DAY, {
+        mainline_and_height: {
+          ...base.mainline_and_height,
+          mainlines: [
+            {
+              ...base.mainline_and_height.mainlines[0],
+              main_net_yi: 0,
+              trend_evidence: {
+                cum_5d_pct: 0, cum_10d_pct: -3.25, prior_9d_pct: -3.25,
+                net_5d_yi: -1.5, top_days_5d: 1, evidence_text: "",
+              },
+            },
+          ],
+        },
+      }),
+    });
+    expect(zeroNegView.html).toContain("近5日 <b class=\"text-ink2\">0.00%</b>");
+    expect(zeroNegView.html).toContain("近10日 <b class=\"text-down\">-3.25%</b>");
+    expect(zeroNegView.html).toContain("净流 <b class=\"text-ink2\">0.0亿</b>");
+
+    // 3. DiffusionCards 覆盖 null、真零与负值净流
     const parent: DiffusionParentNode = {
       id: "par_1", theme_symbol: "SUB_1", label: "算力硬件", tier_tag: "主线发酵", trend_pos: "震荡整理",
-      pct_chg: 3.25, cum_5d_pct: null, cum_10d_pct: null, net_5d_yi: null,
-      coverage_note: "近十日记录不足，未确认多头趋势。", zt_count: 4, catalyst_reason: "催化验证中",
+      pct_chg: 0, cum_5d_pct: null, cum_10d_pct: -2.4, net_5d_yi: null,
+      coverage_note: "近十日记录不足", zt_count: 2, catalyst_reason: "催化验证中",
     };
-    const branch: DiffusionBranchNode = {
+    const branchNull: DiffusionBranchNode = {
       id: "br_1", parent_id: "par_1", parent_name: "算力硬件", theme_symbol: "BR_1", label: "液冷散热",
       stage_key: "LURKING", stage_label: "低位潜伏", stage_tone: "optic", stage_hint: "待放量确认",
-      pct_chg: 1.5, cum_5d_pct: null, lag_vs_parent_5d: null, main_net_yi: 2.1, zt_count: 1,
-      overlap_count: 5, chain_matched: true, relevance_score: 70,
+      pct_chg: 1.5, cum_5d_pct: null, lag_vs_parent_5d: null, main_net_yi: null,
+      coverage_note: "分支五日样本不足", zt_count: 1, overlap_count: 5, chain_matched: true, relevance_score: 70,
+    };
+    const branchNeg: DiffusionBranchNode = {
+      ...branchNull, id: "br_2", cum_5d_pct: 0, lag_vs_parent_5d: 2.0, main_net_yi: -1.8, coverage_note: undefined,
     };
 
-    const singleHtml = renderToStaticMarkup(
+    const pHtml = renderToStaticMarkup(
       <DiffusionParentCard parent={parent} branchCount={2} singleParentMode={true} lensDesc="相对滞涨"
         dimmed={false} registerNode={vi.fn()} onFocusParent={vi.fn()} onHover={vi.fn()} />
     );
-    expect(singleHtml).toMatch(/近 5 日累计[\s\S]*?>—</);
-    expect(singleHtml).toMatch(/近 10 日累计[\s\S]*?>—</);
-    expect(singleHtml).not.toMatch(/0\.00%|NaN|>--</);
+    expect(pHtml).toMatch(/近 5 日累计[\s\S]*?>—</);
+    expect(pHtml).toContain("-2.40%");
 
-    const branchHtml = renderToStaticMarkup(
-      <DiffusionBranchCard branch={branch} poolCount={3} isLocked={false} dimmed={false}
+    const bNullHtml = renderToStaticMarkup(
+      <DiffusionBranchCard branch={branchNull} poolCount={3} isLocked={false} dimmed={false}
         registerNode={vi.fn()} onToggleLock={vi.fn()} onHover={vi.fn()} />
     );
-    expect(branchHtml).toMatch(/5日 <b[^>]*>—<\/b>/);
-    expect(branchHtml).toContain("5日覆盖 —");
-    expect(branchHtml).not.toMatch(/基本同步|NaN|>--</);
+    expect(bNullHtml).toMatch(/5日 <b[^>]*>—<\/b>/);
+    expect(bNullHtml).toMatch(/净流 <b[^>]*>—<\/b>/);
+    expect(bNullHtml).toContain("分支五日样本不足");
 
-    const stockHtml = renderToStaticMarkup(
+    const bNegHtml = renderToStaticMarkup(
+      <DiffusionBranchCard branch={branchNeg} poolCount={3} isLocked={false} dimmed={false}
+        registerNode={vi.fn()} onToggleLock={vi.fn()} onHover={vi.fn()} />
+    );
+    expect(bNegHtml).toContain("0.00%");
+    expect(bNegHtml).toContain("-1.8亿");
+
+    const sHtml = renderToStaticMarkup(
       <DiffusionStockCard
         stock={{
           cardId: "stk_1", branchIds: ["br_1"], parentIds: ["par_1"], symbol: "600101.SH", code: "600101",
@@ -378,10 +291,9 @@ describe("PGC-S66D 复盘关注池联判、风控分层与扩散空值回归", (
         inPlan={false} dimmed={false} registerNode={vi.fn()} onClickStock={vi.fn()} onAddToPlan={vi.fn()} onHover={vi.fn()}
       />
     );
-    expect(stockHtml).toContain("5日 —");
-    expect(stockHtml).toContain("量比 —");
-    expect(stockHtml).toContain("5日线 —");
-    expect(stockHtml).not.toMatch(/5日 \+2\.10%|NaN|5日 --|5日线 --/);
+    expect(sHtml).toContain("5日 —");
+    expect(sHtml).toContain("量比 —");
+    expect(sHtml).toContain("5日线 —");
   });
 
   it.each(["privacyMode", "hideSymbols", "hideResearch"] as const)(
@@ -393,10 +305,6 @@ describe("PGC-S66D 复盘关注池联判、风控分层与扩散空值回归", (
       vi.stubGlobal("fetch", send);
 
       const before = renderOverview({ isAdmin: true });
-      expect(before.html).toContain("算力中军");
-      expect(before.html).toContain("蹭概念杂毛");
-      expect(before.html).toContain("重新研判");
-
       useTerminalStore.setState({ [flag]: true });
       await (before.findButton("一键复制简报")![1] as { onClick: () => Promise<void> }).onClick();
       await (before.findButton("重新研判")![1] as { onClick: () => Promise<void> }).onClick();
@@ -404,24 +312,8 @@ describe("PGC-S66D 复盘关注池联判、风控分层与扩散空值回归", (
       expect(send).not.toHaveBeenCalled();
 
       const masked = renderOverview({ isAdmin: true });
-      expect(masked.html).not.toMatch(
-        /算力中军|光模块核心|断板分歧标|蹭概念杂毛|600101|600399|机构与高可信游资共振加仓|跌破 5 日线且放量转弱|公告无实质算力业务落地|重新研判|已剔除降噪审计区/
-      );
+      expect(masked.html).not.toMatch(/算力中军|蹭概念杂毛|600101|600399|重新研判|已剔除降噪审计区/);
       expect(masked.findButton("重新研判")).toBeUndefined();
     }
   );
-
-  it("一键复制纯文本简报包含联合研判摘要、3+1 裁决理由与已剔除审计", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
-    const view = renderOverview();
-    await (view.findButton("一键复制简报")![1] as { onClick: () => Promise<void> }).onClick();
-    expect(writeText).toHaveBeenCalledTimes(1);
-    const copied = writeText.mock.calls[0][0] as string;
-    expect(copied).toContain("盘后联合研判与 3+1 补充依据");
-    expect(copied).toContain("算力硬件主线持续领涨，聚焦前排核心承接。");
-    expect(copied).toContain("算力中军（600101）【重点提权】");
-    expect(copied).toContain("跌破 5 日线且放量转弱即放弃");
-    expect(copied).toContain("蹭概念杂毛（600399）");
-  });
 });

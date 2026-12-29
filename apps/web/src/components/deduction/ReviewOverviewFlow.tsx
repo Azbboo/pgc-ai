@@ -87,6 +87,15 @@ function Launch({ symbol, onTactical, pendingSymbol }: BriefingActions["tactical
   );
 }
 
+function nukeRiskTag(item: { is_limit_down?: boolean; risk_tag?: string; pct_chg: number }): string {
+  if (item.is_limit_down === true || item.risk_tag === "跌停核按钮" || item.risk_tag === "跌停重挫") {
+    return "跌停重挫";
+  }
+  if (item.risk_tag === "断板大阴警示") return "断板大阴警示";
+  if (item.risk_tag === "高标断板核" || item.is_limit_down === false) return "高标断板回落";
+  return item.pct_chg <= -9.5 ? "跌停重挫" : "高位回撤";
+}
+
 export function ReviewOverviewFlow({
   tradeDate,
   selectedDay,
@@ -100,18 +109,32 @@ export function ReviewOverviewFlow({
   onAddToPlan,
   onJumpTheme,
 }: ReviewOverviewFlowProps) {
-  const actions = useBriefingActions(panoramic, historical, onSelectStock);
+  const actions = useBriefingActions(panoramic, historical, onSelectStock, { selectedDay, changing });
   const { avoid, softWarnings, tactical } = actions;
-  const height = panoramic.mainline_and_height.height_battle;
-  const mainlines = (panoramic.mainline_and_height.mainlines ?? []).slice(0, 4);
+  const riskReady = actions.riskReady !== false;
+  const height = panoramic.mainline_and_height?.height_battle ?? {
+    space_dragons: [],
+    yesterday_high_feedback: [],
+    ladder_gaps: [],
+    gap_alert: "",
+    relay_difficulty: "",
+    relay_verdict: "",
+  };
+  const mainlines = (panoramic.mainline_and_height?.mainlines ?? []).slice(0, 4);
   const maxFlow = Math.max(0, ...mainlines.map((ml) => Math.abs(safeNum(ml.main_net_yi))));
   const dragons = (height.space_dragons ?? []).slice(0, 3);
-  const nw = panoramic.noodle_warnings;
+  const nw = panoramic.noodle_warnings ?? {
+    loss_summary: "",
+    noodle_stats: { broken_count: null, dt_count: null, deep_retrace_count: null, high_nuke_count: 0 },
+    broken_boards: [],
+    limit_downs_and_nukes: [],
+    deep_retrace_traps: [],
+  };
   const riskItems = [
     ...(nw.limit_downs_and_nukes ?? []).slice(0, 3).map((x) => ({
       symbol: x.symbol,
       name: x.name,
-      tag: "跌停重挫",
+      tag: nukeRiskTag(x),
       pct: x.pct_chg,
       reason: softenJargonText(x.trap_reason || x.risk_tag),
     })),
@@ -225,7 +248,7 @@ export function ReviewOverviewFlow({
                             </span>
                           )}
                           <b className={"font-mono-num ml-auto shrink-0 " + tone(st.pct_chg)}>{fmtPct(st.pct_chg)}</b>
-                          {!actions.hidden && !avoid.has(upper) && <>
+                          {!actions.hidden && riskReady && !avoid.has(upper) && <>
                             <Launch symbol={st.symbol} {...tactical} />
                             <button disabled={added} onClick={() => !reviewHidden() && onAddToPlan(st.symbol, st.name)}
                               className="shrink-0 rounded-subtle border border-hairline px-1 py-0.5 text-[11px] text-ink2 enabled:hover:border-optic enabled:hover:text-optic disabled:bg-subtle">
@@ -255,7 +278,7 @@ export function ReviewOverviewFlow({
               <span className="font-mono-num shrink-0 rounded-subtle bg-up/10 px-1.5 py-0.5 text-[11px] text-up">{d.boards}连板</span>
               <StockLink stock={d} onSelect={onSelectStock} />
               <span className="ml-auto truncate text-[11px] text-ink2" title={d.seal_quality}>{d.seal_quality}</span>
-              {!actions.hidden && !avoid.has(d.symbol.toUpperCase()) && <Launch symbol={d.symbol} {...tactical} />}
+              {!actions.hidden && riskReady && !avoid.has(d.symbol.toUpperCase()) && <Launch symbol={d.symbol} {...tactical} />}
             </div>
           ))}
         </div>

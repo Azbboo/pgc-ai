@@ -18,6 +18,8 @@ const roles = { HOT: "游资", INST: "机构", QUANT: "量化", LASA: "拉萨天
 interface InspectorProps {
   stock: DragonTigerStockItem;
   inPlan: boolean;
+  canWrite?: boolean;
+  blockReason?: string;
   onSelectStock: (symbol: string) => void;
   onAddToPlan: (symbol: string, name: string) => void;
   openSeatDossier: (name: string) => void;
@@ -75,10 +77,18 @@ function SeatAudit({ seats, buy, openSeatDossier }: Pick<InspectorProps, "openSe
   );
 }
 
-export function DragonTigerInspector({ stock, inPlan, onSelectStock, onAddToPlan, openSeatDossier }: InspectorProps) {
+export function DragonTigerInspector({
+  stock,
+  inPlan,
+  canWrite = true,
+  blockReason,
+  onSelectStock,
+  onAddToPlan,
+  openSeatDossier,
+}: InspectorProps) {
   const { buy, sell, net, buyPct } = seatBalance(stock);
   const hasAmounts = buy > 0 || sell > 0;
-  const disclosed = stock.buy_seats.length + stock.sell_seats.length > 0;
+  const disclosed = (stock.buy_seats?.length ?? 0) + (stock.sell_seats?.length ?? 0) > 0;
   return (
     <aside aria-label="席位验真与买五卖五资金天平"
       className="min-h-0 min-w-0 bg-panel text-ink1 lg:overflow-y-auto">
@@ -90,7 +100,12 @@ export function DragonTigerInspector({ stock, inPlan, onSelectStock, onAddToPlan
         <span className="font-mono-num text-ink2">换手 {turnover(stock.turnover_rate)}</span>
         <button className="desk-button ml-auto" data-preview-symbol={stock.symbol} data-stock-name={stock.name}
           onClick={() => onSelectStock(stock.symbol)}>看走势</button>
-        <button className="desk-button !text-optic" onClick={() => onAddToPlan(stock.symbol, stock.name)}>
+        <button
+          className="desk-button !text-optic disabled:cursor-not-allowed disabled:!text-ink2"
+          disabled={!canWrite}
+          title={!canWrite ? blockReason || "风险清单暂不可用" : undefined}
+          onClick={() => canWrite && onAddToPlan(stock.symbol, stock.name)}
+        >
           {inPlan ? "已加计划" : "+计划"}
         </button>
       </header>

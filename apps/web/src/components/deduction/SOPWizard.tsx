@@ -38,6 +38,8 @@ interface SOPWizardProps {
   tradeDate: string;
   playScript?: PlayScriptData | null;
   blocked?: ReadonlySet<string>;
+  riskReady?: boolean;
+  riskReason?: string;
 }
 
 export function SOPWizard(props: SOPWizardProps) {
@@ -53,7 +55,7 @@ export function SOPWizard(props: SOPWizardProps) {
   return <PlanEditor {...props} />;
 }
 
-function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
+function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReason = "" }: SOPWizardProps) {
   const sopRegime = useTerminalStore((s) => s.sopRegime);
   const sopTheme = useTerminalStore((s) => s.sopTheme);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
@@ -186,7 +188,12 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
 
   const addPick = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
-    if (reviewHidden() || blocked?.has(clean)) return;
+    if (reviewHidden()) return;
+    if (!riskReady) {
+      pushToast({ title: riskReason || "当日风险清单暂未就绪，已暂停加入计划", tone: "warn" });
+      return;
+    }
+    if (blocked?.has(clean)) return;
     if (!accessToken) {
       openGuestAuthGate("登录后可保存并同步《明日博弈计划》关注标的");
       return;

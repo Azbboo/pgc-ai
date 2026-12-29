@@ -52,7 +52,8 @@ export interface DiffusionBranchNode {
   cum_5d_pct: number | null;
   lag_vs_parent_5d?: number | null;
   today_accel?: number | null;
-  main_net_yi: number;
+  main_net_yi: number | null;
+  coverage_note?: string;
   zt_count: number;
   overlap_count: number;
   purity_pct?: number;

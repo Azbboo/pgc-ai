@@ -153,7 +153,13 @@ export function DailyReviewBriefing({
             <TrendingUp size={14} />查看当日集合竞价
           </Link>
         } />
-        <SOPWizard tradeDate={day} playScript={data.play_script} blocked={actions.avoid} />
+        <SOPWizard
+          tradeDate={day}
+          playScript={data.play_script}
+          blocked={actions.avoid}
+          riskReady={actions.riskReady !== false}
+          riskReason={actions.riskReason}
+        />
       </section>
       <Heading index="05" title="当日回撤跌停与实盘成交纪律" />
       <div className="grid items-start gap-3 lg:grid-cols-2">

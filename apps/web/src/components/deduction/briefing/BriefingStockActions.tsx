@@ -7,25 +7,41 @@ import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
 import { validTicker } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { BriefingStock, HotmoneyReviewPayload } from "@/types/review";
-import { blockedSymbols, reviewHidden, softWarningSymbols } from "../reviewGuards";
+import { evaluateReviewRisk, reviewHidden } from "../reviewGuards";
 import css from "./Briefing.module.css";
 
-export function useBriefingActions(data: HotmoneyReviewPayload, historical: boolean, onSelect: (symbol: string) => void) {
+export function useBriefingActions(
+  data: HotmoneyReviewPayload,
+  historical: boolean,
+  onSelect: (symbol: string) => void,
+  opts?: { selectedDay?: string; changing?: boolean }
+) {
   const cache = useQueryClient();
   const selected = useTodayPlanSymbols();
   const tactical = useRankingTactical(data.trade_date, historical, "review", "复盘推演");
   const hidden = useTerminalStore(reviewHidden);
-  const avoid = blockedSymbols(data);
-  const softWarnings = softWarningSymbols(data);
+  const risk = evaluateReviewRisk(data, {
+    selectedDay: opts?.selectedDay ?? data.trade_date,
+    changing: opts?.changing ?? false,
+  });
+  const avoid = risk.hardBlocked;
+  const softWarnings = risk.softWarnings;
+  const riskReady = risk.ready;
+  const riskReason = risk.reason;
   const add = (stock: BriefingStock) => {
-    if (hidden || reviewHidden() || avoid.has(stock.symbol.toUpperCase())) return;
+    if (!riskReady || hidden || reviewHidden() || avoid.has(stock.symbol.toUpperCase())) return;
     return updateStockList("plan", stock.symbol, stock.name, cache, false, "复盘简报");
   };
-  return { selected, tactical, onSelect, hidden, avoid, softWarnings, add };
+  return { selected, tactical, onSelect, hidden, avoid, softWarnings, riskReady, riskReason, add };
 }
 
-export type BriefingActions = Omit<ReturnType<typeof useBriefingActions>, "softWarnings"> & {
+export type BriefingActions = Omit<
+  ReturnType<typeof useBriefingActions>,
+  "softWarnings" | "riskReady" | "riskReason"
+> & {
   softWarnings?: ReadonlySet<string>;
+  riskReady?: boolean;
+  riskReason?: string;
 };
 type Props = { stock: BriefingStock; actions: BriefingActions };
 
@@ -49,7 +65,9 @@ export function BriefingStockActions({ stock, actions, tactical = false, avoid =
 }) {
   const { symbol } = stock;
   const { onTactical, pendingSymbol } = actions.tactical;
-  const allowed = !avoid && !actions.hidden && !actions.avoid.has(symbol.toUpperCase()) && validTicker(symbol, "CN_A");
+  const riskReady = actions.riskReady !== false;
+  const allowed =
+    riskReady && !avoid && !actions.hidden && !actions.avoid.has(symbol.toUpperCase()) && validTicker(symbol, "CN_A");
   return (
     <div className={css.actions}>
       <button type="button" onClick={() => actions.onSelect(symbol)}>看详情</button>

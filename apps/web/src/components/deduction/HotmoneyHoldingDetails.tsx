@@ -18,6 +18,9 @@ interface HoldingDetailsProps {
   stocksQueue: QuickViewQueueContext;
   traderPositionsQueue: QuickViewQueueContext;
   traderWinrates?: Map<string, SeatLeaderboardItem>;
+  riskReady?: boolean;
+  riskReason?: string;
+  blockedSymbols?: ReadonlySet<string>;
   onSelectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onAddToPlan: (symbol: string, name: string) => void;
   onTactical?: (symbol: string) => void;
@@ -67,6 +70,9 @@ export function HotmoneyHoldingDetails({
   stocksQueue,
   traderPositionsQueue,
   traderWinrates,
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
   onSelectStock,
   onAddToPlan,
   onTactical,
@@ -77,6 +83,11 @@ export function HotmoneyHoldingDetails({
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col bg-panel lg:col-span-7 lg:overflow-y-auto">
+      {!riskReady && (
+        <div role="status" className="border-b border-gold/40 bg-gold/10 px-3 py-1.5 text-[11px] font-medium text-ink1">
+          {riskReason || "当日风险清单暂未就绪，已暂停加入计划与战术推演。"}
+        </div>
+      )}
       {viewMode === "stocks" ? (
         !activeStock ? (
           <div className="flex flex-1 items-center justify-center text-ink2">
@@ -127,7 +138,7 @@ export function HotmoneyHoldingDetails({
                     targetName={activeStock.stock_name}
                     size="xs"
                   />
-                  {onTactical && validTicker(activeStock.symbol, "CN_A") && (
+                  {riskReady && !blockedSymbols?.has(activeStock.symbol.toUpperCase()) && onTactical && validTicker(activeStock.symbol, "CN_A") && (
                     <button
                       type="button"
                       disabled={pendingSymbol === activeStock.symbol}
@@ -145,11 +156,13 @@ export function HotmoneyHoldingDetails({
                   )}
                   <button
                     type="button"
-                    onClick={() => onAddToPlan(activeStock.symbol, activeStock.stock_name)}
-                    className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold ${
+                    disabled={!riskReady || Boolean(blockedSymbols?.has(activeStock.symbol.toUpperCase()))}
+                    title={!riskReady ? (riskReason || "风险清单暂不可用") : blockedSymbols?.has(activeStock.symbol.toUpperCase()) ? "触发当日硬风控拦截" : undefined}
+                    onClick={() => riskReady && !blockedSymbols?.has(activeStock.symbol.toUpperCase()) && onAddToPlan(activeStock.symbol, activeStock.stock_name)}
+                    className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
                       sopPicks.includes(activeStock.symbol)
                         ? "border-gold/50 bg-gold/15 text-gold"
-                        : "border-hairline bg-subtle text-ink1 hover:border-gold"
+                        : "border-hairline bg-subtle text-ink1 enabled:hover:border-gold"
                     }`}
                   >
                     {sopPicks.includes(activeStock.symbol) ? "已在计划" : "+计划"}
@@ -361,7 +374,7 @@ export function HotmoneyHoldingDetails({
                       >
                         {fmtPct(pos.unrealized_pct)}
                       </span>
-                      {onTactical && validTicker(pos.symbol, "CN_A") && (
+                      {riskReady && !blockedSymbols?.has(pos.symbol.toUpperCase()) && onTactical && validTicker(pos.symbol, "CN_A") && (
                         <button
                           type="button"
                           disabled={pendingSymbol === pos.symbol}
@@ -379,11 +392,13 @@ export function HotmoneyHoldingDetails({
                       )}
                       <button
                         type="button"
-                        onClick={() => onAddToPlan(pos.symbol, pos.stock_name)}
-                        className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                        disabled={!riskReady || Boolean(blockedSymbols?.has(pos.symbol.toUpperCase()))}
+                        title={!riskReady ? (riskReason || "风险清单暂不可用") : blockedSymbols?.has(pos.symbol.toUpperCase()) ? "触发当日硬风控拦截" : undefined}
+                        onClick={() => riskReady && !blockedSymbols?.has(pos.symbol.toUpperCase()) && onAddToPlan(pos.symbol, pos.stock_name)}
+                        className={`rounded border px-2 py-0.5 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
                           inPlan
                             ? "border-gold/50 bg-gold/15 text-gold"
-                            : "border-hairline bg-panel text-ink1 hover:border-gold"
+                            : "border-hairline bg-panel text-ink1 enabled:hover:border-gold"
                         }`}
                       >
                         {inPlan ? "已入计划" : "+计划"}

@@ -60,6 +60,7 @@ export interface CapitalCampsSection {
 }
 
 export type FocusAiVerdict = "KEEP" | "PROMOTE" | "DEMOTE";
+export type FocusRiskStatus = "READY" | "UNAVAILABLE";
 
 export type FocusAiJudgeStatus =
   | "COMPLETED"
@@ -79,6 +80,8 @@ export interface FocusWatchlistAiJudge {
   stale?: boolean;
   published_at?: string | null;
   observed_at?: string | null;
+  cutoff_at?: string | null;
+  model_invoked?: boolean;
   as_of_cutoff_cn?: string | null;
   market_mainline_summary?: string | null;
 }
@@ -142,6 +145,7 @@ export interface FocusWatchlistSection {
   tier_c: FocusStock[];
   avoid_zone: AvoidStock[];
   blocked_symbols?: string[];
+  risk_status?: FocusRiskStatus;
   risk_version?: 2 | number | null;
   hard_blocked_symbols?: string[] | null;
   soft_warning_symbols?: string[] | null;

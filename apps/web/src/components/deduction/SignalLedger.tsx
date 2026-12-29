@@ -18,7 +18,16 @@ const outcomes = [
 ] as const;
 const queryPolicy = { retry: 1, staleTime: 30_000, gcTime: 120_000 };
 
-export function SignalLedger({ switcher, day, historical, onSelectStock, onAddToPlan }: SignalActions & {
+export function SignalLedger({
+  switcher,
+  day,
+  historical,
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
+  onSelectStock,
+  onAddToPlan,
+}: SignalActions & {
   day: string;
   switcher: ReactNode;
 }) {
@@ -90,6 +99,7 @@ export function SignalLedger({ switcher, day, historical, onSelectStock, onAddTo
         <div className="contents" inert={history.isPlaceholderData}>
           <SignalOutcomeShowcase key={[days, strategy, outcome, date].join("/")}
             items={log.items ?? []} total={log.total} date={date} day={day} historical={historical}
+            riskReady={riskReady} riskReason={riskReason} blockedSymbols={blockedSymbols}
             clearDate={() => setDate("")} onSelectStock={onSelectStock} onAddToPlan={onAddToPlan} />
         </div>
       )}

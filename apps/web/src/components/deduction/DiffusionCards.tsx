@@ -302,7 +302,14 @@ export function DiffusionBranchCard({
           <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">基本同步</span>
         )}
         {b.zt_count > 0 && <span className="font-bold text-gold">{b.zt_count}涨停</span>}
+        <span className="text-ink2">
+          净流{" "}
+          <b className={pctTone(b.main_net_yi)}>
+            {isFiniteNum(b.main_net_yi) ? `${b.main_net_yi > 0 ? "+" : ""}${b.main_net_yi.toFixed(1)}亿` : "—"}
+          </b>
+        </span>
       </div>
+      {b.coverage_note && <p className="mt-1 text-[10px] text-ink2">{b.coverage_note}</p>}
 
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-hairline/70 pt-1.5 text-[11px]">
         <span className="truncate text-ink2">{b.lens_badge || `重合 ${b.overlap_count} 股`}</span>

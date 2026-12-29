@@ -6,7 +6,6 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { option, setFilters } from "@/components/theme/discoveryRoute";
 import { isLocalDay } from "@/lib/decisionSource";
-import { isReadOnlySession } from "@/lib/authSession";
 import { legacyReviewRedirectUrl } from "@/lib/legacyRoute";
 import { useEffect, useRef } from "react";
 import { Activity, ClipboardList, TrendingUp } from "lucide-react";
@@ -14,12 +13,10 @@ import { PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
-import { api } from "@/lib/api";
 import { validTicker } from "@/lib/routes";
-import { blockedSymbols, reviewHidden } from "./reviewGuards";
+import { evaluateReviewRisk, reviewHidden } from "./reviewGuards";
 import { ReviewDestinations, ReviewExport } from "./ReviewActions";
 import css from "./ReviewActions.module.css";
-import { persistSopPicks } from "@/lib/sopSync";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -31,6 +28,7 @@ import { DragonTigerPanel } from "./DragonTigerPanel";
 import { HotmoneyHoldingsPanel } from "./HotmoneyHoldingsPanel";
 import { ReviewOverviewFlow } from "./ReviewOverviewFlow";
 import { normalizeCampParam, normalizeFlagParam, normalizeHotmoneySub } from "./lhbHelpers";
+import { useReviewPlanAdder } from "./useReviewPlanAdder";
 
 const SignalReview = dynamic(() => import("./SignalReview").then((m) => m.SignalReview));
 const primaryTabs = ["overview", "signals", "hotmoney"] as const;
@@ -41,15 +39,12 @@ export function DeductionWorkspace() {
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
   const setDayIdx = useTerminalStore((s) => s.setDayIdx);
-  const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
-  const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
   const jumpToThemeSector = useTerminalStore((s) => s.jumpToThemeSector);
   const setMarketMoodStage = useTerminalStore((s) => s.setMarketMoodStage);
-  const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
 
   const router = useRouter();
@@ -119,7 +114,7 @@ export function DeductionWorkspace() {
       items: ctx?.items ?? [],
     });
 
-  const needsReview = !legacyRedirect && primaryTab !== "signals";
+  const needsReview = !legacyRedirect;
   const review = useQuery({
     ...cycleQuery(tradeDate),
     enabled: needsReview && !!tradeDate,
@@ -131,9 +126,17 @@ export function DeductionWorkspace() {
   const loadError = !tradeDate ? "暂无可核对的交易日，请稍后重试"
     : review.isError ? "复盘数据暂时无法读取，请稍后重试"
     : review.data && !panoramic ? "未取得所选日期的复盘资料" : null;
+  const risk = evaluateReviewRisk(panoramic, {
+    selectedDay: tradeDate,
+    loading,
+    changing,
+    error: review.isError,
+  });
   useEffect(() => {
-    if (needsReview && !changing && !cutoff && panoramic) setMarketMoodStage(panoramic.emotion_header.stage_key);
-  }, [panoramic, setMarketMoodStage, needsReview, cutoff, changing]);
+    if (needsReview && !changing && !cutoff && panoramic && risk.ready && panoramic.emotion_header?.stage_key) {
+      setMarketMoodStage(panoramic.emotion_header.stage_key);
+    }
+  }, [panoramic, setMarketMoodStage, needsReview, cutoff, changing, risk.ready]);
 
   const handleSelectDateFromCycle = (iso: string) => {
     const idx = rollingDays.findIndex((d) => d.iso === iso);
@@ -146,49 +149,20 @@ export function DeductionWorkspace() {
     }
   };
 
-  const blocked = blockedSymbols(panoramic);
   const isAdmin = authUser?.role === "admin";
-  const handleAddToPlan = async (sym: string, name: string) => {
-    if (changing || hidden || reviewHidden() || panoramic?.trade_date !== tradeDate || blocked.has(sym.toUpperCase())) return;
-    const clean = sym.toUpperCase();
-    if (isReadOnlySession(authUser, accessToken) || !accessToken) {
-      openGuestAuthGate("登录后可将复盘标的加入明日计划与待买预案并云端同步");
-      return;
-    }
-    try {
-      const pool = await api.addResearchPool(accessToken, [clean], "盘后复盘加入");
-      if (reviewHidden() || useAuthStore.getState().accessToken !== accessToken) return;
-      if (!pool.some((x) => x.symbol === clean)) throw Error();
-      setResearchPool(pool);
-      if (sopPicks.includes(clean)) {
-        pushToast({ title: `${name} 已在明日计划与待买预案中`, tone: "info" });
-        return;
-      }
-      if (reviewHidden()) return;
-      const saved = await persistSopPicks(accessToken, [clean]);
-      if (reviewHidden() || useAuthStore.getState().accessToken !== accessToken) return;
-      if (!saved) {
-        pushToast({ title: "待买预案已更新，明日观察未能保存，请重试", tone: "warn" });
-        return;
-      }
-      pushToast({
-        title: `已加入「明日计划」与待买预案：${name}`,
-        description: "可在复盘简报的「次日计划」中编辑保存",
-        tone: "success",
-      });
-    } catch {
-      if (reviewHidden() || useAuthStore.getState().accessToken !== accessToken) return;
-      pushToast({
-        title: "未能确认明日观察，请刷新核对",
-        tone: "danger",
-      });
-    }
-  };
+  const handleAddToPlan = useReviewPlanAdder({
+    tradeDate,
+    changing,
+    hidden,
+    risk,
+    sopPicks,
+    openGuestAuthGate,
+  });
 
   const maxBoard =
-    panoramic?.emotion_header.pulse_metrics.max_board ?? (tradeDate === storeDate ? curDay?.ceil : 0) ?? 0;
+    panoramic?.emotion_header?.pulse_metrics?.max_board ?? (tradeDate === storeDate ? curDay?.ceil : 0) ?? 0;
   const lhbCount =
-    panoramic?.dragon_tiger.listed_stocks?.length ?? panoramic?.dragon_tiger.summary_stats?.total_stocks ?? 0;
+    panoramic?.dragon_tiger?.listed_stocks?.length ?? panoramic?.dragon_tiger?.summary_stats?.total_stocks ?? 0;
 
   const topTabs: UnderlineTabItem<ReviewPrimaryTab>[] = [
     {
@@ -308,6 +282,9 @@ export function DeductionWorkspace() {
           day={tradeDate}
           selectDay={handleSelectDateFromCycle}
           historical={Boolean(cutoff)}
+          riskReady={risk.ready}
+          riskReason={risk.reason}
+          blockedSymbols={risk.hardBlocked}
           onSelectStock={preview}
           onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}
         />
@@ -371,6 +348,9 @@ export function DeductionWorkspace() {
               desktopRightSlot={desktopLhbRightSlot}
               tradeDate={tradeDate}
               historical={Boolean(cutoff)}
+              riskReady={risk.ready}
+              riskReason={risk.reason}
+              blockedSymbols={risk.hardBlocked}
               sopPicks={sopPicks}
               onInspectStock={preview}
               onSelectStock={openFullWatch}
@@ -384,6 +364,9 @@ export function DeductionWorkspace() {
               desktopRightSlot={desktopLhbRightSlot}
               tradeDate={tradeDate}
               historical={Boolean(cutoff)}
+              riskReady={risk.ready}
+              riskReason={risk.reason}
+              blockedSymbols={risk.hardBlocked}
               sopPicks={sopPicks}
               onSelectStock={(sym, queueCtx) => openQuickView(sym, queueCtx)}
               onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}
@@ -394,7 +377,10 @@ export function DeductionWorkspace() {
               hotmoneySub={hotmoneySub}
               onChangeSub={setHotmoneySub}
               changing={changing}
-              historical={!!cutoff || panoramic.dragon_tiger.data_date !== tradeDate}
+              historical={!!cutoff || panoramic.dragon_tiger?.data_date !== tradeDate}
+              riskReady={risk.ready}
+              riskReason={risk.reason}
+              blockedSymbols={risk.hardBlocked}
               data={panoramic.dragon_tiger}
               capitalCamps={panoramic.capital_camps}
               initialCamp={urlCamp}
