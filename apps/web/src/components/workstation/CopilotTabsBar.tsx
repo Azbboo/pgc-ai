@@ -1,9 +1,9 @@
 "use client";
 
 import { useId } from "react";
-import { LayoutGroup, m } from "motion/react";
+import { m } from "motion/react";
 import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
-import { useMotionGuard } from "@/lib/useMotionGuard";
+import { StableLayoutGroup, useMotionGuard } from "@/lib/useMotionGuard";
 import { useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { RightPaneTab } from "@/types/terminal";
 import { CopilotSpark } from "./CopilotStart";
@@ -82,5 +82,5 @@ export function CopilotTabsBar({ active, id }: { active: RightPaneTab; id: strin
     </div>
   );
 
-  return railActive ? <LayoutGroup id={`copilot-tabs-${railId}`}>{tablist}</LayoutGroup> : tablist;
+  return <StableLayoutGroup id={`copilot-tabs-${railId}`}>{tablist}</StableLayoutGroup>;
 }

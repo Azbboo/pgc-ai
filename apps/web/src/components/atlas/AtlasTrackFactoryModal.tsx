@@ -151,6 +151,7 @@ export function AtlasTrackFactoryModal({
   }, [stockQuery, searchingPartIdx]);
 
   const handleGenerate = async () => {
+    if (!open) return;
     const clean = conceptInput.trim();
     if (!clean) {
       pushToast({ title: "请输入要拆解的新概念或题材名称", tone: "warn" });
@@ -183,7 +184,7 @@ export function AtlasTrackFactoryModal({
   };
 
   const handleSave = async (asPublic: boolean) => {
-    if (!draft) return;
+    if (!open || !draft) return;
     if (!accessToken) {
       redirectToLogin("请先登录后再保存自定义题材图谱");
       return;
@@ -211,7 +212,7 @@ export function AtlasTrackFactoryModal({
   };
 
   const handleDelete = async () => {
-    if (!accessToken || !editingTrack?.track_key) return;
+    if (!open || !accessToken || !editingTrack?.track_key) return;
     setSaving(true);
     try {
       if (editingSource === "public" && isAdmin) {
@@ -310,7 +311,7 @@ export function AtlasTrackFactoryModal({
                   </span>
                   <button
                     type="button"
-                    disabled={generating}
+                    disabled={generating || !open}
                     onClick={() => void handleGenerate()}
                     className="flex shrink-0 items-center gap-1.5 rounded-subtle border border-gold/60 bg-gold px-3.5 py-1.5 text-[12px] font-extrabold text-[var(--gold-ink)] transition-[filter] hover:brightness-105 disabled:opacity-50"
                   >
@@ -364,7 +365,7 @@ export function AtlasTrackFactoryModal({
                     <span className="text-[11px] font-semibold text-down">确认删除此图谱？</span>
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={saving || !open}
                       onClick={() => void handleDelete()}
                       className="rounded-subtle bg-down px-2.5 py-1 text-[11px] font-bold text-white"
                     >
@@ -404,7 +405,7 @@ export function AtlasTrackFactoryModal({
                 <>
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={saving || !open}
                     onClick={() => void handleSave(false)}
                     className="flex items-center gap-1.5 rounded-subtle border border-optic/70 bg-optic px-3.5 py-1.5 text-[12px] font-extrabold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
@@ -415,7 +416,7 @@ export function AtlasTrackFactoryModal({
                   {isAdmin && (
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={saving || !open}
                       onClick={() => void handleSave(true)}
                       className="flex items-center gap-1.5 rounded-subtle border border-gold/70 bg-gold/15 px-3 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
                     >

@@ -14,9 +14,11 @@ export function FillsDialog({
   fills: Fill[];
   close: () => void;
 }) {
+  const first = fills[0];
+  const valid = open && Boolean(day) && fills.length > 0 && first?.seq != null;
   return (
     <Dialog.Root
-      open={open}
+      open={valid}
       onOpenChange={(o) => {
         if (!o) close();
       }}
@@ -25,12 +27,12 @@ export function FillsDialog({
         <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/40" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-[121] max-h-[85dvh] w-[min(390px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-card bg-panel p-4 text-xs text-ink1 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">
-            {open && day ? `${fills[0]?.name ?? ""} · ${day}` : "成交记录"}
+            {valid ? `${first.name} · ${day}` : "成交记录"}
           </Dialog.Title>
           <Dialog.Description className="my-2 text-ink2">
-            {open ? `真实记录 · 北京时间 · 共 ${fills.length} 笔` : "正在返回图表…"}
+            {valid ? `真实记录 · 北京时间 · 共 ${fills.length} 笔` : "正在返回图表…"}
           </Dialog.Description>
-          {open &&
+          {valid &&
             fills.map((f) => (
               <article key={f.seq} className="my-2 space-y-2 rounded-xl bg-subtle p-3">
                 <p className="font-mono-num">
@@ -42,16 +44,16 @@ export function FillsDialog({
                 {f.plan_snapshot && <p className="break-words text-ink2">当时的计划　{f.plan_snapshot.goal}</p>}
               </article>
             ))}
-          {open && (
+          {valid && (
             <div className="flex justify-between">
               <Dialog.Close className="desk-button">回到图表</Dialog.Close>
               <Link
                 className="desk-button !text-optic"
                 href={
                   "/trade?tab=fills" +
-                  (fills[0]?.book_id && fills[0].book_id !== "main" ? "&book=" + fills[0].book_id : "") +
+                  (first.book_id && first.book_id !== "main" ? "&book=" + first.book_id : "") +
                   "#fill-" +
-                  (fills[0]?.seq ?? "")
+                  first.seq
                 }
               >
                 核对成交 →

@@ -3,9 +3,9 @@
 import { IntentLink } from "./IntentLink";
 import { Check, ChevronRight, ChevronsUp, ReceiptText, Undo2 } from "lucide-react";
 import { Fragment, useId } from "react";
-import { LayoutGroup, m } from "motion/react";
+import { m } from "motion/react";
 import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
-import { useMotionGuard } from "@/lib/useMotionGuard";
+import { StableLayoutGroup, useMotionGuard } from "@/lib/useMotionGuard";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
 import type { useMarketDate } from "@/hooks/useMarketDate";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -86,7 +86,7 @@ function CnNavigation({ act, date }: Pick<CnLocation, "act"> & Pick<DeckProps, "
   );
   return (
     <>
-      {railActive ? <LayoutGroup id={`flight-acts-${railId}`}>{nav}</LayoutGroup> : nav}
+      <StableLayoutGroup id={`flight-acts-${railId}`}>{nav}</StableLayoutGroup>
       {stamp ? (
         <div className={css.history}>
           <span className="font-mono-num tabular-nums">回溯校准 · {stamp}</span>
@@ -170,7 +170,7 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
       )}
     </div>
   );
-  return railActive ? <LayoutGroup id={`watch-scenes-${surface}-${railId}`}>{group}</LayoutGroup> : group;
+  return <StableLayoutGroup id={`watch-scenes-${surface}-${railId}`}>{group}</StableLayoutGroup>;
 }
 
 export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
@@ -232,7 +232,7 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
                 })}
               </div>
             );
-            return railActive ? <LayoutGroup id={`act-scenes-${act}-${actRailId}`}>{actGroup}</LayoutGroup> : actGroup;
+            return <StableLayoutGroup id={`act-scenes-${act}-${actRailId}`}>{actGroup}</StableLayoutGroup>;
           })()
         )}
         <div className="flex-1" />

@@ -1,11 +1,11 @@
 "use client";
 
 import { useId } from "react";
-import { LayoutGroup, m } from "motion/react";
+import { m } from "motion/react";
 import { ArrowLeft, Eye, EyeOff, PanelRightClose, Plus, RefreshCw } from "lucide-react";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
-import { useMotionGuard } from "@/lib/useMotionGuard";
+import { StableLayoutGroup, useMotionGuard } from "@/lib/useMotionGuard";
 import { BookControl } from "./BookControl";
 import { TradeImport } from "./TradeImport";
 import { labels, ledgerSection, type Account, type Journal, type LedgerSection, type TradeTab } from "./journal";
@@ -85,7 +85,7 @@ export function TradeNavigation({
                           aria-hidden="true"
                           layoutId={`trade-account-pill-${accountRailId}`}
                           transition={railTransition}
-                          className="pointer-events-none absolute inset-0 -z-10 rounded-subtle bg-[rgb(var(--book-color,var(--control-rgb))/.12)] shadow-sm"
+                          className="pointer-events-none absolute inset-0 -z-10 rounded-subtle bg-[rgb(var(--book-color,var(--control-rgb))/.12)]"
                         />
                       )}
                     </button>
@@ -93,7 +93,7 @@ export function TradeNavigation({
                 })}
               </div>
             );
-            return railActive ? <LayoutGroup id={`trade-account-rail-${accountRailId}`}>{segments}</LayoutGroup> : segments;
+            return <StableLayoutGroup id={`trade-account-rail-${accountRailId}`}>{segments}</StableLayoutGroup>;
           })()}
           {account === "actual" && !hidden && (
             <BookControl owner={userId} token={token} market="CN_A" value={book} onChange={setBook} disabled={pending} />

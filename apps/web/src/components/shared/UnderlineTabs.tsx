@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { LayoutGroup, m } from "motion/react";
+import { m } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
-import { useMotionGuard } from "@/lib/useMotionGuard";
+import { StableLayoutGroup, useMotionGuard } from "@/lib/useMotionGuard";
 import style from "./DeskTabs.module.css";
 
 export type UnderlineTabTone = "optic" | "up" | "gold" | "purple";
@@ -99,68 +99,65 @@ export function UnderlineTabs<T extends string = string>({
               <ChevronLeft size={16} />
             </button>
           )}
-          {(() => {
-            const tablist = (
-              <div
-                ref={strip}
-                role="tablist"
-                aria-label={ariaLabel}
-                className={style.strip}
-                data-edges={edges}
-                data-motion-rail={railActive ? "true" : undefined}
-              >
-                {items.map((item, index) => {
-                  const active = item.key === activeKey;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      tabIndex={active ? 0 : -1}
-                      title={item.title}
-                      onKeyDown={(e) => {
-                        let target: number;
-                        if (e.key === "ArrowRight") target = (index + 1) % items.length;
-                        else if (e.key === "ArrowLeft") target = (index + items.length - 1) % items.length;
-                        else if (e.key === "Home") target = 0;
-                        else if (e.key === "End") target = items.length - 1;
-                        else return;
-                        e.preventDefault();
-                        strip.current
-                          ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                          [target].focus({ preventScroll: true });
-                        onChange(items[target].key);
-                      }}
-                      onClick={() => onChange(item.key)}
-                      className={style.tab}
-                    >
-                      {item.icon}
-                      <span>{item.label}</span>
-                      {item.badge !== undefined && item.badge !== null && item.badge !== "" && (
-                        <span
-                          className={`font-mono-num rounded-subtle px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                            active ? "bg-optic/15 text-current" : "bg-subtle text-ink2"
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                      {active && railActive && (
-                        <m.span
-                          aria-hidden="true"
-                          layoutId={`underline-rail-${railId}`}
-                          transition={themeSwitching ? MOTION_TRANSITIONS.instant : MOTION_TRANSITIONS.rail}
-                          className={style.railIndicator}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-            return railActive ? <LayoutGroup id={`underline-tabs-${railId}`}>{tablist}</LayoutGroup> : tablist;
-          })()}
+          <StableLayoutGroup id={`underline-tabs-${railId}`}>
+            <div
+              ref={strip}
+              role="tablist"
+              aria-label={ariaLabel}
+              className={style.strip}
+              data-edges={edges}
+              data-motion-rail={railActive ? "true" : undefined}
+            >
+              {items.map((item, index) => {
+                const active = item.key === activeKey;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    tabIndex={active ? 0 : -1}
+                    title={item.title}
+                    onKeyDown={(e) => {
+                      let target: number;
+                      if (e.key === "ArrowRight") target = (index + 1) % items.length;
+                      else if (e.key === "ArrowLeft") target = (index + items.length - 1) % items.length;
+                      else if (e.key === "Home") target = 0;
+                      else if (e.key === "End") target = items.length - 1;
+                      else return;
+                      e.preventDefault();
+                      strip.current
+                        ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                        [target].focus({ preventScroll: true });
+                      onChange(items[target].key);
+                    }}
+                    onClick={() => onChange(item.key)}
+                    className={style.tab}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                    {item.badge !== undefined && item.badge !== null && item.badge !== "" && (
+                      <span
+                        className={`font-mono-num rounded-subtle px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                          active ? "bg-optic/15 text-current" : "bg-subtle text-ink2"
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {active && railActive && (
+                      <m.span
+                        aria-hidden="true"
+                        layoutId={`underline-rail-${railId}`}
+                        transition={themeSwitching ? MOTION_TRANSITIONS.instant : MOTION_TRANSITIONS.rail}
+                        className={style.railIndicator}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </StableLayoutGroup>
           {Boolean(edges & 2) && (
             <button
               type="button"

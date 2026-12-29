@@ -2,12 +2,23 @@
 
 import { composing } from "@/lib/composition";
 import * as Radix from "@radix-ui/react-dialog";
-import { useRef, type ComponentPropsWithRef } from "react";
+import { createContext, useContext, useRef, type ComponentProps, type ComponentPropsWithRef } from "react";
 
-export { Root, Portal, Title, Description, Close } from "@radix-ui/react-dialog";
+export { Portal, Title, Description, Close } from "@radix-ui/react-dialog";
 
+const DialogOpenContext = createContext(true);
+
+type RootProps = ComponentProps<typeof Radix.Root>;
 type OverlayProps = ComponentPropsWithRef<typeof Radix.Overlay>;
 type ContentProps = ComponentPropsWithRef<typeof Radix.Content> & { returnTo?: string };
+
+export function Root({ open, ...props }: RootProps) {
+  return (
+    <DialogOpenContext.Provider value={open ?? true}>
+      <Radix.Root open={open} {...props} />
+    </DialogOpenContext.Provider>
+  );
+}
 
 function mergeOverlayClass(className: string | undefined, fallback: string): string {
   if (!className) return fallback;
@@ -16,7 +27,14 @@ function mergeOverlayClass(className: string | undefined, fallback: string): str
 }
 
 export function Overlay({ className, ...props }: OverlayProps) {
-  return <Radix.Overlay {...props} className={mergeOverlayClass(className, "pgc-overlay-backdrop")} />;
+  const isOpen = useContext(DialogOpenContext);
+  return (
+    <Radix.Overlay
+      {...props}
+      aria-hidden={!isOpen || undefined}
+      className={mergeOverlayClass(className, "pgc-overlay-backdrop")}
+    />
+  );
 }
 
 /**
@@ -25,17 +43,38 @@ export function Overlay({ className, ...props }: OverlayProps) {
  */
 export function Content({
   className,
+  inert,
+  onClickCapture,
+  onKeyDownCapture,
   onEscapeKeyDown,
   onOpenAutoFocus,
   onCloseAutoFocus,
   returnTo,
   ...props
 }: ContentProps) {
+  const isOpen = useContext(DialogOpenContext);
   const origin = useRef<{ el: HTMLElement | null; page: string } | null>(null);
   return (
     <Radix.Content
       {...props}
+      inert={inert ?? (!isOpen || undefined)}
       className={mergeOverlayClass(className, "pgc-overlay-dialog")}
+      onClickCapture={(event) => {
+        if (!isOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onClickCapture?.(event);
+      }}
+      onKeyDownCapture={(event) => {
+        if (!isOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onKeyDownCapture?.(event);
+      }}
       onEscapeKeyDown={(event) => {
         if (composing(event)) event.preventDefault();
         else onEscapeKeyDown?.(event);

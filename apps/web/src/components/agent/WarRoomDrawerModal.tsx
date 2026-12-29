@@ -83,8 +83,9 @@ export function WarRoomDrawerModal({
                 <button
                   key={t.id}
                   type="button"
+                  disabled={!open}
                   aria-pressed={activeTab === t.id}
-                  onClick={() => onChangeTab(t.id)}
+                  onClick={() => { if (open) onChangeTab(t.id); }}
                   className={`inline-flex min-h-9 items-center justify-center gap-1 rounded-subtle px-1 py-1 font-semibold transition-colors ${
                     activeTab === t.id ? "bg-optic/15 text-optic" : "text-ink2 hover:bg-subtle hover:text-ink1"
                   }`}
@@ -218,8 +219,9 @@ export function WarRoomDrawerModal({
                                   <PrecisionSelect
                                     aria-label="错题权重"
                                     size="xs"
+                                    disabled={!open}
                                     value={Number(m.weight ?? 1)}
-                                    onChange={(weight) => onUpdateMemory?.(m.memory_id, { weight })}
+                                    onChange={(weight) => { if (open) onUpdateMemory?.(m.memory_id, { weight }); }}
                                     options={Array.from(
                                       new Set([0.5, 1, 1.1, 1.15, 1.3, 1.6, Number(m.weight ?? 1)])
                                     )
@@ -228,7 +230,8 @@ export function WarRoomDrawerModal({
                                   />
                                   <button
                                     type="button"
-                                    onClick={() => onUpdateMemory?.(m.memory_id, { is_active: !m.is_active })}
+                                    disabled={!open}
+                                    onClick={() => { if (open) onUpdateMemory?.(m.memory_id, { is_active: !m.is_active }); }}
                                     className={`rounded-subtle border px-1.5 py-0.5 text-[10px] font-semibold ${
                                       m.is_active
                                         ? "border-up/45 bg-up/15 text-up"

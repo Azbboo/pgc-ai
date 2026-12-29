@@ -379,35 +379,88 @@ describe("Precision Desk 调色板", () => {
     expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(variants)("%s %s 真实合成面板、悬停、选中与涨跌脉冲帧下文字均满足 >= 4.5:1", (theme, scheme) => {
+  it.each(variants)("%s %s 真实混色前景在面板、悬停、8.5%/10% 选中、8% 同向底与脉冲首中末帧均满足 >= 4.5:1", (theme, scheme) => {
     const globalsCss = readFileSync(resolve(src, "app/globals.css"), "utf8");
+    const quoteListCss = readFileSync(resolve(src, "components/workstation/QuoteList.module.css"), "utf8");
+    const chartDeskCss = readFileSync(resolve(src, "components/workstation/ChartDesk.module.css"), "utf8");
+    const pickListTsx = readFileSync(resolve(src, "components/agent/WarRoomPickList.tsx"), "utf8");
     const tokens = { ...themeTokens("midnight"), ...themeTokens(theme) };
     const greenUp = '[data-color-scheme="green-up"]';
     const override = scheme === "green-up"
       ? declarations((theme === "midnight" || theme === "oled" ? "" : '[data-optic="' + theme + '"]') + greenUp)
       : {};
     const t = { ...tokens, ...override };
+    const directionTone = parseFloat(t["direction-tone"] || "100%") / 100;
+    const upInk = mix(t.up, t["ink-1"], directionTone);
+    const downInk = mix(t.down, t["ink-1"], directionTone);
+
+    const sel85Match = quoteListCss.match(/rgb\(var\(--control-rgb\)\s*\/\s*([\d.]+)%\)/);
+    const sel85Weight = sel85Match ? Number(sel85Match[1]) / 100 : 0.085;
+    expect(sel85Match, "QuoteList 8.5% selected rule").toBeTruthy();
+
+    const sel10Match = pickListTsx.match(/bg-optic\/(\d+)/);
+    const sel10Weight = sel10Match ? Number(sel10Match[1]) / 100 : 0.1;
+    expect(sel10Match, "WarRoomPickList 10% selected rule").toBeTruthy();
+
+    const dirTintMatch = chartDeskCss.match(/rgb\(var\(--up-rgb\)\s*\/\s*([\d.]+)\)/);
+    const dirTintWeight = dirTintMatch ? Number(dirTintMatch[1]) : 0.08;
+    expect(dirTintMatch, "ChartDesk 8% direction tint rule").toBeTruthy();
+
     const panelSurfaces = [t["bg-panel"]];
     if (theme === "daylight") {
       panelSurfaces.push(mix(t["bg-panel"], t["bg-app"], 0.88));
     }
-    const selectedAlphaMatch = t["control-selected"].match(/\/\s*([\d.]+)%?\s*\)/);
-    const selectedWeight = selectedAlphaMatch
-      ? (t["control-selected"].includes("%") ? Number(selectedAlphaMatch[1]) / 100 : Number(selectedAlphaMatch[1]))
-      : 0.12;
+
+    // Verify ALL keyframe blocks (0%, mid, 100%) in tick-flash-up and tick-flash-down keep background-color: transparent
+    for (const kfName of ["tick-flash-up", "tick-flash-down"]) {
+      const startIdx = globalsCss.indexOf(`@keyframes ${kfName}`);
+      expect(startIdx, kfName).toBeGreaterThanOrEqual(0);
+      let depth = 0;
+      let endIdx = startIdx;
+      for (let i = globalsCss.indexOf("{", startIdx); i < globalsCss.length; i++) {
+        if (globalsCss[i] === "{") depth++;
+        else if (globalsCss[i] === "}") {
+          depth--;
+          if (depth === 0) { endIdx = i + 1; break; }
+        }
+      }
+      const kfBody = globalsCss.slice(startIdx, endIdx);
+      const stops = kfBody.match(/(?:\d+(?:\.\d+)?%|from|to)\s*\{[^}]*\}/g) ?? [];
+      expect(stops.length, `${kfName} stops`).toBeGreaterThanOrEqual(2);
+      const bgDecls = Array.from(kfBody.matchAll(/background(?:-color)?\s*:\s*([^;]+)/gi), (m) => m[1].trim());
+      expect(bgDecls.length, `${kfName} bg decls`).toBeGreaterThanOrEqual(stops.length);
+      for (const val of bgDecls) {
+        expect(val, `${kfName} backdrop must stay transparent`).toBe("transparent");
+      }
+    }
 
     for (const surface of panelSurfaces) {
-      // Hover surface (7% ink-2 overlay on panel)
-      const hoverBg = mix(t["ink-2-rgb"], surface, 0.07);
-      expect(contrast(t["ink-1"], hoverBg), "hover ink-1").toBeGreaterThanOrEqual(4.5);
-      // Selected surface (control-selected composited over real panel)
-      const selectedBg = mix(t["control-rgb"], surface, selectedWeight);
-      expect(contrast(t["ink-1"], selectedBg), "selected ink-1").toBeGreaterThanOrEqual(4.5);
-      // Tick flash frame uses edge/underline pulse rather than a tinted backdrop behind direction text
-      expect(globalsCss).toMatch(/@keyframes tick-flash-up\s*\{[^}]*background-color:\s*transparent/);
-      expect(globalsCss).toMatch(/@keyframes tick-flash-down\s*\{[^}]*background-color:\s*transparent/);
-      expect(contrast(t.up, surface), "tick-flash-up text").toBeGreaterThanOrEqual(4.5);
-      expect(contrast(t.down, surface), "tick-flash-down text").toBeGreaterThanOrEqual(4.5);
+      const hoverSubtle = t["bg-subtle"];
+      const selected85 = mix(t["control-rgb"], surface, sel85Weight);
+      const selected10 = mix(t["optic-rgb"], surface, sel10Weight);
+      const upTint8 = mix(t["up-rgb"], surface, dirTintWeight);
+      const downTint8 = mix(t["down-rgb"], surface, dirTintWeight);
+
+      for (const [label, bg] of [
+        ["panel", surface],
+        ["hover-subtle", hoverSubtle],
+        ["selected-8.5%", selected85],
+        ["selected-10%", selected10],
+      ] as const) {
+        expect(contrast(t["ink-1"], bg), `${label} ink-1`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(upInk, bg), `${label} up-ink`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(downInk, bg), `${label} down-ink`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(upInk, upTint8), "8% up-tint up-ink").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(downInk, downTint8), "8% down-tint down-ink").toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("真实 --direction-tone 守卫可捕获 paper 涨色混色退化反例（100% 跌破 4.5）", () => {
+    const paper = { ...themeTokens("midnight"), ...themeTokens("paper") };
+    const rawTone = parseFloat(paper["direction-tone"]) / 100;
+    expect(rawTone).toBeLessThan(1);
+    expect(contrast(mix(paper.up, paper["ink-1"], rawTone), paper["bg-subtle"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(mix(paper.up, paper["ink-1"], 1.0), paper["bg-subtle"])).toBeLessThan(4.5);
   });
 });

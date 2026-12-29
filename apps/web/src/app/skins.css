@@ -153,6 +153,9 @@ body { background-image: var(--desk-light); }
 ) :is(button, a, [role="tab"], [role="group"], .pgc-session-picker, .desk-button.replay-entry):not(:focus) {
   box-shadow: none;
 }
+:is([data-optic="oled"], [data-optic="paper"]) [data-motion-rail] :is(button, a) > span[aria-hidden="true"] {
+  box-shadow: none;
+}
 [data-optic="oled"] :is(.pgc-surface, .panel-card, .pgc-workbar):focus-within {
   border-color: rgb(var(--control-rgb));
   outline: 1px solid rgb(var(--control-rgb));

@@ -269,11 +269,31 @@ describe("PGC-S68A · Radix Presence 11 入口、旗舰皮肤与局部微交互�
     ]) {
       expect(css).toContain(`@keyframes ${name}`);
     }
-    expect(css).toContain("pointer-events: none;");
+    expect(css).toContain("pointer-events: none !important;");
     expect(css).toContain('[data-state="delayed-open"]');
     expect(css).toContain('[data-state="instant-open"]');
     expect(css).toContain('html[data-theme-switching="true"]');
     expect(css).not.toMatch(/animation-name:\s*none/);
+  });
+
+  it("R1 回归守卫：关闭态 inert、FillsDialog 有效非空校验、PrecisionNumber 双信号挂载门控与 showcaseSpring 对齐", () => {
+    const controlled = readSrc("components/shared/ControlledDialog.tsx");
+    expect(controlled).toContain("DialogOpenContext");
+    expect(controlled).toContain("inert={inert ?? (!isOpen || undefined)}");
+    expect(controlled).toContain("onClickCapture");
+    expect(controlled).toContain("onKeyDownCapture");
+
+    const fills = readSrc("components/workstation/FillsDialog.tsx");
+    expect(fills).toContain("const valid = open && Boolean(day) && fills.length > 0 && first?.seq != null;");
+    expect(fills).not.toContain('fills[0]?.seq ?? ""');
+
+    const pn = readSrc("components/ui/PrecisionNumber.tsx");
+    expect(pn).toContain("if (!hydrated || masked || motionPaused || !plan.canFlow || !browserSupportsNumberFlow())");
+    expect(pn).toContain("if (!hydrated || motionPaused || !plan.canFlow || !FlowComp || !browserSupportsNumberFlow())");
+
+    const aboutMotion = readSrc("components/about/AboutMotionPrimitives.tsx");
+    expect(aboutMotion).toContain("MOTION_TRANSITIONS.showcaseSpring");
+    expect(aboutMotion).toContain("activeAnimRef");
   });
 
   it("11 处弹层/抽屉/浮层均已接入 Presence 退场与安全边界，不触碰 ReviewActions", () => {

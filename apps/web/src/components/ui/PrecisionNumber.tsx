@@ -223,7 +223,7 @@ export function PrecisionNumber({
   formatter,
   className,
 }: PrecisionNumberProps) {
-  const { hydrated, reducedMotion, motionPaused } = useMotionGuard();
+  const { hydrated, motionPaused } = useMotionGuard();
   const [FlowComp, setFlowComp] = useState<NumberFlowComponent | null>(() => cachedNumberFlow);
   const flowRef = useRef<NumberFlowElement | null>(null);
   const loadGenRef = useRef(0);
@@ -242,10 +242,10 @@ export function PrecisionNumber({
     formatter,
   });
 
-  // Load `@number-flow/react` lazily on the client; cancel stale promises across mask/context/unmount transitions.
+  // Load `@number-flow/react` lazily on the client; cancel stale promises across mask/motionPaused/context/unmount transitions.
   useEffect(() => {
     const gen = ++loadGenRef.current;
-    if (!hydrated || masked || reducedMotion || !plan.canFlow || !browserSupportsNumberFlow()) {
+    if (!hydrated || masked || motionPaused || !plan.canFlow || !browserSupportsNumberFlow()) {
       return () => {
         loadGenRef.current += 1;
       };
@@ -263,7 +263,7 @@ export function PrecisionNumber({
     return () => {
       loadGenRef.current += 1;
     };
-  }, [hydrated, masked, reducedMotion, plan.canFlow, contextKey]);
+  }, [hydrated, masked, motionPaused, plan.canFlow, contextKey]);
 
   // Immediately settle any active WAAPI animations inside Shadow DOM when reduced-motion or theme-switch activates.
   useEffect(() => {
@@ -285,8 +285,8 @@ export function PrecisionNumber({
     return <>{plan.text}</>;
   }
 
-  // SSR, first client frame, reduced-motion, unsupported browser, or non-exact rounding edge -> exact static text.
-  if (!hydrated || reducedMotion || !plan.canFlow || !FlowComp || !browserSupportsNumberFlow()) {
+  // SSR, first client frame, reduced-motion, theme-switching, unsupported browser, or non-exact rounding edge -> exact static text.
+  if (!hydrated || motionPaused || !plan.canFlow || !FlowComp || !browserSupportsNumberFlow()) {
     return <>{plan.text}</>;
   }
 

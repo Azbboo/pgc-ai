@@ -10,8 +10,9 @@ import { useFinePointer, useMotionGuard } from "@/lib/useMotionGuard";
 export function ScrollProgressBeam() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
-    stiffness: 180,
-    damping: 28,
+    stiffness: MOTION_TRANSITIONS.showcaseSpring.stiffness,
+    damping: MOTION_TRANSITIONS.showcaseSpring.damping,
+    mass: MOTION_TRANSITIONS.showcaseSpring.mass,
     restDelta: 0.001,
   });
 
@@ -100,6 +101,40 @@ export function RevealBlock({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLSpanElement | null>(null);
   const playedRef = useRef(false);
+  const activeAnimRef = useRef<Animation | null>(null);
+  const motionPausedRef = useRef(motionPaused);
+  motionPausedRef.current = motionPaused;
+
+  const settleActiveAnim = () => {
+    const anim = activeAnimRef.current;
+    if (!anim) return;
+    activeAnimRef.current = null;
+    try {
+      anim.finish();
+    } catch {
+      anim.cancel();
+    }
+  };
+
+  // Immediately terminate any in-flight reveal WAAPI animation on reduced-motion or theme-switch.
+  useEffect(() => {
+    if (motionPaused) settleActiveAnim();
+  }, [motionPaused]);
+
+  // Immediately settle any in-flight animation on focusin or unmount so keyboard targets are immediately readable.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const handleFocusIn = () => {
+      playedRef.current = true;
+      settleActiveAnim();
+    };
+    container.addEventListener("focusin", handleFocusIn);
+    return () => {
+      container.removeEventListener("focusin", handleFocusIn);
+      settleActiveAnim();
+    };
+  }, []);
 
   useEffect(() => {
     if (!hydrated || motionPaused || playedRef.current) return;
@@ -114,21 +149,22 @@ export function RevealBlock({
       return;
     }
 
-    const cancelOnFocus = () => {
+    const cancelObserverOnFocus = () => {
       playedRef.current = true;
       observer.disconnect();
+      settleActiveAnim();
     };
-    container.addEventListener("focusin", cancelOnFocus, { once: true });
+    container.addEventListener("focusin", cancelObserverOnFocus, { once: true });
 
     const observer = new IntersectionObserver(
       (entries) => {
         const hit = entries.some((entry) => entry.isIntersecting);
-        if (!hit || playedRef.current) return;
+        if (!hit || playedRef.current || motionPausedRef.current) return;
         playedRef.current = true;
         observer.unobserve(sentinel);
         observer.disconnect();
         if (typeof container.animate === "function") {
-          container.animate(
+          const anim = container.animate(
             [
               { opacity: 0.25, transform: "translateY(14px)" },
               { opacity: 1, transform: "translateY(0)" },
@@ -140,6 +176,12 @@ export function RevealBlock({
               fill: "backwards",
             }
           );
+          activeAnimRef.current = anim;
+          const clearRef = () => {
+            if (activeAnimRef.current === anim) activeAnimRef.current = null;
+          };
+          anim.addEventListener?.("finish", clearRef, { once: true });
+          anim.addEventListener?.("cancel", clearRef, { once: true });
         }
       },
       { threshold: 0.01 }
@@ -147,7 +189,7 @@ export function RevealBlock({
 
     observer.observe(sentinel);
     return () => {
-      container.removeEventListener("focusin", cancelOnFocus);
+      container.removeEventListener("focusin", cancelObserverOnFocus);
       observer.disconnect();
     };
   }, [hydrated, motionPaused, delay]);

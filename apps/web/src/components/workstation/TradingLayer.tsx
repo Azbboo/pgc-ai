@@ -88,6 +88,12 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
     () => fillGroups(owner && showFills ? (journal.data?.fills ?? []) : [], symbol),
     [owner, showFills, journal.data, symbol]
   );
+  const validDays = useMemo(() => new Set(bars.map((b) => b.iso)), [bars]);
+  const activeFills = activeDay && validDays.has(activeDay) ? (groups.get(activeDay) ?? []) : [];
+  const fillsDialogOpen = Boolean(journal.data && showFills && activeDay && activeFills.length > 0);
+  useEffect(() => {
+    if (activeDay && !fillsDialogOpen) setActiveDay("");
+  }, [activeDay, fillsDialogOpen]);
   const rules = useMemo(
     () =>
       monitors.filter(
@@ -396,9 +402,9 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
       )}
       {journal.data && (
         <FillsDialog
-          open={Boolean(activeDay)}
-          day={activeDay}
-          fills={activeDay ? (groups.get(activeDay) ?? []) : []}
+          open={fillsDialogOpen}
+          day={fillsDialogOpen ? activeDay : ""}
+          fills={fillsDialogOpen ? activeFills : []}
           close={() => setActiveDay("")}
         />
       )}

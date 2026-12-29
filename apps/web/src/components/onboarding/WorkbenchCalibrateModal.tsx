@@ -68,8 +68,31 @@ export function WorkbenchCalibrateModal({ open = true }: { open?: boolean }) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) dismissOnce(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="pgc-overlay-backdrop fixed inset-0 z-[95] bg-black/50" />
-        <Dialog.Content className="pgc-overlay-dialog fixed left-1/2 top-1/2 z-[96] max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-md border border-line-strong bg-panel p-5 text-ink1 shadow-2xl">
+        <Dialog.Overlay
+          aria-hidden={!open || undefined}
+          className={`pgc-overlay-backdrop fixed inset-0 bg-black/50 ${open ? "z-[95]" : "z-[92]"}`}
+        />
+        <Dialog.Content
+          inert={!open || undefined}
+          onClickCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onKeyDownCapture={(event) => {
+            if (!open) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            if (useTerminalStore.getState().onboardingStage === "tour") {
+              event.preventDefault();
+            }
+          }}
+          className={`pgc-overlay-dialog fixed left-1/2 top-1/2 max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-md border border-line-strong bg-panel p-5 text-ink1 shadow-2xl ${open ? "z-[96]" : "z-[93]"}`}
+        >
           <header className="flex flex-wrap items-center gap-2">
             <PgcBrandMark size={26} />
             <Dialog.Title className="mr-auto text-base font-bold">欢迎使用 PGC 看盘台</Dialog.Title>
@@ -81,9 +104,14 @@ export function WorkbenchCalibrateModal({ open = true }: { open?: boolean }) {
             用 10 秒选好看盘习惯。点选立即生效，稍后也能在偏好设置里调整。
           </Dialog.Description>
           <ThemeCards variant="onboarding" />
-          <Preference title="涨跌配色" value={colorScheme} onChange={setColorScheme} choices={[
-            ["red-up", "红涨绿跌（A 股习惯）"], ["green-up", "绿涨红跌（国际习惯）"],
-          ]} />
+          <Preference
+            title="涨跌配色"
+            value={colorScheme}
+            onChange={(next) => { if (open) setColorScheme(next); }}
+            choices={[
+              ["red-up", "红涨绿跌（A 股习惯）"], ["green-up", "绿涨红跌（国际习惯）"],
+            ]}
+          />
           <footer className="mt-5 flex items-center justify-between gap-2 border-t border-hairline pt-4 text-xs">
             <Dialog.Close disabled={!open} className="py-2 text-ink2 hover:text-ink1">跳过引导</Dialog.Close>
             <button
