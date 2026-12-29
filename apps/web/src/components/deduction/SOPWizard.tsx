@@ -127,6 +127,13 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
 
   const handleAiGenerate = async () => {
     if (reviewHidden()) return;
+    if (!riskReady) {
+      pushToast({
+        title: riskReason || "当日风险清单暂未就绪，已暂停深度推演",
+        tone: "warn",
+      });
+      return;
+    }
     if (!accessToken) {
       openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
       return;
@@ -172,12 +179,27 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
 
   const handleSave = async () => {
     if (reviewHidden()) return;
+    if (!riskReady) {
+      pushToast({
+        title: riskReason || "当日风险清单暂未就绪，已暂停保存明日计划",
+        tone: "warn",
+      });
+      return;
+    }
     if (!accessToken) {
       openGuestAuthGate("登录后可永久保存你的盘后复盘与明日交易计划");
       return;
     }
     try {
       const change = reviewEdits(useTerminalStore.getState());
+      const blockedAdds = change.add.filter((sym) => blocked?.has(sym.toUpperCase()));
+      if (blockedAdds.length > 0) {
+        pushToast({
+          title: `含当日硬风控拦截标的（${blockedAdds.join("、")}），禁止保存至明日计划`,
+          tone: "warn",
+        });
+        return;
+      }
       if (reviewHidden() || !(await editBook(accessToken, change)) || reviewHidden()) return;
       pushToast({ title: "复盘计划已保存至你的账户", tone: "success" });
     } catch (err) {
@@ -247,9 +269,10 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
             )}
             <button
               type="button"
-              disabled={generating}
+              disabled={generating || !riskReady}
+              title={!riskReady ? (riskReason || "当日风险清单暂未就绪，已暂停深度推演") : undefined}
               onClick={handleAiGenerate}
-              className="flex items-center gap-1 rounded-subtle bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-subtle bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Sparkles className="h-3 w-3" />
               {generating ? "推演中..." : "深度推演"}
@@ -257,9 +280,28 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
           </div>
         </div>
 
-        <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} blocked={blocked} />
-        {failure && <AdvisorDegradedBanner info={failure} disabled={generating} retry={handleAiGenerate} />}
-        {playScript && <ReviewScript tradeDate={tradeDate} playScript={{ ...playScript, anchors: playScript.anchors.filter((r) => !blocked?.has(r.symbol.toUpperCase())) }} onAdd={addPick} />}
+        {!riskReady && (
+          <p role="status" className="rounded-subtle border border-gold/45 bg-gold/10 px-2.5 py-1.5 text-[11px] text-ink1">
+            {riskReason || "当日风险清单暂未就绪，已暂停深度推演与计划保存"}
+          </p>
+        )}
+
+        <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} blocked={blocked} riskReady={riskReady} riskReason={riskReason} />
+        {failure && <AdvisorDegradedBanner info={failure} disabled={generating || !riskReady} retry={handleAiGenerate} />}
+        {playScript && (
+          <ReviewScript
+            tradeDate={tradeDate}
+            playScript={{
+              ...playScript,
+              anchors: (Array.isArray(playScript.anchors) ? playScript.anchors : []).filter(
+                (r) => !blocked?.has(r.symbol.toUpperCase())
+              ),
+            }}
+            onAdd={addPick}
+            riskReady={riskReady}
+            riskReason={riskReason}
+          />
+        )}
       </div>
       {/* Quick Emotion Regime Presets & Mainline Edit */}
       <div className="min-w-0 space-y-2 border-t border-hairline pt-3 xl:col-span-5 xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">
@@ -361,8 +403,10 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <button
             type="button"
+            disabled={!riskReady}
+            title={!riskReady ? (riskReason || "当日风险清单暂未就绪，已暂停保存明日计划") : undefined}
             onClick={handleSave}
-            className="flex flex-1 items-center justify-center gap-2 rounded-subtle border border-optic/50 bg-optic/15 py-1.5 text-xs font-semibold text-optic hover:bg-optic/25"
+            className="flex flex-1 items-center justify-center gap-2 rounded-subtle border border-optic/50 bg-optic/15 py-1.5 text-xs font-semibold text-optic hover:bg-optic/25 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Check className="h-3.5 w-3.5" />
             保存明日计划

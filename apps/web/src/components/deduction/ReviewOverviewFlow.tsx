@@ -10,7 +10,7 @@ import { validTicker } from "@/lib/routes";
 import { fmtPct, safeNum } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
-import { reviewHidden } from "./reviewGuards";
+import { reviewHidden, type RiskGuardState } from "./reviewGuards";
 import { IndustrySample } from "./IndustrySample";
 import { DailyReviewBriefing } from "./briefing/DailyReviewBriefing";
 
@@ -36,6 +36,7 @@ interface ReviewOverviewFlowProps {
   selectedDay?: string;
   changing?: boolean;
   isAdmin?: boolean;
+  riskState?: RiskGuardState;
   historical: boolean;
   panoramic: HotmoneyReviewPayload;
   sopPicks: string[];
@@ -101,6 +102,7 @@ export function ReviewOverviewFlow({
   selectedDay,
   changing = false,
   isAdmin = false,
+  riskState,
   historical,
   panoramic,
   sopPicks,
@@ -109,26 +111,34 @@ export function ReviewOverviewFlow({
   onAddToPlan,
   onJumpTheme,
 }: ReviewOverviewFlowProps) {
-  const actions = useBriefingActions(panoramic, historical, onSelectStock, { selectedDay, changing });
+  const actions = useBriefingActions(panoramic, historical, onSelectStock, { selectedDay, changing, riskState });
   const { avoid, softWarnings, tactical } = actions;
   const riskReady = actions.riskReady !== false;
-  const height = panoramic.mainline_and_height?.height_battle ?? {
-    space_dragons: [],
-    yesterday_high_feedback: [],
-    ladder_gaps: [],
-    gap_alert: "",
-    relay_difficulty: "",
-    relay_verdict: "",
+  const rawHeight = panoramic.mainline_and_height?.height_battle;
+  const height = {
+    space_dragons: Array.isArray(rawHeight?.space_dragons) ? rawHeight.space_dragons : [],
+    yesterday_high_feedback: Array.isArray(rawHeight?.yesterday_high_feedback) ? rawHeight.yesterday_high_feedback : [],
+    ladder_gaps: Array.isArray(rawHeight?.ladder_gaps) ? rawHeight.ladder_gaps : [],
+    gap_alert: rawHeight?.gap_alert ?? "",
+    relay_difficulty: rawHeight?.relay_difficulty ?? "",
+    relay_verdict: rawHeight?.relay_verdict ?? "",
   };
-  const mainlines = (panoramic.mainline_and_height?.mainlines ?? []).slice(0, 4);
+  const mainlines = (Array.isArray(panoramic.mainline_and_height?.mainlines) ? panoramic.mainline_and_height.mainlines : []).slice(0, 4);
   const maxFlow = Math.max(0, ...mainlines.map((ml) => Math.abs(safeNum(ml.main_net_yi))));
-  const dragons = (height.space_dragons ?? []).slice(0, 3);
-  const nw = panoramic.noodle_warnings ?? {
-    loss_summary: "",
-    noodle_stats: { broken_count: null, dt_count: null, deep_retrace_count: null, high_nuke_count: 0 },
-    broken_boards: [],
-    limit_downs_and_nukes: [],
-    deep_retrace_traps: [],
+  const dragons = height.space_dragons.slice(0, 3);
+  const rawNw = panoramic.noodle_warnings as Partial<HotmoneyReviewPayload["noodle_warnings"]> | undefined;
+  const rawStats = rawNw?.noodle_stats;
+  const nw = {
+    loss_summary: rawNw?.loss_summary ?? "",
+    noodle_stats: {
+      broken_count: rawStats?.broken_count ?? null,
+      dt_count: rawStats?.dt_count ?? null,
+      deep_retrace_count: rawStats?.deep_retrace_count ?? null,
+      high_nuke_count: rawStats?.high_nuke_count ?? 0,
+    },
+    broken_boards: Array.isArray(rawNw?.broken_boards) ? rawNw.broken_boards : [],
+    limit_downs_and_nukes: Array.isArray(rawNw?.limit_downs_and_nukes) ? rawNw.limit_downs_and_nukes : [],
+    deep_retrace_traps: Array.isArray(rawNw?.deep_retrace_traps) ? rawNw.deep_retrace_traps : [],
   };
   const riskItems = [
     ...(nw.limit_downs_and_nukes ?? []).slice(0, 3).map((x) => ({
@@ -316,7 +326,8 @@ export function ReviewOverviewFlow({
       <header className={head}>
         <h3 className={heading}><ShieldAlert size={15} className="text-down" />当日回撤与跌停</h3>
         <span className="font-mono-num text-[11px] text-ink2">
-          炸板 {reviewMetric(nw.noodle_stats.broken_count)} · 跌停 {reviewMetric(nw.noodle_stats.dt_count)}
+          炸板 {nw.noodle_stats.broken_count == null ? "—" : reviewMetric(nw.noodle_stats.broken_count)} · 跌停{" "}
+          {nw.noodle_stats.dt_count == null ? "—" : reviewMetric(nw.noodle_stats.dt_count)}
         </span>
       </header>
       {loss && <p className="truncate border-l-2 border-down bg-down/5 px-3 py-1.5" title={loss}>{loss}</p>}

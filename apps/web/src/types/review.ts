@@ -376,7 +376,7 @@ export interface NoodleNukeItem {
   name: string;
   industry: string;
   pct_chg: number;
-  amount_yi: number;
+  amount_yi: number | null;
   trap_reason: string;
   risk_tag: string;
   is_limit_down?: boolean;

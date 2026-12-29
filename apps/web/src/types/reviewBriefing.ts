@@ -61,6 +61,13 @@ export interface CapitalCampsSection {
 
 export type FocusAiVerdict = "KEEP" | "PROMOTE" | "DEMOTE";
 export type FocusRiskStatus = "READY" | "UNAVAILABLE";
+export type FocusEmptyReason =
+  | "RISK_TIGHTENED"
+  | "MODEL_ALL_REJECTED"
+  | "RULE_EMPTY"
+  | "NOT_PUBLISHED"
+  | "UNAVAILABLE"
+  | "UNARCHIVED";
 
 export type FocusAiJudgeStatus =
   | "COMPLETED"
@@ -82,6 +89,9 @@ export interface FocusWatchlistAiJudge {
   observed_at?: string | null;
   cutoff_at?: string | null;
   model_invoked?: boolean;
+  empty_reason?: FocusEmptyReason | null;
+  candidate_count?: number | null;
+  rejected_count?: number | null;
   as_of_cutoff_cn?: string | null;
   market_mainline_summary?: string | null;
 }
@@ -111,6 +121,8 @@ export interface FocusProgress {
   kind: "AUTO" | "MANUAL" | "REPLAY" | (string & {});
   status: "QUEUED" | "RUNNING" | "COMPLETED" | "DEGRADED" | "BUDGET_CAPPED" | "FAILED" | (string & {});
   offline_only: boolean;
+  reused?: boolean;
+  picks_count?: number | null;
   cutoff_at: string;
   published_at: string | null;
   note: string;
@@ -145,7 +157,7 @@ export interface FocusWatchlistSection {
   tier_c: FocusStock[];
   avoid_zone: AvoidStock[];
   blocked_symbols?: string[];
-  risk_status?: FocusRiskStatus;
+  risk_status: FocusRiskStatus;
   risk_version?: 2 | number | null;
   hard_blocked_symbols?: string[] | null;
   soft_warning_symbols?: string[] | null;

@@ -38,7 +38,12 @@ function formatCnClock(iso?: string | null): string {
 }
 
 function summarizeVerdicts(data: FocusWatchlistSection) {
-  const all = [...data.tier_a, ...data.tier_b, ...data.tier_c];
+  const raw = data as Partial<FocusWatchlistSection>;
+  const all = [
+    ...(Array.isArray(raw.tier_a) ? raw.tier_a : []),
+    ...(Array.isArray(raw.tier_b) ? raw.tier_b : []),
+    ...(Array.isArray(raw.tier_c) ? raw.tier_c : []),
+  ];
   let keep = 0;
   let promote = 0;
   let demote = 0;
@@ -47,7 +52,7 @@ function summarizeVerdicts(data: FocusWatchlistSection) {
     else if (item.ai_verdict === "PROMOTE") promote += 1;
     else if (item.ai_verdict === "DEMOTE") demote += 1;
   }
-  const rejected = data.rejected_items?.length ?? 0;
+  const rejected = Array.isArray(raw.rejected_items) ? raw.rejected_items.length : 0;
   return { keep, promote, demote, rejected, total: all.length, hasAny: keep + promote + demote + rejected > 0 };
 }
 
@@ -55,29 +60,41 @@ function statusMeta(data: FocusWatchlistSection, historical: boolean, counts: Re
   const judge = data.ai_judge;
   const status =
     judge?.status ?? (data.risk_status === "UNAVAILABLE" ? "UNAVAILABLE" : historical ? "UNARCHIVED" : "NOT_PUBLISHED");
+  const emptyReason = judge?.empty_reason ?? null;
 
   if (status === "COMPLETED") {
+    const riskTightened = emptyReason === "RISK_TIGHTENED" || Boolean(judge?.stale);
     if (judge?.model_invoked === false) {
       return {
         dot: "bg-optic",
         pill: "border-optic/35 bg-optic/10 text-ink1",
         title: "量化规则筛选完成",
         reason:
-          judge.stale
-            ? judge.note || "最新风险已收紧"
+          riskTightened
+            ? judge.note || "最新风险已收紧，原入选项已移出展示池。"
             : counts.total === 0
               ? judge.note || "无满足主线与风控门槛的候选标的，未调用联合研判模型。"
               : judge.note || "",
       };
     }
+    const provenAllRejected =
+      !riskTightened &&
+      counts.total === 0 &&
+      (emptyReason === "MODEL_ALL_REJECTED" ||
+        (emptyReason == null &&
+          judge?.model_invoked === true &&
+          typeof judge.candidate_count === "number" &&
+          judge.candidate_count > 0 &&
+          typeof judge.rejected_count === "number" &&
+          judge.rejected_count === judge.candidate_count));
     return {
       dot: "bg-optic",
       pill: "border-optic/40 bg-optic/10 text-ink1",
       title: "盘后联合研判已完成",
       reason:
-        judge?.stale
-          ? judge.note || "最新风险已收紧"
-          : counts.total === 0 && counts.rejected > 0
+        riskTightened
+          ? judge?.note || "最新风险已收紧，原入选项已移出展示池。"
+          : provenAllRejected
             ? "联合研判已将全部候选降噪剔除。"
             : "",
     };
@@ -170,7 +187,7 @@ export function FocusAiJudgeBar({
     publishedClock ? `发布 ${publishedClock}` : "",
   ].filter(Boolean);
 
-  const quotaNote = data.quota_policy?.note || data.summary.quota_note || "";
+  const quotaNote = data.quota_policy?.note || data.summary?.quota_note || "";
   const dateMismatch = !selectedDay || selectedDay !== tradeDate;
   const busy = runPhase === "submitting" || runPhase === "polling";
   const canRejudge = isAdmin && !historical && !changing && !dateMismatch && !busy;

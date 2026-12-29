@@ -1,5 +1,7 @@
 import { AlertTriangle } from "lucide-react";
+import { isReadOnlySession } from "@/lib/authSession";
 import { fmtPct } from "@/lib/formatters";
+import { useAuthStore } from "@/stores/useTerminalStore";
 import type { DragonTigerSeatRow, DragonTigerStockItem } from "@/types/terminal";
 import {
   direction,
@@ -86,6 +88,9 @@ export function DragonTigerInspector({
   onAddToPlan,
   openSeatDossier,
 }: InspectorProps) {
+  const authUser = useAuthStore((s) => s.authUser);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const readOnly = isReadOnlySession(authUser, accessToken);
   const { buy, sell, net, buyPct } = seatBalance(stock);
   const hasAmounts = buy > 0 || sell > 0;
   const disclosed = (stock.buy_seats?.length ?? 0) + (stock.sell_seats?.length ?? 0) > 0;
@@ -104,7 +109,7 @@ export function DragonTigerInspector({
           className="desk-button !text-optic disabled:cursor-not-allowed disabled:!text-ink2"
           disabled={!canWrite}
           title={!canWrite ? blockReason || "风险清单暂不可用" : undefined}
-          onClick={() => canWrite && onAddToPlan(stock.symbol, stock.name)}
+          onClick={() => (canWrite || readOnly) && onAddToPlan(stock.symbol, stock.name)}
         >
           {inPlan ? "已加计划" : "+计划"}
         </button>

@@ -115,17 +115,21 @@ describe("PGC-S66D 复盘关注池联判、风控分层、时间口径与可空�
     expect(unavail.ready).toBe(false);
     expect(unavail.reason).toContain("尚未发布");
 
+    const legacyFocus: Record<string, unknown> = {
+      ...payload.focus_watchlist!,
+      risk_status: undefined,
+      risk_version: undefined,
+      hard_blocked_symbols: undefined,
+      soft_warning_symbols: undefined,
+      blocked_symbols: ["600199.SH", "600201.SH"],
+    };
     const legacy = makeTypedPanoramic(DAY, {
-      focus_watchlist: {
-        ...payload.focus_watchlist!,
-        risk_status: undefined,
-        risk_version: undefined,
-        hard_blocked_symbols: undefined,
-        soft_warning_symbols: undefined,
-        blocked_symbols: ["600199.SH", "600201.SH"],
-      },
+      focus_watchlist: legacyFocus as unknown as HotmoneyReviewPayload["focus_watchlist"],
     });
     expect(reviewGuards.blockedSymbols(legacy).has("600201.SH")).toBe(true);
+    const legacyRisk = evalFn!(legacy, { selectedDay: DAY });
+    expect(legacyRisk.ready).toBe(false);
+    expect(legacyRisk.hardBlocked.has("600201.SH")).toBe(true);
   });
 
   it("P1-04: 回撤跌停区准确区分跌停重挫与高标断板回落，绝不误标非跌停为跌停重挫", () => {
@@ -204,6 +208,9 @@ describe("PGC-S66D 复盘关注池联判、风控分层、时间口径与可空�
           ai_judge: {
             status: "COMPLETED",
             model_invoked: true,
+            empty_reason: "MODEL_ALL_REJECTED",
+            candidate_count: 1,
+            rejected_count: 1,
             observed_at: "2026-12-29T09:25:00Z",
             cutoff_at: "2026-12-29T09:30:00Z",
             published_at: "2026-12-29T09:32:00Z",

@@ -45,6 +45,10 @@ const data = {
     capital_traps: [], sector_money_resonance: [],
   },
   focus_watchlist: {
+    risk_status: "READY",
+    risk_version: 2,
+    hard_blocked_symbols: ["600004.SH"],
+    soft_warning_symbols: [],
     tier_a: [pick], tier_b: [{ ...pick, name: "样本乙", symbol: "600002.SH" }],
     tier_c: [{ ...pick, name: "样本丙", symbol: "600003.SH", watch_anchor: "09:25 温和放量" }],
     avoid_zone: [{ ...stock, name: "风险股", symbol: "600004.SH", tags: ["买盘集中"], reason: "严防接力", risk_line: "放弃" }],
@@ -145,7 +149,14 @@ describe("每日盘后实战简报", () => {
     const pool = data.focus_watchlist!;
     const masked = {
       ...data,
-      focus_watchlist: { ...pool, blocked_symbols: [stock.symbol], tier_a: [], tier_b: [], tier_c: [] },
+      focus_watchlist: {
+        ...pool,
+        blocked_symbols: [stock.symbol],
+        hard_blocked_symbols: [stock.symbol, "600004.SH"],
+        tier_a: [],
+        tier_b: [],
+        tier_c: [],
+      },
       mainline_and_height: {
         ...data.mainline_and_height,
         mainlines: [{ theme_name: "样本", roles: [{ ...stock, role: "中军" }] }],

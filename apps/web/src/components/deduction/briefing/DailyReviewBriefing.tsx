@@ -40,16 +40,22 @@ export function composeBriefingCopyText(data: HotmoneyReviewPayload): string {
   const focus = data.focus_watchlist;
   if (!focus) return base;
   const judge = focus.ai_judge;
-  const allPicks = [...focus.tier_a, ...focus.tier_b, ...focus.tier_c];
+  const allPicks = [
+    ...(Array.isArray(focus.tier_a) ? focus.tier_a : []),
+    ...(Array.isArray(focus.tier_b) ? focus.tier_b : []),
+    ...(Array.isArray(focus.tier_c) ? focus.tier_c : []),
+  ];
   const annotatedPicks = allPicks.filter((s) => s.ai_verdict || s.ai_reason || s.invalidation);
-  const rejected = focus.rejected_items ?? [];
+  const rejected = Array.isArray(focus.rejected_items) ? focus.rejected_items : [];
   if (!judge && !annotatedPicks.length && !rejected.length) return base;
 
   const extra: string[] = ["", "【盘后联合研判与 3+1 补充依据】"];
   if (judge) {
     const statusLabel =
       judge.status === "COMPLETED"
-        ? "已完成"
+        ? judge.model_invoked === false
+          ? "量化规则筛选完成"
+          : "已完成"
         : judge.status === "BUDGET_CAPPED"
           ? "当日额度达上限（量化规则基准视图）"
           : judge.status === "DEGRADED"
@@ -60,7 +66,7 @@ export function composeBriefingCopyText(data: HotmoneyReviewPayload): string {
       extra.push(`主线摘要：${judge.market_mainline_summary}`);
     }
   }
-  const quotaNote = focus.quota_policy?.note || focus.summary.quota_note;
+  const quotaNote = focus.quota_policy?.note || focus.summary?.quota_note;
   if (quotaNote) extra.push(`动态配额：${quotaNote}`);
   for (const s of annotatedPicks) {
     const verdictText = s.ai_verdict ? `【${VERDICT_LABEL[s.ai_verdict] ?? s.ai_verdict}】` : "";
@@ -120,7 +126,7 @@ export function DailyReviewBriefing({
       <header className={css.head}>
         <div>
           <time>{day}</time>
-          <b>{data.emotion_header.stage_label || "情绪待补"}</b>
+          <b>{data.emotion_header?.stage_label || "情绪待补"}</b>
           {camps?.has_lhb_data && <span>{camps.dominant_style}</span>}
         </div>
         <div>

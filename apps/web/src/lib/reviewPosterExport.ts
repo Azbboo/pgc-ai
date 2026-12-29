@@ -71,8 +71,9 @@ export function renderDailyReviewPoster(
   const traders = (panoramic.dragon_tiger?.active_traders ?? []).filter((t) => t.auth_grade === "HIGH").slice(0, 4);
   const focus = panoramic.focus_watchlist;
   const archiveUnavailable =
-    focus?.risk_status === "UNAVAILABLE" ||
-    ["NOT_PUBLISHED", "UNAVAILABLE", "UNARCHIVED"].includes(String(focus?.ai_judge?.status ?? ""));
+    !focus ||
+    focus.risk_status !== "READY" ||
+    ["NOT_PUBLISHED", "UNAVAILABLE", "UNARCHIVED"].includes(String(focus.ai_judge?.status ?? ""));
 
   const W = 960;
   // Size the poster to the observations actually available for this day.

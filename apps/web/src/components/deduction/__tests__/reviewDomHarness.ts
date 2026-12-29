@@ -146,17 +146,38 @@ export function installDomHarness() {
   vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
 }
 
+const mountedCleanups = new Set<() => void>();
+
+export function cleanupAllMounts() {
+  for (const cleanup of Array.from(mountedCleanups)) {
+    mountedCleanups.delete(cleanup);
+    try {
+      cleanup();
+    } catch {
+      // ignore double unmount
+    }
+  }
+}
+
 export function mountNode(client: QueryClient, node: React.ReactElement) {
   const container = new MiniEl("div");
   const root: Root = createRoot(container as unknown as Element);
   const render = (next: React.ReactElement) => {
     act(() => { root.render(React.createElement(QueryClientProvider, { client }, next)); });
   };
+  let unmounted = false;
+  const unmount = () => {
+    if (unmounted) return;
+    unmounted = true;
+    mountedCleanups.delete(unmount);
+    act(() => { root.unmount(); });
+  };
+  mountedCleanups.add(unmount);
   render(node);
   return {
     container,
     rerender: render,
-    unmount: () => { act(() => { root.unmount(); }); },
+    unmount,
   };
 }
 
@@ -169,6 +190,12 @@ export function clickEl(btn: MiniEl) {
   const props = reactPropsOf(btn) as { onClick?: () => void; disabled?: boolean };
   expect(props.onClick).toBeTypeOf("function");
   if (props.disabled) return;
+  props.onClick!();
+}
+
+export function forceClickEl(btn: MiniEl) {
+  const props = reactPropsOf(btn) as { onClick?: () => void };
+  expect(props.onClick).toBeTypeOf("function");
   props.onClick!();
 }
 

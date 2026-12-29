@@ -7,27 +7,37 @@ import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
 import { validTicker } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { BriefingStock, HotmoneyReviewPayload } from "@/types/review";
-import { evaluateReviewRisk, reviewHidden } from "../reviewGuards";
+import { evaluateReviewRisk, reviewHidden, type RiskGuardState } from "../reviewGuards";
 import css from "./Briefing.module.css";
 
 export function useBriefingActions(
   data: HotmoneyReviewPayload,
   historical: boolean,
   onSelect: (symbol: string) => void,
-  opts?: { selectedDay?: string; changing?: boolean }
+  opts?: {
+    selectedDay?: string;
+    changing?: boolean;
+    loading?: boolean;
+    error?: boolean;
+    riskState?: RiskGuardState;
+  }
 ) {
   const cache = useQueryClient();
   const selected = useTodayPlanSymbols();
-  const tactical = useRankingTactical(data.trade_date, historical, "review", "复盘推演");
   const hidden = useTerminalStore(reviewHidden);
-  const risk = evaluateReviewRisk(data, {
-    selectedDay: opts?.selectedDay ?? data.trade_date,
-    changing: opts?.changing ?? false,
-  });
+  const risk =
+    opts?.riskState ??
+    evaluateReviewRisk(data, {
+      selectedDay: opts?.selectedDay ?? data.trade_date,
+      changing: opts?.changing ?? false,
+      loading: opts?.loading,
+      error: opts?.error,
+    });
   const avoid = risk.hardBlocked;
   const softWarnings = risk.softWarnings;
   const riskReady = risk.ready;
   const riskReason = risk.reason;
+  const tactical = useRankingTactical(data.trade_date, historical || !riskReady, "review", "复盘推演");
   const add = (stock: BriefingStock) => {
     if (!riskReady || hidden || reviewHidden() || avoid.has(stock.symbol.toUpperCase())) return;
     return updateStockList("plan", stock.symbol, stock.name, cache, false, "复盘简报");

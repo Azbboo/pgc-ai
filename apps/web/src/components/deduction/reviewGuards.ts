@@ -62,53 +62,74 @@ export function blockedSymbols(data?: HotmoneyReviewPayload | null): Set<string>
   return hardBlockedSymbols(data);
 }
 
-/** Separate verified risk readiness from unknown / unpublished / loading / day-mismatch states. */
+/** Separate verified risk readiness from unknown / unpublished / loading / error / day-mismatch states (Fail-Closed). */
 export function evaluateReviewRisk(
   data?: HotmoneyReviewPayload | null,
   opts?: { selectedDay?: string; loading?: boolean; changing?: boolean; error?: boolean }
 ): RiskGuardState {
-  const empty = (): RiskGuardState => ({
+  const sameDay = Boolean(data && (!opts?.selectedDay || data.trade_date === opts.selectedDay));
+  const conservativeHard = sameDay ? hardBlockedSymbols(data) : new Set<string>();
+  const conservativeSoft = sameDay ? softWarningSymbols(data) : new Set<string>();
+  const deny = (reason: string): RiskGuardState => ({
     ready: false,
-    reason: "",
-    hardBlocked: new Set(),
-    softWarnings: new Set(),
+    reason,
+    hardBlocked: conservativeHard,
+    softWarnings: conservativeSoft,
   });
 
   if (opts?.changing || (opts?.selectedDay && data && data.trade_date !== opts.selectedDay)) {
-    return { ...empty(), reason: "交易日切换同步中，暂不可加入计划或推演" };
+    return {
+      ready: false,
+      reason: "交易日切换同步中，暂不可加入计划或推演",
+      hardBlocked: new Set(),
+      softWarnings: new Set(),
+    };
+  }
+  if (opts?.error) {
+    return deny("当日风险清单读取失败，已暂停加入计划与推演");
+  }
+  if (opts?.loading) {
+    return deny("正在核验当日风险清单，请稍后再试");
   }
   if (!data) {
-    return {
-      ...empty(),
-      reason: opts?.loading
-        ? "正在核验当日风险清单，请稍后再试"
-        : opts?.error
-          ? "当日风险清单读取失败，已暂停加入计划与推演"
-          : "当日风险清单尚未就绪，已暂停加入计划与推演",
-    };
+    return deny("当日风险清单尚未就绪，已暂停加入计划与推演");
   }
 
   const pool = data.focus_watchlist;
-  const judgeStatus = pool?.ai_judge?.status;
-  const riskUnavailable =
-    pool?.risk_status === "UNAVAILABLE" ||
-    (pool?.risk_status !== "READY" && Boolean(judgeStatus && UNAVAILABLE_JUDGE_STATUSES.has(judgeStatus)));
+  if (!pool) {
+    return deny("当日风险清单缺失，已暂停加入计划与推演");
+  }
 
-  if (riskUnavailable) {
+  const judgeStatus = pool.ai_judge?.status;
+  if (judgeStatus && UNAVAILABLE_JUDGE_STATUSES.has(judgeStatus)) {
     const reason =
       judgeStatus === "NOT_PUBLISHED"
         ? "当日收盘归档尚未发布，风险清单暂不可核验，已暂停写入"
         : judgeStatus === "UNARCHIVED"
           ? "该历史交易日未归档，风险清单暂不可核验，已暂停写入"
           : "收盘风险归档暂不可用，已暂停加入计划与推演";
-    return { ...empty(), reason };
+    return deny(reason);
+  }
+
+  if (pool.risk_status !== "READY") {
+    const reason =
+      pool.risk_status === "UNAVAILABLE"
+        ? "收盘风险归档暂不可用，已暂停加入计划与推演"
+        : "当日风险状态未核验，已暂停加入计划与推演";
+    return deny(reason);
+  }
+
+  const hasVerifiableLists =
+    Array.isArray(pool.hard_blocked_symbols) && Array.isArray(pool.soft_warning_symbols);
+  if (!hasVerifiableLists) {
+    return deny("当日风险清单结构不完整，已暂停加入计划与推演");
   }
 
   return {
     ready: true,
     reason: "",
-    hardBlocked: hardBlockedSymbols(data),
-    softWarnings: softWarningSymbols(data),
+    hardBlocked: conservativeHard,
+    softWarnings: conservativeSoft,
   };
 }
 

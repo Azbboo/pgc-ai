@@ -22,6 +22,22 @@ const TRIGGER_SLOTS: Array<{ id: AgentSlotKind; label: string }> = [
 
 const TERMINAL_STATUSES = new Set(["COMPLETED", "DEGRADED", "BUDGET_CAPPED", "FAILED", "SKIPPED"]);
 
+function formatCnClock(iso?: string | null): string {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(dt);
+  } catch {
+    return "";
+  }
+}
+
 function abortError(): Error {
   const err = new Error("aborted");
   err.name = "AbortError";
@@ -136,53 +152,72 @@ export function OpsAgentConfigCard({
     label: string,
     status: string,
     opts: {
+      kind?: string | null;
       reused?: boolean;
       offlineOnly?: boolean;
+      publishedAt?: string | null;
       picksCount?: number | null;
       note?: string;
     }
   ) => {
-    const prefix = opts.reused ? "已复用同日批次 · " : "";
+    const isReplay = opts.kind === "REPLAY";
+    const pubClock = formatCnClock(opts.publishedAt);
+    const segments: string[] = [];
+    if (!isReplay && opts.offlineOnly) segments.push("离线规则模式（不调用在线模型）");
+    if (opts.reused) segments.push("已复用同日既有批次");
+    if (pubClock) segments.push(`发布 ${pubClock}`);
+    if (typeof opts.picksCount === "number") segments.push(`精选 ${opts.picksCount} 只`);
+    if (opts.note) segments.push(opts.note);
+
     if (status === "SKIPPED") {
-      const desc = opts.note || "当前槽位无需重复执行。";
+      const desc = segments.join(" · ") || "当前槽位无需重复执行。";
       setTriggerNotice(`${label} 已跳过：${desc}`);
       pushToast({ title: `${label} 已跳过`, description: desc, tone: "info" });
       return;
     }
     if (status === "FAILED") {
-      const desc = opts.note || "任务执行失败，请核对后台日志与批次状态。";
-      setTriggerNotice(`${label} 执行失败：${desc}`);
-      pushToast({ title: `${label} 执行失败`, description: desc, tone: "danger" });
+      const desc = segments.join(" · ") || "任务执行失败，请核对后台日志与批次状态。";
+      setTriggerNotice(`${label} ${isReplay ? "历史离线回放失败" : "执行失败"}：${desc}`);
+      pushToast({
+        title: `${label} ${isReplay ? "历史离线回放失败" : "执行失败"}`,
+        description: desc,
+        tone: "danger",
+      });
       return;
     }
-    if (opts.offlineOnly) {
-      const desc = opts.note || "纯离线回放完成，不写入线上精选与个人同步。";
-      setTriggerNotice(`${label} 离线回放已完成`);
-      pushToast({ title: `${label} 离线回放已完成`, description: desc, tone: "info" });
+    if (isReplay) {
+      const desc = opts.note || "纯历史离线回放完成，不写入线上精选与个人同步。";
+      const extra = segments.filter((s) => s !== opts.note).join(" · ");
+      const fullDesc = [extra, desc].filter(Boolean).join(" · ");
+      setTriggerNotice(`${label} 历史离线回放已完成：${fullDesc}`);
+      pushToast({ title: `${label} 历史离线回放已完成`, description: fullDesc, tone: "info" });
       return;
     }
     if (status === "DEGRADED" || status === "BUDGET_CAPPED") {
-      const desc =
-        opts.note ||
-        (status === "BUDGET_CAPPED"
+      const fallbackDesc =
+        status === "BUDGET_CAPPED"
           ? "当日额度已达上限，已切换至量化规则基准视图。"
-          : "已按量化规则基准视图降级完成。");
-      const countPart = typeof opts.picksCount === "number" ? `（精选 ${opts.picksCount} 只）` : "";
-      setTriggerNotice(`${label} ${prefix}已降级完成${countPart}`);
-      pushToast({ title: `${label} 已降级完成`, description: `${prefix}${desc}${countPart}`, tone: "warn" });
-      return;
-    }
-    if (typeof opts.picksCount === "number") {
-      const title = opts.reused ? `${label} 已复用同日完成批次` : `${label} 已完成`;
-      const desc = `产出标的 ${opts.picksCount} 只`;
+          : "已按量化规则基准视图降级完成。";
+      const desc = segments.length > 0 ? segments.join(" · ") : fallbackDesc;
+      const title =
+        status === "BUDGET_CAPPED"
+          ? `${label} 额度达上限（规则视图）`
+          : `${label} 已降级完成`;
       setTriggerNotice(`${title}：${desc}`);
-      pushToast({ title, description: desc, tone: "success" });
+      pushToast({ title, description: desc, tone: "warn" });
       return;
     }
-    const title = opts.reused ? `${label} 已复用同日批次` : `${label} 批次已发布`;
-    const desc = opts.note || "批次已达终态，请在复盘与精选台账核对明细数量。";
+    const title = opts.reused ? `${label} 已复用同日完成批次` : `${label} 已完成`;
+    const desc =
+      segments.length > 0
+        ? segments.join(" · ")
+        : "批次已达终态，请在复盘与精选台账核对明细数量。";
     setTriggerNotice(`${title}：${desc}`);
-    pushToast({ title, description: desc, tone: "info" });
+    pushToast({
+      title,
+      description: desc,
+      tone: typeof opts.picksCount === "number" ? "success" : "info",
+    });
   };
 
   const handleTrigger = async ({ id: slot, label }: (typeof TRIGGER_SLOTS)[number]) => {
@@ -196,12 +231,22 @@ export function OpsAgentConfigCard({
       if (!mountedRef.current || ac.signal.aborted) return;
       const res = raw as Partial<AdminAgentTriggerResponse>;
       const status = String(res.status || "COMPLETED");
-      const picksCount = typeof res.picks_count === "number" ? res.picks_count : null;
+      const submitKind = res.kind ?? "AUTO";
+      const submitReused = Boolean(res.reused);
+      const submitOffline = Boolean(res.offline_only);
+      const submitPublishedAt = res.published_at ?? null;
+      const submitPicksCount = typeof res.picks_count === "number" ? res.picks_count : null;
 
       if (res.asynchronous && (status === "QUEUED" || status === "RUNNING")) {
-        const queuedMsg = res.reused
-          ? `${label} 已复用同日运行中批次，正在等待终态…`
-          : `${label} 已受理排队，正在追踪运行状态…`;
+        const modeTag =
+          submitKind === "REPLAY"
+            ? "历史离线回放"
+            : submitOffline
+              ? "离线规则模式"
+              : "";
+        const queuedMsg = submitReused
+          ? `${label} 已复用同日运行中批次${modeTag ? `（${modeTag}）` : ""}，正在等待终态…`
+          : `${label} 已受理排队${modeTag ? `（${modeTag}）` : ""}，正在追踪运行状态…`;
         setTriggerNotice(queuedMsg);
         if (!res.run_id) {
           pushToast({ title: `${label} 已入队`, description: "暂未返回任务编号，请稍后刷新查看。", tone: "info" });
@@ -210,11 +255,13 @@ export function OpsAgentConfigCard({
         let progress: FocusProgress = {
           run_id: res.run_id,
           trade_date: res.trade_date ?? "",
-          kind: res.kind ?? "AUTO",
+          kind: submitKind,
           status: status as FocusProgress["status"],
-          offline_only: Boolean(res.offline_only),
+          offline_only: submitOffline,
+          reused: submitReused,
+          picks_count: submitPicksCount,
           cutoff_at: "",
-          published_at: null,
+          published_at: submitPublishedAt,
           note: res.note ?? "",
         };
         let attempts = 0;
@@ -234,18 +281,22 @@ export function OpsAgentConfigCard({
           return;
         }
         reportTerminal(label, progress.status, {
-          reused: Boolean(res.reused),
-          offlineOnly: Boolean(res.offline_only || progress.offline_only),
-          picksCount: null,
+          kind: progress.kind || submitKind,
+          reused: submitReused,
+          offlineOnly: submitOffline || Boolean(progress.offline_only),
+          publishedAt: progress.published_at ?? submitPublishedAt,
+          picksCount: typeof progress.picks_count === "number" ? progress.picks_count : submitPicksCount,
           note: progress.note,
         });
         return;
       }
 
       reportTerminal(label, status, {
-        reused: Boolean(res.reused),
-        offlineOnly: Boolean(res.offline_only),
-        picksCount,
+        kind: submitKind,
+        reused: submitReused,
+        offlineOnly: submitOffline,
+        publishedAt: submitPublishedAt,
+        picksCount: submitPicksCount,
         note: res.note,
       });
     } catch (err) {

@@ -12,7 +12,7 @@ import { HotmoneyHoldingsPanel } from "../HotmoneyHoldingsPanel";
 import { SeatLeaderboardPanel } from "../SeatLeaderboardPanel";
 import { boardRows, buildFlagSets } from "../lhbHelpers";
 import * as reviewGuards from "../reviewGuards";
-import { clickEl, installDomHarness, makeTypedPanoramic, mountNode } from "./reviewDomHarness";
+import { cleanupAllMounts, clickEl, installDomHarness, makeTypedPanoramic, mountNode } from "./reviewDomHarness";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -37,8 +37,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cleanupAllMounts();
   client.clear();
-  await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+  await act(async () => {
+    await Promise.resolve();
+    await vi.runOnlyPendingTimersAsync();
+    await Promise.resolve();
+  });
   vi.clearAllTimers();
   useAuthStore.setState(useAuthStore.getInitialState());
   useTerminalStore.setState(useTerminalStore.getInitialState());
@@ -238,7 +243,7 @@ describe("PGC-S66D 空态零崩溃、风险未知零写入与旧管理触发异�
     });
     expect(pushToast).toHaveBeenLastCalledWith(expect.objectContaining({
       title: "17:30 盘后精选与同步 已复用同日完成批次",
-      description: "产出标的 3 只",
+      description: expect.stringContaining("精选 3 只"),
       tone: "success",
     }));
 

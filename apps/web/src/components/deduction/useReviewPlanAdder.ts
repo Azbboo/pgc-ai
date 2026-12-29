@@ -2,10 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { marketQueryKeys } from "@/hooks/useMarketQueries";
 import { api } from "@/lib/api";
 import { isReadOnlySession } from "@/lib/authSession";
 import { persistSopPicks } from "@/lib/sopSync";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import type { ResearchPoolItem } from "@/types/terminal";
 import { reviewHidden, type RiskGuardState } from "./reviewGuards";
 
 interface ReviewPlanAdderParams {
@@ -17,10 +19,23 @@ interface ReviewPlanAdderParams {
   openGuestAuthGate: (msg: string) => void;
 }
 
+function mergeResearchPool(existing: ResearchPoolItem[], incoming: ResearchPoolItem[]): ResearchPoolItem[] {
+  const bySymbol = new Map<string, ResearchPoolItem>();
+  for (const item of existing) {
+    if (item?.symbol) bySymbol.set(item.symbol.toUpperCase(), item);
+  }
+  for (const item of incoming) {
+    if (item?.symbol) bySymbol.set(item.symbol.toUpperCase(), item);
+  }
+  return Array.from(bySymbol.values());
+}
+
 /**
  * Day-, mount-, account-, privacy- and risk-bound plan adder for /review.
- * Prevents stale async completions after day switch or unmount from triggering
- * a second write (persistSopPicks) or stale stock toasts.
+ * - Separates session/day/account/unmount epoch from per-symbol sequence so consecutive clicks
+ *   on distinct stocks both complete without cancelling each other (B5).
+ * - Invalidates the real marketQueryKeys.userBundle(owner) when a confirmed first write returns
+ *   after day switch or unmount for the same account, without cross-account pollution (B4).
  */
 export function useReviewPlanAdder({
   tradeDate,
@@ -37,7 +52,9 @@ export function useReviewPlanAdder({
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const mountedRef = useRef(true);
-  const seqRef = useRef(0);
+  const sessionEpochRef = useRef(0);
+  const symbolSeqMapRef = useRef<Map<string, number>>(new Map());
+  const persistChainRef = useRef<Promise<void>>(Promise.resolve());
   const liveRef = useRef({
     tradeDate,
     changing,
@@ -59,20 +76,30 @@ export function useReviewPlanAdder({
 
   useEffect(() => {
     mountedRef.current = true;
+    const seqMap = symbolSeqMapRef.current;
     return () => {
       mountedRef.current = false;
-      seqRef.current += 1;
+      sessionEpochRef.current += 1;
+      seqMap.clear();
     };
   }, []);
 
   useEffect(() => {
-    seqRef.current += 1;
+    sessionEpochRef.current += 1;
+    symbolSeqMapRef.current.clear();
   }, [tradeDate, authUser?.user_id]);
 
   return async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
     const snap = liveRef.current;
     if (snap.hidden || reviewHidden()) return;
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    const user = authNow.authUser;
+    if (isReadOnlySession(user, token) || !token) {
+      openGuestAuthGate("登录后可将复盘标的加入明日计划与待买预案并云端同步");
+      return;
+    }
     if (!snap.risk.ready) {
       pushToast({
         title: snap.risk.reason || "当日风险清单暂未就绪，已暂停加入计划",
@@ -87,64 +114,68 @@ export function useReviewPlanAdder({
       });
       return;
     }
-    const authNow = useAuthStore.getState();
-    const token = authNow.accessToken;
-    const user = authNow.authUser;
-    if (isReadOnlySession(user, token) || !token) {
-      openGuestAuthGate("登录后可将复盘标的加入明日计划与待买预案并云端同步");
-      return;
-    }
 
     const startDay = snap.tradeDate;
     const startUser = user?.user_id ?? "";
-    const seq = ++seqRef.current;
+    const startEpoch = sessionEpochRef.current;
+    const symSeq = (symbolSeqMapRef.current.get(clean) ?? 0) + 1;
+    symbolSeqMapRef.current.set(clean, symSeq);
 
-    const isSameSession = () => {
+    const isSameAccount = () => {
       const auth = useAuthStore.getState();
-      return !reviewHidden() && (auth.authUser?.user_id ?? "") === startUser && auth.accessToken === token;
+      return Boolean(startUser) && (auth.authUser?.user_id ?? "") === startUser && auth.accessToken === token;
     };
     const isStillValid = () => {
       const cur = liveRef.current;
       return (
         mountedRef.current &&
-        seqRef.current === seq &&
+        sessionEpochRef.current === startEpoch &&
+        symbolSeqMapRef.current.get(clean) === symSeq &&
         cur.tradeDate === startDay &&
         !cur.changing &&
         !cur.hidden &&
+        !reviewHidden() &&
         cur.risk.ready &&
         !cur.risk.hardBlocked.has(clean) &&
-        isSameSession()
+        isSameAccount()
       );
     };
 
     try {
       const pool = await api.addResearchPool(token, [clean], "盘后复盘加入");
-      if (!isSameSession()) return;
-      const confirmed = Array.isArray(pool) && pool.some((x) => x.symbol === clean);
+      if (!isSameAccount()) return;
+      const confirmed = Array.isArray(pool) && pool.some((x) => x.symbol?.toUpperCase() === clean);
       if (!isStillValid()) {
         if (confirmed) {
-          void queryClient.invalidateQueries({ queryKey: ["research-pool"] });
+          void queryClient.invalidateQueries({ queryKey: marketQueryKeys.userBundle(startUser) });
         }
         return;
       }
       if (!confirmed) throw new Error("unconfirmed");
-      setResearchPool(pool);
-      if (useTerminalStore.getState().sopPicks.includes(clean)) {
-        pushToast({ title: `${name} 已在明日计划与待买预案中`, tone: "info" });
-        return;
-      }
-      if (!isStillValid()) return;
-      const saved = await persistSopPicks(token, [clean]);
-      if (!isStillValid()) return;
-      if (!saved) {
-        pushToast({ title: "待买预案已更新，明日观察未能保存，请重试", tone: "warn" });
-        return;
-      }
-      pushToast({
-        title: `已加入「明日计划」与待买预案：${name}`,
-        description: "可在复盘简报的「次日计划」中编辑保存",
-        tone: "success",
-      });
+      setResearchPool(mergeResearchPool(useTerminalStore.getState().researchPool, pool));
+
+      const runPersist = async () => {
+        if (!isStillValid()) return;
+        if (useTerminalStore.getState().sopPicks.includes(clean)) {
+          pushToast({ title: `${name} 已在明日计划与待买预案中`, tone: "info" });
+          return;
+        }
+        const saved = await persistSopPicks(token, [clean]);
+        if (!isStillValid()) return;
+        if (!saved) {
+          pushToast({ title: "待买预案已更新，明日观察未能保存，请重试", tone: "warn" });
+          return;
+        }
+        pushToast({
+          title: `已加入「明日计划」与待买预案：${name}`,
+          description: "可在复盘简报的「次日计划」中编辑保存",
+          tone: "success",
+        });
+      };
+
+      const queued = persistChainRef.current.then(runPersist, runPersist);
+      persistChainRef.current = queued;
+      await queued;
     } catch {
       if (!isStillValid()) return;
       pushToast({

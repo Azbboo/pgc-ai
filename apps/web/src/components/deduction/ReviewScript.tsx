@@ -5,9 +5,11 @@ import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { PlayScriptData } from "@/types/terminal";
 
-export function ReviewScript({ tradeDate, playScript, onAdd }: {
+export function ReviewScript({ tradeDate, playScript, onAdd, riskReady = true, riskReason = "" }: {
   tradeDate: string;
   playScript: PlayScriptData;
+  riskReady?: boolean;
+  riskReason?: string;
   onAdd: (symbol: string, name: string) => void;
 }) {
   const sopPicks = useTerminalStore((s) => s.sopPicks);
@@ -81,11 +83,13 @@ export function ReviewScript({ tradeDate, playScript, onAdd }: {
                       </span>
                       <button
                         type="button"
-                        onClick={() => onAdd(anc.symbol, anc.name)}
-                        className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                        disabled={!riskReady}
+                        title={!riskReady ? (riskReason || "当日风险清单暂未就绪") : undefined}
+                        onClick={() => riskReady && onAdd(anc.symbol, anc.name)}
+                        className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-45 ${
                           inPlan
                             ? "bg-gold/15 text-gold"
-                            : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                            : "bg-optic/15 text-optic enabled:hover:bg-optic enabled:hover:text-[var(--control-ink)]"
                         }`}
                       >
                         <Plus className="h-2.5 w-2.5" />

@@ -9,7 +9,7 @@ import type { RollingDayPulse, StrategyHistoryItem, StrategyHistorySummary, Stra
 import { DeductionWorkspace } from "../DeductionWorkspace";
 import { SignalReview } from "../SignalReview";
 import { FocusAiJudgeBar } from "../briefing/FocusAiJudgeBar";
-import { clickEl, installDomHarness, makeTypedPanoramic, mountNode } from "./reviewDomHarness";
+import { cleanupAllMounts, clickEl, installDomHarness, makeTypedPanoramic, mountNode } from "./reviewDomHarness";
 
 const { search, setFilters, replace } = vi.hoisted(() => ({
   search: new URLSearchParams(),
@@ -68,12 +68,17 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cleanupAllMounts();
   while (activeMounts.length > 0) {
     const m = activeMounts.pop();
     try { m?.unmount(); } catch { /* already unmounted */ }
   }
   client.clear();
-  await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+  await act(async () => {
+    await Promise.resolve();
+    await vi.runOnlyPendingTimersAsync();
+    await Promise.resolve();
+  });
   vi.clearAllTimers();
   useAuthStore.setState(useAuthStore.getInitialState());
   useTerminalStore.setState(useTerminalStore.getInitialState());
@@ -276,7 +281,8 @@ describe("PGC-S66D 真实挂载生命周期回归（P1-06 / P1-07 / P1-13）", (
     expect(cold.container.textContent).toContain("正在核验当日风险清单");
     cold.unmount();
 
-    // 2. 已有同日就绪缓存：允许正常写入
+    // 2. 已有同日就绪缓存（非加载中）：允许正常写入
+    client.removeQueries({ queryKey: ["review", "cycle", DAY2] });
     client.setQueryData(["review", "cycle", DAY2], makeTypedPanoramic(DAY2));
     const warm = trackMount(mountNode(client, <DeductionWorkspace />));
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });

@@ -314,6 +314,7 @@ export function DeductionWorkspace() {
               selectedDay={tradeDate}
               changing={changing}
               isAdmin={isAdmin}
+              riskState={risk}
               panoramic={panoramic}
               historical={changing || Boolean(cutoff)}
               sopPicks={sopPicks}

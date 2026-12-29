@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Crosshair, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useRankingTactical } from "@/components/workstation/useRankingTactical";
+import { isReadOnlySession } from "@/lib/authSession";
 import { fmtPct } from "@/lib/formatters";
 import { validTicker } from "@/lib/routes";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { CapitalCampsSection } from "@/types/review";
 import type { DragonTigerSection } from "@/types/terminal";
 import { DragonTigerDeepLinkBar, DragonTigerFilterPopover } from "./DragonTigerFilterPopover";
@@ -92,6 +93,7 @@ export function DragonTigerPanel({
 }: DragonTigerPanelProps) {
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
+  const readOnly = isReadOnlySession(useAuthStore((s) => s.authUser), useAuthStore((s) => s.accessToken));
   const listedStocks = useMemo(() => (Array.isArray(data?.listed_stocks) ? data.listed_stocks : []), [data?.listed_stocks]);
   const activeTraders = useMemo(() => (Array.isArray(data?.active_traders) ? data.active_traders : []), [data?.active_traders]);
   const { onTactical, pendingSymbol } = useRankingTactical(data?.data_date ?? "", historical || !riskReady, "review");
@@ -439,7 +441,7 @@ export function DragonTigerPanel({
                       disabled={!riskReady || Boolean(blockedSymbols?.has(symKey))}
                       title={!riskReady ? (riskReason || "风险清单暂不可用") : blockedSymbols?.has(symKey) ? "触发当日硬风控拦截" : undefined}
                       className="py-1 enabled:hover:underline disabled:cursor-not-allowed disabled:text-ink2"
-                      onClick={() => riskReady && !blockedSymbols?.has(symKey) && onAddToPlan(st.symbol, st.name)}
+                      onClick={() => ((riskReady && !blockedSymbols?.has(symKey)) || readOnly) && onAddToPlan(st.symbol, st.name)}
                     >
                       {sopPicks.includes(st.symbol) ? "已加" : "+计划"}
                     </button>

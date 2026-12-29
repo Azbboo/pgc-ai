@@ -11,9 +11,11 @@ import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
-export function TomorrowPickStrip({ tradeDate, onAdd, blocked }: {
+export function TomorrowPickStrip({ tradeDate, onAdd, blocked, riskReady = true, riskReason = "" }: {
   tradeDate: string;
   blocked?: ReadonlySet<string>;
+  riskReady?: boolean;
+  riskReason?: string;
   onAdd: (symbol: string, name: string) => void;
 }) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
@@ -79,9 +81,10 @@ export function TomorrowPickStrip({ tradeDate, onAdd, blocked }: {
                 {pick.synced && <span className="text-[11px] text-optic">已同步</span>}
                 <button
                   type="button"
-                  disabled={added}
-                  onClick={() => onAdd(pick.symbol, pick.name)}
-                  className="ml-auto min-h-6 shrink-0 rounded-[5px] border border-optic/35 bg-optic/10 px-1.5 text-[11px] font-semibold text-optic enabled:hover:bg-optic enabled:hover:text-[var(--control-ink)] disabled:border-hairline disabled:bg-subtle disabled:text-ink2"
+                  disabled={added || !riskReady}
+                  title={!riskReady ? (riskReason || "当日风险清单暂未就绪") : undefined}
+                  onClick={() => riskReady && onAdd(pick.symbol, pick.name)}
+                  className="ml-auto min-h-6 shrink-0 rounded-[5px] border border-optic/35 bg-optic/10 px-1.5 text-[11px] font-semibold text-optic enabled:hover:bg-optic enabled:hover:text-[var(--control-ink)] disabled:cursor-not-allowed disabled:border-hairline disabled:bg-subtle disabled:text-ink2"
                 >
                   {added ? "已关注" : "+明日关注"}
                 </button>
