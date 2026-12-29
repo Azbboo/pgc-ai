@@ -60,6 +60,17 @@
   border-radius: 2px 2px 0 0;
   background: rgb(var(--control-rgb));
 }
+.strip[data-motion-rail="true"] .tab[aria-selected="true"]::after {
+  display: none;
+}
+.railIndicator {
+  position: absolute;
+  pointer-events: none;
+  inset: auto 8px 0 8px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: rgb(var(--control-rgb));
+}
 .row[data-size="sm"] { min-height: 34px; padding-inline: 8px }
 .row[data-size="sm"] .tab { min-height: 33px; font-size: 12px; padding-inline: 9px }
 .prev, .next {

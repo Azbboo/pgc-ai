@@ -1,15 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import {
-  motion,
-  useInView,
-  useMotionTemplate,
-  useMotionValue,
-  useReducedMotion,
-  useScroll,
-  useSpring,
-} from "motion/react";
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { m, useMotionValue, useScroll, useSpring } from "motion/react";
+import { PrecisionNumber } from "@/components/ui/PrecisionNumber";
+import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
+import { useFinePointer, useMotionGuard } from "@/lib/useMotionGuard";
 
 /** Top 2px precision scroll-progress beam hugging the sticky navbar. */
 export function ScrollProgressBeam() {
@@ -21,7 +16,7 @@ export function ScrollProgressBeam() {
   });
 
   return (
-    <motion.div
+    <m.div
       aria-hidden="true"
       style={{ scaleX, transformOrigin: "0% 50%" }}
       className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[2px] bg-optic motion-reduce:hidden"
@@ -42,29 +37,29 @@ const TONE_RGB_VAR: Record<NonNullable<SpotlightCardProps["spotlightTone"]>, str
   mood: "var(--mood-rgb)",
 };
 
-/** 60fps cursor-tracking spotlight card with zero React re-renders on pointer move. */
+/** 60fps fine-pointer spotlight card using GPU transform on a pre-painted glow layer (zero React re-renders). */
 export function SpotlightCard({
   children,
   className = "",
   spotlightTone = "optic",
 }: SpotlightCardProps) {
-  const reduced = useReducedMotion();
-  const mouseX = useMotionValue(-320);
-  const mouseY = useMotionValue(-320);
+  const { motionPaused } = useMotionGuard();
+  const finePointer = useFinePointer();
+  const x = useMotionValue(-320);
+  const y = useMotionValue(-320);
   const rgbVar = TONE_RGB_VAR[spotlightTone];
-
-  const glowBg = useMotionTemplate`radial-gradient(280px circle at ${mouseX}px ${mouseY}px, rgb(${rgbVar} / 0.14), transparent 72%)`;
+  const interactive = finePointer && !motionPaused;
 
   const handleMove = (e: MouseEvent<HTMLDivElement>) => {
-    if (reduced) return;
+    if (!interactive) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    mouseX.set(e.clientX - rect.left);
-    mouseY.set(e.clientY - rect.top);
+    x.set(e.clientX - rect.left);
+    y.set(e.clientY - rect.top);
   };
 
   const handleLeave = () => {
-    mouseX.set(-320);
-    mouseY.set(-320);
+    x.set(-320);
+    y.set(-320);
   };
 
   return (
@@ -73,17 +68,25 @@ export function SpotlightCard({
       onMouseLeave={handleLeave}
       className={`group relative overflow-hidden rounded-md border border-hairline bg-panel ${className}`.trim()}
     >
-      <motion.div
+      <m.div
         aria-hidden="true"
-        style={{ background: glowBg }}
-        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100 motion-reduce:hidden"
+        style={{
+          x,
+          y,
+          background: `radial-gradient(circle, rgb(${rgbVar} / 0.14) 0%, transparent 72%)`,
+        }}
+        className="pointer-events-none absolute -left-[220px] -top-[220px] h-[440px] w-[440px] rounded-full opacity-0 transition-opacity duration-300 group-hover:opacity-100 motion-reduce:hidden"
       />
       <div className="relative z-10 h-full">{children}</div>
     </div>
   );
 }
 
-/** Keep the server content visible even before the first intersection callback. */
+/**
+ * Progressive below-fold reveal:
+ * - SSR, first frame, no-JS, anchor direct links, scroll restoration, focus jumps, and reduced-motion stay 100% visible (zero opacity:0).
+ * - Only blocks starting completely below the viewport play a single light rise when first scrolled into view, then unobserve.
+ */
 export function RevealBlock({
   children,
   delay = 0,
@@ -93,20 +96,71 @@ export function RevealBlock({
   delay?: number;
   className?: string;
 }) {
+  const { hydrated, motionPaused } = useMotionGuard();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLSpanElement | null>(null);
+  const playedRef = useRef(false);
+
+  useEffect(() => {
+    if (!hydrated || motionPaused || playedRef.current) return;
+    const container = containerRef.current;
+    const sentinel = sentinelRef.current;
+    if (!container || !sentinel || typeof IntersectionObserver === "undefined") return;
+
+    // Already visible, above fold, anchor-jumped, or scroll-restored -> stay immediately visible without replay.
+    const initialTop = sentinel.getBoundingClientRect().top;
+    if (initialTop < window.innerHeight) {
+      playedRef.current = true;
+      return;
+    }
+
+    const cancelOnFocus = () => {
+      playedRef.current = true;
+      observer.disconnect();
+    };
+    container.addEventListener("focusin", cancelOnFocus, { once: true });
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.some((entry) => entry.isIntersecting);
+        if (!hit || playedRef.current) return;
+        playedRef.current = true;
+        observer.unobserve(sentinel);
+        observer.disconnect();
+        if (typeof container.animate === "function") {
+          container.animate(
+            [
+              { opacity: 0.25, transform: "translateY(14px)" },
+              { opacity: 1, transform: "translateY(0)" },
+            ],
+            {
+              duration: Math.round(MOTION_TRANSITIONS.showcaseReveal.duration * 1000),
+              delay: Math.round(delay * 1000),
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              fill: "backwards",
+            }
+          );
+        }
+      },
+      { threshold: 0.01 }
+    );
+
+    observer.observe(sentinel);
+    return () => {
+      container.removeEventListener("focusin", cancelOnFocus);
+      observer.disconnect();
+    };
+  }, [hydrated, motionPaused, delay]);
+
   return (
-    <motion.div
-      initial={false}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.18 }}
-      transition={{ duration: 0.24, delay }}
-      className={className}
-    >
+    <m.div ref={containerRef} initial={false} className={className ? `relative ${className}` : "relative"}>
+      <span ref={sentinelRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px" />
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 
-/** Animated count-up numeric headline value that triggers once when scrolled into view. */
+/** Showroom numeric headline value unified on PrecisionNumber (zero 780ms RAF loop). */
 export function AnimatedMetricValue({
   target,
   suffix = "",
@@ -116,41 +170,16 @@ export function AnimatedMetricValue({
   suffix?: string;
   formatter?: (n: number) => string;
 }) {
-  const reduced = useReducedMotion();
-  const ref = useRef<HTMLSpanElement | null>(null);
-  const inView = useInView(ref, { once: true, amount: 0.4 });
-  const [display, setDisplay] = useState(target);
-
-  useEffect(() => {
-    if (!inView || reduced) {
-      setDisplay(target);
-      return;
-    }
-    const durationMs = 780;
-    const start = performance.now();
-    let rafId = 0;
-
-    const tick = (now: number) => {
-      const elapsed = now - start;
-      const progress = Math.min(1, elapsed / durationMs);
-      // Cubic ease-out
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplay(Math.round(target * eased));
-      if (progress < 1) {
-        rafId = window.requestAnimationFrame(tick);
-      }
-    };
-
-    setDisplay(0);
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [inView, target, reduced]);
-
-  const text = formatter ? formatter(display) : String(display);
   return (
-    <span ref={ref}>
-      {text}
-      {suffix}
+    <span>
+      <PrecisionNumber
+        value={target}
+        mode="integer"
+        useGrouping={Boolean(formatter)}
+        formatter={formatter}
+        suffix={suffix}
+        contextKey={`about-metric-${target}-${suffix}`}
+      />
     </span>
   );
 }

@@ -65,6 +65,18 @@
   background: var(--accent);
   border-radius: 2px 2px 0 0;
 }
+.track[data-motion-rail="true"] > a[aria-current]::after {
+  display: none;
+}
+.trackIndicator {
+  position: absolute;
+  pointer-events: none;
+  bottom: 0;
+  inset-inline: 7px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+}
 .dot {
   position: absolute;
   left: 3px;
@@ -111,6 +123,8 @@
 .scenes { gap: 2px; }
 .scenes[data-act="research"] { display: grid; grid-template-columns: repeat(4, 1fr); }
 .scenes > :is(a, button) {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -124,6 +138,22 @@
   font-weight: 600;
 }
 .deck[data-historical="true"] .scenes > :is([aria-current], [aria-pressed="true"]) {
+  background: rgb(var(--gold-rgb) / .14);
+}
+.scenes[data-motion-rail="true"] > :is([aria-current], [aria-pressed="true"]),
+.deck[data-historical="true"] .scenes[data-motion-rail="true"] > :is([aria-current], [aria-pressed="true"]) {
+  background: transparent;
+}
+.scenePill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--control-selected);
+}
+.deck[data-historical="true"] .scenePill,
+.mobile[data-historical="true"] .scenePill {
   background: rgb(var(--gold-rgb) / .14);
 }
 .short { display: none; }

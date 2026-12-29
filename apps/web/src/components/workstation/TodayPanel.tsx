@@ -29,6 +29,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { pulseValue, shortRegime } from "@/lib/marketPulse";
 import { expectedClose } from "@/lib/domesticSession";
+import { PrecisionNumber } from "@/components/ui/PrecisionNumber";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { Journal } from "@/components/trade/journal";
 import type { RollingDayPulse } from "@/types/core";
@@ -97,7 +98,9 @@ export function DayNumbers({ days }: { days: RollingDayPulse[] }) {
         return (
           <div key={key}>
             <span>{label}</span>
-            <b>{fmtPrice(value, precision)}</b>
+            <b>
+              <PrecisionNumber value={value} mode="price" digits={precision} />
+            </b>
             <MiniCurve
               values={days.flatMap((d, i) =>
                 i && !adjacent(d, days[i - 1]) ? [undefined, pulseValue(d, key)] : [pulseValue(d, key)]
@@ -293,7 +296,13 @@ export function TodayPanel() {
       )}
       <div className={styles.verdict} data-stage={stage}>
         <b className="font-mono-num">
-          {stage || "待更新"}{temp != null && " · " + Math.round(temp) + "°"}
+          {stage || "待更新"}
+          {temp != null && (
+            <>
+              {" · "}
+              <PrecisionNumber value={temp} mode="integer" suffix="°" />
+            </>
+          )}
         </b>
         <h1 className="tabular-nums">{readPulse(day, days[index - 1])}</h1>
         {opening ? (

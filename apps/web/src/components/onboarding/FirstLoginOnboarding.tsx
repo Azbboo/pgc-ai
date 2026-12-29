@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isOnboardingCompleted } from "@/lib/onboardingState";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { DeskSpotlightTour } from "./DeskSpotlightTour";
@@ -18,6 +18,7 @@ export function FirstLoginOnboarding({ ready }: { ready: boolean }) {
   ));
   const seen = useRef<number | null>(null);
   const available = ready && activeView === "watch" && !blocked;
+  const [calibrateMounted, setCalibrateMounted] = useState(false);
 
   useEffect(() => {
     if (!available || !userId || seen.current === generation) return;
@@ -25,8 +26,21 @@ export function FirstLoginOnboarding({ ready }: { ready: boolean }) {
     if (stage === "idle" && !isOnboardingCompleted(userId)) startOnboarding("calibrate");
   }, [available, userId, generation, stage, startOnboarding]);
 
+  useEffect(() => {
+    if (!available) {
+      setCalibrateMounted(false);
+    } else if (stage === "calibrate") {
+      setCalibrateMounted(true);
+    }
+  }, [available, stage]);
+
   if (!available) return null;
-  if (stage === "calibrate") return <WorkbenchCalibrateModal />;
-  if (stage === "tour") return <DeskSpotlightTour />;
-  return null;
+  return (
+    <>
+      {(stage === "calibrate" || calibrateMounted) && (
+        <WorkbenchCalibrateModal open={stage === "calibrate"} />
+      )}
+      {stage === "tour" && <DeskSpotlightTour />}
+    </>
+  );
 }

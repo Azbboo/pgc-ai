@@ -1,0 +1,168 @@
+/* Distinct entrance and exit animations for Radix Presence dialogs, drawers, popovers, and tooltips. */
+
+@keyframes pgc-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pgc-backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes pgc-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.982;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes pgc-dialog-out {
+  from {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    scale: 0.985;
+    translate: 0 4px;
+  }
+}
+
+@keyframes pgc-drawer-in {
+  from {
+    opacity: 0.55;
+    translate: 28px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes pgc-drawer-out {
+  from {
+    opacity: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+
+@keyframes pgc-popover-in {
+  from {
+    opacity: 0;
+    scale: 0.972;
+    translate: 0 -4px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes pgc-popover-out {
+  from {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    scale: 0.978;
+    translate: 0 -3px;
+  }
+}
+
+@keyframes pgc-tooltip-in {
+  from {
+    opacity: 0;
+    scale: 0.965;
+    translate: 0 3px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes pgc-tooltip-out {
+  from {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    scale: 0.975;
+    translate: 0 2px;
+  }
+}
+
+.pgc-overlay-backdrop[data-state="open"] {
+  animation: pgc-backdrop-in 135ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pgc-overlay-backdrop[data-state="closed"] {
+  animation: pgc-backdrop-out 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.pgc-overlay-dialog[data-state="open"] {
+  animation: pgc-dialog-in 145ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pgc-overlay-dialog[data-state="closed"] {
+  animation: pgc-dialog-out 125ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.pgc-overlay-drawer[data-state="open"] {
+  animation: pgc-drawer-in 155ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pgc-overlay-drawer[data-state="closed"] {
+  animation: pgc-drawer-out 135ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.pgc-overlay-popover[data-state="open"] {
+  animation: pgc-popover-in 135ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pgc-overlay-popover[data-state="closed"] {
+  animation: pgc-popover-out 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.pgc-overlay-tooltip[data-state="delayed-open"],
+.pgc-overlay-tooltip[data-state="instant-open"] {
+  animation: pgc-tooltip-in 125ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pgc-overlay-tooltip[data-state="closed"] {
+  animation: pgc-tooltip-out 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+/* Collapse duration cleanly on theme switch without clearing animation-name so Radix Presence finishes. */
+html[data-theme-switching="true"] :is(
+  .pgc-overlay-backdrop,
+  .pgc-overlay-dialog,
+  .pgc-overlay-drawer,
+  .pgc-overlay-popover,
+  .pgc-overlay-tooltip
+) {
+  animation-duration: 0.01ms !important;
+}

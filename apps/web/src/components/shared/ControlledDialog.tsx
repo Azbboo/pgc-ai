@@ -4,15 +4,27 @@ import { composing } from "@/lib/composition";
 import * as Radix from "@radix-ui/react-dialog";
 import { useRef, type ComponentPropsWithRef } from "react";
 
-export { Root, Portal, Overlay, Title, Description, Close } from "@radix-ui/react-dialog";
+export { Root, Portal, Title, Description, Close } from "@radix-ui/react-dialog";
 
+type OverlayProps = ComponentPropsWithRef<typeof Radix.Overlay>;
 type ContentProps = ComponentPropsWithRef<typeof Radix.Content> & { returnTo?: string };
+
+function mergeOverlayClass(className: string | undefined, fallback: string): string {
+  if (!className) return fallback;
+  if (/\bpgc-overlay-(?:backdrop|dialog|drawer|popover|tooltip)\b/.test(className)) return className;
+  return `${fallback} ${className}`;
+}
+
+export function Overlay({ className, ...props }: OverlayProps) {
+  return <Radix.Overlay {...props} className={mergeOverlayClass(className, "pgc-overlay-backdrop")} />;
+}
 
 /**
  * Controlled dialogs can be opened by a shortcut, a menu or several buttons.
  * With no Radix Trigger there is no default element to restore on close.
  */
 export function Content({
+  className,
   onEscapeKeyDown,
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -23,6 +35,7 @@ export function Content({
   return (
     <Radix.Content
       {...props}
+      className={mergeOverlayClass(className, "pgc-overlay-dialog")}
       onEscapeKeyDown={(event) => {
         if (composing(event)) event.preventDefault();
         else onEscapeKeyDown?.(event);

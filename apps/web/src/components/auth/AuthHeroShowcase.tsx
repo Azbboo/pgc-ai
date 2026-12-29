@@ -1,7 +1,9 @@
 "use client";
 
+import type { MouseEvent } from "react";
 import Link from "next/link";
-import { MotionConfig } from "motion/react";
+import { m, MotionConfig, useMotionValue } from "motion/react";
+import { useFinePointer, useMotionGuard } from "@/lib/useMotionGuard";
 import styles from "./AuthHeroShowcase.module.css";
 import { ArrowUpRight } from "lucide-react";
 import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
@@ -72,11 +74,44 @@ export function evaluatePasswordStrength(pwd: string): PasswordStrength {
 }
 
 export function AuthHeroColumn({ formFocused }: { formFocused: boolean }) {
+  const finePointer = useFinePointer();
+  const { motionPaused } = useMotionGuard();
+  const glowX = useMotionValue(-360);
+  const glowY = useMotionValue(-360);
+  const interactive = finePointer && !motionPaused && !formFocused;
+
+  const onMove = (e: MouseEvent<HTMLElement>) => {
+    if (!interactive) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    glowX.set(e.clientX - rect.left);
+    glowY.set(e.clientY - rect.top);
+  };
+
+  const onLeave = () => {
+    glowX.set(-360);
+    glowY.set(-360);
+  };
+
   return (
-    <section className="relative hidden w-[56%] flex-col justify-between overflow-hidden border-r border-hairline bg-rail px-8 py-7 lg:flex xl:px-12 xl:py-9">
+    <section
+      onMouseMove={onMove}
+      onMouseLeave={onLeave}
+      className="group relative hidden w-[56%] flex-col justify-between overflow-hidden border-r border-hairline bg-rail px-8 py-7 lg:flex xl:px-12 xl:py-9"
+    >
       <div
         aria-hidden="true"
         className="pgc-optic-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse,#000_20%,transparent_75%)]"
+      />
+      <m.div
+        aria-hidden="true"
+        style={{
+          x: glowX,
+          y: glowY,
+          background: "radial-gradient(circle, rgb(var(--optic-rgb) / 0.13) 0%, transparent 70%)",
+        }}
+        className={`pointer-events-none absolute -left-[260px] -top-[260px] h-[520px] w-[520px] rounded-full transition-opacity duration-300 motion-reduce:hidden ${
+          interactive ? "opacity-0 group-hover:opacity-100" : "opacity-0"
+        }`}
       />
       <div className="relative flex items-center justify-between">
         <Link href="/" className="flex items-center gap-1 text-lg font-extrabold tracking-tight">

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, Check } from "lucide-react";
 import { ThemeCards } from "@/components/layout/ThemeCards";
@@ -36,24 +37,39 @@ function Preference<T extends string>({ title, value, onChange, choices }: {
   );
 }
 
-export function WorkbenchCalibrateModal() {
+export function WorkbenchCalibrateModal({ open = true }: { open?: boolean }) {
   const userId = useAuthStore((s) => s.authUser?.user_id);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const setColorScheme = useTerminalStore((s) => s.setColorScheme);
   const closeOnboarding = useTerminalStore((s) => s.closeOnboarding);
   const setOnboardingStage = useTerminalStore((s) => s.setOnboardingStage);
+  const settledRef = useRef(false);
+
+  useEffect(() => {
+    if (open) settledRef.current = false;
+  }, [open]);
+
+  function dismissOnce() {
+    if (settledRef.current) return;
+    if (useTerminalStore.getState().onboardingStage !== "calibrate") return;
+    settledRef.current = true;
+    closeOnboarding(userId);
+  }
 
   function enterTour() {
+    if (settledRef.current) return;
+    if (useTerminalStore.getState().onboardingStage !== "calibrate") return;
+    settledRef.current = true;
     const desk = useTerminalStore.getState();
     if (desk.activeView !== "watch") desk.setActiveView("watch");
     setOnboardingStage("tour", 0);
   }
 
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) closeOnboarding(userId); }}>
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!next) dismissOnce(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[95] bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[96] max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-md border border-line-strong bg-panel p-5 text-ink1 shadow-2xl">
+        <Dialog.Overlay className="pgc-overlay-backdrop fixed inset-0 z-[95] bg-black/50" />
+        <Dialog.Content className="pgc-overlay-dialog fixed left-1/2 top-1/2 z-[96] max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-md border border-line-strong bg-panel p-5 text-ink1 shadow-2xl">
           <header className="flex flex-wrap items-center gap-2">
             <PgcBrandMark size={26} />
             <Dialog.Title className="mr-auto text-base font-bold">欢迎使用 PGC 看盘台</Dialog.Title>
@@ -69,9 +85,10 @@ export function WorkbenchCalibrateModal() {
             ["red-up", "红涨绿跌（A 股习惯）"], ["green-up", "绿涨红跌（国际习惯）"],
           ]} />
           <footer className="mt-5 flex items-center justify-between gap-2 border-t border-hairline pt-4 text-xs">
-            <Dialog.Close className="py-2 text-ink2 hover:text-ink1">跳过引导</Dialog.Close>
+            <Dialog.Close disabled={!open} className="py-2 text-ink2 hover:text-ink1">跳过引导</Dialog.Close>
             <button
               type="button"
+              disabled={!open}
               onClick={enterTour}
               className="inline-flex items-center gap-2 rounded bg-optic px-3 py-2.5 font-semibold text-[var(--control-ink)]"
             >

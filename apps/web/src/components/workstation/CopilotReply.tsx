@@ -7,7 +7,9 @@ import { AdvisorDebateCards } from "@/components/advisor/AdvisorDebateCards";
 import { AdvisorDegradedBanner } from "@/components/advisor/AdvisorDegradedBanner";
 import { displayModelLabel, readable } from "@/components/advisor/advisorTypes";
 import { useEffect, useMemo, useState } from "react";
+import { m } from "motion/react";
 import { Check, Copy } from "lucide-react";
+import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
 import { CopilotSpark, PulseOrb } from "@/components/shared/CopilotPulse";
 import { copyTextSafe, fmtPrice } from "@/lib/formatters";
 import { AdvisorFallbackNotice } from "@/components/advisor/AdvisorFallbackNotice";
@@ -56,9 +58,11 @@ export function Reply({
   name,
   retry,
   busy,
+  animateEnter = false,
 }: {
   retry?: () => void;
   busy?: boolean;
+  animateEnter?: boolean;
   msg: AgentChatMessage;
   source: string;
   inProgress: boolean;
@@ -100,7 +104,10 @@ export function Reply({
   };
 
   return (
-    <article
+    <m.article
+      initial={animateEnter ? { opacity: 0, y: 6 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={MOTION_TRANSITIONS.messageEnter}
       className={latest ? "border-l-2 border-l-optic pl-2.5" : "pl-3"}
       data-no-study={!msg.symbol || !canReference(msg) || inProgress ? "" : undefined}
     >
@@ -167,6 +174,6 @@ export function Reply({
           </footer>
         </>
       )}
-    </article>
+    </m.article>
   );
 }

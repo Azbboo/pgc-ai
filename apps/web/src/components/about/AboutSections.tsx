@@ -13,7 +13,7 @@ import {
   ScanSearch,
 } from "lucide-react";
 import { CaliperWidget, LadderWidget, LedgerWidget, VerdictWidget } from "./AboutBentoWidgets";
-import { SpotlightCard } from "./AboutMotionPrimitives";
+import { RevealBlock, SpotlightCard } from "./AboutMotionPrimitives";
 
 const workbenches = [
   {
@@ -90,71 +90,77 @@ export function AboutSections({ authenticated }: { authenticated: boolean }) {
   return (
     <>
       <section id="workbenches" className="scroll-mt-12 border-b border-hairline py-10 sm:py-14">
-        <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight">六大零重叠 A 股工作台</h2>
-            <p className="mt-2 text-sm leading-relaxed text-ink2">
-              聚焦 A 股全周期实战场景，每个工作台职责清晰、数据同源互通，打开即进入高密度锁屏桌面。
-            </p>
+        <RevealBlock>
+          <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight">六大零重叠 A 股工作台</h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink2">
+                聚焦 A 股全周期实战场景，每个工作台职责清晰、数据同源互通，打开即进入高密度锁屏桌面。
+              </p>
+            </div>
+            <span className="font-mono-num text-xs text-ink2">6 大核心模块 · 顺手直达</span>
           </div>
-          <span className="font-mono-num text-xs text-ink2">6 大核心模块 · 顺手直达</span>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {workbenches.map(({ href, tag, title, Icon, text }) => (
-            <SpotlightCard key={href} className="flex flex-col p-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 font-bold text-ink1">
-                  <Icon size={17} className="text-optic" />
-                  {title}
-                </span>
-                <span className="rounded border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink2">
-                  {tag}
-                </span>
-              </div>
-              <p className="mt-3 flex-1 text-[13px] leading-6 text-ink2">{text}</p>
-              <Link
-                href={href}
-                className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-optic hover:underline"
-              >
-                打开{title} <ArrowRight size={13} />
-              </Link>
-            </SpotlightCard>
-          ))}
-        </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {workbenches.map(({ href, tag, title, Icon, text }) => (
+              <SpotlightCard key={href} className="flex flex-col p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 font-bold text-ink1">
+                    <Icon size={17} className="text-optic" />
+                    {title}
+                  </span>
+                  <span className="rounded border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink2">
+                    {tag}
+                  </span>
+                </div>
+                <p className="mt-3 flex-1 text-[13px] leading-6 text-ink2">{text}</p>
+                <Link
+                  href={href}
+                  className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-optic hover:underline"
+                >
+                  打开{title} <ArrowRight size={13} />
+                </Link>
+              </SpotlightCard>
+            ))}
+          </div>
+        </RevealBlock>
       </section>
 
       <section id="workflow" className="scroll-mt-12 border-b border-hairline py-10 sm:py-14">
-        <h2 className="text-2xl font-bold tracking-tight">交易日四幕时间轨</h2>
-        <p className="mt-2 text-sm leading-relaxed text-ink2">
-          顶部四幕时间轨随交易时段推进，从早盘竞价到盘后归因一轨贯通，减少无效切屏与情绪化追涨。
-        </p>
-        <ol className="mt-6 grid gap-px overflow-hidden rounded-md border border-hairline bg-[var(--line)] sm:grid-cols-2 lg:grid-cols-4">
-          {workflow.map(([time, label, text]) => (
-            <li className="bg-panel p-5" key={label}>
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <h3 className="font-semibold">{label}</h3>
-                <span className="font-mono-num text-sm tabular-nums text-gold">{time}</span>
-              </div>
-              <p className="text-[13px] leading-6 text-ink2">{text}</p>
-            </li>
-          ))}
-        </ol>
+        <RevealBlock delay={0.04}>
+          <h2 className="text-2xl font-bold tracking-tight">交易日四幕时间轨</h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink2">
+            顶部四幕时间轨随交易时段推进，从早盘竞价到盘后归因一轨贯通，减少无效切屏与情绪化追涨。
+          </p>
+          <ol className="mt-6 grid gap-px overflow-hidden rounded-md border border-hairline bg-[var(--line)] sm:grid-cols-2 lg:grid-cols-4">
+            {workflow.map(([time, label, text]) => (
+              <li className="bg-panel p-5" key={label}>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="font-semibold">{label}</h3>
+                  <span className="font-mono-num text-sm tabular-nums text-gold">{time}</span>
+                </div>
+                <p className="text-[13px] leading-6 text-ink2">{text}</p>
+              </li>
+            ))}
+          </ol>
+        </RevealBlock>
       </section>
 
       <section id="matrix" className="scroll-mt-12 border-b border-hairline py-10 sm:py-14">
-        <div className="mb-5 flex items-baseline justify-between gap-2">
-          <h2 className="text-2xl font-bold tracking-tight">核心实战能力</h2>
-          <span className="text-xs text-ink2">以下价位与成交均为演示样例</span>
-        </div>
-        <div className="grid gap-3 lg:grid-cols-2">
-          {systems.map(({ Icon, Widget, title, accent, text }) => (
-            <SpotlightCard key={title} className={`border-t-2 p-4 sm:p-6 ${accent}`}>
-              <h3 className="flex items-center gap-2 font-bold"><Icon size={17} />{title}</h3>
-              <p className="mb-5 mt-2 text-[13px] leading-6 text-ink2">{text}</p>
-              <div className="rounded border border-hairline bg-rail text-xs"><Widget /></div>
-            </SpotlightCard>
-          ))}
-        </div>
+        <RevealBlock delay={0.06}>
+          <div className="mb-5 flex items-baseline justify-between gap-2">
+            <h2 className="text-2xl font-bold tracking-tight">核心实战能力</h2>
+            <span className="text-xs text-ink2">以下价位与成交均为演示样例</span>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {systems.map(({ Icon, Widget, title, accent, text }) => (
+              <SpotlightCard key={title} className={`border-t-2 p-4 sm:p-6 ${accent}`}>
+                <h3 className="flex items-center gap-2 font-bold"><Icon size={17} />{title}</h3>
+                <p className="mb-5 mt-2 text-[13px] leading-6 text-ink2">{text}</p>
+                <div className="rounded border border-hairline bg-rail text-xs"><Widget /></div>
+              </SpotlightCard>
+            ))}
+          </div>
+        </RevealBlock>
       </section>
 
       <footer className="py-10">

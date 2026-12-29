@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -83,6 +83,8 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
 
   const [kickTarget, setKickTarget] = useState<ApiAccountSessionItem | null>(null);
   const [kickBusy, setKickBusy] = useState(false);
+  const kickTargetIdRef = useRef<string | null>(null);
+  kickTargetIdRef.current = kickTarget?.session_id ?? null;
 
   useEffect(() => {
     const p = profileQuery.data;
@@ -167,10 +169,11 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
 
   const handleConfirmKick = async () => {
     if (!accessToken || !kickTarget) return;
+    const targetId = kickTarget.session_id;
     setKickBusy(true);
     try {
-      await accountApi.kickSession(accessToken, kickTarget.session_id);
-      setKickTarget(null);
+      await accountApi.kickSession(accessToken, targetId);
+      if (kickTargetIdRef.current === targetId) setKickTarget(null);
       await queryClient.invalidateQueries({ queryKey: ["account", "sessions"] });
       pushToast({ title: "已下线该登录设备", tone: "success" });
     } catch (err) {
@@ -385,7 +388,9 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
           <Dialog.Content className="fixed left-1/2 top-1/3 z-50 w-[90vw] max-w-md -translate-x-1/2 rounded-card border border-hairline bg-panel p-5 shadow-2xl outline-none">
             <Dialog.Title className="text-sm font-bold text-ink1">确认下线该设备？</Dialog.Title>
             <Dialog.Description className="mt-2 text-xs leading-relaxed text-ink2">
-              设备「{kickTarget?.device_label || "未知设备"}」（{kickTarget?.ip_address || "--"}）上的登录状态将立即失效，若对方正在看盘也会同步断开。
+              {kickTarget
+                ? `设备「${kickTarget.device_label || "未知设备"}」（${kickTarget.ip_address || "--"}）上的登录状态将立即失效，若对方正在看盘也会同步断开。`
+                : "正在关闭确认窗口…"}
             </Dialog.Description>
             <div className="mt-4 flex justify-end gap-2 text-xs">
               <Dialog.Close className="rounded-subtle border border-hairline bg-subtle px-3 py-1.5 text-ink1 hover:border-optic">
@@ -393,7 +398,7 @@ export function SecurityDevicesTab({ required = false }: { required?: boolean })
               </Dialog.Close>
               <button
                 type="button"
-                disabled={kickBusy}
+                disabled={kickBusy || !kickTarget}
                 onClick={() => void handleConfirmKick()}
                 className="inline-flex items-center gap-1 rounded-subtle bg-up px-3.5 py-1.5 font-bold text-white hover:opacity-90 disabled:opacity-50"
               >

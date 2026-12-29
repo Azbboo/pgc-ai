@@ -15,8 +15,8 @@
   --card-radius: 6px;
   --subtle-radius: 5px;
   --header-bg: #0b0d12;
-  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 0 8px 24px -14px rgb(0 0 0 / 55%);
-  --desk-light: radial-gradient(64rem 19rem at 50% -5rem, rgb(56 189 248 / 6%), transparent 75%);
+  --panel-shadow: inset 0 1px 0 rgb(224 236 255 / 9%), inset 0 0 0 1px rgb(212 222 238 / 5%), 0 10px 26px -14px rgb(0 0 0 / 64%);
+  --desk-light: radial-gradient(64rem 19rem at 50% -5rem, rgb(56 189 248 / 7%), transparent 75%);
 }
 
 [data-optic="midnight"][data-density="compact"] { --desk-gap: 3px; }
@@ -50,7 +50,7 @@
   --subtle-radius: 3px;
   --desk-gap: 4px;
   --header-bg: #111316;
-  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), inset 0 0 0 1px rgb(255 255 255 / 4%), 0 10px 24px -16px rgb(0 0 0 / 88%);
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), inset 0 0 0 1px rgb(220 226 234 / 7%), 0 12px 26px -16px rgb(0 0 0 / 90%);
   --desk-light:
     radial-gradient(64rem 20rem at 50% -6rem, rgb(56 198 244 / 7%), transparent 74%),
     radial-gradient(circle at 1px 1px, rgb(220 226 234 / 6%) 1px, transparent 0);
@@ -66,7 +66,7 @@
   --panel-bg: rgb(255 255 255 / 88%);
   --panel-blur: blur(14px) saturate(135%);
   --header-bg: var(--panel-bg);
-  --panel-shadow: 0 1px 2px rgb(15 23 42 / 5%), 0 10px 26px -14px rgb(15 23 42 / 14%), inset 0 1px 0 rgb(255 255 255 / 100%);
+  --panel-shadow: 0 1px 2px rgb(15 23 42 / 6%), 0 12px 30px -14px rgb(15 23 42 / 15%), inset 0 1px 0 rgb(255 255 255 / 100%), inset 0 0 0 1px rgb(255 255 255 / 55%);
   --desk-light:
     radial-gradient(58rem 34rem at 8% -8%, rgb(96 165 250 / 18%), transparent 72%),
     radial-gradient(52rem 30rem at 96% 0%, rgb(103 232 249 / 15%), transparent 74%);
@@ -177,7 +177,7 @@ body { background-image: var(--desk-light); }
   box-shadow: inset 0 -1px 0 rgb(220 226 234 / 16%), 0 6px 18px -12px rgb(0 0 0 / 85%);
 }
 [data-optic="console"] :is(.desk-button, .pgc-theme-card, .pgc-workbar [role="tab"]):not(:focus) {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), inset 0 -1px 0 rgb(0 0 0 / 28%);
 }
 /* The two navigation modes use pressed buttons or current links for scenes. */
 [data-optic="console"] .pgc-workbar[data-historical="false"] > [role="group"] > :is([aria-pressed="true"], [aria-current="page"]),
@@ -187,8 +187,27 @@ body { background-image: var(--desk-light); }
   background-color: var(--control-selected);
   text-shadow: 0 0 8px rgb(var(--control-rgb) / 24%);
 }
+[data-optic="console"] .pgc-workbar[data-historical="false"] > [role="group"][data-motion-rail="true"] > :is([aria-pressed="true"], [aria-current="page"]) {
+  background-color: transparent;
+}
 [data-optic="console"] .mood-pulse-line {
   box-shadow: 0 0 6px rgb(var(--mood-rgb) / 32%);
+}
+
+/* Flagship-only fine-pointer edge highlights (zero dimension shift, isolated from amber/celadon/oled/paper). */
+@media (hover: hover) and (pointer: fine) {
+  [data-optic="midnight"] :is(.pgc-surface, .panel-card):hover {
+    border-color: rgb(212 222 238 / 15%);
+    box-shadow: inset 0 1px 0 rgb(224 236 255 / 12%), inset 0 0 0 1px rgb(56 189 248 / 8%), 0 12px 28px -14px rgb(0 0 0 / 68%);
+  }
+  [data-optic="console"] :is(.pgc-surface, .panel-card):hover {
+    border-color: rgb(220 226 234 / 22%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 15%), inset 0 0 0 1px rgb(56 198 244 / 10%), 0 12px 28px -16px rgb(0 0 0 / 92%);
+  }
+  [data-optic="daylight"] :is(.pgc-surface, .panel-card):hover {
+    border-color: rgb(15 23 42 / 14%);
+    box-shadow: 0 2px 4px rgb(15 23 42 / 7%), 0 16px 34px -16px rgb(15 23 42 / 18%), inset 0 1px 0 rgb(255 255 255 / 100%), inset 0 0 0 1px rgb(37 99 235 / 10%);
+  }
 }
 
 /* Only titles and section tabs use the display face. */

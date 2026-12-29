@@ -22,79 +22,19 @@ import {
   normalizePinContextDay,
   useCopilotPinStore,
 } from "@/stores/copilotPinStore";
-import type { FlashEvent, RightPaneTab } from "@/types/terminal";
+import type { FlashEvent } from "@/types/terminal";
 import { CopilotConversation } from "./CopilotConversation";
 import { CopilotPinTray } from "./CopilotPinTray";
 import { CopilotRadar } from "./CopilotRadar";
 import { CopilotRules } from "./CopilotRules";
-import { CopilotSpark } from "./CopilotStart";
+import { CopilotTabsBar } from "./CopilotTabsBar";
 import { QuickStockNotes } from "@/components/shared/QuickStockNotes";
 import { StockIntelTab } from "./StockIntelTab";
 import { MainlineAssistant } from "./MainlineDetail";
 import { streamDiagnosis } from "./copilotStream";
 
-const TABS = [
-  { id: "copilot", label: "AI 副驾驶", title: "个股解读与问答" },
-  { id: "intel", label: "情报", title: "龙虎舆情" },
-  { id: "radar", label: "雷达", title: "异动雷达" },
-  { id: "rules", label: "盯盘", title: "盯盘规则" },
-] as const;
-
 function nowTime() {
   return new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-}
-
-function CopilotTabs({ active, id }: { active: RightPaneTab; id: string }) {
-  const setRightTab = useTerminalStore((s) => s.setRightTab);
-  const count = useRealtimeTickStore((s) => s.ruleAlerts.length);
-
-  return (
-    <div
-      role="tablist"
-      aria-label="个股工具"
-      className="grid h-9 shrink-0 grid-cols-[1.65fr_1fr_1fr_1fr] gap-0.5 border-b border-hairline px-1 text-[13px]"
-    >
-      {TABS.map((tab, index) => (
-        <button
-          key={tab.id}
-          type="button"
-          role="tab"
-          title={tab.title}
-          id={id + tab.id}
-          aria-controls={id + "-panel"}
-          tabIndex={active === tab.id ? 0 : -1}
-          aria-selected={active === tab.id}
-          onClick={() => setRightTab(tab.id)}
-          onKeyDown={(event) => {
-            const next = {
-              ArrowLeft: (index + TABS.length - 1) % TABS.length,
-              ArrowRight: (index + 1) % TABS.length,
-              Home: 0,
-              End: TABS.length - 1,
-            }[event.key];
-            if (next == null) return;
-            event.preventDefault();
-            setRightTab(TABS[next].id);
-            document.getElementById(id + TABS[next].id)?.focus();
-          }}
-          className={`relative flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
-            active === tab.id ? "font-semibold text-optic" : "font-medium text-ink2 hover:text-ink1"
-          }`}
-        >
-          {tab.id === "copilot" && <CopilotSpark size={14} />}
-          {tab.label}
-          {tab.id === "rules" && count > 0 && (
-            <span
-              aria-label={`${count}条提醒`}
-              className="font-mono-num absolute -right-0.5 top-0.5 rounded-subtle bg-statusDanger/15 px-1 text-[11px] leading-4 text-ink1"
-            >
-              {count}
-            </span>
-          )}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 interface Props {
@@ -390,7 +330,7 @@ export function RightCopilotPane({
       aria-label="副驾驶与盯盘"
       className="flex h-full min-h-0 w-full flex-col bg-panel"
     >
-      <CopilotTabs active={tab} id={id} />
+      <CopilotTabsBar active={tab} id={id} />
       <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + tab} className="flex min-h-0 flex-1 flex-col">
         {!hidden && (tab === "copilot" || tab === "intel") && (
           <QuickStockNotes key={"notes/" + symbol} symbol={symbol} name={name} collapsible />

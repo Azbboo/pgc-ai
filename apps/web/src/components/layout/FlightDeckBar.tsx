@@ -2,7 +2,10 @@
 
 import { IntentLink } from "./IntentLink";
 import { Check, ChevronRight, ChevronsUp, ReceiptText, Undo2 } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
+import { LayoutGroup, m } from "motion/react";
+import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
+import { useMotionGuard } from "@/lib/useMotionGuard";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
 import type { useMarketDate } from "@/hooks/useMarketDate";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -37,16 +40,25 @@ function CnNavigation({ act, date }: Pick<CnLocation, "act"> & Pick<DeckProps, "
   const stamp = historicalStamp(date.day);
   const now = useQuoteClock();
   const phase = stamp ? null : cnFlightPhase(now);
-  return (
-    <>
-      <nav aria-label="交易日作战导航" className={css.track}>
-        {CN_FLIGHT_ACTS.map(({ id, time, label, shortLabel, href }, index) => (
+  const railId = useId();
+  const { hydrated, reducedMotion, themeSwitching } = useMotionGuard();
+  const railActive = hydrated && !reducedMotion;
+  const railTransition = themeSwitching ? MOTION_TRANSITIONS.instant : MOTION_TRANSITIONS.rail;
+  const nav = (
+    <nav
+      aria-label="交易日作战导航"
+      className={css.track}
+      data-motion-rail={railActive ? "true" : undefined}
+    >
+      {CN_FLIGHT_ACTS.map(({ id, time, label, shortLabel, href }, index) => {
+        const currentAct = act === id;
+        return (
           <Fragment key={id}>
             {index > 0 && <ChevronRight aria-hidden size={11} strokeWidth={1.5} />}
             <IntentLink
               href={href}
               aria-label={label}
-              aria-current={act === id ? "page" : undefined}
+              aria-current={currentAct ? "page" : undefined}
               title={phase?.liveAct === id ? label + " · " + phase.phaseLabel : label}
             >
               {phase?.liveAct === id && (
@@ -55,13 +67,26 @@ function CnNavigation({ act, date }: Pick<CnLocation, "act"> & Pick<DeckProps, "
               {id !== "research" && <time className="font-mono-num tabular-nums">{time}</time>}
               <span className={css.full}>{label}</span>
               <span className={css.short}>{shortLabel}</span>
+              {currentAct && railActive && (
+                <m.span
+                  aria-hidden="true"
+                  layoutId={`flight-act-line-${railId}`}
+                  transition={railTransition}
+                  className={css.trackIndicator}
+                />
+              )}
             </IntentLink>
           </Fragment>
-        ))}
-        {phase?.progressPct != null && (
-          <span className={css.beam} aria-hidden style={{ width: phase.progressPct + "%" }} />
-        )}
-      </nav>
+        );
+      })}
+      {phase?.progressPct != null && (
+        <span className={css.beam} aria-hidden style={{ width: phase.progressPct + "%" }} />
+      )}
+    </nav>
+  );
+  return (
+    <>
+      {railActive ? <LayoutGroup id={`flight-acts-${railId}`}>{nav}</LayoutGroup> : nav}
       {stamp ? (
         <div className={css.history}>
           <span className="font-mono-num tabular-nums">回溯校准 · {stamp}</span>
@@ -83,22 +108,45 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
   const scene = current.activeView === "watch" ? watchScene(current) : null;
   const dual = scene === "compare" && current.chartLayoutMode === "dual";
   const fallback = useAuthStore((s) => (s.authUser ? "watchlist" : "strong"));
+  const railId = useId();
+  const { hydrated, reducedMotion, themeSwitching } = useMotionGuard();
+  const railActive = hydrated && !reducedMotion;
+  const railTransition = themeSwitching ? MOTION_TRANSITIONS.instant : MOTION_TRANSITIONS.rail;
+  const surface = mobile ? "mobile" : "desktop";
   function choose(next: WatchScene) {
     const store = useTerminalStore.getState();
     if (current.activeView !== "watch") store.setActiveView("watch");
     const cycle = next === "compare" && scene === next;
     store.selectWatchScene(cycle ? (dual ? "quad" : "dual") : next, fallback);
   }
-  function button(id: WatchScene, name: string, short: string, title = name) {
+  function pill() {
     return (
-      <button aria-pressed={scene === id} aria-label={name} title={title} onClick={() => choose(id)}>
+      <m.span
+        aria-hidden="true"
+        layoutId={`watch-scene-pill-${surface}-${railId}`}
+        transition={railTransition}
+        className={css.scenePill}
+      />
+    );
+  }
+  function button(id: WatchScene, name: string, short: string, title = name) {
+    const pressed = scene === id;
+    return (
+      <button aria-pressed={pressed} aria-label={name} title={title} onClick={() => choose(id)}>
         {!mobile && <span className={css.full}>{name}</span>}
         <span className={mobile ? undefined : css.short}>{short}</span>
+        {pressed && railActive && pill()}
       </button>
     );
   }
-  return (
-    <div className={css.scenes} role="group" aria-label="看盘视图">
+  const themeActive = current.activeView === "theme";
+  const group = (
+    <div
+      className={css.scenes}
+      role="group"
+      aria-label="看盘视图"
+      data-motion-rail={railActive ? "true" : undefined}
+    >
       {button("single", "实盘看盘", "看盘")}
       {button("overview", "今日总览", "总览")}
       {mobile ? (
@@ -106,11 +154,12 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
       ) : (
         <IntentLink
           href="/theme"
-          aria-current={current.activeView === "theme" ? "page" : undefined}
+          aria-current={themeActive ? "page" : undefined}
           aria-label="市场全景"
         >
           <span className={css.full}>市场全景</span>
           <span className={css.short}>全景</span>
+          {themeActive && railActive && pill()}
         </IntentLink>
       )}
       {button(
@@ -121,6 +170,7 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
       )}
     </div>
   );
+  return railActive ? <LayoutGroup id={`watch-scenes-${surface}-${railId}`}>{group}</LayoutGroup> : group;
 }
 
 export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
@@ -132,6 +182,10 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
   const canFill = !hidden;
   const focus = useTerminalStore((s) => s.toggleFocusMode);
   const historical = !!date.day;
+  const actRailId = useId();
+  const { hydrated, reducedMotion, themeSwitching } = useMotionGuard();
+  const railActive = hydrated && !reducedMotion;
+  const railTransition = themeSwitching ? MOTION_TRANSITIONS.instant : MOTION_TRANSITIONS.rail;
 
   return (
     <>
@@ -146,18 +200,40 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
         {act === "watch" ? (
           <WatchScenes current={current} />
         ) : (
-          <div role="group" aria-label="本幕视图" className={css.scenes} data-act={act}>
-            {CN_ACT_DESTINATIONS[act].map(([id, label, href]) => (
-              <IntentLink
-                key={id}
-                href={href}
-                aria-current={id === destination ? "page" : undefined}
-                className={act === "auction" && id === "auction" ? "font-mono-num tabular-nums" : ""}
+          (() => {
+            const actGroup = (
+              <div
+                role="group"
+                aria-label="本幕视图"
+                className={css.scenes}
+                data-act={act}
+                data-motion-rail={railActive ? "true" : undefined}
               >
-                {label}
-              </IntentLink>
-            ))}
-          </div>
+                {CN_ACT_DESTINATIONS[act].map(([id, label, href]) => {
+                  const isCurrent = id === destination;
+                  return (
+                    <IntentLink
+                      key={id}
+                      href={href}
+                      aria-current={isCurrent ? "page" : undefined}
+                      className={act === "auction" && id === "auction" ? "font-mono-num tabular-nums" : ""}
+                    >
+                      {label}
+                      {isCurrent && railActive && (
+                        <m.span
+                          aria-hidden="true"
+                          layoutId={`act-scene-pill-${act}-${actRailId}`}
+                          transition={railTransition}
+                          className={css.scenePill}
+                        />
+                      )}
+                    </IntentLink>
+                  );
+                })}
+              </div>
+            );
+            return railActive ? <LayoutGroup id={`act-scenes-${act}-${actRailId}`}>{actGroup}</LayoutGroup> : actGroup;
+          })()
         )}
         <div className="flex-1" />
         {act === "watch" && canFill && (

@@ -378,4 +378,36 @@ describe("Precision Desk 调色板", () => {
     const fill = blend(day["bg-rail-rgb"], Number(tint![1]));
     expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
   });
+
+  it.each(variants)("%s %s 真实合成面板、悬停、选中与涨跌脉冲帧下文字均满足 >= 4.5:1", (theme, scheme) => {
+    const globalsCss = readFileSync(resolve(src, "app/globals.css"), "utf8");
+    const tokens = { ...themeTokens("midnight"), ...themeTokens(theme) };
+    const greenUp = '[data-color-scheme="green-up"]';
+    const override = scheme === "green-up"
+      ? declarations((theme === "midnight" || theme === "oled" ? "" : '[data-optic="' + theme + '"]') + greenUp)
+      : {};
+    const t = { ...tokens, ...override };
+    const panelSurfaces = [t["bg-panel"]];
+    if (theme === "daylight") {
+      panelSurfaces.push(mix(t["bg-panel"], t["bg-app"], 0.88));
+    }
+    const selectedAlphaMatch = t["control-selected"].match(/\/\s*([\d.]+)%?\s*\)/);
+    const selectedWeight = selectedAlphaMatch
+      ? (t["control-selected"].includes("%") ? Number(selectedAlphaMatch[1]) / 100 : Number(selectedAlphaMatch[1]))
+      : 0.12;
+
+    for (const surface of panelSurfaces) {
+      // Hover surface (7% ink-2 overlay on panel)
+      const hoverBg = mix(t["ink-2-rgb"], surface, 0.07);
+      expect(contrast(t["ink-1"], hoverBg), "hover ink-1").toBeGreaterThanOrEqual(4.5);
+      // Selected surface (control-selected composited over real panel)
+      const selectedBg = mix(t["control-rgb"], surface, selectedWeight);
+      expect(contrast(t["ink-1"], selectedBg), "selected ink-1").toBeGreaterThanOrEqual(4.5);
+      // Tick flash frame uses edge/underline pulse rather than a tinted backdrop behind direction text
+      expect(globalsCss).toMatch(/@keyframes tick-flash-up\s*\{[^}]*background-color:\s*transparent/);
+      expect(globalsCss).toMatch(/@keyframes tick-flash-down\s*\{[^}]*background-color:\s*transparent/);
+      expect(contrast(t.up, surface), "tick-flash-up text").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t.down, surface), "tick-flash-down text").toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });

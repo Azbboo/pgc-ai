@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import { MarketCycleReading } from "@/components/shared/MarketCycleReading";
+import { useMotionGuard } from "@/lib/useMotionGuard";
+import { useAuthStore } from "@/stores/useTerminalStore";
 import { BriefingEvidence } from "./BriefingEvidence";
 import { ResearchStart } from "./ResearchStart";
 import { SetupPills } from "./SetupControls";
@@ -64,7 +66,10 @@ interface WarRoomOverviewTabProps {
   focusedName: string;
   actingKey: string;
   onSelectPick: (pick: AgentPickItem) => void;
-  onPickAction: (pick: AgentPickItem, action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "DISMISS") => void;
+  onPickAction: (
+    pick: AgentPickItem,
+    action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "DISMISS"
+  ) => void | Promise<boolean | void>;
   onDirectAddPool: (symbol: string) => void;
   onDirectAddWatchlist: (symbol: string) => void;
   onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
@@ -110,6 +115,117 @@ export function WarRoomOverviewTab({
   const [setup, setSetup] = useState<SetupFilter>("ALL");
   const catalystPicks = useMemo(() => inGroup(picks, activeGroup), [picks, activeGroup]);
   const visiblePicks = useMemo(() => filterSetups(catalystPicks, setup), [catalystPicks, setup]);
+
+  const owner = useAuthStore((s) => s.authUser?.user_id ?? "guest");
+  const { motionPaused } = useMotionGuard();
+  const displayContext = `${owner}|${gate?.trade_date ?? ""}|${selectedCatalystId}|${setup}`;
+  const contextRef = useRef(displayContext);
+  const picksRef = useRef(picks);
+  picksRef.current = picks;
+  const mountedRef = useRef(true);
+  const roundRef = useRef(0);
+  const pendingDismissRef = useRef(
+    new Map<string, { round: number; context: string; pick: AgentPickItem; succeeded: boolean; index: number }>()
+  );
+  const collapseTimersRef = useRef(new Map<string, number>());
+  const [collapsing, setCollapsing] = useState<Array<{ pick: AgentPickItem; index: number }>>([]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const timers = collapseTimersRef.current;
+    const pendingMap = pendingDismissRef.current;
+    return () => {
+      mountedRef.current = false;
+      pendingMap.clear();
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  const triggerRowCollapse = useCallback(
+    (pick: AgentPickItem, index: number) => {
+      if (motionPaused || !mountedRef.current) return;
+      setCollapsing((prev) => (prev.some((entry) => entry.pick.pick_id === pick.pick_id) ? prev : [...prev, { pick, index }]));
+      const existing = collapseTimersRef.current.get(pick.pick_id);
+      if (existing !== undefined) window.clearTimeout(existing);
+      const timer = window.setTimeout(() => {
+        collapseTimersRef.current.delete(pick.pick_id);
+        if (!mountedRef.current) return;
+        setCollapsing((prev) => prev.filter((entry) => entry.pick.pick_id !== pick.pick_id));
+      }, 190);
+      collapseTimersRef.current.set(pick.pick_id, timer);
+    },
+    [motionPaused]
+  );
+
+  // Clear pending/collapsing entries on filter/date/user change, or consume confirmed dismiss once unfiltered picks drops it.
+  useEffect(() => {
+    if (contextRef.current !== displayContext) {
+      contextRef.current = displayContext;
+      pendingDismissRef.current.clear();
+      for (const timer of collapseTimersRef.current.values()) window.clearTimeout(timer);
+      collapseTimersRef.current.clear();
+      setCollapsing([]);
+      return;
+    }
+    const unfilteredIds = new Set(picks.map((p) => p.pick_id));
+    for (const [pickId, entry] of Array.from(pendingDismissRef.current.entries())) {
+      if (entry.context !== displayContext) {
+        pendingDismissRef.current.delete(pickId);
+        continue;
+      }
+      if (entry.succeeded && !unfilteredIds.has(pickId)) {
+        pendingDismissRef.current.delete(pickId);
+        triggerRowCollapse(entry.pick, entry.index);
+      }
+    }
+  }, [picks, displayContext, triggerRowCollapse]);
+
+  const handlePickActionWithCollapse = useCallback(
+    async (pick: AgentPickItem, action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "DISMISS") => {
+      if (action !== "DISMISS") {
+        await onPickAction(pick, action);
+        return;
+      }
+      const round = ++roundRef.current;
+      const capturedContext = contextRef.current;
+      const visibleIndex = visiblePicks.findIndex((item) => item.pick_id === pick.pick_id);
+      pendingDismissRef.current.set(pick.pick_id, {
+        round,
+        context: capturedContext,
+        pick,
+        succeeded: false,
+        index: visibleIndex >= 0 ? visibleIndex : 0,
+      });
+      const result = await onPickAction(pick, action);
+      const entry = pendingDismissRef.current.get(pick.pick_id);
+      if (!mountedRef.current || !entry || entry.round !== round) return;
+      if (result !== true || contextRef.current !== capturedContext) {
+        pendingDismissRef.current.delete(pick.pick_id);
+        return;
+      }
+      entry.succeeded = true;
+      const stillInUnfiltered = picksRef.current.some((item) => item.pick_id === pick.pick_id);
+      if (!stillInUnfiltered) {
+        pendingDismissRef.current.delete(pick.pick_id);
+        triggerRowCollapse(entry.pick, entry.index);
+      }
+    },
+    [onPickAction, visiblePicks, triggerRowCollapse]
+  );
+
+  const displayedPicks = useMemo(() => {
+    if (!collapsing.length) return visiblePicks;
+    const existing = new Set(visiblePicks.map((p) => p.pick_id));
+    const list = [...visiblePicks];
+    for (const { pick, index } of collapsing) {
+      if (existing.has(pick.pick_id)) continue;
+      list.splice(Math.min(index, list.length), 0, pick);
+    }
+    return list;
+  }, [visiblePicks, collapsing]);
+
+  const collapsingIds = useMemo(() => new Set(collapsing.map((entry) => entry.pick.pick_id)), [collapsing]);
 
   function changeFilters(group: CatalystGroup | undefined, next: SetupFilter) {
     setSelectedCatalystId(group?.lead.catalyst_id ?? "ALL");
@@ -279,7 +395,7 @@ export function WarRoomOverviewTab({
             </p>
           )}
           <div className="min-h-0 flex-1 lg:overflow-y-auto">
-            {visiblePicks.length === 0 ? (
+            {displayedPicks.length === 0 ? (
               loading ? (
                 <div role="status" className="p-4 text-xs text-ink2">
                   正在核对精选依据…
@@ -302,7 +418,8 @@ export function WarRoomOverviewTab({
             ) : (
               <>
                 <WarRoomPickList
-                  picks={visiblePicks}
+                  picks={displayedPicks}
+                  collapsingIds={collapsingIds}
                   selected={showing?.symbol || focusedSymbol}
                   onSelect={(pick) => {
                     onSelectPick(pick);
@@ -355,7 +472,9 @@ export function WarRoomOverviewTab({
               focusedName={focusedName}
               actingKey={actingKey}
               picksQueue={picksQueue}
-              onPickAction={onPickAction}
+              onPickAction={(pick, action) => {
+                void handlePickActionWithCollapse(pick, action);
+              }}
               onDirectAddPool={onDirectAddPool}
               onDirectAddWatchlist={onDirectAddWatchlist}
               onInspectStock={onInspectStock}

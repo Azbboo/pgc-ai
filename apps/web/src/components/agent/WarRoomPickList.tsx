@@ -1,7 +1,9 @@
 "use client";
 
 import { ChartCandlestick } from "lucide-react";
+import { m } from "motion/react";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
+import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
 import type { AgentPickItem } from "@/types/tradingAgent";
 import { BoardBadge, SetupBadge } from "./SetupControls";
 import { pickSetup } from "./pickSetup";
@@ -12,11 +14,13 @@ const columns =
 
 export function WarRoomPickList({
   picks,
+  collapsingIds,
   selected,
   onSelect,
   onInspect,
 }: {
   picks: AgentPickItem[];
+  collapsingIds?: ReadonlySet<string>;
   selected: string;
   onSelect: (pick: AgentPickItem) => void;
   onInspect: (pick: AgentPickItem) => void;
@@ -29,25 +33,27 @@ export function WarRoomPickList({
         <span>当日涨跌</span>
       </div>
       {picks.map((pick) => {
-        const active = selected.toUpperCase() === pick.symbol.toUpperCase();
+        const exiting = Boolean(collapsingIds?.has(pick.pick_id));
+        const active = !exiting && selected.toUpperCase() === pick.symbol.toUpperCase();
         const setup = pickSetup(pick);
         const px = safeNum(pick.quant_facts?.price);
         const pct = safeNum(pick.quant_facts?.pct_chg, NaN);
         const rr = safeNum(pick.rr_ratio);
         const strike = safeNum(pick.strike_low);
         const stop = safeNum(pick.stop_price);
-        return (
-          <article
-            key={pick.pick_id}
-            className={`relative flex items-stretch border-b border-[color:color-mix(in_srgb,var(--line)_80%,transparent)] transition-colors ${
-              active
-                ? "bg-optic/10 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2.5px] before:bg-optic"
-                : "hover:bg-subtle"
-            }`}
-          >
+        const rowClass = `relative flex items-stretch border-b border-[color:color-mix(in_srgb,var(--line)_80%,transparent)] transition-colors ${
+          active
+            ? "bg-optic/10 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2.5px] before:bg-optic"
+            : "hover:bg-subtle"
+        }`;
+        const content = (
+          <>
             <button
               type="button"
-              onClick={() => onSelect(pick)}
+              disabled={exiting}
+              onClick={() => {
+                if (!exiting) onSelect(pick);
+              }}
               aria-pressed={active}
               className={`${columns} min-w-0 flex-1 gap-y-1 py-2 text-right text-[13px]`}
             >
@@ -94,12 +100,35 @@ export function WarRoomPickList({
             </button>
             <button
               type="button"
+              disabled={exiting}
               title={`查看${pick.name}的走势与情报`}
               className="flex w-10 shrink-0 items-center justify-center text-ink2 hover:bg-optic/10 hover:text-optic"
-              onClick={() => onInspect(pick)}
+              onClick={() => {
+                if (!exiting) onInspect(pick);
+              }}
             >
               <ChartCandlestick size={16} />
             </button>
+          </>
+        );
+        if (exiting) {
+          return (
+            <m.article
+              key={pick.pick_id}
+              data-exiting="true"
+              aria-hidden="true"
+              initial={{ opacity: 1, height: "auto" }}
+              animate={{ opacity: 0, height: 0 }}
+              transition={MOTION_TRANSITIONS.rowCollapse}
+              className={`${rowClass} pointer-events-none overflow-hidden`}
+            >
+              {content}
+            </m.article>
+          );
+        }
+        return (
+          <article key={pick.pick_id} className={rowClass}>
+            {content}
           </article>
         );
       })}

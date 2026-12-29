@@ -1,7 +1,11 @@
 "use client";
 
+import { useId } from "react";
+import { LayoutGroup, m } from "motion/react";
 import { ArrowLeft, Eye, EyeOff, PanelRightClose, Plus, RefreshCw } from "lucide-react";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
+import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
+import { useMotionGuard } from "@/lib/useMotionGuard";
 import { BookControl } from "./BookControl";
 import { TradeImport } from "./TradeImport";
 import { labels, ledgerSection, type Account, type Journal, type LedgerSection, type TradeTab } from "./journal";
@@ -35,6 +39,10 @@ export function TradeNavigation({
   const counts = hidden ? undefined : journal;
   const section = ledgerSection(tab);
   const ToggleIcon = !expanded ? Plus : mobile ? ArrowLeft : PanelRightClose;
+  const accountRailId = useId();
+  const { hydrated, reducedMotion, themeSwitching } = useMotionGuard();
+  const railActive = hydrated && !reducedMotion;
+  const railTransition = themeSwitching ? MOTION_TRANSITIONS.instant : MOTION_TRANSITIONS.rail;
   return (
     <header className={css.bar}>
       <h1 className="sr-only">计划与账本</h1>
@@ -52,19 +60,41 @@ export function TradeNavigation({
       />
       {section !== "plan" && (
         <div className={css.tools}>
-          <div className={css.segments} role="group" aria-label="交易账户">
-            {(["actual", "paper"] as const).map((id) => (
-              <button
-                key={id}
-                type="button"
-                disabled={pending}
-                aria-pressed={account === id}
-                onClick={() => selectAccount(id)}
+          {(() => {
+            const segments = (
+              <div
+                className={css.segments}
+                role="group"
+                aria-label="交易账户"
+                data-motion-rail={railActive ? "true" : undefined}
               >
-                {labels[id]}
-              </button>
-            ))}
-          </div>
+                {(["actual", "paper"] as const).map((id) => {
+                  const active = account === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={pending}
+                      aria-pressed={active}
+                      onClick={() => selectAccount(id)}
+                      className={`relative isolate ${active && railActive ? "!bg-transparent !shadow-none" : ""}`}
+                    >
+                      {labels[id]}
+                      {active && railActive && (
+                        <m.span
+                          aria-hidden="true"
+                          layoutId={`trade-account-pill-${accountRailId}`}
+                          transition={railTransition}
+                          className="pointer-events-none absolute inset-0 -z-10 rounded-subtle bg-[rgb(var(--book-color,var(--control-rgb))/.12)] shadow-sm"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+            return railActive ? <LayoutGroup id={`trade-account-rail-${accountRailId}`}>{segments}</LayoutGroup> : segments;
+          })()}
           {account === "actual" && !hidden && (
             <BookControl owner={userId} token={token} market="CN_A" value={book} onChange={setBook} disabled={pending} />
           )}

@@ -54,7 +54,7 @@ export function WarRoomDrawerModal({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="glass-surface pgc-pop-in fixed right-3 top-3 bottom-3 z-50 flex w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-card bg-rail shadow-2xl outline-none max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:pb-[env(safe-area-inset-bottom)]"
+          className="glass-surface pgc-overlay-drawer fixed right-3 top-3 bottom-3 z-50 flex w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-card bg-rail shadow-2xl outline-none max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:pb-[env(safe-area-inset-bottom)]"
         >
           <div className="flex items-center justify-between bg-panel px-4 pt-3">
             <Dialog.Title className="text-sm font-bold text-ink1">研判与记录</Dialog.Title>

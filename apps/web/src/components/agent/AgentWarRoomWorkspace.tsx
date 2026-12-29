@@ -282,10 +282,10 @@ function ResearchRoom({ hidden }: { hidden: boolean }) {
           focusedName={focusedName}
           actingKey={actingKey}
           onSelectPick={(p) => syncFocusSymbol(p.symbol, p.name)}
-          onPickAction={(p, act) => {
-            void handlePickAction(p, act).then((done) => {
-              if (done && act === "DISMISS") dismissPick(p);
-            });
+          onPickAction={async (p, act) => {
+            const done = Boolean(await handlePickAction(p, act));
+            if (done && act === "DISMISS") dismissPick(p);
+            return done;
           }}
           onDirectAddPool={(sym) => void handleDirectAddPool(sym)}
           onDirectAddWatchlist={(sym) => void handleDirectAddWatchlist(sym)}

@@ -3,8 +3,10 @@ import { WorkspaceInstall } from "@/components/layout/WorkspaceInstall";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { QueryProvider } from "@/components/providers/QueryProvider";
+import { MotionRootProvider } from "@/components/motion/MotionRootProvider";
 import "./tokens.css";
 import "./globals.css";
+import "./motionOverlays.css";
 import "./workspace.css";
 import "./skins.css";
 
@@ -48,10 +50,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-app text-ink1 antialiased selection:bg-optic/25">
-        <QueryProvider>
-          <WorkspaceInstall />
-          <PasswordChangeGate>{children}</PasswordChangeGate>
-        </QueryProvider>
+        <MotionRootProvider>
+          <QueryProvider>
+            <WorkspaceInstall />
+            <PasswordChangeGate>{children}</PasswordChangeGate>
+          </QueryProvider>
+        </MotionRootProvider>
       </body>
     </html>
   );

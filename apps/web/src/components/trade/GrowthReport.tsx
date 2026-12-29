@@ -34,7 +34,7 @@ function ExecutionBar({ group }: { group: ReturnType<typeof summarize> }) {
   return (
     <span className={styles.meter} aria-hidden>
       {criteria.map((k) => (
-        <span key={k} data-kind={k} style={{ flexGrow: group.counts[k] }} />
+        <span key={k} data-kind={k} data-count={group.counts[k]} style={{ flexGrow: group.counts[k] }} />
       ))}
     </span>
   );

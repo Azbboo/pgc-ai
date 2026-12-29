@@ -1,13 +1,15 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, X } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, X } from "lucide-react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
 import { currentMark } from "@/lib/domesticQuote";
 import { useSheetField } from "@/hooks/useSheetField";
 import { isLocalDay } from "@/lib/decisionSource";
+import { CSS_DURATION_MS } from "@/lib/motionPresets";
+import { useMotionGuard } from "@/lib/useMotionGuard";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { amount, labels, type Account, type Direction, type Plan, type Stock } from "./journal";
 import { TradeComposer } from "./TradeComposer";
@@ -23,21 +25,66 @@ export function QuickFillDrawer(props: Props) {
   const token = useAuthStore((s) => s.accessToken);
   const symbol = useTerminalStore((s) => s.activeSymbol);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch || s.marketMode !== "CN_A");
-  if (!props.open || hidden || !userId || !token) return null;
+  const [closingLock, setClosingLock] = useState(false);
+
+  // Immediately clear on privacy, logout, account loss, or US market switch (no lingering exit shell).
+  if (hidden || !userId || !token) return null;
+
   return (
-    <Ticket key={userId} initialSymbol={symbol} userId={userId} token={token} {...props} />
+    <Dialog.Root
+      open={props.open}
+      onOpenChange={(next) => {
+        if (!closingLock) props.onOpenChange(next);
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/25" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          data-book="actual"
+          className={`${css.drawer} pgc-overlay-drawer fixed inset-y-0 right-0 z-50 flex w-[min(396px,96vw)] flex-col border-l border-line-strong bg-panel text-xs text-ink1 shadow-2xl outline-none`}
+        >
+          {props.open ? (
+            <TicketBody
+              key={userId}
+              initialSymbol={symbol}
+              userId={userId}
+              token={token}
+              onBusyChange={setClosingLock}
+              {...props}
+            />
+          ) : (
+            <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-rail">
+              <Dialog.Title className="font-semibold">速记成交</Dialog.Title>
+            </header>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
-type TicketProps = Props & { userId: string; token: string; initialSymbol: string };
+type TicketProps = Props & {
+  userId: string;
+  token: string;
+  initialSymbol: string;
+  onBusyChange: (busy: boolean) => void;
+};
 
-function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }: TicketProps) {
+function TicketBody({ onOpenChange, userId, token, initialSymbol, reviewDay, onBusyChange }: TicketProps) {
+  const { motionPaused } = useMotionGuard();
   const [account, setAccount] = useState<Account>("actual");
   const [chosen, setChosen] = useState<Stock>();
   const [side, setSide] = useState<Direction>("buy");
+  const [savedAck, setSavedAck] = useState(false);
   const [selectedBook] = useSheetField("cn-book/", "main");
   const book = account === "actual" ? selectedBook : "main";
   const scope = useId();
+  const roundRef = useRef(0);
+  const confirmedSaveRef = useRef(false);
+  const mountedRef = useRef(true);
+  const ackTimerRef = useRef<number | null>(null);
+
   const symbol = chosen?.symbol ?? initialSymbol;
   const name = useTerminalStore((s) =>
     s.recentSymbols.find((x) => x.symbol === symbol)?.name?.trim() ||
@@ -56,6 +103,24 @@ function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }:
   const { data, isError, isPlaceholderData: changing, refetch, pending, save, notice, setNotice } = useTradeJournal({
     userId, token, account, book, hidden: false,
   });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      roundRef.current += 1;
+      confirmedSaveRef.current = false;
+      if (ackTimerRef.current !== null) {
+        window.clearTimeout(ackTimerRef.current);
+        ackTimerRef.current = null;
+      }
+      onBusyChange(false);
+    };
+  }, [onBusyChange]);
+
+  useEffect(() => {
+    onBusyChange(pending || savedAck);
+  }, [pending, savedAck, onBusyChange]);
 
   function context(selected: Plan | undefined, fillPrice: (price: string) => void) {
     return (
@@ -91,87 +156,114 @@ function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }:
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/25" />
-        <Dialog.Content
-          aria-describedby={undefined}
-          data-book={account}
-          className={`${css.drawer} fixed inset-y-0 right-0 z-50 flex w-[min(396px,96vw)] flex-col border-l border-line-strong bg-panel text-xs text-ink1 shadow-2xl outline-none`}
-        >
-          <FetchingBar active={changing} />
-          <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-rail">
-            <Dialog.Title className="font-semibold">速记成交</Dialog.Title>
-            <div role="group" aria-label="记账账户" className="flex rounded-subtle border border-hairline p-0.5">
-              {(["actual", "paper"] as const).map((key) => (
-                <button
-                  key={key}
-                  disabled={pending}
-                  aria-pressed={account === key}
-                  onClick={() => {
-                    if (key !== account) {
-                      setAccount(key);
-                      setSide("buy");
-                      setNotice("");
-                    }
-                  }}
-                >
-                  {labels[key]}
-                </button>
-              ))}
-            </div>
-            <Link
-              href="/trade"
-              aria-disabled={pending}
-              className="inline-flex items-center text-ink2 hover:text-ink1"
-              onClick={(event) => {
-                if (pending) event.preventDefault();
-                else if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onOpenChange(false);
+    <div data-book={account} className="flex min-h-0 flex-1 flex-col">
+      <FetchingBar active={changing} />
+      <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-rail">
+        <Dialog.Title className="font-semibold">速记成交</Dialog.Title>
+        <div role="group" aria-label="记账账户" className="flex rounded-subtle border border-hairline p-0.5">
+          {(["actual", "paper"] as const).map((key) => (
+            <button
+              key={key}
+              disabled={pending || savedAck}
+              aria-pressed={account === key}
+              onClick={() => {
+                if (key !== account) {
+                  roundRef.current += 1;
+                  confirmedSaveRef.current = false;
+                  setSavedAck(false);
+                  setAccount(key);
+                  setSide("buy");
+                  setNotice("");
+                }
               }}
             >
-              完整账本<ArrowUpRight size={13} />
-            </Link>
-            <Dialog.Close aria-label="关闭速记成交" disabled={pending} className="grid h-10 w-7 place-items-center">
-              <X size={16} />
-            </Dialog.Close>
-          </header>
-          {notice && <p role="alert" className="bg-gold/10 px-4 py-2 text-gold">{notice}</p>}
-          {isError && (
-            <button className="p-4 text-gold" onClick={() => void refetch()}>账本读取失败，点击重试</button>
-          )}
-          <div inert={changing} className="desk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {!data || plans.isPending ? (
-              !isError && <p role="status" className="p-4 text-ink2">正在读取账本与计划…</p>
-            ) : (
-              <QuickComposer
-                key={[data.account, data.book_id, symbol, side].join("/")}
-                quick={{ scope, reference, context }}
-                reviewDay={reviewDay}
-                account={data.account}
-                book={data.book_id ?? "main"}
-                side={side}
-                setSide={setSide}
-                seed={seed}
-                available={Object.fromEntries(data.positions.map((row) => [row.symbol, row.quantity]))}
-                plans={plans.data ?? data.plans}
-                pending={pending || isError}
-                save={async (event) => {
-                  if (!(await save(event))) return false;
-                  const state = useTerminalStore.getState();
-                  if (account === "actual" && state.activeSymbol === symbol && !state.chartPlan) {
-                    state.setChartPlan("recent");
-                  }
-                  return true;
-                }}
-                hidden={false}
-                pick={(row) => { setChosen(row); setNotice(""); }}
-                onDone={() => onOpenChange(false)}
-              />
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+              {labels[key]}
+            </button>
+          ))}
+        </div>
+        <Link
+          href="/trade"
+          aria-disabled={pending || savedAck}
+          className="inline-flex items-center text-ink2 hover:text-ink1"
+          onClick={(event) => {
+            if (pending || savedAck) event.preventDefault();
+            else if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onOpenChange(false);
+          }}
+        >
+          完整账本<ArrowUpRight size={13} />
+        </Link>
+        <Dialog.Close aria-label="关闭速记成交" disabled={pending || savedAck} className="grid h-10 w-7 place-items-center">
+          <X size={16} />
+        </Dialog.Close>
+      </header>
+      {savedAck && (
+        <div
+          role="status"
+          data-testid="quick-fill-saved-ack"
+          className="flex items-center gap-2 border-b border-statusSuccess/35 bg-statusSuccess/10 px-4 py-2 text-xs font-semibold text-statusSuccess"
+        >
+          <CheckCircle2 size={15} className="shrink-0" />
+          <span>已记入{labels[account]}</span>
+        </div>
+      )}
+      {notice && <p role="alert" className="bg-gold/10 px-4 py-2 text-gold">{notice}</p>}
+      {isError && (
+        <button className="p-4 text-gold" onClick={() => void refetch()}>账本读取失败，点击重试</button>
+      )}
+      <div inert={changing || savedAck} className="desk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {!data || plans.isPending ? (
+          !isError && <p role="status" className="p-4 text-ink2">正在读取账本与计划…</p>
+        ) : (
+          <QuickComposer
+            key={[data.account, data.book_id, symbol, side].join("/")}
+            quick={{ scope, reference, context }}
+            reviewDay={reviewDay}
+            account={data.account}
+            book={data.book_id ?? "main"}
+            side={side}
+            setSide={setSide}
+            seed={seed}
+            available={Object.fromEntries(data.positions.map((row) => [row.symbol, row.quantity]))}
+            plans={plans.data ?? data.plans}
+            pending={pending || isError || savedAck}
+            save={async (event) => {
+              const round = roundRef.current;
+              confirmedSaveRef.current = false;
+              const ok = await save(event);
+              if (!ok || !mountedRef.current || roundRef.current !== round) return false;
+              confirmedSaveRef.current = true;
+              const state = useTerminalStore.getState();
+              if (account === "actual" && state.activeSymbol === symbol && !state.chartPlan) {
+                state.setChartPlan("recent");
+              }
+              return true;
+            }}
+            hidden={false}
+            pick={(row) => {
+              roundRef.current += 1;
+              confirmedSaveRef.current = false;
+              setSavedAck(false);
+              setChosen(row);
+              setNotice("");
+            }}
+            onDone={() => {
+              if (!confirmedSaveRef.current || !mountedRef.current) return;
+              if (motionPaused) {
+                onOpenChange(false);
+                return;
+              }
+              const round = roundRef.current;
+              setSavedAck(true);
+              ackTimerRef.current = window.setTimeout(() => {
+                ackTimerRef.current = null;
+                if (!mountedRef.current || roundRef.current !== round) return;
+                onOpenChange(false);
+              }, CSS_DURATION_MS.quickFillAck);
+            }}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 

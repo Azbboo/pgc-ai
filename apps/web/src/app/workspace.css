@@ -52,6 +52,9 @@
   border-radius: 2px 2px 0 0;
   background: var(--optic);
 }
+.pgc-watch [role="tablist"][data-motion-rail="true"] > [aria-selected="true"]::after {
+  display: none;
+}
 .pgc-sheets { scrollbar-width: thin }
 .pgc-sheet { transition: background-color 130ms ease, color 130ms ease }
 .pgc-sheet:hover { background: var(--bg-panel); color: var(--ink-1) }

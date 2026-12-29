@@ -394,8 +394,13 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
           />
         </Dialog.Root>
       )}
-      {activeDay && journal.data && (
-        <FillsDialog day={activeDay} fills={groups.get(activeDay) ?? []} close={() => setActiveDay("")} />
+      {journal.data && (
+        <FillsDialog
+          open={Boolean(activeDay)}
+          day={activeDay}
+          fills={activeDay ? (groups.get(activeDay) ?? []) : []}
+          close={() => setActiveDay("")}
+        />
       )}
     </>
   );

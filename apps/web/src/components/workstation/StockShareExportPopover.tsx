@@ -3,6 +3,8 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { Check, Copy, Download, EyeOff, Share2 } from "lucide-react";
+import { CSS_DURATION_MS } from "@/lib/motionPresets";
+import { useExitPresence, useMotionGuard } from "@/lib/useMotionGuard";
 import { fundamentalsQueryKey, type StockFundamentalsResponse } from "@/lib/fundamentalsApi";
 import { chartQuoteKey } from "@/lib/klineHelpers";
 import {
@@ -77,9 +79,26 @@ export function StockShareExportPopover({
   const privacyBlocked = useTerminalStore(
     (s) => s.privacyMode || s.hideSymbols || s.hideResearch
   );
+  const authGen = useAuthStore((s) => s.generation);
+  const { motionPaused } = useMotionGuard();
+  const prevContextRef = useRef(`${symKey}|${authGen}`);
+  const contextKey = `${symKey}|${authGen}`;
+  const contextChanged = prevContextRef.current !== contextKey;
+  const present = useExitPresence(
+    open && !contextChanged,
+    CSS_DURATION_MS.popoverOut,
+    motionPaused || privacyBlocked || contextChanged
+  );
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const pushToast = useTerminalStore((s) => s.pushToast);
+
+  useEffect(() => {
+    if (prevContextRef.current !== contextKey) {
+      prevContextRef.current = contextKey;
+      setOpen(false);
+    }
+  }, [contextKey]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -331,12 +350,15 @@ export function StockShareExportPopover({
         <span className="hidden xl:inline">分享</span>
       </button>
 
-      {open && (
+      {present && (
         <div
           role="menu"
           data-testid="stock-share-export-menu"
+          data-state={open ? "open" : "closed"}
+          aria-hidden={!open || undefined}
+          inert={!open ? true : undefined}
           aria-label="单股诊断分享导出"
-          className="glass-surface pgc-pop-in absolute right-0 top-full z-40 mt-1.5 w-60 rounded-xl border border-line-strong p-2 text-xs shadow-xl"
+          className="glass-surface pgc-overlay-popover absolute right-0 top-full z-40 mt-1.5 w-60 rounded-xl border border-line-strong p-2 text-xs shadow-xl"
         >
           <div className="mb-1.5 flex items-center justify-between px-1.5 text-[11px] font-semibold text-ink2">
             <span>单股诊断导出</span>
@@ -361,7 +383,7 @@ export function StockShareExportPopover({
               type="button"
               role="menuitem"
               data-testid="export-diagnosis-png"
-              disabled={privacyBlocked || busyPng}
+              disabled={!open || privacyBlocked || busyPng}
               onClick={() => void handleExportPng()}
               className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-45"
             >
@@ -380,7 +402,7 @@ export function StockShareExportPopover({
               type="button"
               role="menuitem"
               data-testid="copy-diagnosis-markdown"
-              disabled={privacyBlocked}
+              disabled={!open || privacyBlocked}
               onClick={() => void handleCopyMarkdown()}
               className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-45"
             >

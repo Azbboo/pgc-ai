@@ -4,8 +4,8 @@ export function AdvisorThinkingBlock({ state, busy }: { state: AdvisorThoughtSta
   const { thought, toolSteps = [], sources = [], statusLabel } = state;
   if (!busy && !thought && !toolSteps.length && !sources.length) return null;
   return (
-    <details className="my-2 min-w-0 rounded-lg border border-hairline bg-subtle px-2.5 text-xs leading-5 text-ink1 [overflow-wrap:anywhere]">
-      <summary className="cursor-pointer py-1.5">
+    <details className="my-2 min-w-0 rounded-lg border border-hairline bg-subtle px-2.5 text-xs leading-5 text-ink1 transition-colors duration-150 [overflow-wrap:anywhere]">
+      <summary className="cursor-pointer select-none py-1.5 transition-colors hover:text-optic">
         推演与取证过程
         {busy ? (
           <span role="status" className="ml-2">

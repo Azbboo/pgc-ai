@@ -136,22 +136,31 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
   const stockContextMenu = useTerminalStore((s) => s.stockContextMenu);
 
   const accessToken = useAuthStore((s) => s.accessToken);
+  const userId = useAuthStore((s) => s.authUser?.user_id ?? null);
   const setAuth = useAuthStore((s) => s.setAuth);
 
   const [dockHost, setDockHost] = useState<HTMLDivElement | null>(null);
   const quickFillOpen = useTerminalStore((s) => s.quickFillOpen);
   const setQuickFillOpen = useTerminalStore((s) => s.setQuickFillOpen);
   const openQuickFill = () => setQuickFillOpen(true);
+  const [quickFillMounted, setQuickFillMounted] = useState(false);
   const [refreshAttempted, setRefreshAttempted] = useState(false);
 
   const hideSymbols = useTerminalStore((s) => s.hideSymbols);
   const hideResearch = useTerminalStore((s) => s.hideResearch);
   const covered = privacyCover(routeView, hideSymbols, hideResearch);
   const historical = Boolean(date.day);
-  const allowFill = !hideSymbols && !hideResearch && !privacyMode;
+  const allowFill = !hideSymbols && !hideResearch && !privacyMode && mode === "CN_A";
   useEffect(() => {
     if (quickFillOpen && (!allowFill || !ready)) setQuickFillOpen(false);
   }, [quickFillOpen, allowFill, ready, setQuickFillOpen]);
+  useEffect(() => {
+    if (!allowFill || !ready || !accessToken || !userId) {
+      setQuickFillMounted(false);
+    } else if (quickFillOpen) {
+      setQuickFillMounted(true);
+    }
+  }, [allowFill, ready, accessToken, userId, quickFillOpen]);
   const canSubscribe = !hideSymbols && Boolean(accessToken || refreshAttempted);
   const allowBarrage = !privacyMode && !hideSymbols && !hideResearch;
   const barrageOpen = useBarrageStore((s) => s.drawerOpen);
@@ -335,8 +344,13 @@ function MarketWorkspace({ children }: React.PropsWithChildren) {
         </div>
       </div>
 
-      {allowFill && ready && quickFillOpen && (
-        <QuickFillDrawer open={quickFillOpen} onOpenChange={setQuickFillOpen} reviewDay={date.day ?? undefined} />
+      {allowFill && ready && accessToken && userId && (quickFillOpen || quickFillMounted) && (
+        <QuickFillDrawer
+          key={userId}
+          open={quickFillOpen}
+          onOpenChange={setQuickFillOpen}
+          reviewDay={date.day ?? undefined}
+        />
       )}
       {planDraft && <QuickPlan />}
       <FirstLoginOnboarding ready={ready && isWatch} />

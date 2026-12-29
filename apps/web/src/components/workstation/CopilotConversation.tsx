@@ -3,6 +3,7 @@
 import { composing } from "@/lib/composition";
 import { useCopilotDrafts } from "@/stores/copilotDrafts";
 import { useEffect, useRef, useState } from "react";
+import { m } from "motion/react";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -16,6 +17,8 @@ import {
   Square,
 } from "lucide-react";
 import { PhasePulse, useComposerInput } from "@/components/shared/CopilotPulse";
+import { MOTION_TRANSITIONS } from "@/lib/motionPresets";
+import { useMotionGuard } from "@/lib/useMotionGuard";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AgentChatMessage,SentinelPushItem } from "@/types/terminal";
 import { FormattedAgentText, Reply } from "./CopilotReply";
@@ -134,6 +137,22 @@ function StockConversation({
   const setDraft = (value: string) => useCopilotDrafts.getState().set(symbol, value);
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const { hydrated, motionPaused } = useMotionGuard();
+  const seenIdsRef = useRef<Set<string> | null>(null);
+  const prevSymbolRef = useRef(symbol);
+  if (prevSymbolRef.current !== symbol || seenIdsRef.current === null) {
+    prevSymbolRef.current = symbol;
+    seenIdsRef.current = new Set(messages.map((item) => item.id));
+  }
+  const freshIds = new Set<string>();
+  if (hydrated && !motionPaused) {
+    for (const item of messages) {
+      if (!seenIdsRef.current.has(item.id)) freshIds.add(item.id);
+    }
+  }
+  useEffect(() => {
+    for (const item of messages) seenIdsRef.current?.add(item.id);
+  }, [messages]);
   const last = messages.at(-1);
   const busy = Boolean(pending);
 
@@ -168,10 +187,14 @@ function StockConversation({
           className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
         >
           <div role="log" aria-label="诊股对话" className="space-y-4 px-3 py-4">
-            {messages.map((msg) =>
-              msg.role === "user" ? (
-                <div
+            {messages.map((msg) => {
+              const animateEnter = freshIds.has(msg.id);
+              return msg.role === "user" ? (
+                <m.div
                   key={msg.id}
+                  initial={animateEnter ? { opacity: 0, y: 6 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={MOTION_TRANSITIONS.messageEnter}
                   className="ml-auto w-fit max-w-[90%] rounded-card border border-optic/20 bg-optic/10 px-3 py-2"
                 >
                   <div className="font-mono-num mb-1 flex justify-between gap-2 text-[11px] text-ink2">
@@ -181,11 +204,12 @@ function StockConversation({
                   <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink1 [overflow-wrap:anywhere]">
                     {msg.content}
                   </p>
-                </div>
+                </m.div>
               ) : (
                 <Reply
                   key={msg.id}
                   msg={msg}
+                  animateEnter={animateEnter}
                   retry={()=>onRetry?.(msg)}
                   busy={busy}
                   name={name}
@@ -194,8 +218,8 @@ function StockConversation({
                   source={sourceLabel(msg.engineMode)}
                   inProgress={pending === "diagnose" && msg === last}
                 />
-              )
-            )}
+              );
+            })}
             {pending === "diagnose" && last?.role === "user" && (
               <PhasePulse>正在读取 {name} 量价、均线与主线结构…</PhasePulse>
             )}

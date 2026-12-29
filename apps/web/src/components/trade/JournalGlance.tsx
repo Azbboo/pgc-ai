@@ -1,15 +1,20 @@
 "use client";
 
 import { InfoTip } from "@/components/shared/InfoTip";
+import { PrecisionNumber } from "@/components/ui/PrecisionNumber";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { amount, changeTone, type Journal, type TradeTab } from "./journal";
 import styles from "./JournalGlance.module.css";
 
 export function JournalTotals({ data }: { data: Journal }) {
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const owner = useAuthStore((s) => s.authUser?.user_id ?? "guest");
   if (!data.positions.length && !data.fills.length) return null;
   const sold = data.fills.some((f) => f.side === "sell" && f.realized != null);
   const incomplete = data.positions.length > 0 && !Number.isFinite(data.unrealized);
+  const contextKey = `${owner}|${data.account}|${data.book_id ?? "main"}`;
   const notes = [
     data.positions.length > 0 && (data.as_of
       ? `浮动盈亏按 ${data.as_of} 收盘参考价计算。`
@@ -30,7 +35,7 @@ export function JournalTotals({ data }: { data: Journal }) {
       <dl>
         {items.map(([label, raw], i) => {
           const value = Number.isFinite(raw) ? raw : null;
-          const full = amount(value);
+          const full = hidden ? "••••" : amount(value);
           return (
             <div key={label}>
               <dt>
@@ -41,11 +46,17 @@ export function JournalTotals({ data }: { data: Journal }) {
                 )}
               </dt>
               <dd
-                className={"font-mono-num " + (i ? changeTone(value) : "")}
-                data-long={full.length > 10}
-                title={value == null ? "暂无对应记录" : full + " 元"}
+                className={"font-mono-num " + (i && !hidden ? changeTone(value) : "")}
+                data-long={!hidden && full.length > 10}
+                title={hidden ? undefined : value == null ? "暂无对应记录" : full + " 元"}
               >
-                {full}
+                <PrecisionNumber
+                  value={value}
+                  mode="amount"
+                  digits={2}
+                  masked={hidden}
+                  contextKey={`${contextKey}:${label}`}
+                />
               </dd>
             </div>
           );

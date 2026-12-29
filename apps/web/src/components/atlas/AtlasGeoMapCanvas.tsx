@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import * as d3 from "d3";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import * as topojson from "topojson-client";
 import worldCountriesRaw from "world-atlas/countries-110m.json";
 import { fmtPct } from "@/lib/formatters";
@@ -339,7 +339,7 @@ export function AtlasGeoMapCanvas({
           const st = computePartHeatStyle(part, colorMode, colorScheme, isDark);
           const isSel = selectedPartId === part.part_id;
           return (
-            <motion.button
+            <m.button
               key={part.part_id}
               type="button"
               whileHover={{ y: -2 }}
@@ -367,7 +367,7 @@ export function AtlasGeoMapCanvas({
               </div>
               <div className="mt-1 truncate text-[11px] font-bold text-ink1">{part.name}</div>
               <div className="truncate text-[11px] text-ink2">{part.geo_region || part.causal_bridge}</div>
-            </motion.button>
+            </m.button>
           );
         })}
       </div>

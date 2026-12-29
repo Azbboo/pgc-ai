@@ -13,6 +13,7 @@ import { ArrowLeft, Bell, ChevronDown, Plus, Sparkles, Star } from "lucide-react
 import { useState } from "react";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
+import { PrecisionNumber } from "@/components/ui/PrecisionNumber";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { VIEW_LABELS } from "@/lib/routes";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
@@ -90,6 +91,9 @@ export function StockQuoteHeader({ data, symbol, onAskAgent, selecting }: Props)
   const accessToken = useAuthStore((s) => s.accessToken);
   const watch = useTerminalStore((s) => s.watchlistItems.some((item) => item.symbol === symbol));
   const restricted = useTerminalStore((s) => s.hideResearch || s.privacyMode);
+  const hideSymbols = useTerminalStore((s) => s.hideSymbols);
+  const klinePeriod = useTerminalStore((s) => s.klinePeriod);
+  const klineAdjustMode = useTerminalStore((s) => s.klineAdjustMode);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const gate = useGuestAuthGate();
   const single = useTerminalStore((s) => s.chartLayoutMode === "single" && !s.pickMode && !s.showRiskSandbox);
@@ -129,6 +133,7 @@ export function StockQuoteHeader({ data, symbol, onAskAgent, selecting }: Props)
   const change = q && price && q.prevClose > 0 ? price - q.prevClose : undefined;
   const code = data?.code || symbol.split(".")[0];
   const name = data?.name || code;
+  const quoteContextKey = `${symbol}|${data?.latest_trade_date ?? ""}|${data?.period ?? klinePeriod}|${data?.adjust_mode ?? klineAdjustMode}`;
 
   const updateWatchlist = async () => {
     if (!accessToken) return gate("登录后可同步和管理你的自选股");
@@ -247,27 +252,48 @@ export function StockQuoteHeader({ data, symbol, onAskAgent, selecting }: Props)
       </div>
       <div className={styles.summary} data-expanded={expanded}>
         <div className={`font-mono-num ${styles.price} ${tone(pct ?? undefined)}`}>
-          <strong
-            key={flash?.seq}
-            className={flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}
-          >
-            {fmtPrice(price)}
+          <strong className="relative inline-block">
+            <PrecisionNumber
+              value={price}
+              mode="price"
+              digits={2}
+              masked={hideSymbols}
+              contextKey={quoteContextKey}
+            />
+            {flash && !hideSymbols && (
+              <span
+                key={flash.seq}
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 rounded-subtle ${
+                  flash.dir === "up" ? "tick-flash-up" : "tick-flash-down"
+                }`}
+              />
+            )}
           </strong>
           <div>
-            <span className={tone(change)} title={"较" + words.previous + "涨跌额"}>
+            <span className={tone(change)} title={hideSymbols ? undefined : "较" + words.previous + "涨跌额"}>
               {change !== undefined && change > 0 ? "+" : ""}
               {fmtPrice(change)}
             </span>
             <span
               className={styles.percent}
               title={
-                currentTick?.synced_at
-                  ? currentTick.synced_at.slice(11, 16) + " 同步的盘中快照"
-                  : "较" + words.previous + "涨跌幅"
+                hideSymbols
+                  ? undefined
+                  : currentTick?.synced_at
+                    ? currentTick.synced_at.slice(11, 16) + " 同步的盘中快照"
+                    : "较" + words.previous + "涨跌幅"
               }
             >
               {words.change && <small className="mr-1 text-ink2">{words.change}</small>}
-              {fmtPct(pct)}
+              <PrecisionNumber
+                value={pct}
+                mode="pct"
+                digits={2}
+                showPlus
+                masked={hideSymbols}
+                contextKey={quoteContextKey}
+              />
             </span>
           </div>
           <button

@@ -34,8 +34,8 @@ export function SectorDossier({ row }: { row?: SectorResonanceItem }) {
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-[121] flex w-full max-w-[620px] flex-col bg-panel text-xs text-ink1 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card">
+        <Dialog.Overlay className="pgc-overlay-backdrop fixed inset-0 z-[120] bg-black/50" />
+        <Dialog.Content className="pgc-overlay-drawer fixed inset-y-0 right-0 z-[121] flex w-full max-w-[620px] flex-col bg-panel text-xs text-ink1 shadow-2xl sm:inset-y-3 sm:right-3 sm:rounded-card">
           <header className="flex items-center justify-between gap-3 p-5 pb-3">
             <div>
               <Dialog.Title className="text-base font-bold">

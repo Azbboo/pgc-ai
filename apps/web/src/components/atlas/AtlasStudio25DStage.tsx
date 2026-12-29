@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
-import { motion, useMotionValue, useSpring, useTransform, useReducedMotion } from "motion/react";
+import { m, useMotionValue, useSpring, useTransform, useReducedMotion } from "motion/react";
 import { RotateCcw, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import type { AnatomyActiveTrack, AtlasColorMode, ColorScheme } from "@/types/terminal";
@@ -165,7 +165,7 @@ export function AtlasStudio25DStage({
       </div>
 
       {/* Main 2.5D Perspective Stage (Exact 16:9 Container matching studio renders) */}
-      <motion.div
+      <m.div
         style={{
           rotateX: parallaxOn && !zoomFocus ? rotateX : 0,
           rotateY: parallaxOn && !zoomFocus ? rotateY : 0,
@@ -176,7 +176,7 @@ export function AtlasStudio25DStage({
         className="atlas-photo relative aspect-[16/9] max-h-full w-full max-w-full"
       >
         {/* High-Resolution Octane/KeyShot Studio Hardware Render */}
-        <motion.img
+        <m.img
           key={imgSrc}
           src={imgSrc}
           alt={`${track.name} 写实工业拆解图`}
@@ -300,7 +300,7 @@ export function AtlasStudio25DStage({
 
         {/* Floating Depth-Elevated Frosted Callout Pills (Hidden during Close-Up Zoom) */}
         {!zoomFocus && (
-          <motion.div
+          <m.div
             style={{
               x: parallaxOn ? pillShiftX : 0,
               y: parallaxOn ? pillShiftY : 0,
@@ -314,7 +314,7 @@ export function AtlasStudio25DStage({
               const isLeft = side === "left";
 
               return (
-                <motion.button
+                <m.button
                   key={`pill_${part.part_id}`}
                   type="button"
                   aria-pressed={isSel}
@@ -360,12 +360,12 @@ export function AtlasStudio25DStage({
                   >
                     {part.cost_share_pct}%
                   </span>
-                </motion.button>
+                </m.button>
               );
             })}
-          </motion.div>
+          </m.div>
         )}
-      </motion.div>
+      </m.div>
 
       {/* Bottom-Right Subtle Studio Hint */}
       <div
