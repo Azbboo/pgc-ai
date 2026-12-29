@@ -89,6 +89,22 @@ export function useReviewPlanAdder({
     symbolSeqMapRef.current.clear();
   }, [tradeDate, authUser?.user_id]);
 
+  useEffect(() => {
+    if (hidden) {
+      sessionEpochRef.current += 1;
+      symbolSeqMapRef.current.clear();
+    }
+  }, [hidden]);
+
+  useEffect(() => {
+    return useTerminalStore.subscribe((state, prev) => {
+      if (reviewHidden(state) && !reviewHidden(prev)) {
+        sessionEpochRef.current += 1;
+        symbolSeqMapRef.current.clear();
+      }
+    });
+  }, []);
+
   return async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
     const snap = liveRef.current;
@@ -117,13 +133,20 @@ export function useReviewPlanAdder({
 
     const startDay = snap.tradeDate;
     const startUser = user?.user_id ?? "";
+    const startGeneration = authNow.generation;
     const startEpoch = sessionEpochRef.current;
     const symSeq = (symbolSeqMapRef.current.get(clean) ?? 0) + 1;
     symbolSeqMapRef.current.set(clean, symSeq);
 
-    const isSameAccount = () => {
+    const isSameSession = () => {
       const auth = useAuthStore.getState();
-      return Boolean(startUser) && (auth.authUser?.user_id ?? "") === startUser && auth.accessToken === token;
+      return (
+        Boolean(startUser) &&
+        Boolean(auth.accessToken) &&
+        auth.authUser?.user_id === startUser &&
+        auth.generation === startGeneration &&
+        !isReadOnlySession(auth.authUser, auth.accessToken)
+      );
     };
     const isStillValid = () => {
       const cur = liveRef.current;
@@ -137,13 +160,13 @@ export function useReviewPlanAdder({
         !reviewHidden() &&
         cur.risk.ready &&
         !cur.risk.hardBlocked.has(clean) &&
-        isSameAccount()
+        isSameSession()
       );
     };
 
     try {
       const pool = await api.addResearchPool(token, [clean], "盘后复盘加入");
-      if (!isSameAccount()) return;
+      if (!isSameSession()) return;
       const confirmed = Array.isArray(pool) && pool.some((x) => x.symbol?.toUpperCase() === clean);
       if (!isStillValid()) {
         if (confirmed) {
@@ -156,11 +179,13 @@ export function useReviewPlanAdder({
 
       const runPersist = async () => {
         if (!isStillValid()) return;
+        const liveToken = useAuthStore.getState().accessToken;
+        if (!liveToken) return;
         if (useTerminalStore.getState().sopPicks.includes(clean)) {
           pushToast({ title: `${name} 已在明日计划与待买预案中`, tone: "info" });
           return;
         }
-        const saved = await persistSopPicks(token, [clean]);
+        const saved = await persistSopPicks(liveToken, [clean]);
         if (!isStillValid()) return;
         if (!saved) {
           pushToast({ title: "待买预案已更新，明日观察未能保存，请重试", tone: "warn" });

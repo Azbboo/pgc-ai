@@ -27,10 +27,19 @@ export function publishMemberChange(owner: string | undefined, area: Change) {
 export async function saveMemberList<T>(path: string, options: RequestOptions): Promise<T> {
   const before = useAuthStore.getState();
   const owner = before.authUser?.user_id;
+  const startGeneration = before.generation;
   if (isReadOnlySession(before.authUser, options.token) || !owner || !options.token || before.accessToken !== options.token)
     throw new Error("请登录个人账户后再试");
   const result = await request<T>(path, options);
-  if (!current(owner) || useAuthStore.getState().accessToken !== options.token) throw new Error("账户已切换");
+  const after = useAuthStore.getState();
+  if (
+    !after.accessToken ||
+    after.authUser?.user_id !== owner ||
+    after.generation !== startGeneration ||
+    isReadOnlySession(after.authUser, after.accessToken)
+  ) {
+    throw new Error("账户已切换");
+  }
   publishMemberChange(owner, "book");
   return result;
 }

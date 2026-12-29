@@ -1,5 +1,5 @@
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { HotmoneyReviewPayload } from "@/types/review";
+import type { FocusWatchlistSection, HotmoneyReviewPayload } from "@/types/review";
 
 const SOFT_RISK_TAGS = new Set(["高标断板核", "断板大阴警示"]);
 const UNAVAILABLE_JUDGE_STATUSES = new Set(["NOT_PUBLISHED", "UNAVAILABLE", "UNARCHIVED"]);
@@ -15,25 +15,40 @@ export function reviewHidden(state = useTerminalStore.getState()) {
   return state.privacyMode || state.hideSymbols || state.hideResearch;
 }
 
-function isRiskV2(data?: HotmoneyReviewPayload | null): boolean {
-  const pool = data?.focus_watchlist;
-  return typeof pool?.risk_version === "number" && pool.risk_version >= 2 && Array.isArray(pool.hard_blocked_symbols);
+/** Shared structural completeness check for 3+1 focus tiers (distinguishes valid [] from missing fields). */
+export function hasCompleteFocusTiers(pool?: Partial<FocusWatchlistSection> | null): boolean {
+  if (!pool) return false;
+  return Array.isArray(pool.tier_a) && Array.isArray(pool.tier_b) && Array.isArray(pool.tier_c);
 }
 
-/** Strict hard-blocked symbols. Falls back conservatively to blocked_symbols on legacy snapshots (< v2). */
+function isRiskV2(data?: HotmoneyReviewPayload | null): boolean {
+  const pool = data?.focus_watchlist;
+  return (
+    pool?.risk_version === 2 &&
+    Array.isArray(pool.hard_blocked_symbols) &&
+    Array.isArray(pool.soft_warning_symbols)
+  );
+}
+
+/** Strict hard-blocked symbols. Always preserves explicit hard_blocked_symbols and unions legacy blocked_symbols on < v2 / missing version. */
 export function hardBlockedSymbols(data?: HotmoneyReviewPayload | null): Set<string> {
   const pool = data?.focus_watchlist;
   const warnings = data?.noodle_warnings;
   const v2 = isRiskV2(data);
-  const seed = v2 ? (pool?.hard_blocked_symbols ?? []) : (pool?.blocked_symbols ?? []);
-  const blocked = new Set(seed.map((s) => s.toUpperCase()));
+  const explicitHard = Array.isArray(pool?.hard_blocked_symbols) ? pool.hard_blocked_symbols : [];
+  const legacyBlocked = !v2 && Array.isArray(pool?.blocked_symbols) ? pool.blocked_symbols : [];
+  const blocked = new Set([...explicitHard, ...legacyBlocked].map((s) => s.toUpperCase()));
   for (const row of [
-    ...(pool?.avoid_zone ?? []),
-    ...(data?.capital_camps?.capital_traps ?? []),
-    ...(warnings?.limit_downs_and_nukes ?? []).filter((r) => !v2 || !SOFT_RISK_TAGS.has(r.risk_tag)),
-    ...(warnings?.deep_retrace_traps ?? []),
-    ...(warnings?.broken_boards ?? []).filter((r) => r.risk_tag === "炸板大面"),
-    ...(data?.broken_board_watch ?? []).filter((r) => r.risk_flag && (!v2 || !SOFT_RISK_TAGS.has(r.risk_flag))),
+    ...(Array.isArray(pool?.avoid_zone) ? pool.avoid_zone : []),
+    ...(Array.isArray(data?.capital_camps?.capital_traps) ? data.capital_camps.capital_traps : []),
+    ...(Array.isArray(warnings?.limit_downs_and_nukes) ? warnings.limit_downs_and_nukes : []).filter(
+      (r) => !v2 || !SOFT_RISK_TAGS.has(r.risk_tag)
+    ),
+    ...(Array.isArray(warnings?.deep_retrace_traps) ? warnings.deep_retrace_traps : []),
+    ...(Array.isArray(warnings?.broken_boards) ? warnings.broken_boards : []).filter((r) => r.risk_tag === "炸板大面"),
+    ...(Array.isArray(data?.broken_board_watch) ? data.broken_board_watch : []).filter(
+      (r) => r.risk_flag && (!v2 || !SOFT_RISK_TAGS.has(r.risk_flag))
+    ),
   ]) {
     if (row.symbol) blocked.add(row.symbol.toUpperCase());
   }
@@ -119,10 +134,18 @@ export function evaluateReviewRisk(
     return deny(reason);
   }
 
+  if (pool.risk_version !== 2) {
+    return deny("当日风险口径版本不完整，已暂停加入计划与推演");
+  }
+
   const hasVerifiableLists =
     Array.isArray(pool.hard_blocked_symbols) && Array.isArray(pool.soft_warning_symbols);
   if (!hasVerifiableLists) {
     return deny("当日风险清单结构不完整，已暂停加入计划与推演");
+  }
+
+  if (!hasCompleteFocusTiers(pool)) {
+    return deny("当日关注池梯队结构不完整，已暂停加入计划与推演");
   }
 
   return {

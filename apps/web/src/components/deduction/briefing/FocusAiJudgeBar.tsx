@@ -6,7 +6,7 @@ import { RefreshCw, ShieldAlert } from "lucide-react";
 import { formatFocusAiError, runFocusAiRejudgeLoop } from "@/lib/reviewApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { FocusWatchlistSection } from "@/types/review";
-import { reviewHidden } from "../reviewGuards";
+import { hasCompleteFocusTiers, reviewHidden } from "../reviewGuards";
 import css from "./Briefing.module.css";
 
 export interface FocusAiJudgeBarProps {
@@ -58,8 +58,11 @@ function summarizeVerdicts(data: FocusWatchlistSection) {
 
 function statusMeta(data: FocusWatchlistSection, historical: boolean, counts: ReturnType<typeof summarizeVerdicts>) {
   const judge = data.ai_judge;
-  const status =
+  const incompleteArchive =
+    data.risk_status !== "READY" || data.risk_version !== 2 || !hasCompleteFocusTiers(data);
+  const rawStatus =
     judge?.status ?? (data.risk_status === "UNAVAILABLE" ? "UNAVAILABLE" : historical ? "UNARCHIVED" : "NOT_PUBLISHED");
+  const status = incompleteArchive && rawStatus === "COMPLETED" ? "UNAVAILABLE" : rawStatus;
   const emptyReason = judge?.empty_reason ?? null;
 
   if (status === "COMPLETED") {

@@ -157,6 +157,7 @@ export function OpsAgentConfigCard({
       offlineOnly?: boolean;
       publishedAt?: string | null;
       picksCount?: number | null;
+      resultUnavailable?: boolean;
       note?: string;
     }
   ) => {
@@ -186,6 +187,12 @@ export function OpsAgentConfigCard({
       return;
     }
     if (isReplay) {
+      if (opts.resultUnavailable) {
+        const desc = opts.note || "该历史离线回放批次规则版本已过期或归档不可用，风险核验未就绪。";
+        setTriggerNotice(`${label} 历史离线回放归档不可用：${desc}`);
+        pushToast({ title: `${label} 历史离线回放归档不可用`, description: desc, tone: "warn" });
+        return;
+      }
       const desc = opts.note || "纯历史离线回放完成，不写入线上精选与个人同步。";
       const extra = segments.filter((s) => s !== opts.note).join(" · ");
       const fullDesc = [extra, desc].filter(Boolean).join(" · ");
@@ -286,6 +293,9 @@ export function OpsAgentConfigCard({
           offlineOnly: submitOffline || Boolean(progress.offline_only),
           publishedAt: progress.published_at ?? submitPublishedAt,
           picksCount: typeof progress.picks_count === "number" ? progress.picks_count : submitPicksCount,
+          resultUnavailable:
+            progress.result?.risk_status === "UNAVAILABLE" ||
+            progress.result?.ai_judge?.status === "UNAVAILABLE",
           note: progress.note,
         });
         return;

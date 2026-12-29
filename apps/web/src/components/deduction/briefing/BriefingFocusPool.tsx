@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { FocusAiVerdict, FocusStock, FocusWatchlistSection } from "@/types/review";
+import { hasCompleteFocusTiers } from "../reviewGuards";
 import { BriefingRejectedAudit } from "./BriefingRejectedAudit";
 import { BriefingStockActions, StockName, direction, metric, type BriefingActions } from "./BriefingStockActions";
 import { FocusAiJudgeBar } from "./FocusAiJudgeBar";
@@ -88,11 +89,7 @@ export function BriefingFocusPool({
   if (!data) return <p className={"panel-card " + css.empty}>当日关注池尚未归档</p>;
 
   const raw = data as Partial<FocusWatchlistSection>;
-  const hasRequiredTiers =
-    Array.isArray(raw.tier_a) &&
-    Array.isArray(raw.tier_b) &&
-    Array.isArray(raw.tier_c) &&
-    Array.isArray(raw.avoid_zone);
+  const hasRequiredTiers = hasCompleteFocusTiers(raw);
   const tierA = Array.isArray(raw.tier_a) ? raw.tier_a : [];
   const tierB = Array.isArray(raw.tier_b) ? raw.tier_b : [];
   const tierC = Array.isArray(raw.tier_c) ? raw.tier_c : [];
@@ -107,6 +104,7 @@ export function BriefingFocusPool({
   const isUnavailableState =
     actions.riskReady === false ||
     raw.risk_status !== "READY" ||
+    raw.risk_version !== 2 ||
     !hasRequiredTiers ||
     emptyReason === "NOT_PUBLISHED" ||
     emptyReason === "UNAVAILABLE" ||
@@ -162,7 +160,7 @@ export function BriefingFocusPool({
         <p>{raw.summary?.emotion_stance ?? ""}</p>
       </header>
 
-      {totalCandidates === 0 && filter === "all" && (
+      {(isUnavailableState || (totalCandidates === 0 && filter === "all")) && (
         <div className={css.vacuumNote} role="status">
           {emptyBannerText}
         </div>

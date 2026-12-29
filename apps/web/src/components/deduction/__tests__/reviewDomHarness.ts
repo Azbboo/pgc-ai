@@ -97,6 +97,9 @@ export class MiniEl extends MiniNode {
     return out;
   }
   findButton(label: string): MiniEl | null { return this.findAllButtons(label)[0] ?? null; }
+  findButtonByTitle(title: string): MiniEl | null {
+    return this.findAllButtons().find((b) => b.attrs.title === title || b.attrs["aria-label"] === title) ?? null;
+  }
 }
 
 let activeDoc: Record<string, unknown>;

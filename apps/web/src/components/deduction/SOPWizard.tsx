@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { editBook } from "@/lib/bookEdits";
+import { isReadOnlySession } from "@/lib/authSession";
 import { reviewEdits } from "@/stores/bookState";
 import { api } from "@/lib/api";
 import { copyTextSafe, fmtPrice } from "@/lib/formatters";
@@ -61,7 +62,6 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const setSopFields = useTerminalStore((s) => s.setSopFields);
   const slots = useTerminalStore((s) => s.slots);
-  const accessToken = useAuthStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
@@ -127,6 +127,12 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
 
   const handleAiGenerate = async () => {
     if (reviewHidden()) return;
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
+      openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
+      return;
+    }
     if (!riskReady) {
       pushToast({
         title: riskReason || "当日风险清单暂未就绪，已暂停深度推演",
@@ -134,14 +140,10 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
       });
       return;
     }
-    if (!accessToken) {
-      openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
-      return;
-    }
     const current = () => !reviewHidden() && context.current.owner === owner && context.current.tradeDate === tradeDate;
     setGenerating(true);
     try {
-      const res = await api.dailyReview(accessToken, tradeDate);
+      const res = await api.dailyReview(token, tradeDate);
       if (!current()) return;
       if (res.degraded) {
         setFailure({
@@ -179,15 +181,17 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
 
   const handleSave = async () => {
     if (reviewHidden()) return;
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
+      openGuestAuthGate("登录后可永久保存你的盘后复盘与明日交易计划");
+      return;
+    }
     if (!riskReady) {
       pushToast({
         title: riskReason || "当日风险清单暂未就绪，已暂停保存明日计划",
         tone: "warn",
       });
-      return;
-    }
-    if (!accessToken) {
-      openGuestAuthGate("登录后可永久保存你的盘后复盘与明日交易计划");
       return;
     }
     try {
@@ -200,7 +204,7 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
         });
         return;
       }
-      if (reviewHidden() || !(await editBook(accessToken, change)) || reviewHidden()) return;
+      if (reviewHidden() || !(await editBook(token, change)) || reviewHidden()) return;
       pushToast({ title: "复盘计划已保存至你的账户", tone: "success" });
     } catch (err) {
       if (reviewHidden()) return;
@@ -211,21 +215,23 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
   const addPick = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
     if (reviewHidden()) return;
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
+      openGuestAuthGate("登录后可保存并同步《明日博弈计划》关注标的");
+      return;
+    }
     if (!riskReady) {
       pushToast({ title: riskReason || "当日风险清单暂未就绪，已暂停加入计划", tone: "warn" });
       return;
     }
     if (blocked?.has(clean)) return;
-    if (!accessToken) {
-      openGuestAuthGate("登录后可保存并同步《明日博弈计划》关注标的");
-      return;
-    }
     if (sopPicks.includes(clean)) {
       pushToast({ title: `${name} 已在明日关注池`, tone: "info" });
       return;
     }
     if (reviewHidden()) return;
-    const saved = await persistSopPicks(accessToken, [clean]);
+    const saved = await persistSopPicks(token, [clean]);
     if (reviewHidden()) return;
     if (!saved) {
       pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
@@ -236,11 +242,17 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
 
   const removePick = async (sym: string) => {
     if (reviewHidden()) return;
-    if (!accessToken) {
-      setSopFields({ sopPicks: sopPicks.filter((x) => x !== sym) });
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
+      openGuestAuthGate("登录后可管理并同步《明日博弈计划》关注标的");
       return;
     }
-    if (!(await persistSopPicks(accessToken, [], [sym])) && !reviewHidden()) {
+    if (!riskReady) {
+      pushToast({ title: riskReason || "当日风险清单暂未就绪，已暂停修改明日计划", tone: "warn" });
+      return;
+    }
+    if (!(await persistSopPicks(token, [], [sym])) && !reviewHidden()) {
       pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
       return;
     }
@@ -370,9 +382,11 @@ function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReas
                   </button>
                   <button
                     type="button"
+                    disabled={!riskReady}
                     onClick={() => removePick(sym)}
                     title="移出明日计划"
-                    className="text-ink2 hover:text-up"
+                    aria-label="移出明日计划"
+                    className="text-ink2 hover:text-up disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <X className="h-2.5 w-2.5" />
                   </button>

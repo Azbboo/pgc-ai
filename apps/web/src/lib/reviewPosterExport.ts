@@ -1,3 +1,4 @@
+import { hasCompleteFocusTiers } from "@/components/deduction/reviewGuards";
 import { modelCap, reviewMetric } from "@/lib/reviewMetric";
 import { getThemeColors } from "@/lib/themeColors";
 import type { ColorScheme, HotmoneyReviewPayload, OpticTheme } from "@/types/terminal";
@@ -73,6 +74,8 @@ export function renderDailyReviewPoster(
   const archiveUnavailable =
     !focus ||
     focus.risk_status !== "READY" ||
+    focus.risk_version !== 2 ||
+    !hasCompleteFocusTiers(focus) ||
     ["NOT_PUBLISHED", "UNAVAILABLE", "UNARCHIVED"].includes(String(focus.ai_judge?.status ?? ""));
 
   const W = 960;
