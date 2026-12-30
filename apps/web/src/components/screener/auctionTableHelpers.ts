@@ -2,6 +2,7 @@ import { auctionDisplayText } from "@/lib/displayText";
 import { fmtPct } from "@/lib/formatters";
 import type {
   AuctionCandidateItem,
+  AuctionDisplayState,
   AuctionMatrixPayload,
   AuctionOutcomesSummary,
   AuctionScorerVersion,
@@ -149,62 +150,18 @@ export function resolveSectorStrengthScore(input: {
   return Math.max(20, Math.min(92, Math.round(32 + Math.max(0, legacy - 10) * 6)));
 }
 
-export function sectorGradeMeta(
-  score: number,
-  explicitGrade?: string | null
-): {
-  grade: AuctionSectorGrade;
-  label: string;
-  badgeCls: string;
-  barCls: string;
-  textCls: string;
+export function sectorGradeMeta(score: number, explicitGrade?: string | null): {
+  grade: AuctionSectorGrade; label: string; badgeCls: string; barCls: string; textCls: string;
 } {
   const safeScore = Number.isFinite(score) ? score : 0;
   const g: AuctionSectorGrade =
     explicitGrade === "S" || explicitGrade === "A" || explicitGrade === "B" || explicitGrade === "C"
       ? explicitGrade
-      : safeScore >= 80
-        ? "S"
-        : safeScore >= 65
-          ? "A"
-          : safeScore >= 50
-            ? "B"
-            : "C";
-
-  if (g === "S") {
-    return {
-      grade: "S",
-      label: "绝对主线",
-      badgeCls: "border-up/50 bg-up/15 text-up",
-      barCls: "bg-up",
-      textCls: "text-up",
-    };
-  }
-  if (g === "A") {
-    return {
-      grade: "A",
-      label: "强势发酵",
-      badgeCls: "border-gold/50 bg-gold/15 text-gold",
-      barCls: "bg-gold",
-      textCls: "text-gold",
-    };
-  }
-  if (g === "B") {
-    return {
-      grade: "B",
-      label: "活跃轮动",
-      badgeCls: "border-optic/45 bg-optic/15 text-optic",
-      barCls: "bg-optic",
-      textCls: "text-optic",
-    };
-  }
-  return {
-    grade: "C",
-    label: "偏弱观察",
-    badgeCls: "border-hairline bg-subtle text-ink2",
-    barCls: "bg-ink2/45",
-    textCls: "text-ink2",
-  };
+      : safeScore >= 80 ? "S" : safeScore >= 65 ? "A" : safeScore >= 50 ? "B" : "C";
+  if (g === "S") return { grade: "S", label: "绝对主线", badgeCls: "border-up/50 bg-up/15 text-up", barCls: "bg-up", textCls: "text-up" };
+  if (g === "A") return { grade: "A", label: "强势发酵", badgeCls: "border-gold/50 bg-gold/15 text-gold", barCls: "bg-gold", textCls: "text-gold" };
+  if (g === "B") return { grade: "B", label: "活跃轮动", badgeCls: "border-optic/45 bg-optic/15 text-optic", barCls: "bg-optic", textCls: "text-optic" };
+  return { grade: "C", label: "偏弱观察", badgeCls: "border-hairline bg-subtle text-ink2", barCls: "bg-ink2/45", textCls: "text-ink2" };
 }
 
 export function filterAndSortSectors(
@@ -345,12 +302,44 @@ export function resolveOutcomeDisplay(
 }
 
 export function isObservationOnlyDay(matrix?: AuctionMatrixPayload | null): boolean {
-  return Boolean(
-    matrix &&
-      matrix.recoverable_original === false &&
-      matrix.candidates.length === 0 &&
-      matrix.locked_limit_bellwethers.length === 0
+  if (!matrix) return false;
+  if (matrix.is_observation_only_day === true) return true;
+  if (matrix.is_observation_only_day === false) return false;
+  return matrix.display_state === "observation_only";
+}
+
+export type AuctionEmptyNotice = {
+  state: AuctionDisplayState | "error";
+  title: string;
+  description?: string;
+};
+
+export function resolveEmptySnapshotNotice(
+  matrix: AuctionMatrixPayload | null | undefined,
+  hasAvailableStockDay: boolean,
+  selectedSector: string | null
+): AuctionEmptyNotice | null {
+  if (!matrix) return { state: "error", title: "竞价读取失败" };
+  if (isObservationOnlyDay(matrix)) return null;
+  const ds = matrix.display_state;
+  if (ds === "market_closed") {
+    return { state: "market_closed", title: matrix.phase_label || "当日休市", description: "交易日历确认当日休市，可切换查看最近交易日竞价记录。" };
+  }
+  if (ds === "corrupted_archive") {
+    return { state: "corrupted_archive", title: matrix.phase_label || "原始竞价记录不完整，暂不可用", description: "当日冻结原件校验未通过或修订暂不可用，未展示替代数据，可返回最新或查看其他交易日。" };
+  }
+  if (ds === "pre_open") {
+    const hasPreview = Boolean(matrix.candidates.length || matrix.sector_board.length || matrix.locked_limit_bellwethers.length || matrix.observation_items?.length);
+    return hasPreview ? null : { state: "pre_open", title: matrix.phase_label || "盘前准备 · 等待竞价展示", description: "暂未到竞价展示时点，可回看最近交易日记录或等待盘前试盘。" };
+  }
+  if (ds === "empty") {
+    return { state: "empty", title: matrix.phase_label || "当日暂无竞价记录", description: "缺少当日竞价量价与观察资料，可返回最新或查看最近可用日。" };
+  }
+  const hasAny = Boolean(
+    matrix.sector_board.length || matrix.candidates.length || matrix.locked_limit_bellwethers.length ||
+    matrix.nuclear_warnings.length || matrix.overheat_warnings.length || matrix.observation_items?.length
   );
+  return !hasAny && !selectedSector && !hasAvailableStockDay ? { state: "empty", title: "当日暂无竞价记录" } : null;
 }
 
 export type ObservationCategory = "all" | "low_open" | "bj30" | "sector" | "other";

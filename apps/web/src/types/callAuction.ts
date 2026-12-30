@@ -31,6 +31,15 @@ export type AuctionSealState =
 
 export type AuctionScorerVersion = "v5" | "v6";
 
+export type AuctionDisplayState =
+  | "frozen"
+  | "recomputed"
+  | "observation_only"
+  | "empty"
+  | "corrupted_archive"
+  | "market_closed"
+  | "pre_open";
+
 export type AuctionTailPattern =
   | "SEVERE_DUMP"
   | "MILD_FADE"
@@ -127,6 +136,7 @@ export interface AuctionCandidateItem {
   open_bid_pct?: number | null;
   tail_pattern?: AuctionTailPattern | string;
   tail_label?: string;
+  tail_v6?: number | null;
   tail_60s_chg?: number | null;
   drop_from_0920_peak?: number | null;
   pct_0920?: number | null;
@@ -163,6 +173,8 @@ export interface AuctionCalibrationBand {
 }
 
 export interface AuctionMatrixPayload {
+  display_state?: AuctionDisplayState | string;
+  is_observation_only_day?: boolean;
   scorer_version?: AuctionScorerVersion | string;
   recoverable_original?: boolean;
   observation_items?: AuctionCandidateItem[];

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { invalidateAuctionQueries, manualAuctionReadback } from "@/lib/auctionUpdates";
-import { matrixQuery } from "@/lib/screenerQueries";
+import { isAuctionMatrixCurrent, matrixQuery, raceWithAbort } from "@/lib/screenerQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
 import { resolveScorerVersion } from "./auctionTableHelpers";
@@ -19,17 +19,12 @@ export function useAuctionMatrix(
   const [runningManual, setRunningManual] = useState(false);
   const client = useQueryClient();
   const baseMatrix = matrixQuery(selectedDate, strategyFilter, selectedSector);
-  const runMatrix = typeof baseMatrix.queryFn === "function" ? baseMatrix.queryFn : null;
   const query = useQuery({
     ...baseMatrix,
-    queryFn: async (ctx) => {
-      if (!runMatrix) throw new Error("Missing auction matrix query");
-      const result = await runMatrix(ctx);
-      if (ctx.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      return result;
-    },
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === selectedDate ? previous : undefined,
+      previousQuery?.queryKey[2] === selectedDate && isAuctionMatrixCurrent(client, previous, selectedDate)
+        ? previous
+        : undefined,
   });
   const { refetch, data: matrix, isPlaceholderData: changing } = query;
   const date = selectedDate || matrix?.trade_date;
@@ -62,23 +57,20 @@ export function useAuctionMatrix(
   }, [client, scorerVersion]);
   const dates = useQuery({
     queryKey: ["auction", "dates", 60],
-    queryFn: () => callAuctionApi.getAuctionDates(60),
+    queryFn: ({ signal }) => raceWithAbort(callAuctionApi.getAuctionDates(60), signal),
     staleTime: 30_000,
   });
   const outcomes = useQuery({
     queryKey: ["auction", "outcomes", 30, scorerVersion ?? "pending"],
-    queryFn: async ({ signal }) => {
-      const result = await callAuctionApi.getAuctionOutcomes(30);
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      return result;
-    },
+    queryFn: ({ signal }) => raceWithAbort(callAuctionApi.getAuctionOutcomes(30), signal),
     staleTime: 30_000,
     enabled: Boolean(matrix && !changing),
   });
   const sector = useQuery({
     queryKey: ["auction", "sector", selectedSector, date],
     enabled: !!selectedSector && !!date && !changing,
-    queryFn: () => callAuctionApi.getSectorAuctionHistory(selectedSector!, { trade_date: date, days: 10 }),
+    queryFn: ({ signal }) =>
+      raceWithAbort(callAuctionApi.getSectorAuctionHistory(selectedSector!, { trade_date: date, days: 10 }), signal),
     staleTime: 30_000,
   });
   const published = dates.data?.dates.some((item) => item.trade_date === date && item.is_frozen);

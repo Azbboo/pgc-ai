@@ -203,7 +203,8 @@ describe("PGC-S69 独立只读观察区与纯观察日空态", () => {
   it("纯观察日 recoverable_original=false 显式展示只读空态且无占位股", () => {
     const pureObs = makeMatrix({
       candidates: [], locked_limit_bellwethers: [], strategy_counts: { all: 0 },
-      recoverable_original: false, observation_items: [obsLowOpen, obsBj30],
+      recoverable_original: false, display_state: "observation_only", is_observation_only_day: true,
+      observation_items: [obsLowOpen, obsBj30],
     });
     const html = renderWorkspace(pureObs, "", outcomesColdStartV6);
     expect(html).toContain('data-observation-only="true"');

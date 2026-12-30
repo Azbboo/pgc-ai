@@ -30,8 +30,8 @@ import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
 import {
   OBSERVATION_FILTERS, V5_BIG_MEAT_TIP, V6_BIG_MEAT_TIP, displayStockName, isObservationOnlyDay,
-  observationCategoryLabel, resolveOutcomeDisplay, resolveScorerVersion, summarizeObservations,
-  type ObservationCategory,
+  observationCategoryLabel, resolveEmptySnapshotNotice, resolveOutcomeDisplay, resolveScorerVersion,
+  summarizeObservations, type ObservationCategory,
 } from "./auctionTableHelpers";
 
 interface CallAuctionWorkspaceProps {
@@ -74,12 +74,11 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
     : null;
   const activeSectorName = selectedSector ? activeSectorObj?.theme_name || sectorHistory?.theme_name || selectedSector : null;
 
-  const noSnapshot = !loading && (!matrix || (
-    !matrix.sector_board.length && !matrix.candidates.length && !matrix.locked_limit_bellwethers.length &&
-    !matrix.nuclear_warnings.length && !matrix.overheat_warnings.length && !observationItems.length &&
-    matrix.recoverable_original !== false && !selectedSector &&
-    !availableDates.some((d) => d.trade_date === matrix.trade_date && d.stock_count > 0)
-  ));
+  const hasAvailableStockDay = Boolean(
+    matrix && availableDates.some((d) => d.trade_date === matrix.trade_date && d.stock_count > 0)
+  );
+  const emptySnapshot = !loading ? resolveEmptySnapshotNotice(matrix, hasAvailableStockDay, selectedSector) : null;
+  const noSnapshot = Boolean(emptySnapshot);
   const mostRecent = availableDates.find((d) => d.stock_count > 0 && d.trade_date !== matrix?.trade_date);
   const phaseTone = isReplay ? "border-purpleWarn/45 bg-purpleWarn/15 text-purpleWarn"
     : matrix?.phase === "CANCELABLE_0915_0920" ? "border-down/50 bg-down/15 text-down"
@@ -151,10 +150,11 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
       <div className="contents" inert={changing}>
         <AuctionExpectations {...comparison} inspect={inspect} />
 
-        {noSnapshot ? (
-          <section role="status" className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-4 p-4 text-center">
-            <EmptyState title={matrix ? "当日暂无竞价记录" : "竞价读取失败"} icon={<Sunrise size={16} />}
+        {emptySnapshot ? (
+          <section role="status" data-display-state={emptySnapshot.state} className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-3 p-4 text-center">
+            <EmptyState title={emptySnapshot.title} icon={<Sunrise size={16} />}
               action={selectedDate ? <button className="desk-button" onClick={() => setSelectedDate("")}>回到最新竞价</button> : undefined} />
+            {emptySnapshot.description && <p className="max-w-md text-xs text-ink2">{emptySnapshot.description}</p>}
             <div className="flex flex-wrap justify-center gap-2">
               {mostRecent && (
                 <button className="desk-button" onClick={() => setSelectedDate(mostRecent.trade_date)}>

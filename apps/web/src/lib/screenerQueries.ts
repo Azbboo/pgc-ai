@@ -1,14 +1,148 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { exactDay, option, stripSectorPrefix } from "@/components/theme/discoveryRoute";
-import type { AuctionStrategyFilter } from "@/types/callAuction";
+import type { AuctionMatrixPayload, AuctionStrategyFilter } from "@/types/callAuction";
 import type { StrategyArenaSelectionId } from "@/types/terminal";
 import { api } from "./api";
-import { callAuctionApi } from "./callAuctionApi";
-import { ApiError } from "./httpClient";
+import { ApiError, request } from "./httpClient";
 import type { SectorLevelKey } from "./sectorResonanceApi";
 import { strategyTimeline, type TimelineParams } from "./timelineApi";
 
 const policy = { staleTime: 30_000, retry: false };
+
+type DayAuthority = { signature: string; version: "v5" | "v6"; generation: number };
+type ClientAuctionState = { seq: number; byDay: Map<string, DayAuthority>; defaultDay: string | null };
+
+const auctionStateByClient = new WeakMap<QueryClient, ClientAuctionState>();
+
+function getAuctionState(client: QueryClient): ClientAuctionState {
+  let state = auctionStateByClient.get(client);
+  if (!state) {
+    state = { seq: 0, byDay: new Map(), defaultDay: null };
+    auctionStateByClient.set(client, state);
+  }
+  return state;
+}
+
+function abortError(): DOMException {
+  return new DOMException("Aborted", "AbortError");
+}
+
+export function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        if (signal.aborted) reject(abortError());
+        else resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(signal.aborted ? abortError() : error);
+      }
+    );
+  });
+}
+
+function matrixAuthoritySignature(payload: AuctionMatrixPayload): { version: "v5" | "v6"; signature: string } {
+  const version: "v5" | "v6" = payload.scorer_version === "v6" ? "v6" : "v5";
+  const displayState = payload.display_state ?? "";
+  return { version, signature: `${version}:${Boolean(payload.is_frozen)}:${displayState}` };
+}
+
+function sameQueryKey(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function matchesLogicalDay(
+  keyDay: unknown,
+  cached: AuctionMatrixPayload | undefined,
+  resolvedDay: string,
+  defaultDay: string | null
+): boolean {
+  if (keyDay === resolvedDay) return true;
+  if (cached?.trade_date && cached.trade_date === resolvedDay) return true;
+  if (keyDay === "" && (!defaultDay || defaultDay === resolvedDay)) return true;
+  return false;
+}
+
+export function isAuctionMatrixCurrent(
+  client: QueryClient,
+  payload: AuctionMatrixPayload | undefined,
+  requestedDay: string
+): boolean {
+  if (!payload) return false;
+  if (requestedDay && payload.trade_date && payload.trade_date !== requestedDay) return false;
+  const td = payload.trade_date || requestedDay;
+  if (!td) return true;
+  const authority = getAuctionState(client).byDay.get(td);
+  return !authority || authority.signature === matrixAuthoritySignature(payload).signature;
+}
+
+function reconcileAuctionMatrix(
+  client: QueryClient,
+  queryKey: QueryKey,
+  requestedDay: string,
+  payload: AuctionMatrixPayload,
+  startSeq: number
+): void {
+  const state = getAuctionState(client);
+  const td = payload.trade_date || requestedDay;
+  if (!td) return;
+  const { version, signature } = matrixAuthoritySignature(payload);
+  const prev = state.byDay.get(td);
+  if (prev && prev.generation > startSeq && prev.signature !== signature) {
+    throw abortError();
+  }
+  const changed = Boolean(prev && prev.signature !== signature);
+  const versionChanged = Boolean(prev && prev.version !== version);
+  const defaultChanged = !requestedDay && Boolean(state.defaultDay && state.defaultDay !== td);
+  const generation = ++state.seq;
+  state.byDay.set(td, { signature, version, generation });
+  if (!requestedDay) state.defaultDay = td;
+
+  let sawSiblingVersionDrift = versionChanged;
+  const queries = client.getQueryCache().findAll({ queryKey: ["auction", "matrix"] });
+  for (const q of queries) {
+    if (sameQueryKey(q.queryKey, queryKey)) continue;
+    const keyDay = q.queryKey[2];
+    const cached = q.state.data as AuctionMatrixPayload | undefined;
+    const sameDay = matchesLogicalDay(keyDay, cached, td, state.defaultDay);
+    const cachedSig = cached ? matrixAuthoritySignature(cached) : null;
+    const staleCached = Boolean(cachedSig && cachedSig.signature !== signature);
+    if (sameDay && cachedSig && cachedSig.version !== version) sawSiblingVersionDrift = true;
+    const staleDefault = defaultChanged && keyDay === "" && (!cached || cached.trade_date !== td);
+    const staleFetching = changed && q.state.fetchStatus === "fetching";
+    if ((sameDay && (staleCached || staleFetching)) || staleDefault) {
+      const hasLiveObservers = q.getObserversCount() > 0;
+      void client.cancelQueries({ queryKey: q.queryKey, exact: true });
+      if (hasLiveObservers) {
+        void client.resetQueries({ queryKey: q.queryKey, exact: true });
+      } else {
+        client.removeQueries({ queryKey: q.queryKey, exact: true });
+      }
+    }
+  }
+  if (changed || sawSiblingVersionDrift) {
+    const sectorFilter = {
+      queryKey: ["auction", "sector"] as QueryKey,
+      predicate: ({ queryKey: key }: { queryKey: QueryKey }) => key[3] === td,
+    };
+    void client.cancelQueries(sectorFilter);
+    client.removeQueries(sectorFilter);
+  }
+  if (sawSiblingVersionDrift) {
+    const outcomesFilter = {
+      queryKey: ["auction", "outcomes"] as QueryKey,
+      predicate: ({ queryKey: key }: { queryKey: QueryKey }) => key[3] !== version,
+    };
+    void client.cancelQueries(outcomesFilter);
+    client.removeQueries(outcomesFilter);
+  }
+}
 
 export function auctionFilters(params: Pick<URLSearchParams, "get">) {
   return {
@@ -25,9 +159,24 @@ export function matrixQuery(day: string, strategy: AuctionStrategyFilter, sector
   return queryOptions({
     ...policy,
     queryKey: ["auction", "matrix", day, strategy, sector] as const,
-    queryFn: async () => exactDay(await callAuctionApi.getAuctionMatrix({
-      trade_date: day || undefined, strategy, sector, include_preview: !day,
-    }), day),
+    queryFn: async ({ signal, client, queryKey }) => {
+      // Synchronously consume signal before awaiting so query-core aborts when observers leave.
+      if (signal.aborted) throw abortError();
+      const startSeq = getAuctionState(client).seq;
+      const sp = new URLSearchParams();
+      if (day) sp.set("trade_date", day);
+      if (strategy) sp.set("strategy", strategy);
+      if (sector) sp.set("sector", sector);
+      sp.set("include_preview", String(!day));
+      const raw = await raceWithAbort(
+        request<AuctionMatrixPayload>(`/auction/matrix?${sp.toString()}`, { signal }),
+        signal
+      );
+      if (signal.aborted) throw abortError();
+      const payload = exactDay(raw, day);
+      reconcileAuctionMatrix(client, queryKey, day, payload, startSeq);
+      return payload;
+    },
   });
 }
 
