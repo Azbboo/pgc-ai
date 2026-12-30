@@ -4,7 +4,7 @@ import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/c
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
-import { auctionRiskReasons, auctionStrategyLabels, displayStockName, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
+import { auctionRiskReasons, auctionStrategyLabels, displayStockName, mainPoolRankValue, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
   tradeDate: string;
@@ -64,6 +64,7 @@ export function AuctionPhoneList({
   preview,
 }: Props) {
   const Arrow = ascending ? ArrowUp : ArrowDown;
+  const reordered = sortKey !== "score" || ascending;
   return (
     <div
       data-preview-list="竞价候选"
@@ -83,12 +84,13 @@ export function AuctionPhoneList({
           </button>
         ))}
       </div>
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const opened = item.symbol === expanded;
         const stockName = displayStockName(item);
         const labels = auctionStrategyLabels(item);
         const risks = opened ? auctionRiskReasons(item) : [];
         const badge = verdictBadge(item);
+        const poolRank = mainPoolRankValue(item);
         const Chevron = opened ? ChevronUp : ChevronDown;
         const after = item.after_auc_pct;
         return (
@@ -105,7 +107,21 @@ export function AuctionPhoneList({
               onClick={() => toggle(item.symbol)}
             >
               <span className="min-w-0">
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  {poolRank != null && (
+                    <span
+                      data-main-pool-rank={poolRank}
+                      title="09:25 主池定格排名，切换排序或筛选不重算"
+                      className="font-mono-num tabular-nums rounded border border-hairline bg-panel px-1 py-0.5 text-[10px] font-semibold text-ink1"
+                    >
+                      主池#{poolRank}
+                    </span>
+                  )}
+                  {poolRank != null && reordered && (
+                    <span data-ui-order={idx + 1} title="当前排序展示次序" className="font-mono-num tabular-nums text-[10px] text-ink2">
+                      序{idx + 1}
+                    </span>
+                  )}
                   <b className={item.name?.trim() ? "text-[13px]" : "font-mono-num tabular-nums text-[13px]"}>{stockName}</b>
                   {stockName !== item.code && <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>}
                 </span>

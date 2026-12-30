@@ -15,7 +15,9 @@ import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import {
   SEAL_LABELS,
-  auctionStrategyLabels, displayStockName,
+  auctionStrategyLabels,
+  displayStockName,
+  mainPoolRankValue,
   resolveSectorStrengthScore,
   secondaryRiskReason,
   sectorGradeMeta,
@@ -36,13 +38,14 @@ interface AuctionCandidateCardsProps {
   pool: Set<string> | null;
   isHistoricalReplay: boolean;
   preview: boolean;
+  emptyNotice?: string | null;
   onSelectStock: (symbol: string) => void;
   onAddToPool: (symbol: string, stratLabel: string) => void;
 }
 
 export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
   const { strategyFilter, onChangeStrategyFilter, selectedSectorName, onClearSector, strategyCounts } = props;
-  const { candidates, tradeDate, plans, pool, isHistoricalReplay, preview, onSelectStock, onAddToPool } = props;
+  const { candidates, tradeDate, plans, pool, isHistoricalReplay, preview, emptyNotice, onSelectStock, onAddToPool } = props;
   const small = useSmallWorkspace();
   const [group, setGroup] = useState<PlanGroup>("both");
   const [sortKey, setSortKey] = useState<AuctionSortKey>("score");
@@ -55,10 +58,9 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
   };
 
   const ordered = useMemo(() => sortAuctionCandidates(candidates, sortKey, sortAsc), [candidates, sortKey, sortAsc]);
-
   const partition = plans ? partitionCandidates(ordered, plans, group) : null;
   const sortedCandidates = partition?.rows ?? ordered;
-
+  const reordered = sortKey !== "score" || sortAsc;
   const SortIcon = sortAsc ? ArrowUp : ArrowDown;
   const renderSortIcon = (key: AuctionSortKey) => (sortKey === key ? <SortIcon className="inline h-3 w-3 text-optic" /> : null);
 
@@ -67,26 +69,17 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
       <AuctionFilters
         sortKey={sortKey}
         toggleSort={toggleSort}
-        {...{
-          group,
-          setGroup,
-          partition,
-          strategyCounts,
-          strategyFilter,
-          onChangeStrategyFilter,
-          selectedSectorName,
-          onClearSector,
-        }}
+        {...{ group, setGroup, partition, strategyCounts, strategyFilter, onChangeStrategyFilter, selectedSectorName, onClearSector }}
         total={sortedCandidates.length}
       />
       {sortedCandidates.length === 0 ? (
-        <div className="m-3 rounded border border-dashed border-hairline px-4 py-12 text-center text-xs text-ink2">
+        <div className="m-3 rounded border border-dashed border-hairline px-4 py-10 text-center text-xs text-ink2">
           {partition && group !== "both" ? (
             <button className="desk-button" onClick={() => setGroup("both")}>
               这个分组暂无候选，查看全部
             </button>
           ) : (
-            "此策略暂无满足条件的竞价候选"
+            emptyNotice || "此策略暂无满足条件的竞价候选"
           )}
         </div>
       ) : small ? (
@@ -142,12 +135,13 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
               </tr>
             </thead>
             <tbody className="[&>tr:nth-child(even)]:bg-subtle/25">
-              {sortedCandidates.map((item) => {
+              {sortedCandidates.map((item, idx) => {
                 const stockName = displayStockName(item);
                 const labels = auctionStrategyLabels(item);
                 const badge = verdictBadge(item);
                 const risk = secondaryRiskReason(item);
                 const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
+                const poolRank = mainPoolRankValue(item);
                 const isOpen = expandedSym === item.symbol;
                 const cacheKey = `${tradeDate}:${item.symbol}`;
                 const afterPct = item.after_auc_pct;
@@ -181,13 +175,23 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                           </button>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {poolRank != null && (
+                                <span
+                                  data-main-pool-rank={poolRank}
+                                  title="09:25 主池定格排名，切换排序或筛选不重算"
+                                  className="font-mono-num tabular-nums rounded border border-hairline bg-subtle px-1 py-0.5 text-[10px] font-semibold text-ink1"
+                                >
+                                  主池#{poolRank}
+                                </span>
+                              )}
+                              {poolRank != null && reordered && (
+                                <span data-ui-order={idx + 1} title="当前排序展示次序" className="font-mono-num tabular-nums text-[10px] text-ink2">
+                                  序{idx + 1}
+                                </span>
+                              )}
                               {pool?.has(item.symbol.toUpperCase()) && <span className="text-[10px] text-gold">当前在跟</span>}
                               {partition && (
-                                <span
-                                  className={
-                                    plans?.has(item.symbol.toUpperCase()) ? "rounded bg-optic/10 px-1 text-optic" : "text-[10px] text-ink2"
-                                  }
-                                >
+                                <span className={plans?.has(item.symbol.toUpperCase()) ? "rounded bg-optic/10 px-1 text-optic" : "text-[10px] text-ink2"}>
                                   {plans?.has(item.symbol.toUpperCase()) ? "计划内" : "计划外"}
                                 </span>
                               )}
@@ -195,10 +199,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                               <button
                                 type="button"
                                 data-preview-target
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onSelectStock(item.symbol);
-                                }}
+                                onClick={(e) => { e.stopPropagation(); onSelectStock(item.symbol); }}
                                 className={`text-xs font-bold text-ink1 hover:text-optic ${item.name?.trim() ? "" : "font-mono-num tabular-nums"}`}
                               >
                                 {stockName}
@@ -213,9 +214,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1">
                               {labels.slice(0, 2).map((lbl) => (
-                                <span key={lbl} className="rounded bg-optic/10 px-1 py-0.5 text-[11px] text-optic">
-                                  {lbl}
-                                </span>
+                                <span key={lbl} className="rounded bg-optic/10 px-1 py-0.5 text-[11px] text-optic">{lbl}</span>
                               ))}
                               <AuctionTailBadge item={item} />
                               {risk && (
@@ -242,9 +241,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         ) : (
                           <>
                             <div className="font-semibold text-ink1">{fmtPrice(item.cur_price)}</div>
-                            <span className="text-[10px] text-ink2">
-                              {item.quote_status === "CLOSED" ? "收盘" : item.quote_time || "日内记录"}
-                            </span>
+                            <span className="text-[10px] text-ink2">{item.quote_status === "CLOSED" ? "收盘" : item.quote_time || "日内记录"}</span>
                             <div className={`text-[11px] font-bold ${curPct >= 0 ? "text-up" : "text-down"}`}>{fmtPct(curPct)}</div>
                           </>
                         )}
@@ -255,17 +252,11 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                           <span className="text-[10px] text-ink2">--</span>
                         ) : (
                           <div>
-                            <span
-                              className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${
-                                afterPct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                              }`}
-                            >
+                            <span className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${afterPct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"}`}>
                               {fmtPct(afterPct)}
                             </span>
                             {item.high_from_auc_pct != null && item.low_from_auc_pct != null && (
-                              <div className="mt-0.5 text-[11px] text-ink2">
-                                高{fmtPct(item.high_from_auc_pct)} / 低{fmtPct(item.low_from_auc_pct)}
-                              </div>
+                              <div className="mt-0.5 text-[11px] text-ink2">高{fmtPct(item.high_from_auc_pct)} / 低{fmtPct(item.low_from_auc_pct)}</div>
                             )}
                           </div>
                         )}
@@ -273,9 +264,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
 
                       <td className="font-mono-num tabular-nums px-2 py-2 text-right">
                         <div className="text-ink1">{item.auc_amt_yi > 0 ? fmtPrice(item.auc_amt_yi) + "亿" : "待核"}</div>
-                        <div className="text-[10px] text-ink2">
-                          占昨 {item.auc_to_pre_vol_pct > 0 ? fmtPct(item.auc_to_pre_vol_pct, 1, false) : "--"}
-                        </div>
+                        <div className="text-[10px] text-ink2">占昨 {item.auc_to_pre_vol_pct > 0 ? fmtPct(item.auc_to_pre_vol_pct, 1, false) : "--"}</div>
                       </td>
 
                       <td className="hidden px-2 py-2 text-center xl:table-cell">
@@ -297,22 +286,13 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         <div className="flex flex-wrap items-center justify-end gap-1">
                           {!isHistoricalReplay && <AuctionTacticalLaunch item={item} />}
                           {isHistoricalReplay ? (
-                            <button
-                              className="desk-button whitespace-nowrap text-optic"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSelectStock(item.symbol);
-                              }}
-                            >
+                            <button className="desk-button whitespace-nowrap text-optic" onClick={(e) => { e.stopPropagation(); onSelectStock(item.symbol); }}>
                               当日回放
                             </button>
                           ) : (
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onAddToPool(item.symbol, labels[0] || "早盘竞价精选");
-                              }}
+                              onClick={(e) => { e.stopPropagation(); onAddToPool(item.symbol, labels[0] || "早盘竞价精选"); }}
                               className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90"
                             >
                               <Plus className="h-3 w-3" />

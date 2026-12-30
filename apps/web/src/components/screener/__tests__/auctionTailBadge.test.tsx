@@ -44,6 +44,15 @@ const steady: AuctionCandidateItem = {
   ...base, name: "样本丁", code: "600413", symbol: "600413.SH", tail_pattern: "STEADY",
   tail_summary: "09:20 +3.2% → 09:24 +3.2% → 09:25 +3.2%", tail_60s_chg: 0,
 };
+const ambush: AuctionCandidateItem = {
+  ...base, name: "样本己", code: "600415", symbol: "600415.SH", tail_pattern: "TAIL_AMBUSH",
+  tail_summary: "09:20 +1.2% → 09:24 +1.5% → 09:25 +3.8%", tail_60s_chg: 2.3, drop_from_0920_peak: 0,
+  tail_hard_block: false,
+};
+const dataMissing: AuctionCandidateItem = {
+  ...base, name: "样本庚", code: "600416", symbol: "600416.SH", tail_pattern: "DATA_MISSING",
+  tail_summary: "", tail_60s_chg: null, drop_from_0920_peak: null,
+};
 const missing = { ...base, name: "样本戊", code: "600414", symbol: "600414.SH" };
 const rows = [dump, fade, surge, steady, missing];
 const dumpTitle = dump.tail_summary + " · 尾60秒 -6.80% · 较09:20高点回落 -6.80% · 09:24涨停尾段砸开 · 已拦截核心抢筹与S级";
@@ -58,8 +67,29 @@ describe("竞价尾段标签和排序", () => {
       fade.tail_summary + " · 尾60秒 -1.10% · 较09:20高点回落 -1.40%"],
     [surge, "尾段抢筹", "surge", "border-up/40 bg-up/10 text-up", "bg-up",
       surge.tail_summary + " · 尾60秒 +1.80%"],
+    [ambush, "尾段暴拉警示", "ambush", "border-gold/55 bg-gold/15 text-gold font-medium", "bg-gold",
+      ambush.tail_summary + " · 尾60秒 +2.30%"],
+    [dataMissing, "尾段缺测", "missing", "border-hairline bg-subtle text-ink2", "bg-ink2",
+      "暂无可比尾段逐笔轨迹"],
   ] as const)("只显示有方向的 $0.name 标签", (item, label, tone, chipCls, dotCls, title) => {
     expect(tailPatternBadge(item)).toEqual({ label, tone, chipCls, dotCls, title });
+  });
+
+  it("TAIL_AMBUSH 永不标为抢筹或已拦截，桌面与手机口径完全一致", () => {
+    const poisoned = { ...ambush, tail_hard_block: true, late_smash_zt: true };
+    const badge = tailPatternBadge(poisoned);
+    expect(badge?.label).toBe("尾段暴拉警示");
+    expect(badge?.chipCls).toContain("text-gold");
+    expect(badge?.title).not.toMatch(/抢筹|已拦截/);
+    const v6Rows = [ambush, dataMissing, { ...base, symbol: "600417.SH", code: "600417", name: "未知态", tail_pattern: "UNKNOWN_ENUM" }];
+    for (const html of [desktop(v6Rows), phone(null, v6Rows)]) {
+      expectClean(html);
+      expect(html).toContain("尾段暴拉警示");
+      expect(html).toContain("尾段缺测");
+      expect(html).not.toContain("UNKNOWN_ENUM");
+      expect(html).not.toContain("尾段抢筹");
+      expect(html).not.toContain("已拦截");
+    }
   });
 
   it("平稳、空值、未归档和未知模式不生成列表标签", () => {
@@ -121,7 +151,7 @@ function detail(item: AuctionCandidateItem, history: AuctionStockHistoryPayload 
 function expectClean(html: string) {
   // Inspect visible text and tooltips, excluding only the intended machine-readable attribute.
   expect(html.replace(/data-tail-pattern="[^"]*"/g, "")).not.toMatch(
-    /SEVERE_DUMP|MILD_FADE|TAIL_SURGE|STEADY|DuckDB|Redis|MeoZ|\bAPI\b|JSON|NaN|undefined|Infinity|\[object Object\]/i
+    /SEVERE_DUMP|MILD_FADE|TAIL_SURGE|TAIL_AMBUSH|DATA_MISSING|STEADY|shadow_ambush_adj|DuckDB|Redis|MeoZ|\bAPI\b|JSON|NaN|undefined|Infinity|\[object Object\]/i
   );
 }
 

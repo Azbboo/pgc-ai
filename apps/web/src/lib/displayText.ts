@@ -8,7 +8,8 @@ export function maskServiceNames(text: string): string {
 
 // Discard internal codes in snapshot text without hiding market terms such as ETF.
 const internalTokens = new Set([
-  "severe_dump", "mild_fade", "tail_surge", "steady", "nan", "undefined", "infinity",
+  "severe_dump", "mild_fade", "tail_surge", "tail_ambush", "data_missing", "steady",
+  "shadow_ambush_adj", "nan", "undefined", "infinity",
   "duckdb", "redis", "meoz", "api", "json", "object",
 ]);
 

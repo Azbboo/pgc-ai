@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { InfoTip } from "@/components/shared/InfoTip";
 
@@ -13,7 +14,7 @@ import { shanghaiDay } from "./auctionPlan";
 import { useSmallWorkspace } from "@/hooks/useNarrowScreen";
 import { AuctionScenarioDialog } from "@/components/deduction/AuctionJudgePanel";
 import { useAuctionPlan } from "./useAuctionPlan";
-import { fmtPct } from "@/lib/formatters";
+import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { Play, RefreshCw, Sunrise } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -25,7 +26,13 @@ import { AuctionAiBadge } from "./AuctionAiBadge";
 import { AuctionDatePicker } from "./AuctionDatePicker";
 import { AuctionSectorBoard } from "./AuctionSectorBoard";
 import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
+import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
+import {
+  OBSERVATION_FILTERS, V5_BIG_MEAT_TIP, V6_BIG_MEAT_TIP, displayStockName, isObservationOnlyDay,
+  observationCategoryLabel, resolveOutcomeDisplay, resolveScorerVersion, summarizeObservations,
+  type ObservationCategory,
+} from "./auctionTableHelpers";
 
 interface CallAuctionWorkspaceProps {
   poolToggle?: React.ReactNode;
@@ -45,25 +52,21 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   const { strategyFilter, selectedSector } = auctionFilters(params);
   const setSelectedSector = (auctionSector: string | null) => setFilters({ auctionSector, mode: "auction" });
   const setStrategyFilter = (auctionScene: AuctionStrategyFilter) => setFilters({ auctionScene, mode: "auction" });
+  const [obsFilter, setObsFilter] = useState<ObservationCategory>("all");
   const {
-    availableDates,
-    latestDate,
-    matrix,
-    allMarketCount,
-    changing,
-    fetching,
-    outcomes,
-    sectorHistory,
-    sectorHistoryLoading,
-    stale,
-    loading,
-    runningManual,
-    fetchMatrix,
-    handleManualRun,
+    availableDates, latestDate, matrix, allMarketCount, changing, fetching, outcomes,
+    sectorHistory, sectorHistoryLoading, stale, loading, runningManual, fetchMatrix, handleManualRun,
   } = useAuctionMatrix(selectedDate, selectedSector, strategyFilter);
   const tradeDate = matrix?.trade_date || selectedDate || (!loading ? shanghaiDay() : "");
   const isReplay = Boolean(selectedDate || matrix?.is_historical_replay || (tradeDate && tradeDate !== shanghaiDay()));
   const comparison = useAuctionPlan(tradeDate, isReplay);
+  const scorerVersion = resolveScorerVersion(matrix);
+  const outcomeView = resolveOutcomeDisplay(matrix, outcomes);
+  const observationItems = matrix?.observation_items ?? [];
+  const observationOnly = isObservationOnlyDay(matrix);
+  const obsSummary = summarizeObservations(observationItems, obsFilter);
+  const showObservationPanel = observationItems.length > 0 || observationOnly || scorerVersion === "v6";
+  const bigMeatRuleText = scorerVersion === "v6" ? V6_BIG_MEAT_TIP : V5_BIG_MEAT_TIP;
   const accountDay = tradeDate + ":" + (hidePersonal ? "private" : (authUser?.user_id ?? "guest"));
   const inspect = (symbol: string) => (isReplay && tradeDate ? router.push(replayStock(symbol, tradeDate)) : onSelectStock(symbol));
   const activeSectorObj = selectedSector
@@ -71,26 +74,19 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
     : null;
   const activeSectorName = selectedSector ? activeSectorObj?.theme_name || sectorHistory?.theme_name || selectedSector : null;
 
-  const hasStats = Boolean(matrix && !isReplay && outcomes && outcomes.total > 0);
-  const noSnapshot =
-    !loading &&
-    (!matrix ||
-      (!matrix.sector_board.length &&
-        !matrix.candidates.length &&
-        !matrix.locked_limit_bellwethers.length &&
-        !matrix.nuclear_warnings.length &&
-        !matrix.overheat_warnings.length &&
-        !selectedSector &&
-        !availableDates.some((d) => d.trade_date === matrix.trade_date && d.stock_count > 0)));
+  const noSnapshot = !loading && (!matrix || (
+    !matrix.sector_board.length && !matrix.candidates.length && !matrix.locked_limit_bellwethers.length &&
+    !matrix.nuclear_warnings.length && !matrix.overheat_warnings.length && !observationItems.length &&
+    matrix.recoverable_original !== false && !selectedSector &&
+    !availableDates.some((d) => d.trade_date === matrix.trade_date && d.stock_count > 0)
+  ));
   const mostRecent = availableDates.find((d) => d.stock_count > 0 && d.trade_date !== matrix?.trade_date);
-
+  const phaseTone = isReplay ? "border-purpleWarn/45 bg-purpleWarn/15 text-purpleWarn"
+    : matrix?.phase === "CANCELABLE_0915_0920" ? "border-down/50 bg-down/15 text-down"
+    : matrix?.phase === "FROZEN_0925" ? "border-up/45 bg-up/15 text-up" : "border-gold/45 bg-gold/15 text-gold";
   const board = (
-    <AuctionSectorBoard
-      sectors={matrix?.sector_board ?? []}
-      selectedSector={selectedSector}
-      allCandidateCount={allMarketCount || (matrix?.strategy_counts?.all ?? 0)}
-      onSelectSector={setSelectedSector}
-    />
+    <AuctionSectorBoard sectors={matrix?.sector_board ?? []} selectedSector={selectedSector}
+      allCandidateCount={allMarketCount || (matrix?.strategy_counts?.all ?? 0)} onSelectSector={setSelectedSector} />
   );
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-app lg:overflow-hidden">
@@ -98,28 +94,9 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
       <div className="pgc-workspace-bar justify-between">
         <div className="flex flex-wrap items-center gap-2 text-xs max-lg:contents">
           <Sunrise className="hidden h-4 w-4 text-gold lg:block" />
-
-          <AuctionDatePicker
-            availableDates={availableDates}
-            selectedDate={selectedDate}
-            fallbackDate={tradeDate || latestDate}
-            onSelectDate={(nextDate) => {
-              setSelectedSector(null);
-              setSelectedDate(nextDate);
-            }}
-          />
-
-          <span
-            className={`font-mono-num tabular-nums rounded-subtle px-2 py-0.5 text-[11px] max-lg:order-3 font-semibold ${
-              isReplay
-                ? "border-purpleWarn/45 bg-purpleWarn/15 text-purpleWarn"
-                : matrix?.phase === "CANCELABLE_0915_0920"
-                  ? "border-down/50 bg-down/15 text-down"
-                  : matrix?.phase === "FROZEN_0925"
-                    ? "border-up/45 bg-up/15 text-up"
-                    : "border-gold/45 bg-gold/15 text-gold"
-            }`}
-          >
+          <AuctionDatePicker availableDates={availableDates} selectedDate={selectedDate} fallbackDate={tradeDate || latestDate}
+            onSelectDate={(nextDate) => { setSelectedSector(null); setObsFilter("all"); setSelectedDate(nextDate); }} />
+          <span className={`font-mono-num tabular-nums rounded-subtle px-2 py-0.5 text-[11px] max-lg:order-3 font-semibold ${phaseTone}`}>
             {matrix?.phase_label || (noSnapshot ? "竞价记录待补充" : "正在读取竞价…")}
           </span>
           <AuctionAiBadge status={matrix?.ai_status} label={matrix?.ai_status_label} />
@@ -127,64 +104,47 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           {poolToggle}
-          {stale && (
-            <span role="status" className="text-gold">
-              更新中断，显示上次记录
-            </span>
-          )}
-          {hasStats && outcomes && (
-            <div className="hidden items-center gap-4 text-xs text-ink2 xl:flex">
-              <span title={[outcomes.first_date, outcomes.last_date].filter(Boolean).join(" 至 ")}>
-                近 <span className="font-mono-num tabular-nums">{outcomes.actual_days ?? outcomes.days}</span> 个样本日 <b className="font-mono-num tabular-nums text-ink1">{outcomes.total}</b> 笔
-              </span>
-              <span className="inline-flex items-center">
-                强势占比 <b className="font-mono-num tabular-nums text-gold">{fmtPct(outcomes.big_meat_rate, 1, false)}</b>
-                <InfoTip label="强势占比口径" content="当日封住涨停，或次日最高涨幅达到 5%，或次日收涨至少 4%。仅统计已取得次日收盘的记录。" />
-              </span>
-              <span>
-                开盘至收盘 <b className="font-mono-num tabular-nums text-ink1">{fmtPct(outcomes.avg_t0_o2c)}</b>
-              </span>
-              <span>
-                次日收盘 <b className="font-mono-num tabular-nums text-ink1">{fmtPct(outcomes.avg_t1_close)}</b>
-              </span>
+          {stale && <span role="status" className="text-gold">更新中断，显示上次记录</span>}
+          {outcomeView && (outcomeView.hasSamples || outcomeView.version === "v6") && (
+            <div data-scorer-version={outcomeView.version} className="hidden items-center gap-3 text-xs text-ink2 xl:flex">
+              {outcomeView.hasSamples ? (
+                <>
+                  <span title={outcomeView.rangeTitle}>
+                    近 <span className="font-mono-num tabular-nums">{outcomeView.days}</span> 个样本日 <b className="font-mono-num tabular-nums text-ink1">{outcomeView.total}</b> 笔
+                  </span>
+                  <span className="inline-flex items-center">
+                    强势占比 <b className="font-mono-num tabular-nums text-gold">{fmtPct(outcomeView.bigMeatRate, 1, false)}</b>
+                    <InfoTip label="强势占比口径" content={outcomeView.bigMeatTip} />
+                  </span>
+                  {outcomeView.avgT0Close != null && (
+                    <span>开盘至收盘 <b className="font-mono-num tabular-nums text-ink1">{fmtPct(outcomeView.avgT0Close)}</b></span>
+                  )}
+                  <span>{outcomeView.t1Label} <b className="font-mono-num tabular-nums text-ink1">{fmtPct(outcomeView.avgT1Close)}</b></span>
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-1" title={outcomeView.rangeTitle}>
+                  强势统计 <b className="font-mono-num tabular-nums text-ink1">0 样本</b> · 待沉淀
+                  <InfoTip label="强势占比口径" content={outcomeView.bigMeatTip} />
+                </span>
+              )}
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={fetching}
-            onClick={() => {
-              comparison.refresh();
-              void fetchMatrix();
-            }}
-            className="flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
-          >
-            <RefreshCw className={`h-3 w-3 ${fetching ? "animate-spin" : ""}`} />
-            刷新
+          <button type="button" disabled={fetching} onClick={() => { comparison.refresh(); void fetchMatrix(); }}
+            className="flex items-center gap-1 rounded-subtle border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60">
+            <RefreshCw className={`h-3 w-3 ${fetching ? "animate-spin" : ""}`} />刷新
           </button>
 
           {tradeDate && !changing && (
-            <AuctionScenarioDialog
-              key={accountDay}
-              day={tradeDate}
-              anchors={[...(matrix?.locked_limit_bellwethers ?? []), ...(matrix?.candidates ?? []), ...(comparison.book?.items ?? [])]}
-            />
+            <AuctionScenarioDialog key={accountDay} day={tradeDate}
+              anchors={[...(matrix?.locked_limit_bellwethers ?? []), ...(matrix?.candidates ?? []), ...(comparison.book?.items ?? [])]} />
           )}
-          {authUser?.role === "admin" &&
-            matrix &&
-            !isReplay &&
-            cnSession(new Date()).minute >= 565 &&
-            cnSession(new Date()).state === "trading" && (
-              <button
-                type="button"
-                disabled={runningManual || changing}
-                onClick={() => void handleManualRun()}
-                className="flex items-center gap-1 rounded-subtle bg-gold px-2 py-1 font-semibold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
-              >
-                <Play className="h-3 w-3" />
-                {runningManual ? "重算中..." : "手动定格"}
-              </button>
-            )}
+          {authUser?.role === "admin" && matrix && !isReplay && cnSession(new Date()).minute >= 565 && cnSession(new Date()).state === "trading" && (
+            <button type="button" disabled={runningManual || changing} onClick={() => void handleManualRun()}
+              className="flex items-center gap-1 rounded-subtle bg-gold px-2 py-1 font-semibold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50">
+              <Play className="h-3 w-3" />{runningManual ? "重算中..." : "手动定格"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -192,41 +152,39 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
         <AuctionExpectations {...comparison} inspect={inspect} />
 
         {noSnapshot ? (
-          <section
-            role="status"
-            className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-4 p-4 text-center"
-          >
+          <section role="status" className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-4 p-4 text-center">
             <EmptyState title={matrix ? "当日暂无竞价记录" : "竞价读取失败"} icon={<Sunrise size={16} />}
-              action={selectedDate ? (
-                <button className="desk-button" onClick={() => setSelectedDate("")}>回到最新竞价</button>
-              ) : undefined}
-            />
+              action={selectedDate ? <button className="desk-button" onClick={() => setSelectedDate("")}>回到最新竞价</button> : undefined} />
             <div className="flex flex-wrap justify-center gap-2">
               {mostRecent && (
                 <button className="desk-button" onClick={() => setSelectedDate(mostRecent.trade_date)}>
                   查看 <time className="font-mono-num tabular-nums">{mostRecent.trade_date}</time> 竞价
                 </button>
               )}
-              <Link className="desk-button bg-subtle" href={withFilters("/theme", { day: tradeDate })}>
-                市场全景
-              </Link>
-              <Link className="desk-button bg-subtle" href="/trade?tab=plan">
-                今日预案
-              </Link>
+              <Link className="desk-button bg-subtle" href={withFilters("/theme", { day: tradeDate })}>市场全景</Link>
+              <Link className="desk-button bg-subtle" href="/trade?tab=plan">今日预案</Link>
             </div>
           </section>
         ) : loading && !matrix ? (
-          <div className="p-4">
-            <TableRowsSkeleton rows={8} cols={6} />
-          </div>
+          <div className="p-4"><TableRowsSkeleton rows={8} cols={6} /></div>
         ) : (
           <>
-            <AuctionWindVaneStrip
-              bellwethers={matrix?.locked_limit_bellwethers ?? []}
-              nuclearWarnings={matrix?.nuclear_warnings ?? []}
-              overheatWarnings={matrix?.overheat_warnings ?? []}
-              onSelectStock={inspect}
-            />
+            {matrix && (
+              <div data-big-meat-rule={scorerVersion} className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-subtle border border-hairline bg-panel/70 px-3 py-1.5 text-[11px] text-ink2">
+                <span className="min-w-0 break-words">
+                  <b className="text-ink1">{scorerVersion === "v6" ? "强势口径" : "历史口径"}</b>：{bigMeatRuleText}
+                </span>
+                {outcomeView && (
+                  <span className="font-mono-num tabular-nums shrink-0 xl:hidden">
+                    {outcomeView.hasSamples
+                      ? `样本 ${outcomeView.total} 笔 · 强势 ${fmtPct(outcomeView.bigMeatRate, 1, false)} · ${outcomeView.t1Label} ${fmtPct(outcomeView.avgT1Close)}`
+                      : "强势统计 0 样本 · 待沉淀"}
+                  </span>
+                )}
+              </div>
+            )}
+            <AuctionWindVaneStrip bellwethers={matrix?.locked_limit_bellwethers ?? []} nuclearWarnings={matrix?.nuclear_warnings ?? []}
+              overheatWarnings={matrix?.overheat_warnings ?? []} onSelectStock={inspect} />
 
             <div className="pgc-section-row pgc-auction flex min-h-0 flex-none flex-col lg:flex-1 lg:flex-row lg:overflow-hidden">
               {small ? (
@@ -236,37 +194,78 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                   </summary>
                   {board}
                 </details>
-              ) : (
-                board
-              )}
+              ) : board}
 
               <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-subtle border border-hairline bg-panel">
                 {selectedSector && (
-                  <AuctionSectorDiagnosisBar
-                    key={selectedSector}
-                    sector={activeSectorObj}
-                    fallbackName={activeSectorName || selectedSector}
-                    sectorHistory={sectorHistory}
-                    sectorHistoryLoading={sectorHistoryLoading}
-                    onClearSector={() => setSelectedSector(null)}
-                  />
+                  <AuctionSectorDiagnosisBar key={selectedSector} sector={activeSectorObj} fallbackName={activeSectorName || selectedSector}
+                    sectorHistory={sectorHistory} sectorHistoryLoading={sectorHistoryLoading} onClearSector={() => setSelectedSector(null)} />
+                )}
+                {observationOnly && (
+                  <div role="status" data-observation-only="true" className="mx-3 mt-2 rounded-subtle border border-gold/40 bg-gold/10 px-3 py-2 text-xs text-ink1">
+                    <b>本日仅有观察/题材展示，无主池可恢复冻结原件</b>
+                    <p className="mt-0.5 text-[11px] text-ink2">当日未生成 09:25 主池定格候选与一字风向标原件，不展示占位股；请参考左侧题材与下方独立只读观察区。</p>
+                  </div>
                 )}
                 <AuctionCandidateCards
-                  key={accountDay + ":" + matrix?.is_frozen + ":" + matrix?.phase}
-                  strategyFilter={strategyFilter}
-                  onChangeStrategyFilter={setStrategyFilter}
-                  selectedSectorName={activeSectorName}
-                  onClearSector={() => setSelectedSector(null)}
-                  strategyCounts={matrix?.strategy_counts ?? {}}
-                  candidates={matrix?.candidates ?? []}
-                  tradeDate={matrix?.trade_date ?? ""}
-                  isHistoricalReplay={isReplay}
-                  preview={matrix?.phase === "PREVIEW_0920_0925"}
-                  plans={comparison.plans}
-                  pool={comparison.pool}
-                  onSelectStock={inspect}
-                  onAddToPool={onAddToPool}
+                  key={accountDay + ":" + scorerVersion + ":" + matrix?.is_frozen + ":" + matrix?.phase}
+                  strategyFilter={strategyFilter} onChangeStrategyFilter={setStrategyFilter} selectedSectorName={activeSectorName}
+                  onClearSector={() => setSelectedSector(null)} strategyCounts={matrix?.strategy_counts ?? {}} candidates={matrix?.candidates ?? []}
+                  tradeDate={matrix?.trade_date ?? ""} isHistoricalReplay={isReplay} preview={matrix?.phase === "PREVIEW_0920_0925"}
+                  emptyNotice={observationOnly ? "本日无主池可恢复冻结原件，仅展示观察与题材资料" : null}
+                  plans={comparison.plans} pool={comparison.pool} onSelectStock={inspect} onAddToPool={onAddToPool}
                 />
+                {showObservationPanel && (
+                  <section aria-label="独立只读观察区" data-observation-panel="true" className="max-h-52 shrink-0 overflow-auto border-t border-hairline bg-rail/70 px-3 py-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-ink1">独立只读观察区</span>
+                        <span className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">仅观察 · 不入主池</span>
+                        <span className="font-mono-num tabular-nums text-[10px] text-ink2">
+                          观察 <b className="text-ink1">{obsSummary.counts.all}</b> 只
+                          {obsSummary.avgAucChg != null && ` · 均竞价 ${fmtPct(obsSummary.avgAucChg)} · 高开 ${obsSummary.positiveCount} 只`}
+                        </span>
+                      </div>
+                      <div role="group" aria-label="观察区筛选" className="flex flex-wrap gap-1">
+                        {OBSERVATION_FILTERS.map((f) => (
+                          <button key={f.key} type="button" aria-pressed={obsFilter === f.key} onClick={() => setObsFilter(f.key)}
+                            className={`rounded px-1.5 py-0.5 text-[10px] ${obsFilter === f.key ? "bg-optic/15 font-semibold text-optic" : "bg-subtle text-ink2 hover:text-ink1"}`}>
+                            {f.label} <span className="font-mono-num tabular-nums">{obsSummary.counts[f.key]}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {obsSummary.filtered.length === 0 ? (
+                      <p className="py-2 text-center text-[11px] text-ink2">
+                        {obsSummary.counts.all === 0 ? "本日暂无低开防核、北交所30cm或板块补充观察标的" : "当前筛选下暂无观察标的"}
+                      </p>
+                    ) : (
+                      <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                        {obsSummary.filtered.map((item) => (
+                          <div key={item.symbol} data-observation-symbol={item.symbol} className="flex min-w-0 items-center justify-between gap-2 rounded-subtle border border-hairline bg-panel px-2 py-1.5">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="rounded bg-subtle px-1 py-0.5 text-[10px] text-ink2">{observationCategoryLabel(item)}</span>
+                                <button type="button" onClick={() => inspect(item.symbol)} className="truncate font-semibold text-ink1 hover:text-optic">
+                                  {displayStockName(item)}
+                                </button>
+                                <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-ink2">
+                                {item.sector_name && <span>{item.sector_name}</span>}
+                                <AuctionTailBadge item={item} />
+                              </div>
+                            </div>
+                            <div className="font-mono-num tabular-nums shrink-0 text-right text-[10px]">
+                              <div className="font-semibold text-ink1">{fmtPrice(item.m_price > 0 ? item.m_price : null)}</div>
+                              <div className={item.auc_pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(item.auc_pct_chg)}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
               </section>
             </div>
           </>

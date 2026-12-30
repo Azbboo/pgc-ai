@@ -2,6 +2,9 @@ import { auctionDisplayText } from "@/lib/displayText";
 import { fmtPct } from "@/lib/formatters";
 import type {
   AuctionCandidateItem,
+  AuctionMatrixPayload,
+  AuctionOutcomesSummary,
+  AuctionScorerVersion,
   AuctionSectorBoardItem,
   AuctionSectorGrade,
   AuctionStrategyFilter,
@@ -34,7 +37,7 @@ export const STRATEGY_PILLS: Array<{ key: AuctionStrategyFilter; label: string }
 
 export type TailBadgeMeta = {
   label: string;
-  tone: "dump" | "fade" | "surge";
+  tone: "dump" | "fade" | "surge" | "ambush" | "missing";
   chipCls: string;
   dotCls: string;
   title: string;
@@ -46,6 +49,12 @@ const tailBadges = {
   },
   MILD_FADE: { label: "尾段回落", tone: "fade", chipCls: "border-gold/40 bg-gold/10 text-gold", dotCls: "bg-gold" },
   TAIL_SURGE: { label: "尾段抢筹", tone: "surge", chipCls: "border-up/40 bg-up/10 text-up", dotCls: "bg-up" },
+  TAIL_AMBUSH: {
+    label: "尾段暴拉警示", tone: "ambush", chipCls: "border-gold/55 bg-gold/15 text-gold font-medium", dotCls: "bg-gold",
+  },
+  DATA_MISSING: {
+    label: "尾段缺测", tone: "missing", chipCls: "border-hairline bg-subtle text-ink2", dotCls: "bg-ink2",
+  },
 } as const;
 
 export const TAIL_BLOCK_NOTE = "已拦截核心抢筹与S级";
@@ -79,15 +88,20 @@ function tailChanges(item: AuctionTail) {
 
 export function tailPatternBadge(item: AuctionTail): TailBadgeMeta | null {
   const pattern = item.tail_pattern;
-  if (pattern !== "SEVERE_DUMP" && pattern !== "MILD_FADE" && pattern !== "TAIL_SURGE") return null;
-  const badge = tailBadges[pattern];
+  if (!pattern || !Object.hasOwn(tailBadges, pattern)) return null;
+  const badge = tailBadges[pattern as keyof typeof tailBadges];
+  if (pattern === "DATA_MISSING") {
+    const summary = auctionDisplayText(item.tail_summary);
+    return { ...badge, title: [summary, "暂无可比尾段逐笔轨迹"].filter(Boolean).join(" · ") };
+  }
   const { last60, drop } = tailChanges(item);
+  const allowBlockNote = pattern !== "TAIL_AMBUSH" && Boolean(item.tail_hard_block);
   const title = [
     auctionDisplayText(item.tail_summary),
     last60 && `尾60秒 ${last60}`,
     drop && `较09:20高点回落 ${drop}`,
-    item.late_smash_zt && "09:24涨停尾段砸开",
-    item.tail_hard_block && TAIL_BLOCK_NOTE,
+    pattern !== "TAIL_AMBUSH" && item.late_smash_zt && "09:24涨停尾段砸开",
+    allowBlockNote && TAIL_BLOCK_NOTE,
   ].filter(Boolean).join(" · ");
   return { ...badge, title: title || badge.label };
 }
@@ -258,4 +272,119 @@ export function sortAuctionCandidates(
     const diff = valOf(a) - valOf(b);
     return sortAsc ? diff : -diff;
   });
+}
+
+export function mainPoolRankValue(
+  item: Pick<AuctionCandidateItem, "main_pool_rank" | "is_observation" | "is_sector_supplement">
+): number | null {
+  if (item.is_observation || item.is_sector_supplement) return null;
+  const rank = item.main_pool_rank;
+  return typeof rank === "number" && Number.isInteger(rank) && rank >= 1 ? rank : null;
+}
+
+export function resolveScorerVersion(
+  matrix?: Pick<AuctionMatrixPayload, "scorer_version"> | null
+): AuctionScorerVersion {
+  return matrix?.scorer_version === "v6" ? "v6" : "v5";
+}
+
+export const V6_BIG_MEAT_TIP =
+  "以竞价成交价为准，次日最高涨幅至少 5%，且收盘涨幅至少 2%，已校正除权";
+export const V5_BIG_MEAT_TIP =
+  "当日封住涨停，或次日最高涨幅达到 5%，或次日收涨至少 4%。仅统计已取得次日收盘的记录。";
+
+export type ResolvedOutcomeDisplay = {
+  version: AuctionScorerVersion;
+  days: number;
+  total: number;
+  bigMeatRate: number | null;
+  avgT0Close: number | null;
+  avgT1Close: number | null;
+  t1Label: string;
+  bigMeatTip: string;
+  rangeTitle: string;
+  hasSamples: boolean;
+};
+
+export function resolveOutcomeDisplay(
+  matrix?: Pick<AuctionMatrixPayload, "scorer_version"> | null,
+  outcomes?: AuctionOutcomesSummary | null
+): ResolvedOutcomeDisplay | null {
+  if (!matrix || !outcomes) return null;
+  const version = resolveScorerVersion(matrix);
+  if (version === "v6") {
+    const v6 = outcomes.v6;
+    const total = v6 && Number.isFinite(v6.total) && v6.total > 0 ? v6.total : 0;
+    const days = total > 0 ? (v6?.actual_days ?? v6?.days ?? outcomes.days) : 0;
+    return {
+      version: "v6",
+      days,
+      total,
+      bigMeatRate: total > 0 ? (v6?.big_meat_rate ?? null) : null,
+      avgT0Close: null,
+      avgT1Close: total > 0 ? (v6?.avg_t1_close_from_auc ?? null) : null,
+      t1Label: "次日收盘较竞价",
+      bigMeatTip: V6_BIG_MEAT_TIP,
+      rangeTitle: total > 0 ? `除权口径已结算近 ${days} 日样本` : "新口径样本待沉淀，不混用历史统计",
+      hasSamples: total > 0,
+    };
+  }
+  const total = Number.isFinite(outcomes.total) && outcomes.total > 0 ? outcomes.total : 0;
+  return {
+    version: "v5",
+    days: outcomes.actual_days ?? outcomes.days,
+    total,
+    bigMeatRate: total > 0 ? outcomes.big_meat_rate : null,
+    avgT0Close: total > 0 ? outcomes.avg_t0_o2c : null,
+    avgT1Close: total > 0 ? outcomes.avg_t1_close : null,
+    t1Label: "次日收盘",
+    bigMeatTip: V5_BIG_MEAT_TIP,
+    rangeTitle: [outcomes.first_date, outcomes.last_date].filter(Boolean).join(" 至 "),
+    hasSamples: total > 0,
+  };
+}
+
+export function isObservationOnlyDay(matrix?: AuctionMatrixPayload | null): boolean {
+  return Boolean(
+    matrix &&
+      matrix.recoverable_original === false &&
+      matrix.candidates.length === 0 &&
+      matrix.locked_limit_bellwethers.length === 0
+  );
+}
+
+export type ObservationCategory = "all" | "low_open" | "bj30" | "sector" | "other";
+
+export const OBSERVATION_FILTERS: Array<{ key: ObservationCategory; label: string }> = [
+  { key: "all", label: "全部观察" },
+  { key: "low_open", label: "低开防核" },
+  { key: "bj30", label: "北交所30cm" },
+  { key: "sector", label: "板块补充" },
+];
+
+export function classifyObservationItem(item: AuctionCandidateItem): Exclude<ObservationCategory, "all"> {
+  if (item.is_sector_supplement) return "sector";
+  if (item.symbol?.toUpperCase().endsWith(".BJ")) return "bj30";
+  if (Array.isArray(item.strategy_tags) && item.strategy_tags.includes("r09_anti_nuke")) return "low_open";
+  return "other";
+}
+
+export function observationCategoryLabel(item: AuctionCandidateItem): string {
+  const cat = classifyObservationItem(item);
+  if (cat === "sector") return "板块补充";
+  if (cat === "bj30") return "北交所30cm";
+  if (cat === "low_open") return "低开防核";
+  return "盘口观察";
+}
+
+export function summarizeObservations(items: AuctionCandidateItem[], filter: ObservationCategory) {
+  const counts: Record<ObservationCategory, number> = { all: items.length, low_open: 0, bj30: 0, sector: 0, other: 0 };
+  for (const item of items) counts[classifyObservationItem(item)] += 1;
+  const filtered = filter === "all" ? items : items.filter((item) => classifyObservationItem(item) === filter);
+  const validChg = filtered
+    .map((item) => item.auc_pct_chg)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const avgAucChg = validChg.length ? validChg.reduce((acc, v) => acc + v, 0) / validChg.length : null;
+  const positiveCount = validChg.filter((v) => v > 0).length;
+  return { counts, filtered, avgAucChg, positiveCount };
 }

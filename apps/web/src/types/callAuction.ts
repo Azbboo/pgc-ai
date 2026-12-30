@@ -29,7 +29,16 @@ export type AuctionSealState =
   | "gone"
   | "none";
 
-export type AuctionTailPattern = "SEVERE_DUMP" | "MILD_FADE" | "TAIL_SURGE" | "STEADY" | "";
+export type AuctionScorerVersion = "v5" | "v6";
+
+export type AuctionTailPattern =
+  | "SEVERE_DUMP"
+  | "MILD_FADE"
+  | "TAIL_SURGE"
+  | "TAIL_AMBUSH"
+  | "DATA_MISSING"
+  | "STEADY"
+  | "";
 
 export interface AuctionSparkPoint {
   td: string;
@@ -141,6 +150,8 @@ export interface AuctionCandidateItem {
   quote_status?: "PRE_OPEN" | "LIVE" | "CLOSED" | string;
   spark_5d?: AuctionSparkPoint[];
   is_sector_supplement?: boolean;
+  main_pool_rank?: number | null;
+  is_observation?: boolean;
   brief: Record<string, unknown>;
 }
 
@@ -152,6 +163,9 @@ export interface AuctionCalibrationBand {
 }
 
 export interface AuctionMatrixPayload {
+  scorer_version?: AuctionScorerVersion | string;
+  recoverable_original?: boolean;
+  observation_items?: AuctionCandidateItem[];
   ai_status?: "pending" | "ready" | "degraded" | "quant_only" | "historical" | "recomputed" | string;
   ai_status_label?: string;
   trade_date: string;
@@ -168,10 +182,30 @@ export interface AuctionMatrixPayload {
   locked_limit_bellwethers: AuctionCandidateItem[];
   strategy_counts: Record<string, number>;
   candidates: AuctionCandidateItem[];
-  calibration_summary: Record<string, AuctionCalibrationBand>;
+  calibration_summary: Record<string, number | AuctionCalibrationBand>;
+}
+
+export interface AuctionV6OutcomeItem {
+  trade_date: string;
+  symbol: string;
+  is_big_meat: boolean;
+  ai_prob?: number | null;
+  t1_open_from_auc_pct?: number | null;
+  t1_high_from_auc_pct?: number | null;
+  t1_close_from_auc_pct?: number | null;
+}
+
+export interface AuctionV6OutcomesSummary {
+  days: number;
+  total: number;
+  actual_days?: number;
+  big_meat_rate: number | null;
+  avg_t1_close_from_auc: number | null;
+  items: AuctionV6OutcomeItem[];
 }
 
 export interface AuctionOutcomesSummary {
+  v6?: AuctionV6OutcomesSummary | null;
   days: number;
   total: number;
   actual_days?: number;

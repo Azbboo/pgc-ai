@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { invalidateAuctionQueries, manualAuctionReadback } from "@/lib/auctionUpdates";
 import { matrixQuery } from "@/lib/screenerQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
+import { resolveScorerVersion } from "./auctionTableHelpers";
 import { useAuctionRefresh } from "./useAuctionRefresh";
 
 export function useAuctionMatrix(
@@ -17,27 +18,62 @@ export function useAuctionMatrix(
   const pushToast = useTerminalStore((s) => s.pushToast);
   const [runningManual, setRunningManual] = useState(false);
   const client = useQueryClient();
+  const baseMatrix = matrixQuery(selectedDate, strategyFilter, selectedSector);
+  const runMatrix = typeof baseMatrix.queryFn === "function" ? baseMatrix.queryFn : null;
   const query = useQuery({
-    ...matrixQuery(selectedDate, strategyFilter, selectedSector),
-    placeholderData: keepPreviousData,
+    ...baseMatrix,
+    queryFn: async (ctx) => {
+      if (!runMatrix) throw new Error("Missing auction matrix query");
+      const result = await runMatrix(ctx);
+      if (ctx.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      return result;
+    },
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === selectedDate ? previous : undefined,
   });
   const { refetch, data: matrix, isPlaceholderData: changing } = query;
   const date = selectedDate || matrix?.trade_date;
+  const scorerVersion = matrix ? resolveScorerVersion(matrix) : null;
   const readback = useRef<ReturnType<typeof manualAuctionReadback> | null>(null);
+  const prevVersion = useRef<string | null>(null);
   useEffect(() => () => {
     readback.current?.stop();
     readback.current = null;
   }, [selectedDate, date]);
+  useEffect(() => {
+    void client.cancelQueries({
+      queryKey: ["auction", "matrix"],
+      predicate: ({ queryKey }) => queryKey[2] !== selectedDate,
+    });
+    void client.cancelQueries({
+      queryKey: ["auction", "sector"],
+      predicate: ({ queryKey }) => queryKey[3] !== (selectedDate || undefined),
+    });
+  }, [client, selectedDate]);
+  useEffect(() => {
+    if (prevVersion.current && scorerVersion && prevVersion.current !== scorerVersion) {
+      void client.cancelQueries({ queryKey: ["auction", "outcomes"] });
+      client.removeQueries({
+        queryKey: ["auction", "outcomes"],
+        predicate: ({ queryKey }) => queryKey[3] !== scorerVersion,
+      });
+    }
+    if (scorerVersion) prevVersion.current = scorerVersion;
+  }, [client, scorerVersion]);
   const dates = useQuery({
     queryKey: ["auction", "dates", 60],
     queryFn: () => callAuctionApi.getAuctionDates(60),
     staleTime: 30_000,
   });
   const outcomes = useQuery({
-    queryKey: ["auction", "outcomes", 30],
-    queryFn: () => callAuctionApi.getAuctionOutcomes(30),
+    queryKey: ["auction", "outcomes", 30, scorerVersion ?? "pending"],
+    queryFn: async ({ signal }) => {
+      const result = await callAuctionApi.getAuctionOutcomes(30);
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      return result;
+    },
     staleTime: 30_000,
-    enabled: !selectedDate,
+    enabled: Boolean(matrix && !changing),
   });
   const sector = useQuery({
     queryKey: ["auction", "sector", selectedSector, date],
@@ -64,7 +100,7 @@ export function useAuctionMatrix(
   useAuctionRefresh(selectedDate, query.isFetching, refresh);
 
   const fetchMatrix = async () => {
-    if (!selectedDate) void outcomes.refetch();
+    void outcomes.refetch();
     void dates.refetch();
     const result = await refetch({ cancelRefetch: false });
     if (result.isError) pushToast({ title: "竞价行情暂时无法更新", tone: "danger" });
@@ -98,15 +134,23 @@ export function useAuctionMatrix(
     }
   };
 
-  const market = selectedSector
+  const rawMarket = selectedSector
     ? client.getQueryData(matrixQuery(selectedDate, strategyFilter, null).queryKey)
     : matrix;
+  const market =
+    rawMarket &&
+    (!matrix ||
+      (rawMarket.trade_date === matrix.trade_date &&
+        resolveScorerVersion(rawMarket) === resolveScorerVersion(matrix)))
+      ? rawMarket
+      : matrix;
   return {
     availableDates: dates.data?.dates ?? [],
     latestDate: dates.data?.latest_date ?? "",
     matrix,
+    scorerVersion: resolveScorerVersion(matrix),
     allMarketCount: market?.strategy_counts?.all ?? market?.candidates.length ?? 0,
-    outcomes: selectedDate ? null : outcomes.data,
+    outcomes: changing ? null : (outcomes.data ?? null),
     sectorHistory: sector.data ?? null,
     sectorHistoryLoading: sector.isLoading,
     stale: query.isRefetchError,
