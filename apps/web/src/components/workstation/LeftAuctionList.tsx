@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { displayStockName } from "@/components/screener/auctionTableHelpers";
+import { displayStockName, resolveScorerVersion } from "@/components/screener/auctionTableHelpers";
+import {
+  HISTORICAL_LEGACY_LABEL, auctionStrategyLabels, isV6MainPoolCandidate, isValidIsoDay,
+  leftAuctionShortStrategy, leftAuctionTierBadge, resolveAuctionQuantScore, verifyLeftAuctionItemFromCache,
+} from "@/components/screener/auctionPresentation";
 import { useAuctionPlan } from "@/components/screener/useAuctionPlan";
 import { auctionRefresh, shanghaiDay } from "@/components/screener/auctionPlan";
-import { useCallback, useState } from "react";
+import { cloneElement, useCallback, useState, type MouseEvent } from "react";
 import { AuctionAiBadge } from "@/components/screener/AuctionAiBadge";
 import { useAuctionRefresh } from "@/components/screener/useAuctionRefresh";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { auctionAction, AuctionRowDetails } from "./AuctionRowDetails";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
@@ -67,14 +71,6 @@ export function isCnAuctionWindow(): boolean {
   return auctionRefresh(new Date()) !== 60_000;
 }
 
-function matrixTierBadge(tier: string): { label: string; cls: string } {
-  if (tier === "CORE_MEAT" || tier === "S_PICK") return { label: "核心", cls: "bg-up/20 text-up" };
-  if (tier === "A_PICK") return { label: "精选", cls: "bg-gold/20 text-gold" };
-  if (tier === "HIGH_RISK" || tier === "REJECT") return { label: "规避", cls: "bg-down/15 text-down" };
-  if (tier === "LOCKED_LIMIT") return { label: "一字", cls: "bg-gold/15 text-gold" };
-  return { label: "观察", cls: "bg-subtle text-ink2" };
-}
-
 const auctionModes = [
   { id: "matrix", label: "精选" },
   { id: "all_strong", label: "强竞价" },
@@ -84,26 +80,22 @@ const auctionModes = [
 export type AuctionMode = (typeof auctionModes)[number]["id"];
 export type BrokenFilter = "selected" | "all";
 
-const shortStrategies: Record<string, string> = {
-  auction_hunter: "抢筹",
-  r08_weak_to_strong: "弱转强",
-  r03_leader_relay: "接力",
-  r09_anti_nuke: "反抽",
-};
-
-function matrixRow(item: AuctionCandidateItem, liveColumns: boolean) {
+function matrixRow(item: AuctionCandidateItem, liveColumns: boolean, version: "v5" | "v6") {
+  const quantScore = resolveAuctionQuantScore(item);
+  const projectedLabels = auctionStrategyLabels(item, version);
+  const shortStrategy = leftAuctionShortStrategy(item, version);
   return {
     symbol: item.symbol,
     name: displayStockName(item),
     item,
     ...auctionQuote(item, liveColumns),
-    strength: Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : item.hunter_score,
-    tier: matrixTierBadge(item.verdict_tier),
+    strength: Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : (quantScore ?? Number.NaN),
+    tier: leftAuctionTierBadge(item, version),
     amount: item.auc_amt_yi,
-    details: [item.sector_name, shortStrategies[item.strategy_tags?.[0]] ?? item.strategy_labels?.[0]].filter(Boolean).join(" · "),
+    details: [item.sector_name, shortStrategy].filter(Boolean).join(" · "),
     tooltip: (item.m_price > 0 ? `撮合价 ${fmtPrice(item.m_price)} · ` : "") + buildAuctionTooltip({
-      aucStrength: item.hunter_score,
-      aucSignal: item.strategy_labels?.[0],
+      aucStrength: quantScore,
+      aucSignal: projectedLabels[0],
       aucPct: item.auc_pct_chg,
       aucAmtYi: item.auc_amt_yi,
       aucVolRatio: item.auc_vol_ratio,
@@ -135,19 +127,28 @@ type AuctionRow = ReturnType<typeof auctionRow> | ReturnType<typeof matrixRow>;
 export async function getAuctionRows(mode: AuctionMode, broken: BrokenFilter) {
   if (mode === "matrix") {
     const result = await callAuctionApi.getAuctionMatrix({ strategy: "all" });
+    const version = resolveScorerVersion(result);
+    const isV6 = result.scorer_version === "v6";
     const candidates = result.candidates.slice(0, 30);
     const liveColumns = candidates.some((item) => auctionQuote(item).live);
     return {
       day: result.trade_date,
       stage: result.phase_label,
-      ai_status: result.ai_status,
-      ai_status_label: result.ai_status_label,
-      rows: candidates.map((item) => matrixRow(item, liveColumns)) as AuctionRow[],
+      scorer_version: result.scorer_version,
+      is_historical_replay: Boolean(result.is_historical_replay),
+      display_state: result.display_state,
+      ai_status: isV6 ? result.ai_status : "historical",
+      ai_status_label: isV6 ? result.ai_status_label : HISTORICAL_LEGACY_LABEL,
+      rows: candidates.map((item) => matrixRow(item, liveColumns, version)) as AuctionRow[],
     };
   }
   const items =
     mode === "broken_rebound" ? (await api.brokenBoardAuction(broken)).items : await api.auctionScan();
-  return { day: items[0]?.tradeDate || "", stage: "竞价记录", ai_status: undefined, ai_status_label: undefined, rows: items.map(auctionRow) as AuctionRow[] };
+  return {
+    day: items[0]?.tradeDate || "", stage: "竞价记录", scorer_version: undefined,
+    is_historical_replay: false, display_state: undefined, ai_status: undefined, ai_status_label: undefined,
+    rows: items.map(auctionRow) as AuctionRow[],
+  };
 }
 
 export function LeftAuctionList({
@@ -166,13 +167,26 @@ export function LeftAuctionList({
 }) {
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const [filter, setFilter] = useState<"all" | "planned" | "rising">("all");
+  const client = useQueryClient();
+  const queryKey = ["market", "auction-list", mode, broken] as const;
   const { data, isPending, isError, isFetching, refetch } = useQuery({
-    queryKey: ["market", "auction-list", mode, broken],
+    queryKey,
     queryFn: () => getAuctionRows(mode, broken),
   });
-  const day = data?.day || "";
-  const history = Boolean(day && day !== shanghaiDay());
-  const { book, plans } = useAuctionPlan(day, history, false);
+  const today = shanghaiDay();
+  const day = isValidIsoDay(data?.day) ? data.day : "";
+  const isLegacyMatrix = mode === "matrix" && Boolean(data && data.scorer_version !== "v6");
+  const history = Boolean((day && day !== today) || data?.is_historical_replay);
+  const canTactical =
+    mode === "matrix" && !hidden && !isError && Boolean(data && day === today) &&
+    !isLegacyMatrix && !history && data?.display_state !== "corrupted_archive";
+  const verifyLeftTactical = useCallback(
+    (item: AuctionCandidateItem) =>
+      mode === "matrix" && !hidden &&
+      verifyLeftAuctionItemFromCache(client, ["market", "auction-list", mode, broken], shanghaiDay(), item),
+    [broken, client, hidden, mode]
+  );
+  const { book, plans } = useAuctionPlan(day, history || isLegacyMatrix || !day, false);
   const all = data?.rows ?? [];
   const live = all.some((row) => row.live);
   const planned = all.filter((row) => !hidden && plans?.has(row.symbol));
@@ -215,7 +229,13 @@ export function LeftAuctionList({
         </span>
         <span className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5">
           <span className="font-mono-num tabular-nums">{isError ? "更新中断" : data?.stage}</span>
-          {mode === "matrix" && <AuctionAiBadge compact status={data?.ai_status} label={data?.ai_status_label} />}
+          {mode === "matrix" && (isLegacyMatrix ? (
+            <span role="status" data-legacy-readonly="true" className="rounded bg-purpleWarn/15 px-1.5 py-0.5 text-[10px] font-medium text-purpleWarn">
+              {HISTORICAL_LEGACY_LABEL}
+            </span>
+          ) : (
+            <AuctionAiBadge compact status={data?.ai_status} label={data?.ai_status_label} />
+          ))}
         </span>
         {book && book.items.length > 0 && (
           <span className="font-mono-num tabular-nums">
@@ -257,7 +277,17 @@ export function LeftAuctionList({
             )}
           </ListMessage>
         )}
-        {rows.map((row) => (
+        {rows.map((row) => {
+          const rawAction = row.item && canTactical && isV6MainPoolCandidate(row.item) ? auctionAction(row.item) : null;
+          const guardedAction = rawAction && row.item
+            ? cloneElement(rawAction, {
+                onClick: (event: MouseEvent<HTMLButtonElement>) => {
+                  if (!row.item || !verifyLeftTactical(row.item)) { event.stopPropagation(); event.preventDefault(); return; }
+                  rawAction.props.onClick?.(event);
+                },
+              })
+            : null;
+          return (
           <QuoteRow
             key={row.symbol}
             symbol={row.symbol}
@@ -266,7 +296,7 @@ export function LeftAuctionList({
             change={row.change}
             onSelect={onSelect}
             title={`${row.name}  ${row.details}\n${row.tooltip}`}
-            action={row.item && !hidden ? auctionAction(row.item) : null}
+            action={guardedAction}
             badge={
               row.strength != null &&
               Number.isFinite(row.strength) && (
@@ -298,7 +328,8 @@ export function LeftAuctionList({
               <span className="font-mono-num tabular-nums shrink-0">{fmtPrice(row.amount)}亿</span>
             )}
           </QuoteRow>
-        ))}
+          );
+        })}
       </QuoteScroll>
     </>
   );

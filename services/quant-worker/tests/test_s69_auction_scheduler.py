@@ -2,6 +2,7 @@ from datetime import datetime
 from unittest.mock import Mock
 
 from app.config import Settings
+from app.domains import auction
 
 from worker import auction_scheduler as sched
 from worker.auction_settlement import needs_legacy_bands
@@ -15,7 +16,7 @@ def test_v6_only_manual_and_scheduled_retries_never_write_legacy(monkeypatch):
     settle = Mock(return_value=summary)
     bands = Mock(side_effect=AssertionError)
     monkeypatch.setattr(sched, "settle_auction_outcomes", settle)
-    monkeypatch.setattr(sched, "recompute_calibration_bands", bands)
+    monkeypatch.setattr(auction, "recompute_calibration_bands", bands)
     monkeypatch.setattr(sched, "expire_pending_auction", Mock(return_value={"ok": True}))
     runner = sched.CallAuctionScheduler(Mock(), Settings())
     runner.tick_once(datetime(2026, 12, 8, 15, 35, 5))

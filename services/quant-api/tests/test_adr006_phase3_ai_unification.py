@@ -87,7 +87,8 @@ def test_tool_registry_auction_snapshot_and_enriched_dossier(tmp_path) -> None:
         db, tool_name="get_auction_snapshot", arguments={"symbol": "600410.SH"}, user_id="", run_id="r1", market_gate=gate
     )
     assert res_auc["auction"]["auc_pct_chg"] == pytest.approx(3.2)
-    assert res_auc["matrix_candidate"]["verdict_tier"] == "CORE_MEAT"
+    assert res_auc["matrix_candidate"] == {}
+    assert res_auc["trade_date"] == d0.isoformat()
 
     res_dos, _ = execute_tool_call(
         db, tool_name="get_stock_full_dossier", arguments={"symbol": "600410.SH"}, user_id="", run_id="r1", market_gate=gate

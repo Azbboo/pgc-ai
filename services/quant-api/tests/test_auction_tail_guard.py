@@ -321,7 +321,7 @@ def db():
 
 
 @pytest.fixture
-def frozen_clock(monkeypatch):
+def frozen_clock(monkeypatch, legacy_auction):
     monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
     at = datetime(2026, 12, 4, 9, 25, 30, tzinfo=CN)
     class Frozen(datetime):

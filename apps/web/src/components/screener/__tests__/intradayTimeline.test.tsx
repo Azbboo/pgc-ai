@@ -247,9 +247,9 @@ describe("全天兑现与轨迹", () => {
 
   it("聚合策略链只亮出前三个，保留全部标题和状态变化，峰值空时刻不推测", () => {
     const html = render(<IntradayTimelineRow item={item} actions={actions} aggregate closed={false} />);
-    expect(html).toContain("09:42 温和放量 → 09:52 首板精选 → 10:00 主线龙头 → 10:05 竞价猎手");
+    expect(html).toContain("09:42 温和放量 → 09:52 首板精选 → 10:00 主线龙头 → 10:05 竞价精选");
     expect(text(html)).toContain("主线龙头+1");
-    expect(text(html)).not.toContain("竞价猎手");
+    expect(html).not.toContain("竞价猎手");
     expect(text(html)).toContain("二次重入");
     expect(html).toContain("10:13 重入 ¥18.60");
     expect(text(html)).toContain("最高 +6.42%回撤 -0.85% 10:28");

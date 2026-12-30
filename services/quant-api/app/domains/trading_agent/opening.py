@@ -4,7 +4,9 @@ from datetime import date, datetime, time
 from typing import Any
 
 from app.domains.auction.frozen_quotes import frozen_quote
+from app.domains.auction.scorer_version import scorer_version
 from app.domains.auction.time_rules import frozen_row_at_call
+from app.domains.auction.v6_evidence import BatchChanged, original_batch
 from app.domains.market import sessions
 from app.domains.trading_agent.ledger_memory_service import record_decision_ledger_entry
 from app.storage.duckdb_client import DuckDBClient
@@ -46,44 +48,53 @@ def evaluate_auction_verdicts(
     empty = {"confirmed": [], "aborted": [], "source": "unavailable", "recorded": False}
     if not sessions.session_day(day) or day > sessions.opening_limit(at):
         return empty
-    rows, frozen = _call_rows(db, trade_date, at)
-    if not rows:
-        return empty
-    live_opening = day == now.date() and time(9, 25) <= now.time() < time(9, 30)
-    # Without a frozen 09:25 archive, post-hoc daily_auction rows lack arrival proof
-    # and must never leak into a point-in-time cutoff brief or forward decision ledger.
-    if cutoff_cn is not None and not frozen:
-        return empty
-    codes = [r["symbol"].upper() for r in rows]
-    ph = ",".join("?" for _ in codes)
-    if cutoff_cn is not None:
-        # A candidate timestamp alone never attests the price of a mutable day row.
-        traces = {
-            r["symbol"].upper(): r
-            for r in db.fetchall_dicts(
-                f"""SELECT symbol, created_at, model_routing_json, briefs_json FROM auction_ai_score_traces
-                    WHERE trade_date=? AND UPPER(symbol) IN ({ph})""",
-                [trade_date, *codes],
-            )
-        }
-        observed = {
-            r["symbol"].upper(): quote
-            for r in rows
-            if (quote := frozen_quote(trade_date, at, r, traces.get(r["symbol"].upper())))
-        }
+    if cutoff_cn is not None and scorer_version() == "v6":
+        # Take the price and verdict from the very same verified revision. No prior-day fallback.
+        try:
+            _, ordered = original_batch(db, trade_date, at)
+        except BatchChanged:
+            return empty
+        ranked = sorted(
+            (entry for entry in ordered if entry[3]["v6_original"]["main_pool_eligible"]),
+            key=lambda entry: (-entry[1]["dual_ai_prob"], -entry[1]["hunter_score"], entry[1]["symbol"]),
+        )[:24]
+        rows = [row for _, row, _, _ in ranked]
+        observed = {row["symbol"].upper(): route["frozen_match"] for _, row, _, route in ranked}
+        frozen = True
     else:
-        observed = {
-            r["symbol"].upper(): r
-            for r in db.fetchall_dicts(
-                f"""SELECT symbol, m_price, auc_pct_chg, auc_amt, auc_vol FROM daily_auction
-                    WHERE trade_date=? AND UPPER(symbol) IN ({ph})""",
-                [trade_date, *codes],
-            )
-            if has_match(r)
-        }
+        rows, frozen = _call_rows(db, trade_date, at)
+        if not rows or (cutoff_cn is not None and not frozen):
+            return empty
+        codes = [r["symbol"].upper() for r in rows]
+        ph = ",".join("?" for _ in codes)
+        if cutoff_cn is not None:
+            traces = {
+                r["symbol"].upper(): r
+                for r in db.fetchall_dicts(
+                    f"""SELECT symbol, created_at, model_routing_json, briefs_json FROM auction_ai_score_traces
+                        WHERE trade_date=? AND UPPER(symbol) IN ({ph})""",
+                    [trade_date, *codes],
+                )
+            }
+            observed = {
+                r["symbol"].upper(): quote
+                for r in rows
+                if (quote := frozen_quote(trade_date, at, r, traces.get(r["symbol"].upper())))
+            }
+        else:
+            observed = {
+                r["symbol"].upper(): r
+                for r in db.fetchall_dicts(
+                    f"""SELECT symbol, m_price, auc_pct_chg, auc_amt, auc_vol FROM daily_auction
+                        WHERE trade_date=? AND UPPER(symbol) IN ({ph})""",
+                    [trade_date, *codes],
+                )
+                if has_match(r)
+            }
     if not observed:
         return empty
     # No decision may be added to the forward ledger from a late rule reconstruction.
+    live_opening = day == now.date() and time(9, 25) <= now.time() < time(9, 30)
     record = frozen or live_opening
     confirmed: list[dict] = []
     aborted: list[dict] = []

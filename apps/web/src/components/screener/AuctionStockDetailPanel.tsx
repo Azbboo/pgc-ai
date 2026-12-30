@@ -6,6 +6,7 @@ import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionIntradayTickChart, AuctionMultiDayHistoryChart } from "./AuctionCharts";
 import { AuctionTailBadge } from "./AuctionTailBadge";
+import { isV6MainPoolCandidate } from "./auctionPresentation";
 import { auctionDisplayText, formatTailDetailLine, TAIL_BLOCK_NOTE } from "./auctionTableHelpers";
 
 interface AuctionStockDetailPanelProps {
@@ -14,6 +15,8 @@ interface AuctionStockDetailPanelProps {
   trace: Record<string, unknown> | null;
   loading: boolean;
   historical: boolean;
+  canLaunchTactical?: boolean;
+  onBeforeTactical?: (item: AuctionCandidateItem) => boolean;
 }
 
 function patternToneCls(tone?: string): string {
@@ -50,7 +53,17 @@ function TailTrajectory({ item, line }: {
   );
 }
 
-export function AuctionStockDetailPanel({ item, history, trace, loading, historical }: AuctionStockDetailPanelProps) {
+export function AuctionStockDetailPanel({
+  item, history, trace, loading, historical, canLaunchTactical, onBeforeTactical,
+}: AuctionStockDetailPanelProps) {
+  const standaloneLegacy =
+    canLaunchTactical === undefined &&
+    item.strategy_tags === undefined &&
+    !item.is_observation &&
+    !item.is_sector_supplement &&
+    item.verdict_tier !== "LOCKED_LIMIT";
+  const allowTactical =
+    (canLaunchTactical ?? !historical) && (isV6MainPoolCandidate(item) || standaloneLegacy);
   const brief = item.brief || {};
   const patternTag = auctionDisplayText(history?.pattern_tag);
   // The matrix may have a last-minute change even before the trajectory is archived.
@@ -80,7 +93,18 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
                     <Activity className="h-3.5 w-3.5 text-optic" />
                     <span className="font-mono-num tabular-nums">09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
                   </div>
-                  {!historical && <AuctionTacticalLaunch item={item} />}
+                  {allowTactical && (
+                    <span
+                      onClickCapture={(e) => {
+                        if (!allowTactical || (onBeforeTactical && !onBeforeTactical(item))) {
+                          e.stopPropagation();
+                          e.preventDefault();
+                        }
+                      }}
+                    >
+                      <AuctionTacticalLaunch item={item} />
+                    </span>
+                  )}
                   {history && patternTag && (
                     <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${patternToneCls(history.pattern_tone)}`}>
                       {patternTag}

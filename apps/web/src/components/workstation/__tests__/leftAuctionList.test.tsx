@@ -29,6 +29,7 @@ const down = { ...up, symbol: "600411.SH", code: "600411", name: "样本乙", du
   tail_pattern: "MILD_FADE", cur_price: 10, cur_pct_chg: 0, after_auc_pct: -3.1 };
 const matrix: AuctionMatrixPayload = {
   trade_date: shanghaiDay(), phase: "FROZEN_0925", is_frozen: true, phase_label: "09:25 已定格",
+  scorer_version: "v6", is_historical_replay: false, display_state: "frozen",
   ai_status: "pending", ai_status_label: "量化秒出 · AI 评分中", engine_mode: "量化规则视图", emotion: {},
   sector_board: [], nuclear_warnings: [], overheat_warnings: [], locked_limit_bellwethers: [],
   strategy_counts: { all: 2 }, candidates: [up, down], calibration_summary: {},
@@ -150,6 +151,22 @@ describe("左栏竞价精选", () => {
     expect(html).toMatch(/aria-pressed="true"[^>]*>综合分</);
     expect(html).toMatch(/aria-pressed="false"[^>]*>相对竞价强弱</);
     expect(html).toContain('aria-sort="descending"');
+  });
+
+  it("同日旧 V5 与缺版本批次严格只读且清零旧标签", async () => {
+    for (const legacy of [
+      { ...matrix, scorer_version: "v5" as const },
+      { ...matrix, scorer_version: undefined },
+    ]) {
+      const html = await renderList(legacy);
+      expect(html).toContain("历史旧口径只读归档");
+      expect(html).not.toContain("AI 评分中");
+      expect(html).not.toContain("落入战术带");
+      expect(html).not.toContain("竞价猎手");
+    }
+    const v6Html = await renderList(matrix);
+    expect(v6Html).toContain("稳健");
+    expect(v6Html).not.toContain("竞价猎手");
   });
 });
 

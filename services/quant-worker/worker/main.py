@@ -20,7 +20,6 @@ from zoneinfo import ZoneInfo
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
 from worker.auction_publication import publish_auction_snapshot
 from worker.auction_scheduler import CallAuctionScheduler
-from worker.auction_settlement import needs_legacy_bands
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.cross_market_sync import CrossMarketSync
 from worker.discovery_checks import evaluate_market_shifts
@@ -43,9 +42,7 @@ from app.config import Settings, get_settings  # noqa: E402
 from app.connectors.sync_meoz_daily import sync_rolling_20d_from_meoz  # noqa: E402
 from app.domains.admin.command_results import classify  # noqa: E402
 from app.domains.auction import (  # noqa: E402
-    backfill_cold_start_outcomes,
     backfill_theme_auction_daily,
-    recompute_calibration_bands,
     run_0925_auction_pipeline,
     settle_auction_outcomes,
 )
@@ -195,12 +192,12 @@ def _handle_worker_command(
                 samples=int(cmd.get("samples") or 3),
             )
         elif action == "auction_backfill":
-            backfill_theme_auction_daily(db, max_days=int(cmd.get("days") or 60))
-            backfill_cold_start_outcomes(db, max_days=int(cmd.get("days") or 120))
+            themes = backfill_theme_auction_daily(db, max_days=int(cmd.get("days") or 60))
             settlement = settle_auction_outcomes(db)
-            if needs_legacy_bands(settlement, manual=True):
-                recompute_calibration_bands(db)
-            result = {"ok": settlement.get("complete", True), "settled": settlement}
+            changed = bool(themes.get("backfilled_days") or settlement.get("settled"))
+            result = {"ok": settlement.get("complete") is True, "settled": settlement}
+            if not changed:
+                publish_path = ""
         elif action in ("backfill_120d", "backfill_250d"):
             default_days = 250 if action == "backfill_250d" else worker_settings.wide_backfill_days
             days = int(cmd.get("days") or default_days)
@@ -212,6 +209,10 @@ def _handle_worker_command(
             )
             already_published = True
         state, note = classify(action, result)
+        if action == "auction_run" and result and result.get("preserved_readonly"):
+            publish_path = ""
+        if action == "auction_backfill" and not result["ok"] and changed:
+            state, note = "partial", "已更新部分记录，仍有未完成的结算"
     except Exception:
         rt.record_command(cmd, "failed", "执行中断，请在数据检查中核对已保存的部分")
         logger.warning("Could not finish worker command %s", action)

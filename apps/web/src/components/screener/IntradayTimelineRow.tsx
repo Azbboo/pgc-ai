@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import type { IntradayTrace, StrategyTimelineItem, TimelineEvent } from "@/types/terminal";
+import { normalizeAuctionSystemName } from "./auctionPresentation";
 import styles from "./IntradayTimeline.module.css";
 
 export type SignalActions = {
@@ -17,8 +18,13 @@ const eventNames: Record<TimelineEvent["type"], string> = {
   FIRST_HIT: "首触", LIMIT_UP: "封板", REENTRY: "重入", FADED: "退出",
 };
 
+function normalizeTrailName(name: string) {
+  return normalizeAuctionSystemName(name);
+}
+
 export function signalTag(item: StrategyTimelineItem) {
-  const name = item.strategy_trail[0]?.short_name || item.first_signal_tag || "盘中信号";
+  const rawName = item.strategy_trail[0]?.short_name || item.first_signal_tag || "盘中信号";
+  const name = normalizeTrailName(rawName);
   const tag = `首触${item.first_seen_at}·${fmtPrice(item.first_price)}·${name}`;
   return Array.from(tag).slice(0, 32).join("");
 }
@@ -49,11 +55,11 @@ function SignalTrail({ item, aggregate }: { item: StrategyTimelineItem; aggregat
   if (!aggregate || !item.strategy_trail.length) {
     return (
       <div className="text-ink2" title={item.first_reason}>
-        {item.first_signal_tag} <span className="font-mono-num tabular-nums">{fmtPrice(item.first_score, 0)}分</span>
+        {normalizeTrailName(item.first_signal_tag)} <span className="font-mono-num tabular-nums">{fmtPrice(item.first_score, 0)}分</span>
       </div>
     );
   }
-  const trail = item.strategy_trail.map((entry) => `${entry.first_seen_at} ${entry.short_name}`);
+  const trail = item.strategy_trail.map((entry) => `${entry.first_seen_at} ${normalizeTrailName(entry.short_name)}`);
   return (
     <div className={`font-mono-num tabular-nums text-ink2 ${styles.trail}`} title={trail.join(" → ")}>
       {trail.slice(0, 3).map((label, i) => <span key={item.strategy_trail[i].strategy_id}>{i ? " → " : ""}{label}</span>)}

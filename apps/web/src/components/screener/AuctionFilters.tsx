@@ -1,7 +1,8 @@
 import { X } from "lucide-react";
-import type { AuctionStrategyFilter } from "@/types/callAuction";
+import type { AuctionScorerVersion, AuctionStrategyFilter } from "@/types/callAuction";
 import type { PlanGroup } from "./auctionPlan";
-import { STRATEGY_PILLS, type AuctionSortKey } from "./auctionTableHelpers";
+import { HISTORICAL_LEGACY_LABEL, V6_STRATEGY_PILLS } from "./auctionPresentation";
+import type { AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
   sortKey: AuctionSortKey;
@@ -10,6 +11,7 @@ type Props = {
   setGroup: (group: PlanGroup) => void;
   partition: { included: number; outside: number } | null;
   total: number;
+  scorerVersion?: AuctionScorerVersion;
   strategyCounts: Record<string, number>;
   strategyFilter: AuctionStrategyFilter;
   onChangeStrategyFilter: (f: AuctionStrategyFilter) => void;
@@ -23,6 +25,7 @@ export function AuctionFilters({
   partition,
   group,
   setGroup,
+  scorerVersion = "v6",
   strategyCounts,
   strategyFilter,
   onChangeStrategyFilter,
@@ -58,28 +61,50 @@ export function AuctionFilters({
             ))}
           </div>
         )}
-        <div className="flex min-w-0 flex-wrap gap-1 max-lg:w-full max-lg:flex-nowrap max-lg:overflow-auto">
-          {STRATEGY_PILLS.map((pill) => {
-            const active = strategyFilter === pill.key;
-            const cnt = strategyCounts[pill.key] ?? 0;
-            return (
+        {scorerVersion === "v6" ? (
+          <div className="flex min-w-0 flex-wrap gap-1 max-lg:w-full max-lg:flex-nowrap max-lg:overflow-auto">
+            {V6_STRATEGY_PILLS.map((pill) => {
+              const active = strategyFilter === pill.key;
+              const cnt =
+                pill.key === "all"
+                  ? (strategyCounts.all ?? strategyCounts.v6_steady ?? 0)
+                  : (strategyCounts[pill.key] ?? 0);
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => onChangeStrategyFilter(pill.key)}
+                  aria-pressed={active}
+                  className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 max-lg:h-8 text-[11px] transition-colors ${
+                    active
+                      ? "border-optic/60 bg-optic/15 font-bold text-optic"
+                      : "border-hairline bg-subtle/50 text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span className="font-mono-num tabular-nums rounded bg-panel px-1 text-[10px] text-ink1">{cnt}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="rounded-md border border-purpleWarn/40 bg-purpleWarn/10 px-2 py-1 text-[11px] font-medium text-purpleWarn">
+              {HISTORICAL_LEGACY_LABEL}
+            </span>
+            {strategyFilter === "r08_weak_to_strong" && (
               <button
-                key={pill.key}
                 type="button"
-                onClick={() => onChangeStrategyFilter(pill.key)}
-                aria-pressed={active}
-                className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 max-lg:h-8 text-[11px] transition-colors ${
-                  active
-                    ? "border-optic/60 bg-optic/15 font-bold text-optic"
-                    : "border-hairline bg-subtle/50 text-ink2 hover:text-ink1"
-                }`}
+                onClick={() => onChangeStrategyFilter("all")}
+                title="点击清除历史弱转强筛选"
+                className="flex items-center gap-1 rounded-md border border-optic/50 bg-optic/10 px-2 py-1 text-[11px] font-semibold text-optic hover:border-optic"
               >
-                <span>{pill.label}</span>
-                <span className="font-mono-num tabular-nums rounded bg-panel px-1 text-[10px] text-ink1">{cnt}</span>
+                <span>历史弱转强筛选</span>
+                <X className="h-3 w-3" />
               </button>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        )}
         {selectedSectorName && (
           <button
             type="button"

@@ -104,7 +104,7 @@ def test_pending_auction_response_keeps_legacy_fields_and_private_trace_out(publ
                 "calibration_summary",
                 "candidates",
             } <= result.keys()
-            assert result["ai_status"] == "pending" and result["ai_status_label"] == "量化秒出 · AI 评分中"
+            assert result["ai_status"] == "historical" and result["ai_status_label"] == "历史旧口径只读归档"
             assert result["phase_label"] == "09:25 已定格"
             row = result["candidates"][0]
             assert not {"trace_payload", "similar_cases", "_tail_guard_applied"} & row.keys()

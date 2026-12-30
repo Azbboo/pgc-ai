@@ -165,8 +165,8 @@ def score_stock(row, td, previous, ctx, risk, mv, sectors, stage, resonance, fra
         auc_net_wan=(value_of(row.get("auc_net")) or 0) / 1e4,
         seal_state=state,
         scorer_version="v6",
-        strategy_id="auction_hunter",
-        strategy_tags=["auction_hunter"],
+        strategy_id="observation",
+        strategy_tags=["observation"],
         _raw=raw,
         _frames=frames,
         _risk_date=previous,
@@ -184,7 +184,7 @@ def score_stock(row, td, previous, ctx, risk, mv, sectors, stage, resonance, fra
     if limit >= 29 or ref <= 0 or (stated is not None and stated != ref) or price > upper_limit(sym, ref):
         return dict(item, is_observation=True, verdict_tier="WATCH", hunter_score=0, hunter_grade="B")
     if price == upper_limit(sym, ref):
-        return dict(item, is_locked_yizi=True, hunter_grade="B", hunter_score=0, verdict_tier="LOCKED_LIMIT")
+        return dict(item, strategy_id="locked_limit", strategy_tags=["locked_limit"], is_locked_yizi=True, hunter_grade="B", hunter_score=0, verdict_tier="LOCKED_LIMIT")
     ps, vs = price_score(norm, stage), volume_score(vr, pv)
     if not ps or vs < 12 or not dna_ok(ctx):
         return None
@@ -204,6 +204,7 @@ def score_stock(row, td, previous, ctx, risk, mv, sectors, stage, resonance, fra
     total = max(0, min(100, 20 + sum(parts.values())))
     if total < 60:
         return None
+    item.update(strategy_id="v6_steady", strategy_tags=["v6_steady"])
     if parts["resonance_v6"]:
         item["strategy_tags"].append(R08)
     return dict(

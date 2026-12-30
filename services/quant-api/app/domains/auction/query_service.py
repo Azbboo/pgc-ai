@@ -19,22 +19,16 @@ from app.domains.market.sessions import CONFIRMED
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 
-from .archive import committed_revision, read_archive
+from .archive import any_frozen_rows, committed_revision, read_archive
+from .auction_projection import HISTORICAL, filter_pool, strategy_fields
 from .hot_cache import AI_MODES, QUANT, format_ai_status_label, load_hot_auction_matrix, visible_at
 from .input_rows import local_generation
 from .outcomes import get_auction_outcomes_summary as get_auction_outcomes_summary
 from .pipeline_service import opening_context
 from .scorer_version import RULES, scorer_version, short_key
-from .time_rules import FREEZE_CUTOFF, opening_limit, request_day, session_day
-from .v6_evidence import BatchChanged
-from .v6_recovery import valid_hot
-
-_STRATEGY_META = {
-    "r08_weak_to_strong": "主线分歧弱转强",
-    "auction_hunter": "竞价猎手抢筹",
-    "r03_leader_relay": "主线龙头温和接力",
-    "r09_anti_nuke": "断板低开防核反抽",
-}
+from .time_rules import FREEZE_CUTOFF, frozen_row_at_call, opening_limit, request_day, session_day
+from .v6_evidence import BatchChanged, guard_orphan
+from .v6_recovery import is_v6, valid_hot
 
 
 def _current_auction_phase() -> tuple[str, str]:
@@ -50,16 +44,6 @@ def _current_auction_phase() -> tuple[str, str]:
     if cn.time() < time(15):
         return "FROZEN_0925", "09:25 后 · 等待记录"
     return "AFTER_MARKET", "盘后核对"
-
-
-def _strategy_fields(row):
-    tags = row.get("strategy_tags")
-    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
-        tags = []
-    labels = row.get("strategy_labels")
-    if not isinstance(labels, list) or not labels or not all(isinstance(label, str) for label in labels):
-        labels = [_STRATEGY_META.get(tag, tag) for tag in tags]
-    return {**row, "strategy_tags": tags, "strategy_labels": labels}
 
 
 def _public(value):
@@ -115,27 +99,23 @@ def _format_matrix_response(
         else:
             display_state = "empty"
     if version == "v6":
-        existing = {r["symbol"] for r in observations}
+        if active_sector_filter:
+            sector = active_sector_filter.strip()
+            members = {m["symbol"] for m in matrix.get("theme_members", [])
+                       if sector in (m.get("theme_code"), m.get("theme_name"))}
+            observations = [r for r in observations if r["symbol"] in members or r.get("sector_name") == sector]
+            bellwethers = [r for r in bellwethers if r["symbol"] in members or r.get("sector_name") == sector]
+        existing = {r["symbol"] for r in observations + bellwethers}
         observations.extend(c for c in candidates if c.get("is_sector_supplement") and c["symbol"] not in existing)
         candidates = [c for c in candidates if not c.get("is_sector_supplement") and not c.get("is_observation")]
-    candidates = [_strategy_fields(c) for c in candidates]
-    counts: dict[str, int] = {"all": len(candidates)}
-    for sid in _STRATEGY_META:
-        counts[sid] = sum(1 for c in candidates if sid in (c.get("strategy_tags") or []))
-
-    if strategy and strategy != "all":
-        filtered = [
-            c
-            for c in candidates
-            if strategy in (c.get("strategy_tags") or []) or bool(c.get("is_sector_supplement"))
-        ]
-    else:
-        filtered = candidates
-
+    filtered, counts = filter_pool(candidates, version, strategy)
+    archived = version == "v5" and scorer_version() == "v6"
     cal_map = (matrix.get("_calibration", {}).get("adjustments", {}) if version == "v6"
                else get_latest_calibration_map(db, opening_day=td))
     engine_mode = matrix.get("engine_mode", QUANT)
-    if not (filtered or themes or bellwethers):
+    if archived:
+        ai_status, ai_status_label = "historical", HISTORICAL
+    elif not (filtered or themes or bellwethers):
         ai_status = None
     elif is_historical_replay:
         ai_status = "historical"
@@ -147,7 +127,7 @@ def _format_matrix_response(
         "display_state": display_state,
         "is_observation_only_day": display_state == "observation_only",
         "scorer_version": version, "recoverable_original": bool(is_frozen and matrix.get("recoverable_original", True)),
-        "observation_items": [_strategy_fields(dict(c, is_observation=True, main_pool_rank=None, verdict_tier="WATCH"))
+        "observation_items": [strategy_fields(dict(c, is_observation=True, main_pool_rank=None, verdict_tier="WATCH"), version)
                               for c in {r["symbol"]: r for r in observations}.values()],
         **(
             {
@@ -161,14 +141,14 @@ def _format_matrix_response(
         "phase": phase,
         "phase_label": phase_label,
         "is_frozen": is_frozen,
-        "is_historical_replay": is_historical_replay,
+        "is_historical_replay": is_historical_replay or archived,
         "active_sector_filter": active_sector_filter or "",
         "engine_mode": engine_mode,
         "emotion": emo,
         "sector_board": themes[:30],
         "nuclear_warnings": matrix.get("nuclear_warnings", []),
         "overheat_warnings": matrix.get("overheat_warnings", []),
-        "locked_limit_bellwethers": [_strategy_fields(c) for c in bellwethers],
+        "locked_limit_bellwethers": [strategy_fields(c, version, bell=True) for c in bellwethers],
         "strategy_counts": counts,
         "candidates": [
             {
@@ -297,6 +277,11 @@ def get_auction_matrix_payload(
     if is_live_today and phase in ("FROZEN_0925", "AFTER_MARKET"):
         hot = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td))
         if hot and visible_at(hot, at):
+            if hot.get("scorer_version") != "v6":
+                try:
+                    guard_orphan(db, td, at)
+                except BatchChanged:
+                    return render({"scorer_version": "v6", "emotion": {}}, "原始竞价记录不完整，暂不可用", state="corrupted_archive")
             # valid_hot has already checked the committed revision at this request's clock.
             if hot["ai_status"] == "pending" and at.time() >= time(9, 30):
                 hot = {**hot, "ai_status": "degraded"}
@@ -311,6 +296,16 @@ def get_auction_matrix_payload(
 
     try:
         data = read_archive(db, cfg, td, at, is_live_today=is_live_today)
+        if not data["is_frozen"] and data.get("scorer_version") == "v6":
+            # An invisible legacy revision must not turn into a fresh local or remote computation.
+            if originals := any_frozen_rows(db, td):
+                if is_v6(originals):
+                    raise BatchChanged("Original changed during archive read")
+                # A past, post-open recalculation is not an opening original even if flagged frozen.
+                until = at.astimezone(UTC).replace(tzinfo=None)
+                if any(not r["updated_at"] or r["updated_at"] > until
+                       or frozen_row_at_call(td, r["created_at"], r["updated_at"], at) for r in originals):
+                    return render({"scorer_version": "v5"}, HISTORICAL + " · 资料不足", state="empty")
         if data["is_frozen"] and is_live_today:
             if data.get("scorer_version") != "v6":
                 data = committed_revision(db, td, at, data) or data
@@ -324,6 +319,12 @@ def get_auction_matrix_payload(
         phase_label = "当日资料复算 · 无开盘前定格" if is_live_today else "历史资料复算 · 无开盘前定格"
     else:
         phase_label = "缺少当日竞价量价记录"
+
+    if data.get("scorer_version") == "v5" and scorer_version() == "v6":
+        if not data["is_frozen"]:
+            # Without verified prices even the sector supplement could reintroduce excluded quotes.
+            return render({"scorer_version": "v5"}, HISTORICAL + " · 资料不足", state="empty")
+        return render(data, phase_label)
 
     if not (data["candidates"] or data["bellwethers"]) and data["matched_auctions"]:
         computed = realtime(short_key("localmtx", td), 60.0 if is_live_today else 600.0, remote=False, projection=data.get("_projection"))

@@ -256,7 +256,10 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
             selectedDate={day}
             setSelectedDate={changeDate}
             onSelectStock={(sym) => selectStock(sym, true)}
-            onAddToPool={(sym, stratLabel) => void handleAddToBattlePlan([sym], stratLabel, "auction_hunter")}
+            onAddToPool={(sym, stratLabel, sourceStrategy) => {
+              if (sourceStrategy !== "v6_steady" && sourceStrategy !== "r08_weak_to_strong") return;
+              void handleAddToBattlePlan([sym], stratLabel, sourceStrategy);
+            }}
           />
         ) : mode === "evolution" ? (
           <StrategyEvolutionPanel

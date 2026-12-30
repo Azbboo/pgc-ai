@@ -25,8 +25,12 @@ SYM = SYMS[0]
 
 
 @pytest.fixture
-def desk(monkeypatch):
+def desk(monkeypatch, legacy_auction):
     monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
+    yield from make_desk(monkeypatch)
+
+
+def make_desk(monkeypatch):
     cfg = Settings()
     db = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     clock = SimpleNamespace(at=datetime(2026, 12, 4, 9, 25, 5, tzinfo=CN))

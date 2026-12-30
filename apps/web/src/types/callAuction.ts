@@ -114,6 +114,7 @@ export interface AuctionCandidateItem {
   name: string;
   strategy_tags: string[];
   strategy_labels: string[];
+  v6_score?: number | null;
   hunter_score: number;
   hunter_grade: "S" | "A" | "B" | string;
   sector_name: string;

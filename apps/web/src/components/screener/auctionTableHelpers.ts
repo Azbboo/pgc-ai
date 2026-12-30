@@ -8,8 +8,13 @@ import type {
   AuctionScorerVersion,
   AuctionSectorBoardItem,
   AuctionSectorGrade,
-  AuctionStrategyFilter,
 } from "@/types/callAuction";
+import {
+  V6_STRATEGY_PILLS,
+  auctionStrategyLabels,
+  resolveAuctionQuantScore,
+  resolveAuctionRowRole,
+} from "./auctionPresentation";
 
 export type AuctionSortKey =
   | "after_auc_pct"
@@ -28,13 +33,7 @@ export const SECTOR_SORT_OPTIONS: Array<{ key: AuctionSectorSortKey; label: stri
   { key: "after_auc_premium", label: "涨幅差" },
 ];
 
-export const STRATEGY_PILLS: Array<{ key: AuctionStrategyFilter; label: string }> = [
-  { key: "all", label: "全部精选" },
-  { key: "r08_weak_to_strong", label: "主线分歧弱转强" },
-  { key: "auction_hunter", label: "竞价猎手抢筹" },
-  { key: "r03_leader_relay", label: "主线龙头温和接力" },
-  { key: "r09_anti_nuke", label: "断板低开防核反抽" },
-];
+export const STRATEGY_PILLS = V6_STRATEGY_PILLS;
 
 export type TailBadgeMeta = {
   label: string;
@@ -60,20 +59,10 @@ const tailBadges = {
 
 export const TAIL_BLOCK_NOTE = "已拦截核心抢筹与S级";
 
-export { auctionDisplayText };
+export { auctionDisplayText, auctionStrategyLabels };
 
 export function displayStockName(item: { name?: string | null; code?: string | null; symbol: string }): string {
   return item.name?.trim() || item.code?.trim() || item.symbol;
-}
-
-export function auctionStrategyLabels(item: AuctionCandidateItem): string[] {
-  const labels = item.strategy_labels;
-  if (Array.isArray(labels) && labels.length && labels.every((v) => typeof v === "string")) {
-    return labels.map(auctionDisplayText).filter(Boolean);
-  }
-  if (!Array.isArray(item.strategy_tags)) return [];
-  const tags = item.strategy_tags;
-  return STRATEGY_PILLS.filter(({ key }) => key !== "all" && tags.includes(key)).map(({ label }) => label);
 }
 
 export type AuctionTail = Pick<AuctionCandidateItem, "tail_pattern" | "tail_summary" | "tail_60s_chg" |
@@ -192,8 +181,16 @@ export function filterAndSortSectors(
   });
 }
 
-export function verdictBadge(item: AuctionCandidateItem): { label: string; cls: string } {
-  if (item.is_sector_supplement) return { label: "板块领涨", cls: "border-optic/45 bg-optic/10 text-optic" };
+export function verdictBadge(
+  item: AuctionCandidateItem,
+  version: AuctionScorerVersion = "v6"
+): { label: string; cls: string } {
+  const role = resolveAuctionRowRole(item, version);
+  if (role === "sector_supplement") return { label: "板块领涨", cls: "border-optic/45 bg-optic/10 text-optic" };
+  if (version === "v6" && role !== "v6_main") {
+    if (role === "locked_limit") return { label: "一字风向", cls: "border-gold/50 bg-gold/15 text-gold" };
+    return { label: "盘口观察", cls: "border-hairline bg-subtle text-ink2" };
+  }
   const t = item.verdict_tier;
   if (t === "CORE_MEAT" || t === "S_PICK") return { label: "核心抢筹", cls: "border-up/50 bg-up/15 text-up" };
   if (t === "A_PICK") return { label: "A级精选", cls: "border-gold/50 bg-gold/15 text-gold" };
@@ -213,7 +210,8 @@ export function sortAuctionCandidates(
     if (sortKey === "auc_pct_chg") return c.auc_pct_chg ?? -999;
     if (sortKey === "auc_amt_yi") return c.auc_amt_yi ?? 0;
     if (sortKey === "auc_to_pre_vol_pct") return c.auc_to_pre_vol_pct ?? 0;
-    return (c.dual_ai_prob ?? c.hunter_score ?? 0) + (c.is_sector_supplement ? -100 : 0);
+    const baseScore = Number.isFinite(c.dual_ai_prob) ? c.dual_ai_prob : (resolveAuctionQuantScore(c) ?? 0);
+    return baseScore + (c.is_sector_supplement ? -100 : 0);
   };
   return [...candidates].sort((a, b) => {
     if (sortKey === "score") {
@@ -232,9 +230,17 @@ export function sortAuctionCandidates(
 }
 
 export function mainPoolRankValue(
-  item: Pick<AuctionCandidateItem, "main_pool_rank" | "is_observation" | "is_sector_supplement">
+  item: Pick<
+    AuctionCandidateItem,
+    "main_pool_rank" | "is_observation" | "is_sector_supplement" | "strategy_tags" | "verdict_tier"
+  >,
+  version: AuctionScorerVersion = "v6"
 ): number | null {
-  if (item.is_observation || item.is_sector_supplement) return null;
+  const role = resolveAuctionRowRole(item, version);
+  if (version === "v6" && role !== "v6_main") return null;
+  if (role === "locked_limit" || role === "sector_supplement" || role === "observation" || role === "observation_low_open") {
+    return null;
+  }
   const rank = item.main_pool_rank;
   return typeof rank === "number" && Number.isInteger(rank) && rank >= 1 ? rank : null;
 }
@@ -282,7 +288,7 @@ export function resolveOutcomeDisplay(
       avgT1Close: total > 0 ? (v6?.avg_t1_close_from_auc ?? null) : null,
       t1Label: "次日收盘较竞价",
       bigMeatTip: V6_BIG_MEAT_TIP,
-      rangeTitle: total > 0 ? `除权口径已结算近 ${days} 日样本` : "新口径样本待沉淀，不混用历史统计",
+      rangeTitle: total > 0 ? `除权口径最近已结近 ${days} 日样本` : "新口径样本待沉淀，不混用历史统计",
       hasSamples: total > 0,
     };
   }

@@ -20,6 +20,7 @@ from app.domains.trading_agent.tool_registry import humanize_arb_rule_id
 from app.engines.unified_selection import evaluate_unified_stock
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.auction_observations import value_of
 from app.utils.math_safe import safe_float
 
 
@@ -327,6 +328,32 @@ def build_unified_sentinel_prompt(
     return system_prompt, user_prompt
 
 
+def _recent_auction_results(db, day):
+    if not day:
+        return []
+    summary = get_auction_outcomes_summary(db, days=10, until=day)
+    current = summary.get("v6")
+    records = current.get("items") if isinstance(current, dict) else None
+    results = []
+    for row in records if isinstance(records, list) else ():
+        if not isinstance(row, dict) or type(row.get("is_big_meat")) is not bool:
+            continue
+        symbol, td = row.get("symbol"), row.get("trade_date")
+        gain = value_of(row.get("t1_close_from_auc_pct"))
+        if gain is None or not isinstance(symbol, str) or not symbol.strip():
+            continue
+        try:
+            if date.fromisoformat(td) >= day:
+                continue
+        except (TypeError, ValueError):
+            continue
+        results.append(dict(trade_date=td, symbol=symbol, t1_close_from_auc_pct=gain,
+                            is_big_meat=row["is_big_meat"]))
+        if len(results) == 6:
+            break
+    return results
+
+
 def build_unified_daily_review_prompt(
     db: DuckDBClient,
     user_id: str,
@@ -337,28 +364,17 @@ def build_unified_daily_review_prompt(
     """Build raw structured post-market facts JSON for LLM direct synthesis (no template-polish)."""
     panoramic = get_hotmoney_panoramic_review(db, trade_date=trade_date)
     td_iso = str(trade_date or panoramic.get("trade_date") or "")[:10]
+    try:
+        cutoff = date.fromisoformat(td_iso)
+    except ValueError:
+        cutoff, td_iso = None, ""
     if str(panoramic.get("trade_date") or "")[:10] != td_iso:
         panoramic = {}
     gate = _safe_gate_snapshot(db, td_iso or None)
     pulse = (panoramic.get("emotion_header") or {}).get("pulse_metrics") or {}
     main = panoramic.get("mainline_and_height") or {}
     themes = (main.get("mainlines") or panoramic.get("top_themes") or [])[:5]
-    cutoff = date.fromisoformat(td_iso) if td_iso else None
-    records = get_auction_outcomes_summary(db, days=10, until=cutoff)["items"] if cutoff else []
-    auc_settled = [
-        {
-            field: row[field]
-            for field in (
-                "trade_date",
-                "symbol",
-                "entry_strategy",
-                "t0_o2c_pct",
-                "t1_close_pct",
-                "is_big_meat",
-            )
-        }
-        for row in records[:6]
-    ]
+    auc_settled = _recent_auction_results(db, cutoff)
     # Public lessons can be edited. Without a complete revision
     # history its current form has no place in a historical report.
     memories = [] if trade_date else _load_top_memories(db, str(gate.get("emotion_stage") or ""), user_id)
@@ -404,6 +420,7 @@ def build_unified_daily_review_prompt(
         "space_dragons": (main.get("height_battle") or {}).get("space_dragons") or [],
         "noodle_warnings": panoramic.get("noodle_warnings") or {},
         "recent_auction_outcomes": auc_settled,
+        "auction_basis": "以竞价成交价为基准的除权口径次日收盘表现" + ("" if auc_settled else "，样本待沉淀"),
         "memories": memories,
     }
     user_prompt = (

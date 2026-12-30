@@ -36,7 +36,7 @@ HUNTER = "auction_hunter"
 
 
 @pytest.fixture(autouse=True)
-def legacy_matrix(monkeypatch):
+def legacy_matrix(monkeypatch, legacy_auction):
     monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
 
 

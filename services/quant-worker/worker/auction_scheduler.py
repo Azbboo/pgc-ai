@@ -9,10 +9,8 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.auction import (
-    backfill_cold_start_outcomes,
     backfill_theme_auction_daily,
     capture_0920_fd_frame,
-    recompute_calibration_bands,
     run_0925_ai_enrichment,
     run_0925_quant_freeze,
     settle_auction_outcomes,
@@ -28,7 +26,6 @@ from app.storage.duckdb_client import DuckDBClient
 from app.storage.snapshot_publisher import publish_duckdb_snapshot
 
 from worker.auction_publication import publish_auction_snapshot
-from worker.auction_settlement import needs_legacy_bands
 
 logger = logging.getLogger("pgc.worker.auction")
 
@@ -153,7 +150,7 @@ class CallAuctionScheduler:
         if slot == "SETTLE_1535":
             inner = result.get("settled")
             settled_n = int(inner.get("settled") or 0) if isinstance(inner, dict) else int(inner or 0)
-            return settled_n > 0 or int(result.get("bands") or 0) > 0
+            return settled_n > 0
         return True
 
     @classmethod
@@ -179,7 +176,7 @@ class CallAuctionScheduler:
             inner = result.get("settled")
             if isinstance(inner, dict):
                 pending = int(inner.get("pending_missing_bars") or 0)
-                if pending > 0:
+                if pending > 0 or inner.get("complete") is False:
                     return False
                 settled_n = int(inner.get("settled") or 0)
                 if settled_n > 0:
@@ -327,16 +324,14 @@ class CallAuctionScheduler:
             def _settle() -> dict[str, Any]:
                 self._settle_attempts[td_iso] = self._settle_attempts.get(td_iso, 0) + 1
                 s = settle_auction_outcomes(self.db, trade_date=td_iso)
-                need_cal = needs_legacy_bands(s)
-                bands = recompute_calibration_bands(self.db, as_of_date=td_iso) if need_cal else []
-                return {"settled": s, "bands": len(bands)}
+                return {"settled": s, "bands": 0}
 
             self._attempt(now, actions, "SETTLE_1535", _settle, delay=backoff, clock=clock)
 
         return {"trade_date": td_iso, "hhmmss": hhmmss, "actions": actions}
 
     def _backfill(self) -> None:
-        # Cold-start case & 60d historical sector auction strength backfill (safe & idempotent)
+        # Only the historical sector slice is backfilled at startup.
         try:
             sec_bf = backfill_theme_auction_daily(self.db, max_days=60)
             if int(sec_bf.get("backfilled_days") or 0) > 0 and self.publish_path:
@@ -344,10 +339,6 @@ class CallAuctionScheduler:
                 logger.info("Backfilled historical theme_auction_daily: %s", sec_bf)
         except Exception as exc:
             logger.warning("Historical theme_auction_daily backfill skipped: %s", type(exc).__name__)
-        try:
-            backfill_cold_start_outcomes(self.db, max_days=120)
-        except Exception as exc:
-            logger.warning("Cold-start auction outcome backfill skipped: %s", type(exc).__name__)
 
     def _loop(self) -> None:
         # Never put multi-month backfills ahead of the opening batch.

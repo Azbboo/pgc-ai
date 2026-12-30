@@ -1,4 +1,4 @@
-"""S66B A2/A3 worker scheduler red-to-green tests: state separation, no false success, calibration catchup."""
+"""S66B A2/A3 worker scheduler red-to-green tests: state separation, no false success, publication retry."""
 
 from __future__ import annotations
 
@@ -50,21 +50,17 @@ def test_a2_themes_only_unsettleable_publishes_without_ai(monkeypatch):
     assert ai.call_count == 0
 
 
-def test_a3_scheduler_settlement_retries_missing_bars_and_completes_interrupted_calibration(monkeypatch):
+def test_a3_scheduler_settlement_retries_missing_bars_and_retries_interrupted_publication(monkeypatch):
     # First call: nested settled=0 (missing bars) -> must NOT mark SETTLE_1535 done.
-    # Second call: calibration fails mid-way after settling 1 row.
-    # Third call: settled=0 (already written), calibration_needed=True -> MUST still run calibration & finish!
+    # A failed publication retries the committed result, never the bands or the settlement.
     settle_fn = Mock(
         side_effect=[
             {"settled": 0, "pending_missing_bars": 2, "complete": False},
             {"settled": 1, "pending_missing_bars": 0, "complete": True, "calibration_needed": True},
-            {"settled": 0, "unchanged": 1, "pending_missing_bars": 0, "complete": True, "calibration_needed": True, "outcome_state": "already_settled"},
         ]
     )
-    calib_fn = Mock(side_effect=[RuntimeError("calib_interrupted"), [{"band_key": "70_80"}]])
-    publish = Mock(return_value=True)
+    publish = Mock(side_effect=[False, True])
     monkeypatch.setattr(auction_scheduler, "settle_auction_outcomes", settle_fn)
-    monkeypatch.setattr(auction_scheduler, "recompute_calibration_bands", calib_fn)
     monkeypatch.setattr(auction_scheduler, "publish_duckdb_snapshot", publish)
     monkeypatch.setattr(auction_scheduler, "expire_pending_auction", lambda *_a, **_kw: {"ok": True})
 
@@ -74,19 +70,17 @@ def test_a3_scheduler_settlement_retries_missing_bars_and_completes_interrupted_
     assert "SETTLE_1535" not in sched._done_by_day["2026-12-08"]
     assert publish.call_count == 0
 
-    # Minute backoff retry: 30s later still cooling, 65s later runs attempt 2 (calib crashes).
+    # Minute backoff retry: 30s later still cooling, 65s later runs attempt 2 (publication fails).
     sched.tick_once(t0 + timedelta(seconds=30))
     assert settle_fn.call_count == 1
     sched.tick_once(t0 + timedelta(seconds=65))
     assert settle_fn.call_count == 2
     assert "SETTLE_1535" not in sched._done_by_day["2026-12-08"]
 
-    # Attempt 3 after backoff: settled=0 but calibration_needed=True -> runs calib, publishes, marks done.
-    sched.tick_once(t0 + timedelta(seconds=300))
-    assert settle_fn.call_count == 3
-    assert calib_fn.call_count == 2
+    result = sched.tick_once(t0 + timedelta(seconds=80))["actions"]["SETTLE_1535"]
+    assert result["bands"] == 0 and result["settled"]["settled"] == 1
+    assert settle_fn.call_count == 2 and publish.call_count == 2
     assert "SETTLE_1535" in sched._done_by_day["2026-12-08"]
-    assert publish.call_count == 1
 
 
 def test_a3_scheduler_raw_nested_zero_not_marked_success():

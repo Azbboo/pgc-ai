@@ -55,3 +55,26 @@ def demo_market_data(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PGC_ENV", "development")
     monkeypatch.setenv("AUTO_SEED_FALLBACK", "true")
     cfg_mod.get_settings.cache_clear()
+
+
+@pytest.fixture
+def legacy_auction(monkeypatch):
+    """Replay only explicit V5 calls, including scorer_version imports bound before this fixture."""
+    from app.domains.auction import scorer_version as version
+
+    resolve = version._resolve
+    monkeypatch.setattr(version, "_resolve", lambda raw: "v5" if raw == "v5" else resolve(raw))
+
+
+@pytest.fixture(autouse=True)
+def _legacy_daily_replay(request, monkeypatch):
+    """The pre-V6 daily replay seeds its own V5 rows without the shared auction desk."""
+    if request.node.path.name != "test_daily_briefs_v2.py" or request.node.originalname != (
+        "test_auction_replay_rejects_late_freeze_and_uses_previous_close"
+    ):
+        return
+    from app.domains.trading_agent import opening
+
+    request.getfixturevalue("legacy_auction")
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
+    assert opening.scorer_version() == "v5"

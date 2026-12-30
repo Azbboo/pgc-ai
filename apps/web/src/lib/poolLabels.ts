@@ -30,6 +30,8 @@ const strategyLabels = {
 
 const labels = new Map(Object.entries({
   ...strategyLabels,
+  v6_steady: "竞价稳健",
+  auction_hunter: "竞价精选",
   watching: "观察", triggered: "触发", holding: "持仓", exited: "已了结", eliminated: "已淘汰",
   watch: "观察", ready: "待买", executed: "已成交", audited: "已验真",
   ai_pending: "待核对", ai_archived: "已归档", pending: "待核对", avoid: "回避",
@@ -37,6 +39,11 @@ const labels = new Map(Object.entries({
   right_dip: "右侧低吸", breakout_retest: "突破回踩", auc_confirm: "竞价确认",
   screener: "选股雷达", manual: "手动添加", trading_agent: "情报研判", agent: "情报研判",
 }));
+
+const legacyPatternLabels: ReadonlyArray<readonly [RegExp, string]> = [
+  [/竞价猎手抢筹/g, "竞价精选"],
+  [/竞价猎手/g, "竞价精选"],
+];
 
 // Translate embedded strategy codes without changing prices, stock codes or the rest of a rationale.
 export function formatPoolText(raw?: string | null) {
@@ -47,7 +54,11 @@ export function formatPoolText(raw?: string | null) {
 
 export function formatPoolPatternLabel(raw?: string | null) {
   // Only a whole lowercase label is an unknown identifier. Keep AI精选, MA10 and 20cm intact.
-  return formatPoolText(raw).split("·")
+  const mapped = legacyPatternLabels.reduce(
+    (text, [pattern, next]) => text.replace(pattern, next),
+    formatPoolText(raw)
+  );
+  return mapped.split("·")
     .map((s) => s.trim().replace(/^[a-z][a-z0-9]*$/, "待核对"))
     .filter(Boolean).join(" · ");
 }

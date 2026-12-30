@@ -345,24 +345,25 @@ def run_matrix_computation(
     # Retain the legacy selection/order but start the V6 display from its unadjusted scores.
     before_tail = {c["symbol"]: dict(c) for c in r09}
     r09 = rank_auction_candidates(r09, tick_features, 20)
-    hunter_buyable = finalize_hunter_candidates(
-        hunter_raw, tick_features, active_auc_params.get("auction_hunter", {}),
-        emotion_stage=stage, has_theme_map=bool(sec_res.get("sym_themes")),
-    )
-    merged: dict[str, dict[str, Any]] = {}
-    for row in r08 + r03 + hunter_buyable + r09:
-        sym, sid = row["symbol"], row["strategy_id"]
-        if sym not in merged:
-            merged[sym] = {**row, "strategy_tags": [sid]}
-        else:
-            if sid not in merged[sym]["strategy_tags"]:
-                merged[sym]["strategy_tags"].append(sid)
-            if safe_float(row["hunter_score"]) > safe_float(merged[sym]["hunter_score"]):
-                merged[sym]["hunter_score"] = row["hunter_score"]
-                merged[sym]["hunter_grade"] = row["hunter_grade"]
-                merged[sym]["score"] = row["hunter_score"]
+    if version == "v5":
+        hunter_buyable = finalize_hunter_candidates(
+            hunter_raw, tick_features, active_auc_params.get("auction_hunter", {}),
+            emotion_stage=stage, has_theme_map=bool(sec_res.get("sym_themes")),
+        )
+        merged: dict[str, dict[str, Any]] = {}
+        for row in r08 + r03 + hunter_buyable + r09:
+            sym, sid = row["symbol"], row["strategy_id"]
+            if sym not in merged:
+                merged[sym] = {**row, "strategy_tags": [sid]}
+            else:
+                if sid not in merged[sym]["strategy_tags"]:
+                    merged[sym]["strategy_tags"].append(sid)
+                if safe_float(row["hunter_score"]) > safe_float(merged[sym]["hunter_score"]):
+                    merged[sym]["hunter_score"] = row["hunter_score"]
+                    merged[sym]["hunter_grade"] = row["hunter_grade"]
+                    merged[sym]["score"] = row["hunter_score"]
 
-    merged_list = sorted(merged.values(), key=_matrix_order)[:30]
+        merged_list = sorted(merged.values(), key=_matrix_order)[:30]
     if version == "v6":
         merged_list, bellwethers, aux, sec_res = select_v6(
             db, td, prev_td, prev_ctx, val_map, stage, active_auc_params.get("r08_weak_to_strong", {}),
@@ -415,7 +416,8 @@ def run_matrix_computation(
         elif cand.get("verdict_tier") == "CORE_MEAT" and observation_only(cand):
             cand["verdict_tier"] = "WATCH"
     scored_bellwethers = [
-        {**b, "strategy_tags": ["auction_hunter"], "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", **LOCKED_DISPLAY}
+        {**b, **({"strategy_id": "locked_limit", "strategy_tags": ["locked_limit"]}
+                if version == "v6" else {"strategy_tags": ["auction_hunter"]}), "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", **LOCKED_DISPLAY}
         for b in bellwethers[:10]
     ]
     matched_symbols = {r["symbol"] for r in auc_rows}
