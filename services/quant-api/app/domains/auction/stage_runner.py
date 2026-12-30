@@ -27,7 +27,7 @@ from .hot_cache import (
 )
 from .input_rows import freeze_start, get_last_input_meta, reset_last_input_meta
 from .lease import AI_SLOT, QUANT_SLOT, lock_target_day, renew_active, run_leased
-from .scorer_version import scorer_version
+from .scorer_version import RULES_VERSION, scorer_version
 from .time_rules import AI_CUTOFF as _AI_CUTOFF
 from .time_rules import (
     created_at_call,
@@ -114,20 +114,25 @@ def _originals(db, td, at, *, locked=False, replacing=False):
         if locked:
             restore(db, td, at, rows)
         return rows, None
+    sql = "SELECT trace_id,created_at,model_routing_json FROM auction_ai_score_traces WHERE trade_date=?"
     if replacing and not rows:
-        # Replacement clears the entire day, including receipts not yet visible to readers.
-        at = datetime.max.replace(tzinfo=UTC)
-        sql = "SELECT 1 FROM auction_ai_score_traces WHERE trade_date=? AND LEFT(trace_id,5)='auc6_' LIMIT 1"
-        if db.fetch_scalar(sql, [td]):
-            raise BatchChanged("Orphaned V6 receipt")
+        # Replacement clears even undated and future receipts. Match guard_orphan without a time filter.
+        for trace in db.fetchall_dicts(sql, [td]):
+            route = decode_routing(trace["model_routing_json"]) or {}
+            match = route.get("frozen_match")
+            v6 = route.get("scorer_version") == "v6" or route.get("rules_version") == RULES_VERSION
+            daily = isinstance(match, dict) and match.get("source") == "daily_auc"
+            if trace["trace_id"].startswith("auc6_") or "v6_original" in route or "v6_batch" in route or (
+                "frozen_match" in route and (v6 or daily)
+            ):
+                raise BatchChanged("Orphaned V6 receipt")
+        return rows, None
     guard_orphan(db, td, at)
     if not rows or scorer_version() != "v6":
         return rows, None
     if not all(frozen_row_at_call(td, r["created_at"], r["updated_at"], at) for r in rows):
         raise BatchChanged("Invisible legacy revision")
-    for trace in db.fetchall_dicts(
-        "SELECT created_at,model_routing_json FROM auction_ai_score_traces WHERE trade_date=?", [td]
-    ):
+    for trace in db.fetchall_dicts(sql, [td]):
         decision = (decode_routing(trace["model_routing_json"]) or {}).get("decision_at_utc")
         try:
             if trace["created_at"] > at.astimezone(UTC).replace(tzinfo=None) or (
@@ -365,12 +370,7 @@ def _ai(db, cfg, td, samples):
         if batch["ai_status"] in ("ready", "degraded"):
             return _finish(cfg, td, batch)
     if batch["ai_status"] in ("ready", "degraded"):
-        return {
-            "ok": True,
-            "trade_date": td,
-            "ai_status": batch["ai_status"],
-            "engine_mode": batch["engine_mode"],
-        }
+        return {"ok": True, "trade_date": td, "ai_status": batch["ai_status"], "engine_mode": batch["engine_mode"]}
     if batch.get("scorer_version") == "v6" and batch["ai_status"] != "pending":
         return {"ok": False, "skipped": "not_pending"}
     revision = committed_revision(db, td, at, batch, verify_inputs=True)

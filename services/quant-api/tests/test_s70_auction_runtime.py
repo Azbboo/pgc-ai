@@ -357,12 +357,19 @@ def _assert_orphan_protected(market, monkeypatch, *, race, stamp, marker, observ
 
     def insert_orphan():
         trace_id = f"auc6_{DAY}_{SYM}" if marker == "id" else f"trc_{DAY}_{SYM}"
-        routing = {} if marker == "id" else {marker: {"proof": "原始回执"}}
+        if isinstance(marker, dict):
+            routing = marker
+        else:
+            routing = {} if marker == "id" else {marker: {"proof": "原始回执"}}
+        created_at = None if stamp is None else DAY + " " + stamp
         db.execute(
             """INSERT INTO auction_ai_score_traces(trace_id,trade_date,symbol,model_routing_json,created_at)
                VALUES (?,?,?,?,?)""",
-            [trace_id, DAY, SYM, json.dumps(routing, ensure_ascii=False), DAY + " " + stamp],
+            [trace_id, DAY, SYM, json.dumps(routing, ensure_ascii=False), created_at],
         )
+        if stamp is None:
+            sql = "SELECT created_at IS NULL FROM auction_ai_score_traces WHERE trace_id=?"
+            assert db.fetch_scalar(sql, [trace_id])
         return receipts()
 
     original = None if race else insert_orphan()
@@ -381,7 +388,10 @@ def _assert_orphan_protected(market, monkeypatch, *, race, stamp, marker, observ
         return data
 
     monkeypatch.setattr(pipeline_service, "run_matrix_computation", before_transaction)
-    for name in ("write_candidates", "score_candidates_dual_async", "_publish"):
+    for name in (
+        "write_candidates", "write_scores", "write_degradation", "score_candidates_dual_async",
+        "save_hot_auction_matrix", "_publish",
+    ):
         monkeypatch.setattr(stage_runner, name, Mock(wraps=getattr(stage_runner, name)))
     result = pipeline_service.run_0925_auction_pipeline(db, cfg, trade_date=DAY)
     assert original and receipts() == original
@@ -389,7 +399,10 @@ def _assert_orphan_protected(market, monkeypatch, *, race, stamp, marker, observ
     assert adapter.fetch_daily_auc.call_count == int(race)
     assert not db.fetch_scalar("SELECT count(*) FROM auction_candidates_daily")
     stage_runner.write_candidates.assert_not_called()
+    stage_runner.write_scores.assert_not_called()
+    stage_runner.write_degradation.assert_not_called()
     stage_runner.score_candidates_dual_async.assert_not_called()
+    stage_runner.save_hot_auction_matrix.assert_not_called()
     stage_runner._publish.assert_not_called()
     rt.publish_event.assert_not_called()
     assert not rt.get_json(KEY)
@@ -407,7 +420,34 @@ def test_r1_control_simultaneous_orphan_in_transaction(market, monkeypatch):
     _assert_orphan_protected(market, monkeypatch, race=True, stamp="01:25:06", marker="v6_batch")
 
 
+@pytest.mark.parametrize("race", [False, True], ids=["preflight", "transaction"])
+@pytest.mark.parametrize("marker", ["v6_original", "v6_batch"])
+def test_r2_regression_null_timestamp_orphan(market, monkeypatch, race, marker):
+    _assert_orphan_protected(market, monkeypatch, race=race, stamp=None, marker=marker, observation=True)
+
+
+@pytest.mark.parametrize(
+    "marker,stamp",
+    [
+        ("id", None),
+        ({"frozen_match": {}, "scorer_version": "v6"}, "01:24:59"),
+        ({"frozen_match": {}, "rules_version": "auction-v6.0"}, "01:25:05"),
+        ({"frozen_match": {"source": "daily_auc"}}, "01:26:00"),
+    ],
+)
+def test_r2_control_existing_orphan_markers(market, monkeypatch, marker, stamp):
+    _assert_orphan_protected(market, monkeypatch, race=False, stamp=stamp, marker=marker)
+
+
 def test_r1_control_replace_nonfrozen_derivatives(market):
+    _assert_replace_nonfrozen_derivatives(market, DAY + " 01:26:00")
+
+
+def test_r2_control_replace_undated_derivatives(market):
+    _assert_replace_nonfrozen_derivatives(market, None)
+
+
+def _assert_replace_nonfrozen_derivatives(market, stamp):
     db, cfg, _, _, rt = market
     db.execute(
         """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,is_frozen)
@@ -416,9 +456,11 @@ def test_r1_control_replace_nonfrozen_derivatives(market):
     )
     db.execute(
         """INSERT INTO auction_ai_score_traces(trace_id,trade_date,symbol,created_at,model_routing_json)
-           VALUES ('trc_derived',?,'600099.SH','2026-12-04 01:26:00','{"scorer_version":"v6","quant_rank":0}')""",
-        [DAY],
+           VALUES ('trc_derived',?,'600099.SH',?,'{"scorer_version":"v6","quant_rank":0}')""",
+        [DAY, stamp],
     )
+    if stamp is None:
+        assert db.fetch_scalar("SELECT created_at IS NULL FROM auction_ai_score_traces WHERE trace_id='trc_derived'")
     result = stage_runner.run_0925_quant_freeze(db, cfg)
     assert result["ok"] and result["is_frozen"] and result["candidate_count"] == 5
     assert not db.fetch_scalar("SELECT count(*) FROM auction_candidates_daily WHERE NOT is_frozen")
