@@ -13,9 +13,10 @@ from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL
 
 from . import pipeline_service as pipeline
-from .archive import any_frozen_rows, committed_revision, frozen_rows, read_archive
+from .archive import any_frozen_rows, committed_revision, read_archive
 from .auction_writes import BatchChanged, write_candidates, write_degradation, write_scores
 from .calibration_service import get_latest_calibration_map
+from .case_evidence import decode_routing
 from .hot_cache import (
     AI_MODES,
     QUANT,
@@ -28,10 +29,17 @@ from .input_rows import freeze_start, get_last_input_meta, reset_last_input_meta
 from .lease import AI_SLOT, QUANT_SLOT, lock_target_day, renew_active, run_leased
 from .scorer_version import scorer_version
 from .time_rules import AI_CUTOFF as _AI_CUTOFF
-from .time_rules import created_at_call, in_commit_window, in_freeze_window, require_run_day, session_day
+from .time_rules import (
+    created_at_call,
+    frozen_row_at_call,
+    in_commit_window,
+    in_freeze_window,
+    require_run_day,
+    session_day,
+)
 from .time_rules import in_ai_window as _can_score
-from .v6_evidence import freeze_inputs, guard_orphan
-from .v6_recovery import _summary, valid_hot
+from .v6_evidence import freeze_inputs, guard_orphan, rows_of
+from .v6_recovery import _summary, is_v6, restore, valid_hot
 
 
 class _WindowCrossed(RuntimeError):
@@ -99,23 +107,49 @@ def _publish(cfg, td, batch, **event):
     return store()
 
 
+def _originals(db, td, at, *, locked=False):
+    """Never treat a visible subset or an orphan receipt as a preserved legacy batch."""
+    rows = any_frozen_rows(db, td)
+    if is_v6(rows):
+        if locked:
+            restore(db, td, at, rows)
+        return rows, None
+    guard_orphan(db, td, at)
+    if not rows or scorer_version() != "v6":
+        return rows, None
+    if not all(frozen_row_at_call(td, r["created_at"], r["updated_at"], at) for r in rows):
+        raise BatchChanged("Invisible legacy revision")
+    for trace in db.fetchall_dicts(
+        "SELECT created_at,model_routing_json FROM auction_ai_score_traces WHERE trade_date=?", [td]
+    ):
+        decision = (decode_routing(trace["model_routing_json"]) or {}).get("decision_at_utc")
+        try:
+            if trace["created_at"] > at.astimezone(UTC).replace(tzinfo=None) or (
+                decision and datetime.fromisoformat(decision) > at
+            ):
+                raise BatchChanged("Invisible legacy trace")
+        except (TypeError, ValueError) as exc:
+            raise BatchChanged("Invalid legacy trace time") from exc
+    count = sum(r["verdict_tier"] != "LOCKED_LIMIT" for r in rows)
+    return rows, dict(
+        ok=True, trade_date=td, is_frozen=True, unchanged=True, preserved_readonly=True,
+        outcome_state="preserved_readonly", reason="already_archived", scorer_version="v5",
+        settleable_candidate_count=sum(r["verdict_tier"] not in (None, "LOCKED_LIMIT") for r in rows),
+        candidate_count=count, bellwether_count=len(rows) - count,
+        core_count=sum(r["verdict_tier"] == "CORE_MEAT" for r in rows), message="历史旧口径只读归档",
+    )
+
+
 def _preserve(db, cfg, td, at, existing, expect_ai):
     live = td == at.date().isoformat()
     hot = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td)) if live else None
     batch = hot if hot and visible_at(hot, at) else _recover(db, cfg, td, at, existing, expect_ai)
-    if live and not hot:
-        if batch["candidates"] or batch["themes"] or batch["bellwethers"]:
-            _, cores = _summary(td, batch, True)
-            error = _publish(
-                cfg, td, batch, type="auction_matrix_ready", core_count=len(cores), top_symbols=cores[:5]
-            )
-            if error:
-                return error
-    return {
-        **_summary(td, batch, True)[0],
-        "unchanged": True,
-        "message": "已保留竞价时确认的原始记录",
-    }
+    summary, cores = _summary(td, batch, True)
+    if live and not hot and (batch["candidates"] or batch["themes"] or batch["bellwethers"]):
+        error = _publish(cfg, td, batch, type="auction_matrix_ready", core_count=len(cores), top_symbols=cores[:5])
+        if error:
+            return error
+    return dict(summary, unchanged=True, message="已保留竞价时确认的原始记录")
 
 
 def _quant(db, cfg, td, expect_ai):
@@ -129,22 +163,9 @@ def _freeze(db, cfg, td, expect_ai):
     t_start = _time.monotonic()
     at = pipeline._cst_now()
     require_run_day(td, True, at)
-    existing = frozen_rows(db, td, at)
+    existing, archive_result = _originals(db, td, at)
     if existing:
-        return _preserve(db, cfg, td, at, existing, expect_ai)
-    if any_frozen_rows(db, td):
-        return {
-            "ok": True,
-            "trade_date": td,
-            "is_frozen": False,
-            "unchanged": True,
-            "preserved_readonly": True,
-            "settleable_candidate_count": 0,
-            "outcome_state": "preserved_readonly",
-            "message": "已只读保留既有定格记录，拒绝重写",
-        }
-
-    guard_orphan(db, td, at)
+        return archive_result or _preserve(db, cfg, td, at, existing, expect_ai)
     token = freeze_start.set(at)
     reset_last_input_meta()
     try:
@@ -155,8 +176,8 @@ def _freeze(db, cfg, td, expect_ai):
         reset_last_input_meta()
     t_compute = _time.monotonic()
     after_compute = pipeline._cst_now()
-    v6 = data.get("scorer_version", scorer_version()) == "v6"
-    if v6 and data.get("scorer_version") != "v6":
+    v6 = data.get("scorer_version") == "v6"
+    if data.get("scorer_version") != scorer_version() or (v6 and any(c.get("scorer_version") != "v6" for c in rows_of(data))):
         return {"ok": False, "reason": "missing_version"}
     fresh_ok = True if input_meta is None else (
         input_meta.get("td") == td and bool(input_meta.get("fresh_freeze_eligible"))
@@ -166,7 +187,6 @@ def _freeze(db, cfg, td, expect_ai):
         fresh_ok = freeze_inputs(data, input_meta, td, expect_ai)
     missed_reason = ""
     tx_existing: list[dict] = []
-    tx_raw_frozen: list[dict] = []
     recorded = False
     now = after_compute.astimezone(UTC)
     try:
@@ -174,10 +194,8 @@ def _freeze(db, cfg, td, expect_ai):
             before_write = pipeline._cst_now()
             now = before_write.astimezone(UTC)
             lock_target_day(tx, td)
-            tx_existing = frozen_rows(tx, td, now)
-            tx_raw_frozen = any_frozen_rows(tx, td)
-            if not tx_raw_frozen:
-                guard_orphan(tx, td, now)
+            tx_existing, archive_result = _originals(tx, td, now)
+            if not tx_existing:
                 want_freeze = (
                     in_freeze_window(td, at)
                     and in_commit_window(td, after_compute)
@@ -236,18 +254,7 @@ def _freeze(db, cfg, td, expect_ai):
         missed_reason = "window_crossed"
     t_write = _time.monotonic()
     if tx_existing:
-        return _preserve(db, cfg, td, now.astimezone(at.tzinfo), tx_existing, expect_ai)
-    if tx_raw_frozen:
-        return {
-            "ok": True,
-            "trade_date": td,
-            "is_frozen": False,
-            "unchanged": True,
-            "preserved_readonly": True,
-            "settleable_candidate_count": 0,
-            "outcome_state": "preserved_readonly",
-            "message": "已只读保留既有定格记录，拒绝重写",
-        }
+        return archive_result or _preserve(db, cfg, td, now.astimezone(at.tzinfo), tx_existing, expect_ai)
     status = "pending" if expect_ai and recorded and bool(data["candidates"]) else "quant_only"
     data.update(is_frozen=recorded, recorded_at_utc=now.isoformat(), ai_status=status)
     timings = {
@@ -299,13 +306,14 @@ def _degrade(db, cfg, td, batch, at, reason, scored=()):
 
 
 def _expire(db, cfg, td, at):
-    batch = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td))
-    if not batch:
-        rows = frozen_rows(db, td, at)
-        if rows:
-            batch = _recover(db, cfg, td, at, rows, True)
-            if batch["ai_status"] in ("ready", "degraded"):
-                return _finish(cfg, td, batch)
+    rows, archive_result = _originals(db, td, at)
+    if archive_result:
+        return archive_result
+    batch = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td)) if rows else None
+    if rows and not batch:
+        batch = _recover(db, cfg, td, at, rows, True)
+        if batch["ai_status"] in ("ready", "degraded"):
+            return _finish(cfg, td, batch)
     if batch and visible_at(batch, at) and batch["ai_status"] == "pending":
         revision = committed_revision(db, td, at, batch)
         if revision:
@@ -334,17 +342,19 @@ def run_0925_ai_enrichment(db, settings=None, *, trade_date=None, samples=3):
 
 def _ai(db, cfg, td, samples):
     at = pipeline._cst_now()
+    rows, archive_result = _originals(db, td, at)
+    if archive_result:
+        return archive_result
     if td != at.date().isoformat() or not session_day(at.date()) or at.time() < time(9, 25):
         return {"ok": False, "skipped": "outside_window"}
     if not _can_score(td, at):
         return _expire(db, cfg, td, at)
+    if not rows:
+        return {"ok": False, "skipped": "not_frozen"}
     batch = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td))
     if batch and not visible_at(batch, at):
         return {"ok": False, "skipped": "not_visible"}
     if not batch:
-        rows = frozen_rows(db, td, at)
-        if not rows:
-            return {"ok": False, "skipped": "not_frozen"}
         batch = _recover(db, cfg, td, at, rows, True)
         if batch["ai_status"] in ("ready", "degraded"):
             return _finish(cfg, td, batch)
@@ -458,17 +468,17 @@ def run_manual_pipeline(db, settings, trade_date, is_frozen, run_dual_ai, sample
     rt = get_redis_runtime(cfg)
     result = run_leased(rt, QUANT_SLOT, td, lambda: _quant(db, cfg, td, run_dual_ai))
     if result.get("skipped") == "locked":
-        if rows := frozen_rows(db, td, pipeline._cst_now()):
-            candidates = [r for r in rows if r.get("verdict_tier") != "LOCKED_LIMIT"]
-            return {
-                "ok": True,
-                "trade_date": td,
-                "is_frozen": True,
-                "outcome_state": "frozen_candidates" if candidates else "bellwethers_only_unsettleable",
-                "settleable_candidate_count": len(candidates),
-                "unchanged": True,
-                "message": "已保留竞价时确认的原始记录",
-            }
+        try:
+            rows, archive_result = _originals(db, td, pipeline._cst_now(), locked=True)
+        except BatchChanged:
+            return {"ok": False, "reason": "version_or_batch_conflict"}
+        if archive_result:
+            return archive_result
+        if rows:
+            count = sum(r["verdict_tier"] != "LOCKED_LIMIT" for r in rows)
+            return dict(ok=True, trade_date=td, is_frozen=True, unchanged=True,
+                        outcome_state="frozen_candidates" if count else "bellwethers_only_unsettleable",
+                        settleable_candidate_count=count, message="已保留竞价时确认的原始记录")
         return {**result, "trade_date": td, "message": "竞价定格正在进行中"}
     if not result.get("ok") or result.get("ai_status") != "pending":
         return result

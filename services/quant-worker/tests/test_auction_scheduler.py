@@ -40,12 +40,6 @@ def test_call_auction_scheduler_time_windows_and_idempotency(tmp_path, monkeypat
         "settle_auction_outcomes",
         lambda *_a, **_kw: calls.append("SETTLE") or {"settled": 1},
     )
-    monkeypatch.setattr(
-        auction_scheduler,
-        "recompute_calibration_bands",
-        lambda *_a, **_kw: calls.append("CALIB") or [{"band_key": "70_80"}],
-    )
-
     sched = auction_scheduler.CallAuctionScheduler(db, cfg)
 
     # Weekend -> skipped
@@ -71,7 +65,8 @@ def test_call_auction_scheduler_time_windows_and_idempotency(tmp_path, monkeypat
     # Weekday 15:35:05 -> fires SETTLE_1535 once
     res3 = sched.tick_once(datetime(2026, 12, 8, 15, 35, 5))
     assert "SETTLE_1535" in res3["actions"]
-    assert calls == ["FD_0920", "QUANT", "AI", "SETTLE", "CALIB"]
+    assert calls == ["FD_0920", "QUANT", "AI", "SETTLE"]
+    assert res3["actions"]["SETTLE_1535"]["bands"] == 0
     db.close()
 
 
@@ -90,17 +85,11 @@ def test_worker_auction_backfill_command_runs_theme_auction_backfill(tmp_path, m
             lambda *_a, **_k: calls.append("theme_bf") or {"backfilled_days": 5},
         )
         monkeypatch.setattr(
-            worker_main, "backfill_cold_start_outcomes", lambda *_a, **_k: calls.append("cold_bf") or {}
-        )
-        monkeypatch.setattr(
-            worker_main, "settle_auction_outcomes", lambda *_a, **_k: calls.append("settle") or {}
-        )
-        monkeypatch.setattr(
-            worker_main, "recompute_calibration_bands", lambda *_a, **_k: calls.append("calib") or []
+            worker_main, "settle_auction_outcomes", lambda *_a, **_k: calls.append("settle") or {"complete": True}
         )
 
         worker_main._handle_worker_command({"action": "auction_backfill", "days": 60}, db, cfg, ws)
-        assert calls == ["theme_bf", "cold_bf", "settle", "calib"]
+        assert calls == ["theme_bf", "settle"]
     finally:
         db.close()
 

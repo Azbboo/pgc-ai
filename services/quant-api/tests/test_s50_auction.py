@@ -10,6 +10,7 @@ from tests.test_auction_tail_guard import db as db
 from tests.test_strategy_dna_v2 import DAYS, PREV, SYM, TD, market, picks
 from tests.test_strategy_s50_r0 import relay
 
+pytestmark = pytest.mark.usefixtures("legacy_auction")
 H = "auction_hunter"
 P = STRATEGY_BY_ID[H]["default_params"]
 FADE = dict(tick_count=3, tail_60s_chg=-1, tail_pattern="MILD_FADE")
@@ -24,6 +25,7 @@ def matrix(db, monkeypatch, b, params=P, members=None):
     monkeypatch.setattr(live, "_load_prev_context_map", lambda db, td: (PREV, prev))
     monkeypatch.setattr(live, "_load_or_fetch_tick_features", lambda *a, **kw: b.auction_tick_features_by_date.get(TD, {}))
     data = live.run_matrix_computation(db, Settings(), TD, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=False)
+    assert data["scorer_version"] == "v5"
     return [(p["symbol"], p["hunter_score"]) for p in data["candidates"] if H in p["strategy_tags"]]
 
 

@@ -336,7 +336,7 @@ def _save(tx, td, due, row, routing, bars, sealed, stamp):
                 oid,
                 td,
                 sym,
-                "auction_hunter",
+                "v6_steady",
                 row["dual_ai_prob"],
                 row["hunter_score"],
                 row["sector_score"],

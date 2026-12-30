@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date
 from typing import Any
 
 from app.connectors.meoz_flagship import fetch_stock_risk_and_fundamentals
+from app.domains.auction.auction_projection import main_labels
+from app.domains.auction.v6_evidence import BatchChanged
+from app.domains.auction.v6_recovery import restore
 from app.domains.market import sessions
 from app.domains.market.chan_service import compact_chan, get_chan_overlay
 from app.domains.research.memory_facade import public_cases
@@ -128,7 +132,37 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
     }
 
 
+def _auction_day(db, at):
+    bound = sessions.opening_limit(at)
+    # The analytical snapshot and transactional ledger can be on separate stores.
+    days = [
+        db.fetch_scalar(f"SELECT MAX(trade_date) FROM {table} WHERE trade_date<=?", [bound])
+        for table in ("daily_auction", "theme_auction_daily", "daily_auction_tick_features")
+    ]
+    days.append(db.fetch_scalar(
+        """SELECT MAX(trade_date) FROM auction_candidates_daily
+           WHERE trade_date<=? AND is_frozen AND created_at<=?""",
+        [bound, at.astimezone(UTC).replace(tzinfo=None)],
+    ))
+    return max((str(d)[:10] for d in days if d and sessions.session_day(date.fromisoformat(str(d)[:10]))),
+               default=None)
+
+
+def _auction_candidate(row, day):
+    fields = ("symbol", "name", "dual_ai_prob", "sector_name", "sector_score", "seal_state",
+              "verdict_tier", "dual_veto", "m_price", "auc_pct_chg", "tail_label", "tail_hard_block",
+              "tail_60s_chg", "drop_from_0920_peak", "late_smash_zt")
+    return dict({k: row[k] for k in fields if k in row}, trade_date=day,
+                auction_score=row["hunter_score"], strategy_labels=main_labels(row.get("strategy_tags")))
+
+
 def exec_auction_snapshot(db: DuckDBClient, arguments: dict[str, Any]) -> dict[str, Any]:
+    at = sessions.now_cn()
+    day = _auction_day(db, at)
+    try:
+        pool = restore(db, day, at)["candidates"] if day else []
+    except BatchChanged:
+        pool = []
     raw_sym = str(arguments.get("symbol") or "").strip()
     if raw_sym:
         sym = normalize_symbol(raw_sym)
@@ -139,38 +173,23 @@ def exec_auction_snapshot(db: DuckDBClient, arguments: dict[str, Any]) -> dict[s
                    a.auc_net, a.kp_nuke_flag, f.seal_state, f.ztwme_0920, f.ztwme_0925
             FROM daily_auction a
             LEFT JOIN daily_auction_fd_frames f ON f.trade_date = a.trade_date AND UPPER(f.symbol) = UPPER(a.symbol)
-            WHERE UPPER(a.symbol) = ?
-            ORDER BY a.trade_date DESC LIMIT 1
+            WHERE UPPER(a.symbol) = ? AND a.trade_date = ? LIMIT 1
             """,
-            [sym.upper()],
-        )
-        cand = db.fetchone_dict(
-            """
-            SELECT CAST(trade_date AS VARCHAR) AS trade_date, strategy_tags_json, hunter_score, sector_name, sector_score, dual_ai_prob, verdict_tier, dual_veto
-            FROM auction_candidates_daily
-            WHERE UPPER(symbol) = ?
-            ORDER BY trade_date DESC LIMIT 1
-            """,
-            [sym.upper()],
-        )
-        return {"symbol": sym, "auction": {**(row or {}), **tail_snapshot(db,sym,(row or {}).get("trade_date",""))}, "matrix_candidate": cand or {}}
-    top_themes = db.fetchall_dicts(
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS trade_date, theme_name, sector_score, strong_cnt, stock_count, auc_net
-        FROM theme_auction_daily
-        WHERE trade_date = (SELECT MAX(trade_date) FROM theme_auction_daily)
-        ORDER BY sector_score DESC, auc_net DESC LIMIT 6
-        """
-    )
-    top_cands = db.fetchall_dicts(
-        """
-        SELECT symbol, name, hunter_score, dual_ai_prob, sector_name, sector_score, seal_state, verdict_tier
-        FROM auction_candidates_daily
-        WHERE trade_date = (SELECT MAX(trade_date) FROM auction_candidates_daily)
-        ORDER BY dual_ai_prob DESC, hunter_score DESC LIMIT 8
-        """
-    )
-    return {"top_themes": top_themes, "top_candidates": top_cands}
+            [sym.upper(), day],
+        ) if day else None
+        candidate = next((_auction_candidate(c, day) for c in pool if c["symbol"] == sym), {})
+        if row and not candidate:
+            tail = tail_snapshot(db, sym, day)
+            row.update({k: tail[k] for k in ("tail_label", "hard_block", "tail_60s_chg",
+                                              "drop_from_0920_peak", "late_smash_zt") if k in tail})
+        return {"trade_date": day, "symbol": sym, "auction": row or {}, "matrix_candidate": candidate}
+    themes = db.fetchall_dicts(
+        """SELECT CAST(trade_date AS VARCHAR) AS trade_date, theme_name, sector_score, strong_cnt, stock_count, auc_net
+           FROM theme_auction_daily WHERE trade_date=? ORDER BY sector_score DESC, auc_net DESC LIMIT 6""",
+        [day],
+    ) if day else []
+    return {"trade_date": day, "top_themes": themes,
+            "top_candidates": [_auction_candidate(c, day) for c in pool[:8]]}
 
 
 def exec_sector_echelon(db: DuckDBClient, arguments: dict[str, Any]) -> dict[str, Any]:

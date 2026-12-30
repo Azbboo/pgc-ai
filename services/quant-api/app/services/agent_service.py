@@ -23,7 +23,6 @@ from app.domains.trading_agent.advisor_views import degraded_info, facts_snapsho
 from app.domains.trading_agent.copilot_bridge import (
     build_unified_daily_review_prompt,
     build_unified_sentinel_prompt,
-    load_recent_agent_history,
 )
 from app.domains.trading_agent.stock_evidence import intel_evidence, price_evidence
 from app.services.llm_config_service import (
@@ -349,7 +348,6 @@ async def run_sentinel_brief(
 async def run_daily_reviewer(
     db: DuckDBClient, user_id: str, trade_date: str | None = None, settings: Settings | None = None
 ) -> dict[str, Any]:
-    history = [] if trade_date else load_recent_agent_history(db, user_id, "reviewer", "", limit=4)
     system, prompt = build_unified_daily_review_prompt(db, user_id, trade_date, base_system_prompt=BASE)
     return await _brief(
         db,
@@ -360,7 +358,7 @@ async def run_daily_reviewer(
         system,
         prompt,
         settings,
-        history,
+        [],
     )
 
 

@@ -229,6 +229,44 @@ def observation_only(cand: dict[str, Any]) -> bool:
                for spec in (STRATEGY_BY_ID.get(sid, {}) for sid in ids))
 
 
+_INTERNAL = re.compile(
+    r"(?:a2_|auc6_)[a-z0-9_.-]*|auction_hunter|v6_steady|r08_weak_to_strong|r03_leader_relay|"
+    r"r09_anti_nuke|竞价猎手(?:抢筹)?|hunter_score", re.IGNORECASE,
+)
+
+
+def _v6_request(brief, tags, context, cases):
+    from app.domains.auction.auction_projection import main_labels
+
+    def select(source, fields):
+        return {k: source[k] for k in fields.split() if k in source}
+
+    stock = select(brief, "symbol name trade_date role_label prev_boards ret_10d circ_mv_yi peer_rank stage_label")
+    groups = {
+        "recognition_20d": "zt_count_20d max_board_20d",
+        "theme_resonance": "sector_name sector_score prev_sector_zt",
+        "prev_zt_quality_and_pos": "prev_boards prev_is_broken prev_first_time prev_open_times ret_5d ret_20d",
+        "lhb_authenticity": "seat_profile net_yi",
+        "anomaly_safety_distance": "risk_level dev_10d_pct room_to_trigger_pct",
+        "auction_metrics": "open_bid_pct auc_pct_chg auc_vol_ratio auc_to_pre_vol_pct seal_state hunter_score",
+        "tail_trajectory": " ".join(TAIL_TRAJECTORY_FIELDS),
+    }
+    for key, fields in groups.items():
+        if isinstance(brief.get(key), dict):
+            stock[key] = select(brief[key], fields)
+    metrics = stock.get("auction_metrics", {})
+    if "hunter_score" in metrics:
+        metrics["auction_score"] = metrics.pop("hunter_score")
+    history = [
+        dict(select(case, "trade_date symbol record_type is_t0_zt is_big_meat t1_open_from_auc_pct "
+                          "t1_high_from_auc_pct t1_close_from_auc_pct"), entry_strategy="竞价稳健主池")
+        for case in cases
+    ]
+    payload = dict(stock_brief=stock, strategy_tags=main_labels(tags), similar_cases=history,
+                   market_context=select(context, "trade_date emotion_stage emotion_score index_regime zt_cnt dt_cnt seal_rate"))
+    return _INTERNAL.sub("竞价精选", json.dumps(payload, ensure_ascii=False))
+
+
 async def score_candidates_dual_async(
     db: DuckDBClient,
     candidates: list[dict[str, Any]],
@@ -291,7 +329,10 @@ async def score_candidates_dual_async(
                 },
                 "similar_cases": cases,
             }
-            user_prompt = json.dumps(prompt_payload, ensure_ascii=False)
+            user_prompt = (
+                _v6_request(brief, prompt_payload["strategy_tags"], market_ctx, cases)
+                if cand.get("scorer_version") == "v6" else json.dumps(prompt_payload, ensure_ascii=False)
+            )
 
             routing = {"pro_model": pro_model, "risk_model": risk_model, "samples": sample_n}
 
@@ -346,6 +387,11 @@ async def score_candidates_dual_async(
 
             thesis = next((t for t in theses if not _FORBIDDEN_TECH_TEXT_RE.search(t)), stat_thesis)
             risk_reason = next((t for t in risk_txts if not _FORBIDDEN_TECH_TEXT_RE.search(t)), stat_risk_txt)
+            if cand.get("scorer_version") == "v6":
+                if _INTERNAL.search(thesis):
+                    thesis = stat_thesis
+                if _INTERNAL.search(risk_reason):
+                    risk_reason = stat_risk_txt
             routing["mode"] = engine_mode
 
         pro_med = round(float(statistics.median(pro_samples or [stat_pro])), 1)

@@ -235,7 +235,7 @@ def add_and_analyze_pool(
             cur_mode = str(
                 (existing or {}).get("entry_mode")
                 or infer_default_entry_mode(
-                    source_tag=source_strategy or source_tag,
+                    source_tag="竞价" if source_strategy == "v6_steady" else source_strategy or source_tag,
                     pattern_label=analysis["pattern_label"],
                     has_today_zt=analysis["ai_summary"].get("today_board", False),
                 )
