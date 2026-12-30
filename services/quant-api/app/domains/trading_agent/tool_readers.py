@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, date
 from typing import Any
 
+from duckdb import CatalogException
+
 from app.connectors.meoz_flagship import fetch_stock_risk_and_fundamentals
 from app.domains.auction.auction_projection import main_labels
 from app.domains.auction.v6_evidence import BatchChanged
@@ -137,8 +139,14 @@ def _auction_day(db, at):
     # The analytical snapshot and transactional ledger can be on separate stores.
     days = [
         db.fetch_scalar(f"SELECT MAX(trade_date) FROM {table} WHERE trade_date<=?", [bound])
-        for table in ("daily_auction", "theme_auction_daily", "daily_auction_tick_features")
+        for table in ("daily_auction", "theme_auction_daily")
     ]
+    try:
+        days.append(db.fetch_scalar(
+            "SELECT MAX(trade_date) FROM daily_auction_tick_features WHERE trade_date<=?", [bound]
+        ))
+    except CatalogException:
+        pass  # Older read-only snapshots may predate the optional tick table.
     days.append(db.fetch_scalar(
         """SELECT MAX(trade_date) FROM auction_candidates_daily
            WHERE trade_date<=? AND is_frozen AND created_at<=?""",

@@ -4,9 +4,11 @@ import asyncio
 import json
 from copy import deepcopy
 from datetime import date, timedelta
+from hashlib import sha256
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from duckdb import CatalogException, IOException
 from test_auction_fast_loop import DAY, SYM, SYMS
 from test_s69_contract import market as market
 from test_s69_freeze import KEY, routes
@@ -15,12 +17,14 @@ from test_s70_auction_archive import CASE, R08, sign
 from test_s70_auction_runtime import desk as desk
 from test_s70_auction_runtime import old_batch
 
+from app.config import DEFAULT_SCHEMA_PATH
 from app.domains.auction import calibration_service as cal
 from app.domains.auction import pipeline_service, stage_runner
 from app.domains.market import sessions
 from app.domains.trading_agent import brief_synthesizer, copilot_bridge, tool_readers
 from app.engines.call_auction import dual_scorer
 from app.services import agent_service
+from app.storage.duckdb_client import DuckDBClient
 
 BASIS = "以竞价成交价为基准的除权口径次日收盘表现"
 FORBIDDEN = (
@@ -280,3 +284,90 @@ def test_whole_group_checked_before_selecting_one_or_eight(market, monkeypatch, 
             )
     assert not tool_readers.exec_auction_snapshot(db, {})["top_candidates"]
     assert not tool_readers.exec_auction_snapshot(db, {"symbol": SYM})["matrix_candidate"]
+
+
+@pytest.mark.parametrize("symbol", [None, SYM, "920001.BJ"], ids=["market", "main", "observation"])
+def test_r1_regression_readonly_snapshot_without_tick_table(market, monkeypatch, tmp_path, symbol):
+    db, _, clock, adapter, rt = market
+    hot = sign(market, monkeypatch, old=False, mixed=True)
+    monkeypatch.setattr(sessions, "now_cn", lambda: clock.at)
+    db.execute(
+        """INSERT INTO theme_auction_daily(trade_date,theme_code,theme_name,sector_score)
+           VALUES (?, 'R1', '当日主题', 99), (?, 'NEXT', '次日主题', 100)""",
+        [DAY, DUE],
+    )
+    # Copy real signed rows into an older file layout without ever opening it for schema initialization.
+    path = tmp_path / "previous.duckdb"
+    db.execute("ATTACH '" + str(path).replace("'", "''") + "' AS previous")
+    try:
+        for table in (
+            "daily_auction",
+            "daily_auction_fd_frames",
+            "theme_auction_daily",
+            "auction_candidates_daily",
+            "auction_ai_score_traces",
+        ):
+            db.execute(f"CREATE TABLE previous.{table} AS SELECT * FROM {table}")
+    finally:
+        db.execute("DETACH previous")
+    before = sha256(path.read_bytes()).digest()
+    rt.delete_key(KEY)
+    adapter.reset_mock()
+    reader = DuckDBClient(path, DEFAULT_SCHEMA_PATH, read_only=True)
+    absent = "SELECT count(*) FROM information_schema.tables WHERE table_name='daily_auction_tick_features'"
+    try:
+        assert reader.read_only and not reader.fetch_scalar(absent)
+        assert reader.fetch_scalar("SELECT count(*) FROM auction_candidates_daily WHERE is_frozen") == 4
+        try:
+            result = tool_readers.exec_auction_snapshot(reader, {"symbol": symbol} if symbol else {})
+        except CatalogException as exc:
+            if "daily_auction_tick_features" not in str(exc):
+                raise
+            result = None
+        assert result is not None, "The optional tick table must not block the dated snapshot"
+        assert result["trade_date"] == DAY
+        assert_clean(result)
+        if symbol:
+            assert result["symbol"] == result["auction"]["symbol"] == symbol
+            assert result["auction"]["trade_date"] == DAY and result["auction"]["m_price"] > 0
+            assert "tail_label" not in result["auction"]
+        else:
+            assert {t["trade_date"] for t in result["top_themes"]} == {DAY}
+            assert "当日主题" in {t["theme_name"] for t in result["top_themes"]}
+            assert len(result["top_candidates"]) == 3
+            assert {r["trade_date"] for r in result["top_candidates"]} == {DAY}
+        if symbol in (None, SYM):
+            original = next(c for c in hot["candidates"] if c["symbol"] == SYM)
+            row = result["matrix_candidate"] if symbol else next(
+                c for c in result["top_candidates"] if c["symbol"] == SYM
+            )
+            assert row["trade_date"] == DAY and row["symbol"] == SYM
+            assert row["auction_score"] == original["hunter_score"]
+            assert row["strategy_labels"] == ["竞价稳健主池", "弱转强共振"]
+            assert row["tail_label"] == original["tail_label"]
+        else:
+            assert result["matrix_candidate"] == {}
+        assert not reader.fetch_scalar(absent)
+    finally:
+        reader.close()
+    assert sha256(path.read_bytes()).digest() == before
+    assert not rt.get_json(KEY)
+    adapter.fetch_daily_auc.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "table,error", [("theme_auction_daily", CatalogException), ("daily_auction_tick_features", IOException)]
+)
+def test_r1_control_snapshot_propagates_unrelated_errors(market, monkeypatch, table, error):
+    db, _, clock, *_ = market
+    monkeypatch.setattr(sessions, "now_cn", lambda: clock.at)
+    fetch = db.fetch_scalar
+
+    def fail(sql, *args):
+        if table in sql:
+            raise error(table)
+        return fetch(sql, *args)
+
+    monkeypatch.setattr(db, "fetch_scalar", fail)
+    with pytest.raises(error, match=table):
+        tool_readers.exec_auction_snapshot(db, {})

@@ -107,13 +107,19 @@ def _publish(cfg, td, batch, **event):
     return store()
 
 
-def _originals(db, td, at, *, locked=False):
+def _originals(db, td, at, *, locked=False, replacing=False):
     """Never treat a visible subset or an orphan receipt as a preserved legacy batch."""
     rows = any_frozen_rows(db, td)
     if is_v6(rows):
         if locked:
             restore(db, td, at, rows)
         return rows, None
+    if replacing and not rows:
+        # Replacement clears the entire day, including receipts not yet visible to readers.
+        at = datetime.max.replace(tzinfo=UTC)
+        sql = "SELECT 1 FROM auction_ai_score_traces WHERE trade_date=? AND LEFT(trace_id,5)='auc6_' LIMIT 1"
+        if db.fetch_scalar(sql, [td]):
+            raise BatchChanged("Orphaned V6 receipt")
     guard_orphan(db, td, at)
     if not rows or scorer_version() != "v6":
         return rows, None
@@ -163,7 +169,7 @@ def _freeze(db, cfg, td, expect_ai):
     t_start = _time.monotonic()
     at = pipeline._cst_now()
     require_run_day(td, True, at)
-    existing, archive_result = _originals(db, td, at)
+    existing, archive_result = _originals(db, td, at, replacing=True)
     if existing:
         return archive_result or _preserve(db, cfg, td, at, existing, expect_ai)
     token = freeze_start.set(at)
@@ -194,7 +200,7 @@ def _freeze(db, cfg, td, expect_ai):
             before_write = pipeline._cst_now()
             now = before_write.astimezone(UTC)
             lock_target_day(tx, td)
-            tx_existing, archive_result = _originals(tx, td, now)
+            tx_existing, archive_result = _originals(tx, td, now, replacing=True)
             if not tx_existing:
                 want_freeze = (
                     in_freeze_window(td, at)
