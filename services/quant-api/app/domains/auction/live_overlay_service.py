@@ -21,6 +21,7 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import session_symbol, value_of
 from app.utils.math_safe import safe_float, safe_pct_change
 
+from .scorer_version import short_key
 from .time_rules import before, now_cn, opening_limit, session_day
 
 _PRE_OPEN_PHASES = {"PRE_0915", "CANCELABLE_0915_0920", "PREVIEW_0920_0925"}
@@ -39,7 +40,7 @@ def _fetch_fresh_intraday_quotes(
     if not codes:
         return {}
     digest=sha256(",".join(clean_syms).encode()).hexdigest()
-    cache_key=f"pgc:auction:liveq:v3:{td}:{digest}"
+    cache_key=short_key("liveq", td)+f":{digest}"
     rt = get_redis_runtime(cfg)
 
     def _load() -> dict[str, dict[str, Any]]:
@@ -243,6 +244,7 @@ def enrich_live_intraday_overlay(
     sector_filter: str | None = None,
     matched_auctions_override: dict[str, float] | None = None,
     theme_members_override: list[dict[str, str]] | None = None,
+    frozen_members: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Attach live/close quotes, relative post-auction gains, 5d sparklines & sector-click top-10 leads."""
     now=now_cn()
@@ -251,8 +253,8 @@ def enrich_live_intraday_overlay(
     pre_open=(is_live_today and preview) or selected>now.date() or (selected==now.date() and now.time()<time(9,30))
     closed=selected<=closed_through(now)
     quote_status="PRE_OPEN" if pre_open else ("CLOSED" if closed else "SNAPSHOT")
-    members = load_theme_members_for_date(db, td)
-    if is_live_today and theme_members_override:
+    members = (theme_members_override or []) if frozen_members else load_theme_members_for_date(db, td)
+    if is_live_today and theme_members_override and not frozen_members:
         covered = {m["theme_code"] for m in theme_members_override}
         members = [*theme_members_override, *(m for m in members if m["theme_code"] not in covered)]
     theme_to_syms: dict[str, set[str]] = {}

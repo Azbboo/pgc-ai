@@ -6,6 +6,7 @@ from typing import Any
 
 from app.config import Settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.engines.call_auction.v6_micro import seal_frames
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import has_match, session_matches, session_symbol
 from app.utils.market_symbols import normalize_symbol
@@ -40,6 +41,9 @@ def _fetch_live_auction_inputs(
     require_remote = persist_olap and fetch_remote and in_freeze_window(td, freeze_start.get() or now)
     auc_rows = []
     fresh_matches = False
+    observed_at = now
+    raw_rows, frames_v6, venues = {}, {}, {}
+    ambiguous = set()
     fd_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction_fd_frames WHERE trade_date = ?", [td])
     fd_map: dict[str, dict[str, Any]] = {str(r["symbol"]).upper(): dict(r) for r in fd_rows}
     prev_td = prior_session(td)
@@ -51,6 +55,7 @@ def _fetch_live_auction_inputs(
         ad = get_meoz_adapter(cfg)
         try:
             remote_auc = ad.fetch_daily_auc(td, task_id=f"mtx-auc-{td}")
+            observed_at = now_cn()
             # The four independent books share the adapter's connection pool. Join before
             # merging them so completion order cannot change the sector or seal evidence.
             with ThreadPoolExecutor(max_workers=4, thread_name_prefix="auction-books") as pool:
@@ -92,6 +97,10 @@ def _fetch_live_auction_inputs(
 
                 merged_auc: list[dict[str, Any]] = []
                 for r in remote_auc:
+                    if session_matches(r, td):
+                        venue = str(r.get("symbol") or "").strip().upper()
+                        if "." in venue and venues.setdefault(venue[:6], venue) != venue:
+                            ambiguous.add(venue[:6])
                     sym = session_symbol(r,td)
                     if not sym or not has_match(r):
                         continue
@@ -102,6 +111,10 @@ def _fetch_live_auction_inputs(
                         kr.get("auc_net_amount") or kr.get("auc_net") or kr.get("net_amt") or kr.get("main_net"),
                         buy - sell,
                     )
+                    if sym in raw_rows:
+                        ambiguous.add(sym[:6])
+                    raw_rows[sym] = dict(r, symbol=sym, trade_date=td, auc_net=net, auc_buy=buy,
+                                         auc_sell=sell, kp_nuke_flag=sym in nuke_syms)
                     merged_auc.append(
                         {
                             "symbol": sym,
@@ -129,6 +142,8 @@ def _fetch_live_auction_inputs(
                 for fr in frames.result():
                     sym = session_symbol(fr,td)
                     if sym:
+                        if not preview and (pair := seal_frames(fr)):
+                            frames_v6[sym] = pair
                         s20, s25 = parse_fd_seal_amounts(fr)
                         entry = fd_map.setdefault(sym, {"symbol": sym, "ztwme_0920": 0.0, "ztwme_0925": 0.0})
                         if s20 > 0 and safe_float(entry.get("ztwme_0920"), 0.0) <= 0:
@@ -215,6 +230,10 @@ def _fetch_live_auction_inputs(
     _LAST_INPUT_META.set(
         {
             "td": td,
+            "raw_rows": list(raw_rows.values()) if fresh_matches else [dict(r) for r in valid_rows],
+            "ambiguous": sorted(ambiguous),
+            "frames": frames_v6, "ticks": {},
+            "observed_at": observed_at.isoformat(),
             "fresh_freeze_eligible": bool(fresh_freeze_eligible and valid_rows),
             "fresh_matches": fresh_matches,
             "observed_matches": {

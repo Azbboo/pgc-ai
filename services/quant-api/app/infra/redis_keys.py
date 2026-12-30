@@ -127,4 +127,4 @@ def agent_sentinel_debounce_key(symbol: str, event_kind: str) -> str:
 
 
 def auction_frozen_matrix_key(trade_date: str) -> str:
-    return f"pgc:auction:frozen_matrix:v1:{trade_date.strip()}"
+    return f"pgc:auction:frozen_matrix:v2:{trade_date.strip()}"

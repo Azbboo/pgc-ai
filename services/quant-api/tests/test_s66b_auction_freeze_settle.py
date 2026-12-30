@@ -38,6 +38,7 @@ KEY = auction_frozen_matrix_key(DAY)
 
 @pytest.fixture
 def auction_desk(monkeypatch):
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
     cfg = Settings()
     db = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     clock = SimpleNamespace(at=datetime(2026, 12, 4, 9, 25, 5, tzinfo=sessions.CN))

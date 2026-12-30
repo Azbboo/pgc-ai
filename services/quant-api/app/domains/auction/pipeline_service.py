@@ -35,6 +35,7 @@ from app.engines.call_auction import (
 )
 from app.engines.call_auction.dual_scorer import observation_only
 from app.engines.call_auction.strategies import rank_auction_candidates
+from app.engines.call_auction.v6_scorer import qualify_v6_verdict
 from app.engines.strategy_arena.selection import finalize_hunter_candidates
 from app.engines.unified_selection import evaluate_unified_batch
 from app.storage.duckdb_client import DuckDBClient
@@ -44,7 +45,8 @@ from app.utils.math_safe import safe_float
 from .auction_writes import write_slice
 from .frozen_quotes import LOCKED_DISPLAY
 from .hot_cache import auction_context, matrix_engine
-from .input_rows import _fetch_live_auction_inputs
+from .input_rows import _fetch_live_auction_inputs, get_last_input_meta, reset_last_input_meta
+from .scorer_version import RULES, scorer_version
 from .time_rules import (
     before,
     now_cn,
@@ -53,6 +55,8 @@ from .time_rules import (
     request_day,
     session_day,
 )
+from .v6_calibration import calibration_snapshot
+from .v6_pipeline import select_v6
 
 
 def _cst_now() -> datetime:
@@ -175,6 +179,9 @@ def _load_or_fetch_tick_features(
         observed = ticks.get(sym) or []
         if preview:
             observed = [t for t in observed if str(t.get("time") or "") <= cutoff]
+        meta = get_last_input_meta()
+        if meta and meta.get("td") == td and not preview:
+            meta["ticks"][sym] = observed
         feat = extract_auction_tick_features(sym, observed)
         if not feat:
             continue
@@ -246,6 +253,9 @@ def run_matrix_computation(
     fetch_remote: bool = True,
     fetch_live_ticks: bool | None = None,
 ) -> dict[str, Any]:
+    version = scorer_version()
+    extra = dict(scorer_version=version, rules_version=RULES[version])
+    reset_last_input_meta()
     effective_fetch_ticks = fetch_remote if fetch_live_ticks is None else fetch_live_ticks
     emo = opening_context(db,td)
     stage = str(emo.get("emotion_stage") or "unknown")
@@ -257,7 +267,7 @@ def run_matrix_computation(
         db, cfg, td, persist_olap=is_frozen, fetch_remote=fetch_remote
     )
     if not auc_rows:
-        return {"trade_date": td, "is_frozen": is_frozen, "emotion": emo, "themes": [], "candidates": [], "bellwethers": [], "engine_mode": "量化规则视图"}
+        return {**extra, "trade_date": td, "is_frozen": is_frozen, "emotion": emo, "themes": [], "candidates": [], "bellwethers": [], "engine_mode": "量化规则视图"}
 
     if is_frozen and not getattr(db, "read_only", False) and fd_map:
         d_obj = date.fromisoformat(td)
@@ -351,6 +361,12 @@ def run_matrix_computation(
                 merged[sym]["score"] = row["hunter_score"]
 
     merged_list = sorted(merged.values(), key=_matrix_order)[:30]
+    if version == "v6":
+        merged_list, bellwethers, aux, sec_res = select_v6(
+            db, td, prev_td, prev_ctx, val_map, stage, active_auc_params.get("r08_weak_to_strong", {}),
+            get_last_input_meta() or {}, symbols, tick_features, r09)
+        extra.update(aux)
+        extra["_calibration"], sample_rows = calibration_snapshot(db, td)
     gate_verdicts = evaluate_unified_batch(db, [{"symbol": x["symbol"], "base_score": x["hunter_score"]} for x in (merged_list + bellwethers[:10])], trade_date=prev_td or before(td), settings=cfg, point_in_time=True)
     lhb_latest = {
         str(r["symbol"]).upper(): r
@@ -362,10 +378,14 @@ def run_matrix_computation(
         gv = gate_verdicts.get(cand["symbol"])
         safety_ctx = {"risk_level": gv.layer1.anomaly_risk, "dev_10d_pct": gv.layer1.dev_10d_pct, "room_to_trigger_pct": gv.layer1.room_to_trigger_pct} if gv and gv.layer1 else {}
         brief = build_8dim_stock_brief(db, cand, trade_date=td, prev_ctx=prev_ctx.get(cand["symbol"], {}), lhb_ctx=lhb_latest.get(cand["symbol"]), safety_ctx=safety_ctx, emotion_stage=stage)
-        cases = retrieve_similar_cases(db, brief, prev_trade_date=prev_td, limit=3, opening_day=td)
-        top_30.append({**cand, "gate_passed": gv.gate_passed if gv else True, "veto_reasons": gv.veto_reasons if gv else [], "brief": brief, "similar_cases": cases})
+        if version == "v6":
+            cases = retrieve_similar_cases(db, brief, prev_trade_date=prev_td, opening_day=td,
+                                          v6_rows=sample_rows[:300])
+        else:
+            cases = retrieve_similar_cases(db, brief, prev_trade_date=prev_td, limit=3, opening_day=td)
+        top_30.append({**cand, "gate_passed": gv.gate_passed if gv and (version == "v5" or gv.layer1) else version == "v5", "veto_reasons": gv.veto_reasons if gv else [], "brief": brief, "similar_cases": cases})
 
-    cal_map = get_latest_calibration_map(db,opening_day=td)
+    cal_map = extra["_calibration"]["adjustments"] if version == "v6" else get_latest_calibration_map(db,opening_day=td)
     market_ctx = {"trade_date": td, "emotion_stage": stage, "emotion_score": emo.get("emotion_score"), "index_regime": idx_regime, "zt_cnt": emo.get("zt_cnt"), "dt_cnt": emo.get("dt_cnt"), "seal_rate": emo.get("seal_rate")}
     # Run dual LLM only on top 15 to bound latency/tokens; candidates 16..30 get deterministic quant scoring
     run_dual_ai = run_dual_ai and is_live_today and is_frozen and _cst_now().time()<time(9,30)
@@ -388,7 +408,9 @@ def run_matrix_computation(
     )
     scored_top = scored_head + scored_tail
     for cand in scored_top:
-        if cand.get("verdict_tier") == "CORE_MEAT" and observation_only(cand):
+        if version == "v6":
+            cand["verdict_tier"] = qualify_v6_verdict(cand)
+        elif cand.get("verdict_tier") == "CORE_MEAT" and observation_only(cand):
             cand["verdict_tier"] = "WATCH"
     scored_bellwethers = [
         {**b, "strategy_tags": ["auction_hunter"], "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", **LOCKED_DISPLAY}
@@ -404,7 +426,7 @@ def run_matrix_computation(
             if sym in matched_symbols
             for code, name in pairs if code in sec_res["theme_scores"]
         ],
-        **auction_context(auc_rows),
+        **auction_context(auc_rows), **extra,
     }
 
 

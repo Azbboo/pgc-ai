@@ -22,9 +22,10 @@ from app.utils.math_safe import clamp, safe_float
 from .case_selector import retrieve_similar_cases as retrieve_similar_cases
 from .llm_transport import AuctionLlmCircuitBreaker, LlmJsonCaller, valid_sample
 from .tail_guard import TAIL_TRAJECTORY_FIELDS, anti_nuke_only
+from .v6_scorer import qualify_v6_verdict
 
 _FORBIDDEN_TECH_TEXT_RE = re.compile(
-    r"(?:DuckDB|Redis|MeoZ|JSON|API|WebSocket|HTTP|403|fallback|proaiapi|VWAP|VBP|SOP|SEVERE_DUMP|MILD_FADE|TAIL_SURGE|STEADY|"
+    r"(?:DuckDB|Redis|MeoZ|JSON|API|WebSocket|HTTP|403|fallback|proaiapi|VWAP|VBP|SOP|SEVERE_DUMP|MILD_FADE|TAIL_SURGE|TAIL_AMBUSH|DATA_MISSING|STEADY|"
     r"r09_anti_nuke|r08_weak_to_strong|r03_leader_relay|auction_hunter)",
     re.IGNORECASE,
 )
@@ -141,7 +142,9 @@ def build_8dim_stock_brief(
             "hunter_score": round(safe_float(candidate.get("hunter_score"), 0.0), 1),
         },
     }
-    if candidate.get("tail_pattern"):
+    if candidate.get("scorer_version") == "v6" and candidate.get("open_bid_pct") is None:
+        brief["auction_metrics"].pop("open_bid_pct")
+    if candidate.get("tail_pattern") and candidate.get("tail_pattern") != "TAIL_AMBUSH":
         brief["tail_trajectory"] = {k: candidate.get(k) for k in TAIL_TRAJECTORY_FIELDS}
     return brief
 
@@ -170,7 +173,7 @@ def _quant_stat_fallback(
     if auc_pct >= 8.0 or candidate.get("chg_risk_flag"):
         risk += 32.0
         reasons.append("高开过度一致易兑现")
-    if seal_state == "gone":
+    if seal_state == "gone" and (candidate.get("scorer_version") != "v6" or candidate.get("_frames")):
         risk += 35.0
         reasons.append("9:25封单撤单消失")
     if emotion_stage == "unknown":
@@ -349,6 +352,12 @@ async def score_candidates_dual_async(
         k3_med = round(float(statistics.median(k3_samples or [stat_risk])), 1)
         dual_veto = any(veto_hits) or stat_veto or (not bool(cand.get("gate_passed", True)))
 
+        v6 = cand.get("scorer_version") == "v6"
+        if v6:
+            dual_veto |= cand.get("gate_passed") is not True or (pro_med < 15 and k3_med >= 75)
+            if engine_mode == "大模型单通道降级":
+                # One live channel can veto, never lift the statistical probability.
+                pro_med, k3_med = stat_pro, stat_risk
         ai_raw = round(0.5 * pro_med + 0.5 * (100.0 - k3_med), 1)
         if dual_veto:
             ai_raw = min(ai_raw, 15.0)
@@ -356,7 +365,10 @@ async def score_candidates_dual_async(
         ai_prob = round(clamp(ai_raw + band_adjust, 0.0, 15.0 if dual_veto else 100.0), 1)
 
         core_thresh = 68.0 if emo_stage == "ebb" else 55.0
-        if cand.get("is_locked_yizi"):
+        if v6:
+            verdict_tier = qualify_v6_verdict(dict(cand, pro_score=pro_med, k3_risk=k3_med,
+                                                    dual_veto=dual_veto, dual_ai_prob=ai_prob))
+        elif cand.get("is_locked_yizi"):
             verdict_tier = "LOCKED_LIMIT"
         elif cand.get("tail_hard_block"):
             warning = cand.get("tail_warning") or "尾段砸盘警示"

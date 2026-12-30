@@ -23,7 +23,10 @@ from .archive import committed_revision, read_archive
 from .hot_cache import AI_MODES, QUANT, format_ai_status_label, load_hot_auction_matrix, visible_at
 from .outcomes import get_auction_outcomes_summary as get_auction_outcomes_summary
 from .pipeline_service import opening_context
+from .scorer_version import RULES, scorer_version, short_key
 from .time_rules import FREEZE_CUTOFF, opening_limit, request_day, session_day
+from .v6_evidence import BatchChanged
+from .v6_recovery import valid_hot
 
 _STRATEGY_META = {
     "r08_weak_to_strong": "主线分歧弱转强",
@@ -58,6 +61,17 @@ def _strategy_fields(row):
     return {**row, "strategy_tags": tags, "strategy_labels": labels}
 
 
+def _public(value):
+    if isinstance(value, dict):
+        return {k: _public(v) for k, v in value.items() if not k.startswith("_") and k not in {
+            "trace_payload", "similar_cases", "ai_degraded_reason", "shadow_ambush_adj",
+            "model_routing_json", "v6_original", "v6_batch", "batch_id", "main_pool_eligible",
+            "frozen_match", "case_inputs", "case_inputs_sha256", "channels", "api_key"}}
+    if isinstance(value, list):
+        return [_public(v) for v in value]
+    return value
+
+
 def _format_matrix_response(
     *,
     td: str,
@@ -77,6 +91,11 @@ def _format_matrix_response(
     ai_status_label: str | None = None,
 ) -> dict[str, Any]:
     matrix = matrix or {}
+    version = matrix.get("scorer_version") or scorer_version()
+    observations = list(matrix.get("observation_items", []))
+    if version == "v6":
+        observations.extend(c for c in candidates if c.get("is_sector_supplement"))
+        candidates = [c for c in candidates if not c.get("is_sector_supplement") and not c.get("is_observation")]
     candidates = [_strategy_fields(c) for c in candidates]
     counts: dict[str, int] = {"all": len(candidates)}
     for sid in _STRATEGY_META:
@@ -91,7 +110,8 @@ def _format_matrix_response(
     else:
         filtered = candidates
 
-    cal_map = get_latest_calibration_map(db, opening_day=td)
+    cal_map = (matrix.get("_calibration", {}).get("adjustments", {}) if version == "v6"
+               else get_latest_calibration_map(db, opening_day=td))
     engine_mode = matrix.get("engine_mode", QUANT)
     if not (filtered or themes or bellwethers):
         ai_status = None
@@ -101,7 +121,10 @@ def _format_matrix_response(
         ai_status = "ready" if engine_mode in AI_MODES else "quant_only"
     elif not ai_status and phase in ("FROZEN_0925", "AFTER_MARKET"):
         ai_status = "recomputed"
-    return {
+    return _public({
+        "scorer_version": version, "recoverable_original": bool(is_frozen and matrix.get("recoverable_original", True)),
+        "observation_items": [_strategy_fields(dict(c, is_observation=True, main_pool_rank=None, verdict_tier="WATCH"))
+                              for c in {r["symbol"]: r for r in observations}.values()],
         **(
             {
                 "ai_status": ai_status,
@@ -132,7 +155,7 @@ def _format_matrix_response(
             for c in filtered
         ],
         "calibration_summary": cal_map,
-    }
+    })
 
 
 def get_auction_matrix_payload(
@@ -176,7 +199,8 @@ def get_auction_matrix_payload(
                 phase=phase,
                 sector_filter=sector,
                 matched_auctions_override=matrix.get("matched_auctions"),
-                theme_members_override=matrix.get("theme_members") if is_live_today else None,
+                theme_members_override=matrix.get("theme_members") if is_live_today or matrix.get("scorer_version") == "v6" else None,
+                frozen_members=matrix.get("scorer_version") == "v6",
             )
         return _format_matrix_response(
             td=td,
@@ -197,11 +221,12 @@ def get_auction_matrix_payload(
         )
 
     def nonempty(value):
-        return bool(isinstance(value, dict) and (value.get("candidates") or value.get("themes")))
+        return bool(isinstance(value, dict) and (value.get("candidates") or value.get("themes") or value.get("observation_items") or value.get("bellwethers")))
 
     def realtime(key, ttl, *, remote=True):
         def observed(value):
-            if isinstance(value, dict) and value.get("trade_date") == td:
+            if (isinstance(value, dict) and value.get("trade_date") == td and
+                    value.get("scorer_version") == scorer_version() and value.get("rules_version") == RULES[scorer_version()]):
                 try:
                     stamp = datetime.fromisoformat(value["observed_at_utc"])
                     if stamp.tzinfo:
@@ -237,7 +262,7 @@ def get_auction_matrix_payload(
         return rt.single_flight(key, load, ttl_seconds=ttl, cache_predicate=visible, cache_writer=store)
 
     if is_live_today and phase in ("FROZEN_0925", "AFTER_MARKET"):
-        hot = load_hot_auction_matrix(cfg, td)
+        hot = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td))
         if hot and visible_at(hot, at):
             if hot["ai_status"] == "pending":
                 hot = committed_revision(db, td, at, hot) or hot
@@ -247,12 +272,15 @@ def get_auction_matrix_payload(
 
     if waiting:
         if is_live_today and include_preview and phase == "PREVIEW_0920_0925" and cfg.has_meoz_api_key():
-            preview = realtime(f"pgc:auction:preview:v4:{td}", 15.0)
+            preview = realtime(short_key("preview", td), 15.0)
             if nonempty(preview):
                 return render({**preview, "nuclear_warnings": [], "overheat_warnings": []}, phase_label)
         return render({}, phase_label)
 
-    data = read_archive(db, cfg, td, at, is_live_today=is_live_today)
+    try:
+        data = read_archive(db, cfg, td, at, is_live_today=is_live_today)
+    except BatchChanged:
+        return render({"scorer_version": "v6", "emotion": {}}, "原始竞价记录不完整，暂不可用")
     if data["is_frozen"]:
         if is_live_today:
             data = committed_revision(db, td, at, data) or data
@@ -263,9 +291,9 @@ def get_auction_matrix_payload(
         phase_label = "缺少当日竞价量价记录"
 
     if not (data["candidates"] or data["bellwethers"]) and data["matched_auctions"]:
-        computed = realtime(f"pgc:auction:localmtx:v5:{td}", 60.0 if is_live_today else 600.0, remote=False)
+        computed = realtime(short_key("localmtx", td), 60.0 if is_live_today else 600.0, remote=False)
         if isinstance(computed, dict):
-            data = {**data, **computed, "themes": computed.get("themes") or data["themes"]}
+            data = {**data, **computed, "themes": computed.get("themes", []) if computed.get("scorer_version") == "v6" else computed.get("themes") or data["themes"]}
 
     if (
         not nonempty(data)
@@ -274,7 +302,7 @@ def get_auction_matrix_payload(
         and phase == "FROZEN_0925"
         and cfg.has_meoz_api_key()
     ):
-        live = realtime(f"pgc:auction:live_fallback:v1:{td}", 20.0)
+        live = realtime(short_key("live_fallback", td), 20.0)
         if nonempty(live):
             if at.time() >= FREEZE_CUTOFF:
                 return render({**live, "is_frozen": False}, "当日实时复算 · 无开盘前定格", "recomputed")
@@ -332,4 +360,8 @@ def get_auction_trace_detail(
         ):
             routing.pop(key, None)
     row["trade_date"] = str(row["trade_date"])[:10]
-    return row
+    row.pop("model_routing_json", None)
+    result = _public(row)
+    result["model_routing_json"] = {k:v for k,v in (routing if isinstance(routing,dict) else {}).items()
+                                    if k in ("mode","quant_rank","samples","failover","quant_channel")}
+    return result

@@ -32,7 +32,13 @@ def _complete(case, td):
     day = date.fromisoformat(case["trade_date"])
     if day.isoformat() != case["trade_date"] or day >= date.fromisoformat(td):
         return False
-    for key in ("t0_o2c_pct", "t1_open_pct", "t1_close_pct"):
+    fields = ("t0_o2c_pct", "t1_open_pct", "t1_close_pct")
+    if case["outcome_id"].startswith("a2_"):
+        if (case.get("scorer_version") != "v6" or case.get("settlement_base_version") != "auc_v2"
+                or case["trade_date"] >= (prior_session(td) or "")):
+            return False
+        fields = ("t1_open_from_auc_pct", "t1_high_from_auc_pct", "t1_close_from_auc_pct")
+    for key in fields:
         if type(case.get(key)) not in (int, float) or value_of(case[key]) is None:
             return False
     return all(type(case.get(k)) is bool for k in ("is_t0_zt", "is_big_meat"))
@@ -62,7 +68,7 @@ def _legacy_matches(db, td: str, cases: list[dict]) -> bool:
                        t0_o2c_pct, t1_open_pct, t1_close_pct, is_t0_zt, is_big_meat
                 FROM auction_ai_outcomes
                 WHERE outcome_id IN ({placeholders}) AND trade_date < ?
-                  AND audited_at < ? AND t1_close_pct IS NOT NULL""",
+                  AND audited_at < ? AND t1_close_pct IS NOT NULL AND LEFT(outcome_id,3)<>'a2_' """,
             [*ids, previous, utc_stamp(td, 9, 15)],
         )
     except Exception:

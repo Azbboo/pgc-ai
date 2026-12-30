@@ -35,6 +35,12 @@ from tests.test_strategy_dna_v2 import AUCTIONS, DAYS, DUMP, PREV, SEALED, SYM, 
 HUNTER = "auction_hunter"
 
 
+@pytest.fixture(autouse=True)
+def legacy_matrix(monkeypatch):
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
+
+
+
 @pytest.fixture
 def db():
     store = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)

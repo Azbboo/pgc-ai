@@ -28,6 +28,7 @@ from app.storage.duckdb_client import DuckDBClient
 from app.storage.snapshot_publisher import publish_duckdb_snapshot
 
 from worker.auction_publication import publish_auction_snapshot
+from worker.auction_settlement import needs_legacy_bands
 
 logger = logging.getLogger("pgc.worker.auction")
 
@@ -324,8 +325,7 @@ class CallAuctionScheduler:
             def _settle() -> dict[str, Any]:
                 self._settle_attempts[td_iso] = self._settle_attempts.get(td_iso, 0) + 1
                 s = settle_auction_outcomes(self.db, trade_date=td_iso)
-                settled_n = int(s.get("settled") or 0) if isinstance(s, dict) else int(s or 0)
-                need_cal = settled_n > 0 or (isinstance(s, dict) and bool(s.get("calibration_needed")))
+                need_cal = needs_legacy_bands(s)
                 bands = recompute_calibration_bands(self.db, as_of_date=td_iso) if need_cal else []
                 return {"settled": s, "bands": len(bands)}
 

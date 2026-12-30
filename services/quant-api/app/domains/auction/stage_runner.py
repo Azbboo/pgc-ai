@@ -7,7 +7,8 @@ import time as _time
 from datetime import UTC, datetime, time
 
 from app.config import get_settings
-from app.engines.call_auction.dual_scorer import observation_only, score_candidates_dual_async
+from app.engines.call_auction.dual_scorer import score_candidates_dual_async
+from app.engines.call_auction.v6_scorer import qualify_v6_verdict
 from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL
 
@@ -24,10 +25,13 @@ from .hot_cache import (
     visible_at,
 )
 from .input_rows import freeze_start, get_last_input_meta, reset_last_input_meta
-from .lease import AI_SLOT, QUANT_SLOT, renew_active, run_leased
+from .lease import AI_SLOT, QUANT_SLOT, lock_target_day, renew_active, run_leased
+from .scorer_version import scorer_version
 from .time_rules import AI_CUTOFF as _AI_CUTOFF
 from .time_rules import created_at_call, in_commit_window, in_freeze_window, require_run_day, session_day
 from .time_rules import in_ai_window as _can_score
+from .v6_evidence import freeze_inputs
+from .v6_recovery import _summary, valid_hot
 
 
 class _WindowCrossed(RuntimeError):
@@ -47,6 +51,8 @@ def _notify(cfg, td, status, **fields):
 
 def _recover(db, cfg, td, at, rows, expect_ai):
     batch = read_archive(db, cfg, td, at, is_live_today=True, originals=rows)
+    if batch.get("scorer_version") == "v6":
+        return batch
     batch["emotion"] = pipeline.opening_context(db, td)
     status = "pending" if expect_ai and _can_score(td, at) else "quant_only"
     if batch["engine_mode"] in AI_MODES:
@@ -54,46 +60,6 @@ def _recover(db, cfg, td, at, rows, expect_ai):
 
     batch["ai_status"] = status
     return committed_revision(db, td, at, batch) or batch
-
-
-def _summary(td, data, recorded, *, missed_reason="", timings=None):
-    cores = [
-        c["symbol"]
-        for c in data["candidates"]
-        if c.get("verdict_tier") == "CORE_MEAT" and not observation_only(c)
-    ]
-    any_data = bool(data["candidates"] or data["bellwethers"] or data["themes"])
-    count = sum(c.get("verdict_tier", "WATCH") not in (None, "LOCKED_LIMIT") for c in data["candidates"]) if recorded else 0
-    if count:
-        outcome_state = "frozen_candidates"
-    elif recorded and data["themes"]:
-        outcome_state = "themes_only_unsettleable"
-    elif data["candidates"] or data["themes"]:
-        outcome_state = "recomputed"
-    elif data["bellwethers"]:
-        outcome_state = "bellwethers_only_unsettleable"
-    else:
-        outcome_state = "empty"
-    message = "竞价已定格" if recorded else "已按历史资料复算，保留与原始记录的区别"
-    payload = {
-        "ok": True,
-        "trade_date": td,
-        "is_frozen": recorded and bool(data["candidates"] or data["themes"]),
-        "outcome_state": outcome_state,
-        "settleable_candidate_count": count,
-        "message": message if any_data else "暂无符合条件的竞价记录",
-        "candidate_count": len(data["candidates"]),
-        "theme_count": len(data["themes"]),
-        "bellwether_count": len(data["bellwethers"]),
-        "core_count": len(cores),
-        "engine_mode": data["engine_mode"],
-        "ai_status": data["ai_status"],
-    }
-    if missed_reason:
-        payload["freeze_missed_reason"] = missed_reason
-    if timings:
-        payload["stage_timings_ms"] = timings
-    return payload, cores
 
 
 def run_0925_quant_freeze(db, settings=None, *, trade_date=None, expect_ai=True):
@@ -113,6 +79,8 @@ def _publish(cfg, td, batch, **event):
         # Recovery can see a committed quant batch before its first projection.
         # Serialize that projection with both enrichment and expiry, then recheck the revision.
         current = load_hot_auction_matrix(cfg, td)
+        if current and current.get("batch_id") != batch.get("batch_id") and batch.get("scorer_version") == "v6":
+            current = None
         if current and current["ai_status"] in ("ready", "degraded"):
             if batch["ai_status"] != "ready" and batch["ai_status"] != current["ai_status"]:
                 return {"ok": False, "reason": "batch_changed"}
@@ -133,10 +101,10 @@ def _publish(cfg, td, batch, **event):
 
 def _preserve(db, cfg, td, at, existing, expect_ai):
     live = td == at.date().isoformat()
-    hot = load_hot_auction_matrix(cfg, td) if live else None
+    hot = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td)) if live else None
     batch = hot if hot and visible_at(hot, at) else _recover(db, cfg, td, at, existing, expect_ai)
     if live and not hot:
-        if batch["candidates"] or batch["themes"]:
+        if batch["candidates"] or batch["themes"] or batch["bellwethers"]:
             _, cores = _summary(td, batch, True)
             error = _publish(
                 cfg, td, batch, type="auction_matrix_ready", core_count=len(cores), top_symbols=cores[:5]
@@ -151,6 +119,13 @@ def _preserve(db, cfg, td, at, existing, expect_ai):
 
 
 def _quant(db, cfg, td, expect_ai):
+    try:
+        return _freeze(db, cfg, td, expect_ai)
+    except BatchChanged:
+        return {"ok": False, "reason": "version_or_batch_conflict"}
+
+
+def _freeze(db, cfg, td, expect_ai):
     t_start = _time.monotonic()
     at = pipeline._cst_now()
     require_run_day(td, True, at)
@@ -183,10 +158,15 @@ def _quant(db, cfg, td, expect_ai):
         reset_last_input_meta()
     t_compute = _time.monotonic()
     after_compute = pipeline._cst_now()
+    v6 = data.get("scorer_version", scorer_version()) == "v6"
+    if v6 and data.get("scorer_version") != "v6":
+        return {"ok": False, "reason": "missing_version"}
     fresh_ok = True if input_meta is None else (
         input_meta.get("td") == td and bool(input_meta.get("fresh_freeze_eligible"))
     )
     renew_active()
+    if v6:
+        fresh_ok = freeze_inputs(data, input_meta, td, expect_ai)
     missed_reason = ""
     tx_existing: list[dict] = []
     tx_raw_frozen: list[dict] = []
@@ -196,6 +176,7 @@ def _quant(db, cfg, td, expect_ai):
         with db.oltp_transaction() as tx:
             before_write = pipeline._cst_now()
             now = before_write.astimezone(UTC)
+            lock_target_day(tx, td)
             tx_existing = frozen_rows(tx, td, now)
             tx_raw_frozen = any_frozen_rows(tx, td)
             if not tx_raw_frozen:
@@ -205,7 +186,7 @@ def _quant(db, cfg, td, expect_ai):
                     and in_commit_window(td, before_write)
                     and created_at_call(td, now, now)
                     and fresh_ok
-                    and bool(data["candidates"] or data["themes"])
+                    and bool(data["candidates"] or (data["bellwethers"] if v6 else data["themes"]))
                 )
                 if not want_freeze:
                     if not in_freeze_window(td, at):
@@ -277,7 +258,11 @@ def _quant(db, cfg, td, expect_ai):
         "total_ms": round((t_write - t_start) * 1000),
     }
     result, cores = _summary(td, data, recorded, missed_reason=missed_reason, timings=timings)
-    if recorded and (data["candidates"] or data["themes"]):
+    if v6 and not (data["candidates"] or data["bellwethers"]):
+        result.update(recoverable_original=False)
+        if data.get("observation_items") or data["themes"]:
+            result.update(preserved_readonly=True, outcome_state="preserved_readonly")
+    if recorded and (data["candidates"] or data["themes"] or data["bellwethers"]):
         return (
             _publish(cfg, td, data, type="auction_matrix_ready", core_count=len(cores), top_symbols=cores[:5])
             or result
@@ -314,7 +299,7 @@ def _degrade(db, cfg, td, batch, at, reason, scored=()):
 
 
 def _expire(db, cfg, td, at):
-    batch = load_hot_auction_matrix(cfg, td)
+    batch = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td))
     if not batch:
         rows = frozen_rows(db, td, at)
         if rows:
@@ -330,7 +315,10 @@ def _expire(db, cfg, td, at):
 
 
 def expire_pending_auction(cfg, td, at, *, db):
-    return run_leased(get_redis_runtime(cfg), AI_SLOT, td, lambda: _expire(db, cfg, td, at), reuse=True)
+    try:
+        return run_leased(get_redis_runtime(cfg), AI_SLOT, td, lambda: _expire(db, cfg, td, at), reuse=True)
+    except BatchChanged:
+        return {"ok": False, "reason": "batch_changed"}
 
 
 def run_0925_ai_enrichment(db, settings=None, *, trade_date=None, samples=3):
@@ -350,7 +338,7 @@ def _ai(db, cfg, td, samples):
         return {"ok": False, "skipped": "outside_window"}
     if not _can_score(td, at):
         return _expire(db, cfg, td, at)
-    batch = load_hot_auction_matrix(cfg, td)
+    batch = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td))
     if batch and not visible_at(batch, at):
         return {"ok": False, "skipped": "not_visible"}
     if not batch:
@@ -367,6 +355,8 @@ def _ai(db, cfg, td, samples):
             "ai_status": batch["ai_status"],
             "engine_mode": batch["engine_mode"],
         }
+    if batch.get("scorer_version") == "v6" and batch["ai_status"] != "pending":
+        return {"ok": False, "skipped": "not_pending"}
     revision = committed_revision(db, td, at, batch, verify_inputs=True)
     if revision:
         return _finish(cfg, td, revision)
@@ -376,7 +366,7 @@ def _ai(db, cfg, td, samples):
     if any(c.get("similar_cases") is None for c in head):
         return _degrade(db, cfg, td, batch, at, "missing_evidence")
     context = (head[0].get("trace_payload") or {}).get("market_ctx_json") or batch["emotion"]
-    calibration = get_latest_calibration_map(db, opening_day=td)
+    calibration = batch["_calibration"]["adjustments"] if batch.get("scorer_version") == "v6" else get_latest_calibration_map(db, opening_day=td)
 
     async def score():
         start = pipeline._cst_now()
@@ -421,6 +411,8 @@ def _ai(db, cfg, td, samples):
         return _degrade(db, cfg, td, batch, at, reason, scored)
     batch.pop("_retry_reason", None)
     for c in scored:
+        if batch.get("scorer_version") == "v6":
+            c["verdict_tier"] = qualify_v6_verdict(c)
         c.pop("_diagnostics", None)
     try:
         with db.oltp_transaction() as tx:

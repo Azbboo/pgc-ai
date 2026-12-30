@@ -16,6 +16,7 @@ FADE = dict(tick_count=3, tail_60s_chg=-1, tail_pattern="MILD_FADE")
 
 
 def matrix(db, monkeypatch, b, params=P, members=None):
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
     rows = list(b.auction_by_date[TD].values())
     prev = {r["symbol"]: dict(prev_amount_yi=10, industry="银行", prev_sector_zt=0) for r in rows}
     monkeypatch.setattr(live, "_fetch_live_auction_inputs", lambda *a, **kw: (rows, {}, members or [], [], []))

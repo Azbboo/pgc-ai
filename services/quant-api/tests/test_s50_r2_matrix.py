@@ -15,6 +15,12 @@ HUNTER = "auction_hunter"
 SYMBOLS = [f"{600000+i}.SH" for i in range(1, 32)]
 
 
+@pytest.fixture(autouse=True)
+def legacy_matrix(monkeypatch):
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
+
+
+
 def seed(db, count):
     symbols = SYMBOLS[:count]
     db.executemany("INSERT INTO screener_daily_snapshot VALUES (?,?,'样本股份',10,10.23,9.8,10,10,0,100,10,1)",

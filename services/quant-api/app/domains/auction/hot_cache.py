@@ -11,6 +11,8 @@ from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import auction_frozen_matrix_key
 from app.utils.auction_observations import value_of
 
+from .case_evidence import case_digest
+from .scorer_version import RULES
 from .time_rules import created_at_call, frozen_at_call
 
 QUANT = "量化规则视图"
@@ -156,6 +158,8 @@ def _valid_candidate(item):
         "auc_vol_ratio",
         "auc_to_pre_vol_pct",
     )
+    if item.get("scorer_version") == "v6" and item.get("verdict_tier") == "LOCKED_LIMIT":
+        required = tuple(k for k in required if k not in ("auc_vol_ratio", "auc_to_pre_vol_pct"))
     return all(_finite(item.get(k)) for k in required) and (
         "auc_net_wan" not in item or _finite(item["auc_net_wan"])
     )
@@ -166,7 +170,7 @@ def _valid(td: str, data: Any) -> bool:
         return False
     if data.get("ai_status") not in _STATUSES or data.get("engine_mode") not in (*AI_MODES, QUANT):
         return False
-    if not isinstance(data.get("emotion"), dict) or not (data.get("candidates") or data.get("themes")):
+    if not isinstance(data.get("emotion"), dict) or not (data.get("candidates") or data.get("themes") or data.get("bellwethers")):
         return False
     for field in ("candidates", "themes", "bellwethers", "nuclear_warnings", "overheat_warnings"):
         rows = data.get(field)
@@ -215,6 +219,40 @@ def _encode_date(value: Any) -> str:
     raise TypeError("unsupported snapshot value")
 
 
+def _seal(data, *, writing):
+    version = data.get("scorer_version", "v5") if writing else data["scorer_version"]
+    rules = RULES[version]
+    rows = data["candidates"] + data["bellwethers"]
+    symbols = [r["symbol"] for r in rows]
+    if len(set(symbols)) != len(symbols) or any(r.get("scorer_version", "v5") != version for r in rows):
+        return False
+    if version == "v6":
+        batch = data["batch_id"]
+        if not rows or any(r.get("_batch_id") != batch for r in rows):
+            return False
+        if any(r.get("main_pool_rank") != i or r.get("is_observation") is not False
+               for i, r in enumerate(data["candidates"], 1)):
+            return False
+    else:
+        batch = case_digest([data["trade_date"], data["recorded_at_utc"], symbols])
+    expected = dict(scorer_version=version, rules_version=rules, batch_id=batch, ordered_symbols=symbols)
+    if any(data.get(k, v) != v for k, v in expected.items()):
+        return False
+    if writing:
+        data.update(expected)
+    elif not expected.keys() <= data.keys():
+        return False
+    signed = {k: v for k, v in data.items() if k != "revision"}
+    if version == "v5":
+        # Legacy hot examples are checked against the trace at scoring time.
+        # A mismatch must degrade that batch, never silently recover and score.
+        signed["candidates"] = [{k: v for k, v in c.items() if k != "similar_cases"} for c in data["candidates"]]
+    revision = case_digest(signed)
+    if writing:
+        data["revision"] = revision
+    return data.get("revision") == revision
+
+
 def save_hot_auction_matrix(
     cfg: Settings, trade_date: str, payload: dict, *, ttl_seconds: int = 36 * 3600
 ) -> bool:
@@ -238,6 +276,8 @@ def save_hot_auction_matrix(
             return False
         data["ai_status_label"] = format_ai_status_label(data["ai_status"], data["engine_mode"])
         clean = json.loads(json.dumps(data, default=_encode_date, ensure_ascii=False, allow_nan=False))
+        if not _seal(clean, writing=True):
+            return False
         return get_redis_runtime(cfg).set_json(
             auction_frozen_matrix_key(td), clean, ttl_seconds=ttl_seconds, shared=True
         )
@@ -248,8 +288,14 @@ def save_hot_auction_matrix(
 def load_hot_auction_matrix(cfg: Settings, trade_date: str) -> dict[str, Any] | None:
     td = trade_date.strip()
     try:
-        data = get_redis_runtime(cfg).get_json(auction_frozen_matrix_key(td))
-        if not _valid(td, data):
+        rt = get_redis_runtime(cfg)
+        data = rt.get_json(auction_frozen_matrix_key(td))
+        if data is None:
+            data = rt.get_json(f"pgc:auction:frozen_matrix:v1:{td}")
+            if not _valid(td, data) or data.get("scorer_version", "v5") != "v5":
+                return None
+            data.update(scorer_version="v5", rules_version=RULES["v5"])
+        elif not _valid(td, data) or not _seal(data, writing=False):
             return None
         data["matched_auctions"] = {s: float(p) for s, p in data["matched_auctions"].items()}
         data["ai_status_label"] = format_ai_status_label(data["ai_status"], data["engine_mode"])

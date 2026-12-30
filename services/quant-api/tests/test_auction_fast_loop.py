@@ -26,6 +26,7 @@ SYM = SYMS[0]
 
 @pytest.fixture
 def desk(monkeypatch):
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
     cfg = Settings()
     db = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     clock = SimpleNamespace(at=datetime(2026, 12, 4, 9, 25, 5, tzinfo=CN))
@@ -76,7 +77,7 @@ def test_pending_hot_matrix_on_reader_before_snapshot_and_sector_premium(desk, m
     assert result["candidate_count"] == 5 and result["theme_count"] == 1
     assert db.fetch_scalar("SELECT COUNT(*) FROM auction_ai_score_traces") == 5
     key = auction_frozen_matrix_key(" " + DAY)
-    assert key == f"pgc:auction:frozen_matrix:v1:{DAY}"
+    assert key == f"pgc:auction:frozen_matrix:v2:{DAY}"
     hot = rt.get_json(key)
     assert hot["ai_status"] == "pending" and hot["matched_auctions"][SYM] == 3
     assert rt.publish_event.call_args.args[0]["type"] == "auction_matrix_ready"
@@ -112,7 +113,7 @@ def test_single_flight_until_freeze_and_no_future_cache(desk):
         assert data["phase_label"] == "09:25 实时量化 · 等待定格"
         assert data["ai_status_label"] == "量化秒出 · 等待定格"
     adapter.fetch_daily_auc.assert_called_once()
-    assert rt.get_json(f"pgc:auction:live_fallback:v1:{DAY}")
+    assert rt.get_json(f"pgc:auction:live_fallback:v5:auction-v5:{DAY}")
     assert db.fetch_scalar("SELECT count(*) FROM daily_auction") == 0
     clock.at = clock.at.replace(second=15)
     stage_runner.run_0925_quant_freeze(db, cfg)

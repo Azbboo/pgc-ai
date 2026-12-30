@@ -164,14 +164,14 @@ def test_remote_write_failure_is_not_local_success(desk, monkeypatch):
     remote.setex.assert_called_once()
 
 
-@pytest.mark.parametrize("cache,minute", [("preview:v4", 22), ("live_fallback:v1", 25), ("localmtx:v5", 26)])
+@pytest.mark.parametrize("cache,minute", [("preview", 22), ("live_fallback", 25), ("localmtx", 26)])
 def test_earlier_request_cannot_reuse_or_rewind_short_cache(desk, monkeypatch, cache, minute):
     db, cfg, clock, adapter, rt = desk
     clock.at = clock.at.replace(minute=minute, second=45)
     if minute == 26:
         input_rows._fetch_live_auction_inputs(db, cfg, DAY, persist_olap=True)
     assert query_service.get_auction_matrix_payload(db, settings=cfg)["candidates"]
-    key = f"pgc:auction:{cache}:{DAY}"
+    key = f"pgc:auction:{cache}:v5:auction-v5:{DAY}"
     saved = rt.get_json(key)
     assert saved["observed_at_utc"] == clock.at.astimezone(UTC).isoformat()
     clock.at -= timedelta(seconds=10)
@@ -222,7 +222,7 @@ def test_no_frozen_badge_for_empty_or_recomputed_afternoon(desk, monkeypatch):
     monkeypatch.setattr(overlay, "_fetch_fresh_intraday_quotes", lambda *_: {})
     data = query_service.get_auction_matrix_payload(db, settings=cfg)
     assert data["phase_label"] == "当日实时复算 · 无开盘前定格" and data["ai_status"] == "recomputed"
-    rt.delete_key(f"pgc:auction:live_fallback:v1:{DAY}")
+    rt.delete_key(f"pgc:auction:live_fallback:v5:auction-v5:{DAY}")
     rows = adapter.fetch_daily_auc.return_value
     adapter.fetch_daily_auc.return_value = []
     assert "ai_status" not in query_service.get_auction_matrix_payload(db, settings=cfg)

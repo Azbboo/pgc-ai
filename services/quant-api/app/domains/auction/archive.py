@@ -11,8 +11,10 @@ from .case_evidence import decode_routing, verified_cases
 from .frozen_quotes import LOCKED_DISPLAY, frozen_quote
 from .hot_cache import AI_MODES, QUANT, auction_context, matrix_engine
 from .pipeline_service import _load_or_fetch_tick_features
+from .scorer_version import scorer_version
 from .sector_members_helper import load_theme_members_for_date
 from .time_rules import created_at_call, frozen_at_call, frozen_row_at_call
+from .v6_recovery import is_v6, restore
 
 
 def _decode(row, key, default):
@@ -34,6 +36,13 @@ def _stamp(value):
 
 def committed_revision(db, td, at, batch, *, verify_inputs=False):
     """Recover a committed score using only transactional rows plus the original hot quotes."""
+    if batch.get("scorer_version") == "v6":
+        current = restore(db, td, at)
+        if current["batch_id"] != batch["batch_id"] or current["ai_status"] != "pending":
+            return current
+        if verify_inputs:
+            batch.update(current)
+        return None
     until = at.astimezone(UTC).replace(tzinfo=None)
     rows = db.fetchall_dicts(
         """SELECT c.symbol,c.created_at,c.updated_at,c.hunter_score,c.dual_ai_prob,c.dual_ai_raw,c.pro_score,
@@ -145,7 +154,11 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
             if r.get("is_frozen") and frozen_row_at_call(td, r.get("created_at"), r.get("updated_at"), at)
         ]
     if originals:
+        if is_v6(originals):
+            return restore(db, td, at, originals)
         cand_rows = originals
+    elif is_v6(cand_rows) or scorer_version() == "v6":
+        cand_rows = []
     themes = db.fetchall_dicts(
         "SELECT * FROM theme_auction_daily WHERE trade_date = ? ORDER BY sector_score DESC, auc_net DESC, strong_cnt DESC",
         [td],
@@ -266,6 +279,7 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
     result = {
         "trade_date": td,
         "theme_members": members_at_call,
+        "scorer_version": "v5" if originals else scorer_version(),
         "is_frozen": is_frozen,
         "themes": themes if auc_map else [],
         "candidates": candidates,

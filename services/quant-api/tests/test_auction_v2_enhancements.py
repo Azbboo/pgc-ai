@@ -435,6 +435,7 @@ def test_backfill_live_overlay_and_sector_supplement(tmp_path: Path) -> None:
 
 
 def test_auction_v2_routes_and_readonly_worker_handoff(public_workspace, tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
     db = DuckDBClient(tmp_path / "auc_v2_routes.duckdb", DEFAULT_SCHEMA_PATH)
     try:
         reset_db_singleton(db)

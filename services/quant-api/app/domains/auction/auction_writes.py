@@ -7,8 +7,9 @@ from typing import Any
 from app.utils.math_safe import safe_float
 
 from .case_evidence import case_digest, checked_inputs, decode_routing
-from .lease import renew_active
+from .lease import lock_target_day, renew_active
 from .time_rules import utc_stamp
+from .v6_evidence import BatchChanged, verify_write
 
 
 def write_slice(
@@ -44,7 +45,7 @@ def write_slice(
     return merged
 
 
-def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None, match=None) -> None:
+def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None, match=None, prior=None) -> None:
     tp = c.get("trace_payload")
     if not isinstance(tp, dict):
         if not match:
@@ -56,6 +57,19 @@ def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, membe
         }
     routing = {**(tp.get("model_routing_json") or {}), "quant_rank": rank}
 
+    if prior:
+        routing["quant_rank"] = prior.get("quant_rank", rank)
+        if "v6_original" in prior:
+            for k in ("v6_original", "v6_batch", "scorer_version", "rules_version", "batch_id"):
+                if k in prior:
+                    routing[k] = prior[k]
+            routing["revision"] = prior["revision"] + 1
+            routing["display"] = {k:c[k] for k in ("pro_thesis","risk_reason") if k in c}
+    else:
+        routing.update(c.pop("_evidence", {}))
+        if c.get("scorer_version") == "v6":
+            routing.update(scorer_version="v6", rules_version="auction-v6.0")
+
     if match:
         routing["frozen_match"] = match
 
@@ -66,7 +80,7 @@ def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, membe
     elif cases:
         routing["case_inputs"] = cases
         routing["case_inputs_sha256"] = case_digest(cases)
-    if rank == 0 and members:
+    if rank == 0 and members and "v6_batch" not in routing:
         routing["theme_members"] = members
 
     def dump(key, default):
@@ -105,10 +119,6 @@ def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, membe
     )
 
 
-class BatchChanged(RuntimeError):
-    pass
-
-
 def _version(c):
     stamp = c.get("_original_updated_at")
     if not stamp or "_original_hunter_score" not in c:
@@ -122,6 +132,7 @@ def _version(c):
 
 def write_degradation(db, td, candidates, reason, at):
     """Keep the quant inputs, samples, references and timestamps intact."""
+    verify_write(db, td, candidates, at)
     for c in candidates:
         row = db.fetchone_dict(
             "SELECT model_routing_json FROM auction_ai_score_traces WHERE trade_date=? AND symbol=?",
@@ -130,6 +141,8 @@ def write_degradation(db, td, candidates, reason, at):
         if not row:
             continue
         routing = decode_routing(row["model_routing_json"]) or {}
+        if "v6_original" in routing:
+            routing["revision"] += 1
         routing.update(
             c.get("_diagnostics", {}),
             ai_degraded_reason=reason,
@@ -145,6 +158,7 @@ def write_degradation(db, td, candidates, reason, at):
 
 
 def write_scores(db, td: str, candidates: list[dict], now: datetime, members=None) -> None:
+    verify_write(db, td, candidates, now)
     for rank, c in enumerate(candidates):
         updated = db.execute_returning_one(
             """UPDATE auction_candidates_daily SET dual_ai_prob=?, dual_ai_raw=?, pro_score=?,
@@ -174,10 +188,11 @@ def write_scores(db, td: str, candidates: list[dict], now: datetime, members=Non
             [td, c["symbol"]],
         )
         routing = decode_routing(trace["model_routing_json"]) if trace else None
-        _write_trace(db, td, c, now, rank, members, (routing or {}).get("frozen_match"))
+        _write_trace(db, td, c, now, rank, members, (routing or {}).get("frozen_match"), routing)
 
 
 def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> None:
+    lock_target_day(db, td)
     # Protect any existing is_frozen=TRUE rows & traces regardless of query clock visibility.
     protected = {
         str(r["symbol"]).upper()
@@ -186,6 +201,15 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
             [td],
         )
     }
+    if protected:
+        return
+    v6 = res.get("scorer_version") == "v6"
+    if recorded:
+        for r in db.fetchall_dicts("SELECT outcome_id, symbol FROM auction_ai_outcomes WHERE trade_date=?", [td]):
+            if r["symbol"] in {c["symbol"] for c in res["candidates"] + res["bellwethers"]} and (
+                v6 or r["outcome_id"].startswith("a2_")
+            ):
+                raise BatchChanged("Outcome conflicts with new original")
     if res.get("matched_auctions"):
         # Replace derived rows together, including symbols that left the ranked set.
         db.execute("DELETE FROM auction_candidates_daily WHERE trade_date=? AND is_frozen IS NOT TRUE", [td])
@@ -194,13 +218,12 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
                (SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE)""",
             [td, td],
         )
-    if protected:
-        return
     for rank, c in enumerate(res["candidates"] + res["bellwethers"]):
         if c.get("trace_payload"):
             c["_original_updated_at"] = now.replace(tzinfo=UTC).isoformat()
             c["_original_hunter_score"] = c["hunter_score"]
-        cid = f"auc_{td}_{c['symbol']}"
+        prefix = "auc6" if v6 else "auc"
+        cid = f"{prefix}_{td}_{c['symbol']}"
         db.execute(
             "DELETE FROM auction_candidates_daily WHERE (candidate_id = ? OR (trade_date = ? AND symbol = ?)) AND is_frozen IS NOT TRUE",
             [cid, td, c["symbol"]],

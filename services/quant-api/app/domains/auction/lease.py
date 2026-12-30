@@ -48,3 +48,15 @@ def run_leased(rt, slot, td, fn, *, reuse=False):
     finally:
         _active.reset(marker)
         rt.release_lease(key, token)
+
+
+def lock_target_day(tx, td):
+    """Cross-process exclusion for actual target day, including an empty target."""
+    from datetime import date
+
+    from app.infra.oltp_store import PostgresOLTPStore
+
+    store = getattr(tx, "oltp", tx)
+    if isinstance(store, PostgresOLTPStore):
+        store.execute("SELECT pg_advisory_xact_lock(69025,?)", [date.fromisoformat(td).toordinal()])
+    # DuckDBClient holds its connection lock for the full transaction.

@@ -322,13 +322,13 @@ def db():
 
 @pytest.fixture
 def frozen_clock(monkeypatch):
+    monkeypatch.setenv("AUCTION_SCORER_VERSION", "v5")
     at = datetime(2026, 12, 4, 9, 25, 30, tzinfo=CN)
     class Frozen(datetime):
         @classmethod
         def now(cls, tz=None):
             return at.astimezone(tz)
 
-    # These score goldens predate the sector floor and contain no sector constituents.
     monkeypatch.setattr(pipeline, "load_active_auction_params", lambda *a, **kw: LEGACY_V1_PARAMS)
     monkeypatch.setattr(pipeline, "datetime", Frozen)
     for module in (pipeline, overlay, input_rows):
@@ -476,7 +476,7 @@ def test_local_matrix_fetches_only_today_and_strips_internal_state(db, frozen_cl
         row = data["candidates"][0]
         assert not data["is_frozen"] and row["hunter_score"] == expected
         assert "_tail_guard_applied" not in row and row["tail_hard_block"] == (day == DAY)
-        assert query.get_redis_runtime(cfg).get_json(f"pgc:auction:localmtx:v5:{day}")
+        assert query.get_redis_runtime(cfg).get_json(f"pgc:auction:localmtx:v5:auction-v5:{day}")
     batch.assert_called_once_with([SYM], DAY, settings=cfg)
     assert db.fetch_scalar("SELECT count(*) FROM daily_auction_tick_features") == 0
 

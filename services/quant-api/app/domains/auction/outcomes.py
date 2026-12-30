@@ -8,6 +8,8 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import value_of
 
 from .time_rules import frozen_row_at_call, next_session, now_cn
+from .v6_samples import samples
+from .v6_settlement import RETURNS
 
 
 def get_auction_outcomes_summary(db:DuckDBClient, *, days:int=30, until: date | None = None)->dict[str,Any]:
@@ -27,7 +29,7 @@ def get_auction_outcomes_summary(db:DuckDBClient, *, days:int=30, until: date | 
             JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
             WHERE o.trade_date<? AND o.audited_at<=? AND o.t1_close_pct IS NOT NULL
                AND o.t1_open_pct IS NOT NULL AND o.t1_high_pct IS NOT NULL
-               AND LEFT(o.outcome_id,3)<>'cs_' AND c.is_frozen=TRUE
+               AND LEFT(o.outcome_id,3) NOT IN ('cs_', 'a2_') AND LEFT(c.candidate_id,5)<>'auc6_' AND c.is_frozen=TRUE
         ) latest WHERE position_day<=? ORDER BY trade_date DESC, symbol
     """,[end,stamp,days])
     records=[]
@@ -46,7 +48,17 @@ def get_auction_outcomes_summary(db:DuckDBClient, *, days:int=30, until: date | 
         WHERE as_of_date=(SELECT MAX(as_of_date) FROM auction_calibration_bands WHERE as_of_date<=? AND updated_at<=?)
             AND updated_at<=? AND sample_count>0 ORDER BY band_key
         """,[end,stamp,stamp])
+    v6 = samples(db, before_day=end, cutoff=stamp, closed=end.isoformat(), inclusive=True, days=days)
+    summary = {}
+    if v6:
+        summary["v6"] = {
+            "days": days, "total": len(v6), "actual_days": len({r["trade_date"] for r in v6}),
+            "big_meat_rate": round(100*sum(r["is_big_meat"] for r in v6)/len(v6),1),
+            "avg_t1_close_from_auc": round(sum(r["fv"][RETURNS[2]] for r in v6)/len(v6),2),
+            "items": [{**{k:r[k] for k in ("trade_date","symbol","is_big_meat","ai_prob")},
+                       **{k:r["fv"][k] for k in RETURNS}} for r in v6[:40]]}
     return {
+        **summary,
         "days":days,"total":count,
         "first_date": records[-1]["trade_date"] if records else None,
         "last_date": records[0]["trade_date"] if records else None,

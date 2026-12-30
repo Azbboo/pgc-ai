@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
 from worker.auction_publication import publish_auction_snapshot
 from worker.auction_scheduler import CallAuctionScheduler
+from worker.auction_settlement import needs_legacy_bands
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.cross_market_sync import CrossMarketSync
 from worker.discovery_checks import evaluate_market_shifts
@@ -196,9 +197,10 @@ def _handle_worker_command(
         elif action == "auction_backfill":
             backfill_theme_auction_daily(db, max_days=int(cmd.get("days") or 60))
             backfill_cold_start_outcomes(db, max_days=int(cmd.get("days") or 120))
-            settle_auction_outcomes(db)
-            recompute_calibration_bands(db)
-            result = {"ok": True}
+            settlement = settle_auction_outcomes(db)
+            if needs_legacy_bands(settlement, manual=True):
+                recompute_calibration_bands(db)
+            result = {"ok": settlement.get("complete", True), "settled": settlement}
         elif action in ("backfill_120d", "backfill_250d"):
             default_days = 250 if action == "backfill_250d" else worker_settings.wide_backfill_days
             days = int(cmd.get("days") or default_days)
