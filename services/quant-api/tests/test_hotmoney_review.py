@@ -336,8 +336,11 @@ def test_offline_panoramic_contract_and_zero_jargon(offline_review_client, monke
     assert len(data["noodle_warnings"]["broken_boards"]) >= 1
     assert len(data["noodle_warnings"]["deep_retrace_traps"]) >= 1
     assert data["play_script"]["full_review_text"]
-    assert len(data["play_script"]["anchors"]) >= 1
-    assert "diffusion_map" in data and len(data["diffusion_map"]["branch_nodes"]) >= 1
+    focus = data["focus_watchlist"]
+    selected = {s["symbol"] for tier in ("tier_a","tier_b","tier_c") for s in focus[tier]}
+    assert {s["symbol"] for s in data["play_script"]["anchors"]} <= selected
+    assert not selected and not data["play_script"]["anchors"]
+    assert "diffusion_map" in data and not data["diffusion_map"]["branch_nodes"]  # Missing history.
     assert "broken_board_watch" in data and len(data["broken_board_watch"]) >= 1
 
     # Strict AGENTS.md zero-tech-jargon check

@@ -115,6 +115,8 @@ def test_warm_panoramic_resolves_default_once_and_isolates_mode_and_date(db, mon
     seed_board(db)
     build = Mock(side_effect=lambda _, day, cfg, metadata: {"trade_date": day, "nested": []})
     monkeypatch.setattr(review, "_build_panoramic", build)
+    local = Mock(side_effect=lambda db, day, metadata: build(db, day, None, metadata))
+    monkeypatch.setattr(review, "_build_offline_panoramic", local)
     warm(db, monkeypatch)
     assert build.call_count == 1 and build.call_args.args[1] == DAY
     read = review.get_hotmoney_panoramic_review
@@ -124,6 +126,7 @@ def test_warm_panoramic_resolves_default_once_and_isolates_mode_and_date(db, mon
     assert read(db, trade_date=PRIOR)["trade_date"] == PRIOR
     monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _: True)
     assert read(db)["trade_date"] == DAY and build.call_count == 3
+    assert local.call_count == 2 and build.call_args.args[2] is not None
 
 
 def test_rolling_warms_120_days_and_invalidates_redis_on_same_date_revision(db, monkeypatch):
@@ -211,7 +214,12 @@ def test_archived_header_matches_rolling_while_retaining_connected_evidence(db, 
     review_data = client.get("/review/hotmoney-panoramic", params={"trade_date": DAY}).json()
     pulse, = client.get("/overview/rolling20d?days=120").json()
     fingerprint = review.review_metadata(db, DAY).fingerprint
-    assert runtime.get_json(f"pgc:review:panoramic:v5:{db.snapshot_version}:{fingerprint}:{DAY}")
+    from app.domains.review.panoramic.focus_ai_store import RULES
+
+    key = f"pgc:review:panoramic:v6:{DAY}:online:latest:latest:public:{RULES}:{fingerprint}:{db.snapshot_version}:NO_RUN:"
+    assert runtime.get_json(key)["trade_date"] == DAY
+    assert runtime.get_json(key.replace(":public:", ":internal:")) is None
+    assert runtime.get_json(f"pgc:review:panoramic:v5:{db.snapshot_version}:{fingerprint}:{DAY}") is None
     header = review_data["emotion_header"]
     pm = header["pulse_metrics"]
     assert header["temperature"] == pulse["temp"] == 18

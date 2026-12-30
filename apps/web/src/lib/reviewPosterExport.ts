@@ -1,3 +1,4 @@
+import { hasCompleteFocusTiers } from "@/components/deduction/reviewGuards";
 import { modelCap, reviewMetric } from "@/lib/reviewMetric";
 import { getThemeColors } from "@/lib/themeColors";
 import type { ColorScheme, HotmoneyReviewPayload, OpticTheme } from "@/types/terminal";
@@ -23,8 +24,9 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number,
   return lines;
 }
 
-function fmtSignedPct(v: number): string {
-  return reviewMetric(v, 2, "%", true);
+function fmtSignedPct(v: number | null | undefined): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "—";
+  return `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
 }
 
 function fmtWanLabel(wan: number): string {
@@ -63,11 +65,18 @@ export function renderDailyReviewPoster(
     opticRgba: theme.opticRgba,
   };
 
-  const eh = panoramic.emotion_header;
-  const pm = eh.pulse_metrics;
-  const mainlines = panoramic.mainline_and_height.mainlines.slice(0, 4);
-  const dragons = panoramic.mainline_and_height.height_battle.space_dragons.slice(0, 4);
-  const traders = panoramic.dragon_tiger.active_traders.filter((t) => t.auth_grade === "HIGH").slice(0, 4);
+  const eh = panoramic.emotion_header ?? ({} as HotmoneyReviewPayload["emotion_header"]);
+  const pm = eh.pulse_metrics ?? ({} as HotmoneyReviewPayload["emotion_header"]["pulse_metrics"]);
+  const mainlines = (panoramic.mainline_and_height?.mainlines ?? []).slice(0, 4);
+  const dragons = (panoramic.mainline_and_height?.height_battle?.space_dragons ?? []).slice(0, 4);
+  const traders = (panoramic.dragon_tiger?.active_traders ?? []).filter((t) => t.auth_grade === "HIGH").slice(0, 4);
+  const focus = panoramic.focus_watchlist;
+  const archiveUnavailable =
+    !focus ||
+    focus.risk_status !== "READY" ||
+    focus.risk_version !== 2 ||
+    !hasCompleteFocusTiers(focus) ||
+    ["NOT_PUBLISHED", "UNAVAILABLE", "UNARCHIVED"].includes(String(focus.ai_judge?.status ?? ""));
 
   const W = 960;
   // Size the poster to the observations actually available for this day.
@@ -126,7 +135,7 @@ export function renderDailyReviewPoster(
   ctx.fillStyle = pal.ink2;
   ctx.font = `500 13px ${sans}`;
   ctx.fillText(
-    `情绪周期　${eh.stage_label} ${reviewMetric(eh.temperature, 0, "°")}（${pm.feel_tag}） · ${eh.inflection_tag}`,
+    `情绪周期　${eh.stage_label || "待核"} ${reviewMetric(eh.temperature, 0, "°")}（${pm.feel_tag || "待核"}） · ${eh.inflection_tag || "待核"}`,
     36,
     78
   );
@@ -146,7 +155,10 @@ export function renderDailyReviewPoster(
   ctx.fillRect(36, 112, 4, 46);
   ctx.fillStyle = pal.ink1;
   ctx.font = `700 14px ${sans}`;
-  const oneLines = wrapText(ctx, `收盘记录　${eh.one_liner}`, W - 110, 2);
+  const headlineText = archiveUnavailable
+    ? `归档状态　${focus?.ai_judge?.note || "收盘归档暂未发布或不可用，暂停筛选及风险判断。"}`
+    : `收盘记录　${eh.one_liner || "当日收盘记录待核对。"}`;
+  const oneLines = wrapText(ctx, headlineText, W - 110, 2);
   oneLines.forEach((ln, idx) => ctx.fillText(ln, 54, 128 + idx * 24));
 
   // 4. 6 Tactile Market Pulse Tiles
@@ -274,7 +286,7 @@ export function renderDailyReviewPoster(
     }
 
     // Top 2 roles
-    const roleStr = ml.roles
+    const roleStr = (ml.roles ?? [])
       .slice(0, 3)
       .map((r) => `${r.role}·${r.name}(${fmtSignedPct(r.pct_chg)})`)
       .join("   ");
@@ -351,7 +363,7 @@ export function renderDailyReviewPoster(
       ctx.fillText(`${tr.action_tag} ${fmtWanLabel(tr.net_buy_wan)}`, rightX + rightW - 14, ry + 24);
       ctx.textAlign = "left";
 
-      const stStr = tr.stocks
+      const stStr = (tr.stocks ?? [])
         .slice(0, 3)
         .map((s) => `${s.name}(${fmtWanLabel(s.net_wan)})`)
         .join(" · ");
@@ -370,8 +382,9 @@ export function renderDailyReviewPoster(
   ctx.font = `800 14px ${sans}`;
   ctx.fillText("次日观察", 52, footY + 28);
 
-  const scriptLine =
-    panoramic.play_script.headline || panoramic.play_script.market_read || "当日缺少可核对的观察条件。";
+  const scriptLine = archiveUnavailable
+    ? focus?.ai_judge?.note || "收盘归档暂不可用，暂停筛选及风险判断。"
+    : panoramic.play_script?.headline || panoramic.play_script?.market_read || "当日缺少可核对的观察条件。";
   ctx.fillStyle = pal.ink1;
   ctx.font = `600 12.5px ${sans}`;
   wrapText(ctx, scriptLine, W - 110, 2).forEach((ln, idx) => ctx.fillText(ln, 52, footY + 54 + idx * 20));

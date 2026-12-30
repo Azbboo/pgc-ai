@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { editBook } from "@/lib/bookEdits";
+import { isReadOnlySession } from "@/lib/authSession";
 import { reviewEdits } from "@/stores/bookState";
 import { api } from "@/lib/api";
 import { copyTextSafe, fmtPrice } from "@/lib/formatters";
@@ -38,6 +39,8 @@ interface SOPWizardProps {
   tradeDate: string;
   playScript?: PlayScriptData | null;
   blocked?: ReadonlySet<string>;
+  riskReady?: boolean;
+  riskReason?: string;
 }
 
 export function SOPWizard(props: SOPWizardProps) {
@@ -53,13 +56,12 @@ export function SOPWizard(props: SOPWizardProps) {
   return <PlanEditor {...props} />;
 }
 
-function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
+function PlanEditor({ tradeDate, playScript, blocked, riskReady = true, riskReason = "" }: SOPWizardProps) {
   const sopRegime = useTerminalStore((s) => s.sopRegime);
   const sopTheme = useTerminalStore((s) => s.sopTheme);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const setSopFields = useTerminalStore((s) => s.setSopFields);
   const slots = useTerminalStore((s) => s.slots);
-  const accessToken = useAuthStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
@@ -125,14 +127,23 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
 
   const handleAiGenerate = async () => {
     if (reviewHidden()) return;
-    if (!accessToken) {
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
       openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
+      return;
+    }
+    if (!riskReady) {
+      pushToast({
+        title: riskReason || "当日风险清单暂未就绪，已暂停深度推演",
+        tone: "warn",
+      });
       return;
     }
     const current = () => !reviewHidden() && context.current.owner === owner && context.current.tradeDate === tradeDate;
     setGenerating(true);
     try {
-      const res = await api.dailyReview(accessToken, tradeDate);
+      const res = await api.dailyReview(token, tradeDate);
       if (!current()) return;
       if (res.degraded) {
         setFailure({
@@ -170,13 +181,30 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
 
   const handleSave = async () => {
     if (reviewHidden()) return;
-    if (!accessToken) {
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
       openGuestAuthGate("登录后可永久保存你的盘后复盘与明日交易计划");
+      return;
+    }
+    if (!riskReady) {
+      pushToast({
+        title: riskReason || "当日风险清单暂未就绪，已暂停保存明日计划",
+        tone: "warn",
+      });
       return;
     }
     try {
       const change = reviewEdits(useTerminalStore.getState());
-      if (reviewHidden() || !(await editBook(accessToken, change)) || reviewHidden()) return;
+      const blockedAdds = change.add.filter((sym) => blocked?.has(sym.toUpperCase()));
+      if (blockedAdds.length > 0) {
+        pushToast({
+          title: `含当日硬风控拦截标的（${blockedAdds.join("、")}），禁止保存至明日计划`,
+          tone: "warn",
+        });
+        return;
+      }
+      if (reviewHidden() || !(await editBook(token, change)) || reviewHidden()) return;
       pushToast({ title: "复盘计划已保存至你的账户", tone: "success" });
     } catch (err) {
       if (reviewHidden()) return;
@@ -186,17 +214,24 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
 
   const addPick = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
-    if (reviewHidden() || blocked?.has(clean)) return;
-    if (!accessToken) {
+    if (reviewHidden()) return;
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
       openGuestAuthGate("登录后可保存并同步《明日博弈计划》关注标的");
       return;
     }
+    if (!riskReady) {
+      pushToast({ title: riskReason || "当日风险清单暂未就绪，已暂停加入计划", tone: "warn" });
+      return;
+    }
+    if (blocked?.has(clean)) return;
     if (sopPicks.includes(clean)) {
       pushToast({ title: `${name} 已在明日关注池`, tone: "info" });
       return;
     }
     if (reviewHidden()) return;
-    const saved = await persistSopPicks(accessToken, [clean]);
+    const saved = await persistSopPicks(token, [clean]);
     if (reviewHidden()) return;
     if (!saved) {
       pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
@@ -207,11 +242,17 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
 
   const removePick = async (sym: string) => {
     if (reviewHidden()) return;
-    if (!accessToken) {
-      setSopFields({ sopPicks: sopPicks.filter((x) => x !== sym) });
+    const authNow = useAuthStore.getState();
+    const token = authNow.accessToken;
+    if (isReadOnlySession(authNow.authUser, token) || !token) {
+      openGuestAuthGate("登录后可管理并同步《明日博弈计划》关注标的");
       return;
     }
-    if (!(await persistSopPicks(accessToken, [], [sym])) && !reviewHidden()) {
+    if (!riskReady) {
+      pushToast({ title: riskReason || "当日风险清单暂未就绪，已暂停修改明日计划", tone: "warn" });
+      return;
+    }
+    if (!(await persistSopPicks(token, [], [sym])) && !reviewHidden()) {
       pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
       return;
     }
@@ -240,9 +281,10 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
             )}
             <button
               type="button"
-              disabled={generating}
+              disabled={generating || !riskReady}
+              title={!riskReady ? (riskReason || "当日风险清单暂未就绪，已暂停深度推演") : undefined}
               onClick={handleAiGenerate}
-              className="flex items-center gap-1 rounded-subtle bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-subtle bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Sparkles className="h-3 w-3" />
               {generating ? "推演中..." : "深度推演"}
@@ -250,9 +292,28 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
           </div>
         </div>
 
-        <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} blocked={blocked} />
-        {failure && <AdvisorDegradedBanner info={failure} disabled={generating} retry={handleAiGenerate} />}
-        {playScript && <ReviewScript tradeDate={tradeDate} playScript={{ ...playScript, anchors: playScript.anchors.filter((r) => !blocked?.has(r.symbol.toUpperCase())) }} onAdd={addPick} />}
+        {!riskReady && (
+          <p role="status" className="rounded-subtle border border-gold/45 bg-gold/10 px-2.5 py-1.5 text-[11px] text-ink1">
+            {riskReason || "当日风险清单暂未就绪，已暂停深度推演与计划保存"}
+          </p>
+        )}
+
+        <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} blocked={blocked} riskReady={riskReady} riskReason={riskReason} />
+        {failure && <AdvisorDegradedBanner info={failure} disabled={generating || !riskReady} retry={handleAiGenerate} />}
+        {playScript && (
+          <ReviewScript
+            tradeDate={tradeDate}
+            playScript={{
+              ...playScript,
+              anchors: (Array.isArray(playScript.anchors) ? playScript.anchors : []).filter(
+                (r) => !blocked?.has(r.symbol.toUpperCase())
+              ),
+            }}
+            onAdd={addPick}
+            riskReady={riskReady}
+            riskReason={riskReason}
+          />
+        )}
       </div>
       {/* Quick Emotion Regime Presets & Mainline Edit */}
       <div className="min-w-0 space-y-2 border-t border-hairline pt-3 xl:col-span-5 xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">
@@ -321,9 +382,11 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
                   </button>
                   <button
                     type="button"
+                    disabled={!riskReady}
                     onClick={() => removePick(sym)}
                     title="移出明日计划"
-                    className="text-ink2 hover:text-up"
+                    aria-label="移出明日计划"
+                    className="text-ink2 hover:text-up disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <X className="h-2.5 w-2.5" />
                   </button>
@@ -354,8 +417,10 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <button
             type="button"
+            disabled={!riskReady}
+            title={!riskReady ? (riskReason || "当日风险清单暂未就绪，已暂停保存明日计划") : undefined}
             onClick={handleSave}
-            className="flex flex-1 items-center justify-center gap-2 rounded-subtle border border-optic/50 bg-optic/15 py-1.5 text-xs font-semibold text-optic hover:bg-optic/25"
+            className="flex flex-1 items-center justify-center gap-2 rounded-subtle border border-optic/50 bg-optic/15 py-1.5 text-xs font-semibold text-optic hover:bg-optic/25 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Check className="h-3.5 w-3.5" />
             保存明日计划

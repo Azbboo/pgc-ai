@@ -61,6 +61,17 @@ const panoramic = {
     noodle_stats: { broken_count: 1, dt_count: 1 }, loss_summary: "留意高位波动",
     limit_downs_and_nukes: [{ ...second, pct_chg: -10, trap_reason: "承接转弱" }],
   },
+  focus_watchlist: {
+    risk_status: "READY",
+    risk_version: 2,
+    hard_blocked_symbols: [],
+    soft_warning_symbols: [],
+    tier_a: [],
+    tier_b: [],
+    tier_c: [],
+    avoid_zone: [],
+    summary: { tier_a_count: 0, tier_b_count: 0, tier_c_count: 0, avoid_count: 0, emotion_stance: "启动期" },
+  },
 } as unknown as HotmoneyReviewPayload;
 
 let client: QueryClient;

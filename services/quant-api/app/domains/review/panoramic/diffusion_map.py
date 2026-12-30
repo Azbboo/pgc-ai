@@ -44,7 +44,7 @@ def _build_lens_graph_for_parent(
     p_sym = str(pm["theme_symbol"])
     p_name = str(pm["theme_name"])
     te = pm.get("trend_evidence") or {}
-    p_cum5 = round(safe_float(te.get("cum_5d_pct"), pm.get("pct_chg", 0.0)), 2)
+    p_cum5 = te.get("cum_5d_pct")
     if not p_members or te.get("cum_5d_pct") is None:
         return []
     universe = set(snap_by_sym).union(*mem_map.values())
@@ -65,9 +65,12 @@ def _build_lens_graph_for_parent(
     ) -> dict[str, Any]:
         sub_meta = theme_today_map.get(sub_ts) or {}
         sub_pct = round(safe_float(sub_meta.get("pct_chg"), 0.0), 2)
-        sub_net = round(safe_float(sub_meta.get("main_net_amount"), 0.0) / 1e8, 2)
+        from app.domains.market.pulse_fields import observed
+
+        net = observed(sub_meta.get("main_net_amount"))
+        sub_net = None if net is None else round(net / 1e8, 2)
         t10 = theme_10d_stats.get(sub_ts) or {}
-        sub_cum5 = round(safe_float(t10.get("cum_5d_pct"), sub_pct), 2)
+        sub_cum5 = round(t10["cum_5d_pct"], 2)
         sub_zt = sum(1 for s in set(sub_members_list) if s in zt_by_sym)
         sk, lag_5d, accel = classify_relative_stage(
             parent_cum5=p_cum5,
@@ -102,6 +105,8 @@ def _build_lens_graph_for_parent(
             "lag_vs_parent_5d": lag_5d,
             "today_accel": accel,
             "main_net_yi": sub_net,
+            "cum_10d_pct": t10.get("cum_10d_pct"),
+            "coverage_note": t10.get("coverage_note", ""),
             "zt_count": sub_zt,
             "overlap_count": overlap,
             "purity_pct": purity_pct,
@@ -152,7 +157,7 @@ def _build_lens_graph_for_parent(
 
             t10 = theme_10d_stats.get(sub_ts) or {}
             sub_pct = round(safe_float(sub_meta.get("pct_chg"), 0.0), 2)
-            sub_cum5 = round(safe_float(t10.get("cum_5d_pct"), sub_pct), 2)
+            sub_cum5 = round(t10["cum_5d_pct"], 2)
             lag_5d = p_cum5 - sub_cum5
             if sub_pct < -2.5 and lag_5d < 4.0:
                 continue
@@ -396,18 +401,14 @@ def build_diffusion_map(
         }
 
     s5_map = stock_5d_map or {}
-    ferment_priority = {"持续主线": 0, "主线发酵": 1, "新启动试错": 2, "支线轮动": 3, "超跌反抽": 4}
-    ordered_parents = sorted(
-        mainlines,
-        key=lambda m: (ferment_priority.get(str(m.get("tier_tag") or ""), 5), int(m.get("rank") or 99)),
-    )[:5]
+    ordered_parents = mainlines[:4]
     parent_ids_all = {str(m["theme_symbol"]) for m in ordered_parents}
     theme_today_map = {str(tr.get("theme_symbol") or ""): tr for tr in all_themes_today if tr.get("theme_symbol")}
 
     parent_nodes: list[dict[str, Any]] = []
     for pm in ordered_parents:
         te = pm.get("trend_evidence") or {}
-        p_cum5 = round(safe_float(te.get("cum_5d_pct"), pm.get("pct_chg", 0.0)), 2)
+        p_cum5 = te.get("cum_5d_pct")
         parent_nodes.append(
             {
                 "id": f"par_{pm['theme_symbol']}",
@@ -417,8 +418,10 @@ def build_diffusion_map(
                 "trend_pos": str(pm.get("trend_pos") or "震荡整理"),
                 "pct_chg": round(safe_float(pm.get("pct_chg"), 0.0), 2),
                 "cum_5d_pct": p_cum5,
-                "cum_10d_pct": round(safe_float(te.get("cum_10d_pct"), p_cum5), 2),
-                "net_5d_yi": round(safe_float(te.get("net_5d_yi"), pm.get("main_net_yi", 0.0)), 1),
+                "cum_10d_pct": te.get("cum_10d_pct"),
+                "net_5d_yi": te.get("net_5d_yi"),
+                "main_net_yi": pm.get("main_net_yi"),
+                "coverage_note":te.get("coverage_note",""),
                 "zt_count": int(pm.get("zt_count") or 0),
                 "catalyst_reason": str(pm.get("catalyst_reason") or ""),
             }

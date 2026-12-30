@@ -50,7 +50,7 @@ def classify_relative_stage(
     sub_pct: float,
     sub_cum5: float,
     sub_zt: int,
-    sub_net_yi: float,
+    sub_net_yi: float | None,
 ) -> tuple[str, float, float]:
     """Classify sub-segment stage RELATIVE to parent mainline 5D gain + today's true acceleration."""
     lag_vs_parent = round(parent_cum5 - sub_cum5, 2)
@@ -66,7 +66,7 @@ def classify_relative_stage(
         or sub_pct >= 2.6
         or (sub_zt >= 2 and sub_pct >= 1.4)
         or (sub_zt >= 1 and sub_pct >= 1.2 and today_accel >= -0.35)
-        or (sub_net_yi >= 2.5 and sub_pct >= 1.0)
+        or (sub_net_yi is not None and sub_net_yi >= 2.5 and sub_pct >= 1.0)
     ):
         return "IGNITING", lag_vs_parent, today_accel
 

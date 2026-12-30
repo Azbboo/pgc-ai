@@ -30,6 +30,9 @@ interface HotmoneyHoldingsPanelProps extends HotmoneyNav {
   sopPicks: string[];
   tradeDate?: string;
   historical?: boolean;
+  riskReady?: boolean;
+  riskReason?: string;
+  blockedSymbols?: ReadonlySet<string>;
   desktopPrimarySlot?: ReactNode;
   desktopRightSlot?: ReactNode;
 }
@@ -40,6 +43,9 @@ function HotmoneyHoldingsInner({
   sopPicks,
   tradeDate,
   historical = false,
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
   desktopPrimarySlot,
   desktopRightSlot,
   winrateItems,
@@ -48,7 +54,7 @@ function HotmoneyHoldingsInner({
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
   const activeDay = tradeDate || rollingDays[dayIdx]?.iso || rollingDays.at(-1)?.iso || "";
-  const { onTactical, pendingSymbol } = useRankingTactical(activeDay, historical, "review", "持仓推演");
+  const { onTactical, pendingSymbol } = useRankingTactical(activeDay, historical || !riskReady, "review", "持仓推演");
 
   const [viewMode, setViewMode] = useState<HoldingsViewMode>("stocks");
   const [days, setDays] = useState<10 | 20 | 30>(20);
@@ -361,9 +367,12 @@ function HotmoneyHoldingsInner({
           stocksQueue={stocksQueue}
           traderPositionsQueue={traderPositionsQueue}
           traderWinrates={traderWinrateMap}
+          riskReady={riskReady}
+          riskReason={riskReason}
+          blockedSymbols={blockedSymbols}
           onSelectStock={onSelectStock}
           onAddToPlan={onAddToPlan}
-          onTactical={onTactical}
+          onTactical={riskReady ? onTactical : undefined}
           pendingSymbol={pendingSymbol}
           sopPicks={sopPicks}
         />

@@ -14,9 +14,10 @@ export interface DiffusionParentNode {
   tier_tag: string;
   trend_pos: string;
   pct_chg: number;
-  cum_5d_pct: number;
-  cum_10d_pct: number;
-  net_5d_yi: number;
+  cum_5d_pct: number | null;
+  cum_10d_pct: number | null;
+  net_5d_yi: number | null;
+  coverage_note?: string;
   zt_count: number;
   catalyst_reason: string;
 }
@@ -29,9 +30,9 @@ export interface DiffusionStockPoolItem {
   role_type: "ANCHOR" | "CATCHUP" | "LURK";
   price: number;
   pct_chg: number;
-  cum_5d_pct?: number;
-  vol_mult_5d?: number;
-  ma5_dev_pct?: number;
+  cum_5d_pct?: number | null;
+  vol_mult_5d?: number | null;
+  ma5_dev_pct?: number | null;
   amount_yi: number;
   boards: number;
   reason: string;
@@ -48,10 +49,11 @@ export interface DiffusionBranchNode {
   stage_tone: "gold" | "optic" | "up" | string;
   stage_hint: string;
   pct_chg: number;
-  cum_5d_pct: number;
-  lag_vs_parent_5d?: number;
-  today_accel?: number;
-  main_net_yi: number;
+  cum_5d_pct: number | null;
+  lag_vs_parent_5d?: number | null;
+  today_accel?: number | null;
+  main_net_yi: number | null;
+  coverage_note?: string;
   zt_count: number;
   overlap_count: number;
   purity_pct?: number;

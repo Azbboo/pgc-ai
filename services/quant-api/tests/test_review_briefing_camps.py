@@ -153,7 +153,7 @@ def test_offline_and_empty_connected_fallback_use_same_units_and_auth(db, monkey
     offline = _build_offline_panoramic(db, DAY)
     assert offline["dragon_tiger"]["listed_stocks"][0]["lhb_net_yi"] == 1.4
     assert offline["capital_camps"]["resonance_locks"][0]["hot_traders"] == ["彩田路"]
-    assert offline["focus_watchlist"]["tier_a"][0]["symbol"] == SYM
+    assert not offline["focus_watchlist"]["tier_a"]  # No tradeable quote window.
     text = offline["play_script"]["full_review_text"]
     assert all(x in text for x in ("五大资金阵营", "3 日连买", "机构游资共振", "次日 3+1", "避雷区"))
     monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _: True)
@@ -169,8 +169,10 @@ def test_accumulation_uses_two_prior_lhb_days_and_no_future(db):
     summary(db)
     seat(db, buy=.15)
     seat(db, buy=.15, side="SELL")
-    seat(db, "深股通专用", .2, day="2026-12-09")
-    seat(db, buy=.4, sell=.38, day="2026-12-07")
+    from tests.test_s66d_r2_lhb import complete_archive
+    seat(db, "深股通专用", .2, day="2026-12-11")
+    seat(db, buy=.4, sell=.38, day="2026-12-10")
+    complete_archive(db, SYM, recent_sessions(DAY, 3))
     seat(db, buy=3, day="2026-12-04")
     seat(db, buy=9, day=AFTER)
     seat(db, buy=9, day=AFTER, symbol="600002.SH")
@@ -209,10 +211,18 @@ def test_avoid_veto_precedes_all_tiers_and_strategy_score_is_dated(db):
                 VALUES (?, ?, '样本股', ?, ?, ?)""", [DAY, symbol, "d" if i == 2 else "u", i != 2, -10 if i == 2 else 8])
     focus = _build_offline_panoramic(db, DAY)["focus_watchlist"]
     assert [[r["symbol"] for r in focus[k]] for k in ("tier_a", "tier_b", "tier_c", "avoid_zone")] == [
-        [SYM], ["600004.SH", "600003.SH"], ["600005.SH"], ["600002.SH"],
+        [], [], [], ["600002.SH"],
     ]
     assert "99.99" not in json.dumps(focus)
+    assert "600006.SH" not in json.dumps(focus)  # Future pick
+    assert "600002.SH" in focus["hard_blocked_symbols"]
+    from tests.test_s66d_rules import seed_resealed_leader
+
+    seed_resealed_leader(db, DAY)
+    focus = _build_offline_panoramic(db, DAY)["focus_watchlist"]
+    assert [r["symbol"] for r in focus["tier_c"]] == ["600005.SH"]
     assert "09:25" in focus["tier_c"][0]["watch_anchor"]
+    assert "99.99" not in json.dumps(focus) and "600006.SH" not in json.dumps(focus)
 
 
 def test_anomaly_scan_uses_ten_session_window_and_blocks_even_beyond_display_cap(db):
@@ -228,7 +238,7 @@ def test_anomaly_scan_uses_ten_session_window_and_blocks_even_beyond_display_cap
     focus = _build_offline_panoramic(db, DAY)["focus_watchlist"]
     assert len(focus["avoid_zone"]) == 6
     assert all("异动" in r["tags"][0] for r in focus["avoid_zone"])
-    assert [r["symbol"] for r in focus["tier_b"]] == ["600008.SH"]
+    assert not focus["tier_b"] and "600007.SH" in focus["hard_blocked_symbols"]
 
 
 def test_prompt_includes_real_mainlines_height_and_money(db, monkeypatch):
@@ -252,6 +262,9 @@ def test_prompt_includes_real_mainlines_height_and_money(db, monkeypatch):
 
 @pytest.mark.parametrize("mode", ["ok", "no_seats", "failed"])
 async def test_postmarket_1730_enrichment_and_safe_degradation(db, monkeypatch, mode):
+    from datetime import datetime
+
+    monkeypatch.setattr(daily.sessions, "now_cn", lambda: datetime.fromisoformat(DAY + "T17:30:00+08:00"))
     if mode == "ok":
         summary(db)
         seat(db)
@@ -323,6 +336,12 @@ def test_legacy_blocks_and_summary_ceiling_preserve_independent_ranks(db, side, 
     assert db.fetch_scalar("SELECT count(*) FROM intel_lhb_seats") == 3
 
 
+def active_rows(db):
+    # Test activation independently. Retired strategies no longer supply B.
+    version = service.review_metadata(db, DAY).versions.get("mainline_leader_dip")
+    return db.fetchall_dicts("SELECT symbol FROM strategy_daily_picks WHERE trade_date=? AND version_id=?", [DAY,version])
+
+
 def test_version_activation_cutoff_and_unavailable_metadata(db, monkeypatch):
     strategy(db, SYM, 10)
     strategy(db, "600002.SH", 99)
@@ -333,7 +352,8 @@ def test_version_activation_cutoff_and_unavailable_metadata(db, monkeypatch):
         VALUES ('v2','mainline_leader_dip','样本','shadow-test','day','SHADOW','{}','{}','2026-12-02')""")
 
     def picks():
-        return [r["symbol"] for r in _build_offline_panoramic(db, DAY)["focus_watchlist"]["tier_b"]]
+        assert not _build_offline_panoramic(db, DAY)["focus_watchlist"]["tier_b"]
+        return [r["symbol"] for r in active_rows(db)]
 
     assert picks() == [SYM]
     db.execute("UPDATE strategy_versions SET status='ARCHIVED'")
@@ -401,7 +421,8 @@ def test_remote_dictionary_cannot_override_archive_or_resurrect_disabled_alias(d
         VALUES ('alt','mainline_leader_dip','样本','v2','SHADOW','{}','{}','2026-12-02',NULL)""")
 
     def fetch():
-        return service.get_hotmoney_panoramic_review(db, DAY, Settings())["focus_watchlist"]["tier_b"]
+        assert not service.get_hotmoney_panoramic_review(db, DAY, Settings())["focus_watchlist"]["tier_b"]
+        return active_rows(db)
 
     assert [r["symbol"] for r in fetch()] == ["600009.SH"]
     db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id='day'")
@@ -464,7 +485,9 @@ def test_seventh_fake_is_still_blocked_in_highlights_and_script(db):
         seat(db, buy=1 - .08*i, sell=.82 - .08*i, symbol=sym)
     tail = "600007.SH"
     seat(db, buy=.33, idx=2, symbol=tail)
+    from tests.test_s66d_r2_lhb import complete_archive
     seat(db, buy=.33, day="2026-12-11", symbol=tail)
+    complete_archive(db, tail, recent_sessions(DAY, 3))
     data = _build_offline_panoramic(db, DAY)
     pool = data["focus_watchlist"]
     assert tail not in {r["symbol"] for r in pool["avoid_zone"]}

@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Crosshair, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useRankingTactical } from "@/components/workstation/useRankingTactical";
+import { isReadOnlySession } from "@/lib/authSession";
 import { fmtPct } from "@/lib/formatters";
 import { validTicker } from "@/lib/routes";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { CapitalCampsSection } from "@/types/review";
 import type { DragonTigerSection } from "@/types/terminal";
 import { DragonTigerDeepLinkBar, DragonTigerFilterPopover } from "./DragonTigerFilterPopover";
@@ -31,10 +32,13 @@ import {
 } from "./lhbHelpers";
 
 interface DragonTigerPanelProps extends HotmoneyNav {
-  data: DragonTigerSection;
+  data?: Partial<DragonTigerSection> | null;
   capitalCamps?: CapitalCampsSection;
   historical: boolean;
   changing?: boolean;
+  riskReady?: boolean;
+  riskReason?: string;
+  blockedSymbols?: ReadonlySet<string>;
   sopPicks: string[];
   initialCamp?: CampFilterKey | null;
   initialFlag?: LhbFlagKey | null;
@@ -72,6 +76,9 @@ export function DragonTigerPanel({
   capitalCamps,
   historical,
   changing = false,
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
   sopPicks,
   initialCamp = null,
   initialFlag = null,
@@ -86,7 +93,10 @@ export function DragonTigerPanel({
 }: DragonTigerPanelProps) {
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
-  const { onTactical, pendingSymbol } = useRankingTactical(data.data_date, historical, "review");
+  const readOnly = isReadOnlySession(useAuthStore((s) => s.authUser), useAuthStore((s) => s.accessToken));
+  const listedStocks = useMemo(() => (Array.isArray(data?.listed_stocks) ? data.listed_stocks : []), [data?.listed_stocks]);
+  const activeTraders = useMemo(() => (Array.isArray(data?.active_traders) ? data.active_traders : []), [data?.active_traders]);
+  const { onTactical, pendingSymbol } = useRankingTactical(data?.data_date ?? "", historical || !riskReady, "review");
 
   const [filter, setFilter] = useState<BoardFilter>(() => ({
     ...initial,
@@ -132,21 +142,20 @@ export function DragonTigerPanel({
   }, [filter.trader]);
 
   const categories = useMemo<readonly [BoardCategory, string, number][]>(() => {
-    const rows = data.listed_stocks;
-    const countOf = (cat: BoardCategory) => rows.filter((st) => matchesBoardCategory(st, cat)).length;
+    const countOf = (cat: BoardCategory) => listedStocks.filter((st) => matchesBoardCategory(st, cat)).length;
     return [
-      ["all", "全部", rows.length],
+      ["all", "全部", listedStocks.length],
       ["hotmoney", "高可信游资", countOf("hotmoney")],
       ["inst", "机构合力", countOf("inst")],
       ["quant", "量化/混居", countOf("quant")],
       ["suspect", "疑似假席", countOf("suspect")],
       ["lasa", "散户扎堆", countOf("lasa")],
     ] as const;
-  }, [data.listed_stocks]);
+  }, [listedStocks]);
 
   const highConfTradersCount = useMemo(
-    () => data.active_traders.filter((tr) => tr.auth_grade === "HIGH").length,
-    [data.active_traders]
+    () => activeTraders.filter((tr) => tr.auth_grade === "HIGH").length,
+    [activeTraders]
   );
 
   const toggle = (trader: string) => setFilter((prev) => ({ ...prev, trader: prev.trader === trader ? "" : trader }));
@@ -239,11 +248,16 @@ export function DragonTigerPanel({
           className="h-6 w-28 shrink-0 rounded-subtle border border-hairline bg-subtle px-2 text-ink1 focus:border-optic min-[1400px]:w-36"
         />
         <span className="font-mono-num hidden 2xl:inline">
-          高可信 {highConfTradersCount}/{data.active_traders.length} 路
+          高可信 {highConfTradersCount}/{activeTraders.length} 路
         </span>
       </HotmoneyWorkbar>
 
       <div inert={changing || undefined} data-lhb-body="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {!riskReady && (
+        <div role="status" className="border-b border-gold/40 bg-gold/10 px-3 py-1.5 text-[11px] font-medium text-ink1">
+          {riskReason || "当日龙虎榜与收盘风险归档暂不可用，已暂停加入计划与战术推演。"}
+        </div>
+      )}
       <DragonTigerDeepLinkBar
         camp={filter.camp}
         flag={filter.flag}
@@ -273,7 +287,7 @@ export function DragonTigerPanel({
         >
           全部席位
         </button>
-        {data.active_traders.map((tr) => (
+        {activeTraders.map((tr) => (
           <div key={tr.name} className="flex shrink-0 items-center gap-1 border-l border-hairline pl-2">
             <button
               type="button"
@@ -406,7 +420,7 @@ export function DragonTigerPanel({
                     >
                       看图
                     </button>
-                    {onTactical && validTicker(st.symbol, "CN_A") && (
+                    {riskReady && !blockedSymbols?.has(symKey) && onTactical && validTicker(st.symbol, "CN_A") && (
                       <button
                         type="button"
                         aria-label="战术推演"
@@ -424,8 +438,10 @@ export function DragonTigerPanel({
                     )}
                     <button
                       type="button"
-                      className="py-1 hover:underline"
-                      onClick={() => onAddToPlan(st.symbol, st.name)}
+                      disabled={!riskReady || Boolean(blockedSymbols?.has(symKey))}
+                      title={!riskReady ? (riskReason || "风险清单暂不可用") : blockedSymbols?.has(symKey) ? "触发当日硬风控拦截" : undefined}
+                      className="py-1 enabled:hover:underline disabled:cursor-not-allowed disabled:text-ink2"
+                      onClick={() => ((riskReady && !blockedSymbols?.has(symKey)) || readOnly) && onAddToPlan(st.symbol, st.name)}
                     >
                       {sopPicks.includes(st.symbol) ? "已加" : "+计划"}
                     </button>
@@ -436,10 +452,12 @@ export function DragonTigerPanel({
           </ul>
           {filteredStocks.length === 0 && (
             <div className="py-8 text-center text-ink2">
-              暂无符合条件的个股
-              <button type="button" className="ml-2 font-semibold text-optic hover:underline" onClick={resetAllFilters}>
-                清除筛选
-              </button>
+              {!riskReady ? (riskReason || "当日龙虎榜与风险归档暂不可用") : "暂无符合条件的个股"}
+              {riskReady && (
+                <button type="button" className="ml-2 font-semibold text-optic hover:underline" onClick={resetAllFilters}>
+                  清除筛选
+                </button>
+              )}
             </div>
           )}
         </section>
@@ -465,6 +483,8 @@ export function DragonTigerPanel({
             key={current.symbol}
             stock={current}
             inPlan={sopPicks.includes(current.symbol)}
+            canWrite={riskReady && !blockedSymbols?.has(current.symbol.toUpperCase())}
+            blockReason={!riskReady ? riskReason : "触发当日硬风控拦截"}
             onSelectStock={onSelectStock}
             onAddToPlan={onAddToPlan}
             openSeatDossier={openSeatDossier}

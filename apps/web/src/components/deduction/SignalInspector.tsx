@@ -14,18 +14,33 @@ import css from "./SignalReview.module.css";
 
 export type SignalActions = {
   historical: boolean;
+  riskReady?: boolean;
+  riskReason?: string;
+  blockedSymbols?: ReadonlySet<string>;
   onSelectStock: (symbol: string, queue: QuickViewQueueContext) => void;
   onAddToPlan: (symbol: string, name: string) => void;
 };
 
-export function SignalInspector({ data, row, historical, onSelectStock, onAddToPlan }: SignalActions & {
+export function SignalInspector({
+  data,
+  row,
+  historical,
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
+  onSelectStock,
+  onAddToPlan,
+}: SignalActions & {
   data: ApiSignalReview;
   row: ApiSignalResult;
 }) {
   const day = data.day;
   const origin = data.signal_day;
   const added = useTerminalStore((s) => s.sopPicks.includes(row.symbol.toUpperCase()));
-  const { onTactical, pendingSymbol } = useRankingTactical(day, historical || origin !== day, "review", "信号推演");
+  const hardBlocked = Boolean(blockedSymbols?.has(row.symbol.toUpperCase()));
+  const canWrite = riskReady && !hardBlocked;
+  const blockTitle = !riskReady ? (riskReason || "当日风险清单暂未就绪") : hardBlocked ? "触发当日硬风控拦截" : undefined;
+  const { onTactical, pendingSymbol } = useRankingTactical(day, historical || origin !== day || !canWrite, "review", "信号推演");
   const diff = spread(row.change_pct, data.market_mean_pct);
   const pending = data.mode === "new";
   const busy = pendingSymbol === row.symbol;
@@ -87,18 +102,28 @@ export function SignalInspector({ data, row, historical, onSelectStock, onAddToP
         )}
       </section>
       <footer>
+        {!riskReady && (
+          <p role="status" className="mb-1.5 text-[11px] text-ink2">
+            {riskReason || "正在核验当日风险清单，暂不可加入计划或推演"}
+          </p>
+        )}
         <div className={css.actions}>
           <button className="bg-optic" data-preview-symbol={origin ? row.symbol : undefined} data-stock-name={row.name}
             onClick={preview} disabled={!origin}>
             <ChartNoAxesCombined size={14} />看走势
           </button>
-          {pending && data.state === "ready" && onTactical && validTicker(row.symbol, "CN_A") && (
+          {canWrite && pending && data.state === "ready" && onTactical && validTicker(row.symbol, "CN_A") && (
             <button title="核对当日不复权价格后推演" disabled={busy} aria-busy={busy}
               onClick={() => onTactical(row.symbol)}>
               {busy ? "核对中…" : "战术推演"}
             </button>
           )}
-          <button className="text-optic" disabled={added} onClick={() => onAddToPlan(row.symbol, row.name)}>
+          <button
+            className="text-optic disabled:cursor-not-allowed"
+            disabled={added || !canWrite}
+            title={blockTitle}
+            onClick={() => canWrite && onAddToPlan(row.symbol, row.name)}
+          >
             {added ? "已加计划" : "+ 明日观察"}
           </button>
         </div>

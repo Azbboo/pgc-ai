@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from app.domains.review.lhb_reports import report_key
 from app.domains.review.panoramic.helpers import _classify_seat, _norm_seat_name
 from app.domains.review.panoramic.lhb_loader import eligible, local_tags, ranked_side, selected, unique_seats
 from app.domains.review.seat_registry import is_exchange_summary, review_branch
@@ -102,7 +103,7 @@ def _build_dragon_tiger_section(
         seat_obj = {
             "seat_name": seat_name,
             "seat_idx": r.get("seat_idx", r.get("rank")),
-            "reason": r.get("reason") or r.get("reason_id"),
+            "reason": report_key(r)[2],
             "norm_seat_name": _norm_seat_name(seat_name),
             "trader_name": trader_label,
             "role_type": role_type,

@@ -166,6 +166,20 @@ export interface components {
       style_mode?: "short_mainline" | "trend_leader" | "event_lurk";
       trade_date?: string | null;
     };
+    AdminAgentTriggerResponse: {
+      [key: string]: unknown;
+      asynchronous: boolean;
+      kind: "AUTO" | "MANUAL" | "REPLAY";
+      note: string;
+      offline_only: boolean;
+      picks_count: number | null;
+      published_at: string | null;
+      reused: boolean;
+      run_id: string | null;
+      slot_kind: "PREMARKET_0845" | "AUCTION_0926" | "INTRADAY_ALERT" | "POSTMARKET_1525" | "POSTMARKET_1730";
+      status: "QUEUED" | "RUNNING" | "FAILED" | "COMPLETED" | "DEGRADED" | "BUDGET_CAPPED" | "SKIPPED";
+      trade_date?: string | null;
+    };
     AdminAiUsageResponse: {
       avg_latency_ms?: number;
       budget_status?: components["schemas"]["AiDailyBudgetStatus"];
@@ -1498,10 +1512,29 @@ export interface components {
       session_id?: string | null;
       symbol: string;
     };
+    DiffusionBranch: {
+      [key: string]: unknown;
+      coverage_note?: string;
+      cum_10d_pct?: number | null;
+      cum_5d_pct?: number | null;
+      main_net_yi?: number | null;
+      theme_symbol: string;
+    };
     DiffusionDeepDiveRequest: {
       lens?: string;
       theme_name: string;
       trade_date?: string | null;
+    };
+    DiffusionLens: {
+      [key: string]: unknown;
+      branch_nodes: components["schemas"]["DiffusionBranch"][];
+      parent_nodes: components["schemas"]["FlowThemeNode"][];
+    };
+    DiffusionMap: {
+      [key: string]: unknown;
+      branch_nodes: components["schemas"]["DiffusionBranch"][];
+      lenses?: Record<string, components["schemas"]["DiffusionLens"]>;
+      parent_nodes: components["schemas"]["FlowThemeNode"][];
     };
     DirectionSummary: {
       conflict: string | null;
@@ -1633,6 +1666,12 @@ export interface components {
       link: components["schemas"]["Relation"];
       related: components["schemas"]["Group"][];
       us_name: string;
+    };
+    DragonTigerSection: {
+      [key: string]: unknown;
+      active_traders: Record<string, unknown>[];
+      listed_stocks: Record<string, unknown>[];
+      summary_stats: Record<string, number>;
     };
     EmotionMinutePoint: {
       down_count?: number | null;
@@ -1813,6 +1852,107 @@ export interface components {
       reason: string;
       side: string;
       symbol: string;
+    };
+    FlowMap: {
+      [key: string]: unknown;
+      theme_nodes: components["schemas"]["FlowThemeNode"][];
+    };
+    FlowThemeNode: {
+      [key: string]: unknown;
+      coverage_note?: string;
+      cum_10d_pct?: number | null;
+      cum_5d_pct?: number | null;
+      main_net_yi?: number | null;
+    };
+    FocusProgress: {
+      cutoff_at: string;
+      kind: "AUTO" | "MANUAL" | "REPLAY";
+      note: string;
+      offline_only: boolean;
+      picks_count: number | null;
+      published_at: string | null;
+      result?: components["schemas"]["ReviewFocusWatchlist"] | null;
+      reused: boolean;
+      run_id: string;
+      status: "QUEUED" | "RUNNING" | "FAILED" | "COMPLETED" | "DEGRADED" | "BUDGET_CAPPED";
+      trade_date: string;
+    };
+    FocusQuotaPolicy: {
+      A: number;
+      B: number;
+      C: number;
+      ban_1b_resonance_today: boolean;
+      index_regime: string;
+      note: string;
+      stage_key: string;
+    };
+    FocusRejectedItem: {
+      ai_reason: string;
+      ai_verdict: "REJECT";
+      code: string;
+      mainline_tag: string;
+      name: string;
+      symbol: string;
+    };
+    FocusRequest: {
+      client_request_id: string;
+      trade_date: string;
+    };
+    FocusRisk: {
+      close: number | null;
+      code: string;
+      industry: string;
+      name: string;
+      pct_chg: number | null;
+      reason: string;
+      risk_line: string;
+      symbol: string;
+      tags: string[];
+    };
+    FocusSummary: {
+      avoid_count: number;
+      emotion_stance: string;
+      quota_note?: string | null;
+      tier_a_count: number;
+      tier_b_count: number;
+      tier_c_count: number;
+    };
+    FocusWatchlistAiJudge: {
+      as_of_cutoff_cn?: string | null;
+      candidate_count: number | null;
+      cutoff_at?: string | null;
+      empty_reason: "RISK_TIGHTENED" | "MODEL_ALL_REJECTED" | "RULE_EMPTY" | "NOT_PUBLISHED" | "UNAVAILABLE" | "UNARCHIVED" | null;
+      kind?: string | null;
+      market_mainline_summary?: string | null;
+      model_invoked: boolean;
+      model_used?: string | null;
+      note?: string;
+      observed_at?: string | null;
+      published_at?: string | null;
+      rejected_count: number | null;
+      run_id?: string | null;
+      stale?: boolean;
+      status: string;
+    };
+    FocusWatchlistItem: {
+      ai_reason?: string | null;
+      ai_verdict?: "KEEP" | "PROMOTE" | "DEMOTE" | null;
+      amount_yi?: number | null;
+      badges: string[];
+      catalyst_grade?: string | null;
+      close?: number | null;
+      code: string;
+      evidence: string;
+      industry?: string | null;
+      invalidation?: string | null;
+      mainline_role?: string | null;
+      mainline_tag?: string | null;
+      name: string;
+      pct_chg?: number | null;
+      risk_line: string;
+      symbol: string;
+      tier: "A" | "B" | "C";
+      watch_anchor: string;
     };
     FollowCreateRequest: {
       note?: string;
@@ -2194,6 +2334,17 @@ export interface components {
     LogoutResponse: {
       message: string;
       status: string;
+    };
+    MainlineAnatomyItem: {
+      [key: string]: unknown;
+      main_net_yi?: number | null;
+      trend_evidence?: components["schemas"]["MainlineTrendEvidence"] | null;
+    };
+    MainlineTrendEvidence: {
+      [key: string]: unknown;
+      coverage_note?: string;
+      cum_10d_pct?: number | null;
+      cum_5d_pct?: number | null;
     };
     MappedFill: {
       at?: string;
@@ -2665,12 +2816,13 @@ export interface components {
       [key: string]: unknown;
       broken_board_watch: Record<string, unknown>[];
       capital_camps: Record<string, unknown>;
-      diffusion_map: Record<string, unknown>;
-      dragon_tiger: Record<string, unknown>;
+      diffusion_map: components["schemas"]["DiffusionMap"];
+      dragon_tiger: components["schemas"]["DragonTigerSection"];
       emotion_header: Record<string, unknown>;
-      flow_map: Record<string, unknown>;
+      flow_map: components["schemas"]["FlowMap"];
       focus_watchlist: components["schemas"]["ReviewFocusWatchlist"];
-      mainline_and_height: Record<string, unknown>;
+      mainline_and_height: components["schemas"]["ReviewMainlines"];
+      market_regime: Record<string, unknown>;
       noodle_warnings: Record<string, unknown>;
       play_script: Record<string, unknown>;
       quote_date: string | null;
@@ -3561,13 +3713,23 @@ export interface components {
       labels: string[];
     };
     ReviewFocusWatchlist: {
-      [key: string]: unknown;
-      avoid_zone: Record<string, unknown>[];
+      ai_judge?: components["schemas"]["FocusWatchlistAiJudge"] | null;
+      avoid_zone: components["schemas"]["FocusRisk"][];
       blocked_symbols: string[];
-      summary: Record<string, unknown>;
-      tier_a: Record<string, unknown>[];
-      tier_b: Record<string, unknown>[];
-      tier_c: Record<string, unknown>[];
+      hard_blocked_symbols?: string[] | null;
+      quota_policy?: components["schemas"]["FocusQuotaPolicy"] | null;
+      rejected_items?: components["schemas"]["FocusRejectedItem"][] | null;
+      risk_status: "READY" | "UNAVAILABLE";
+      risk_version?: 2 | null;
+      soft_warning_symbols?: string[] | null;
+      summary: components["schemas"]["FocusSummary"];
+      tier_a: components["schemas"]["FocusWatchlistItem"][];
+      tier_b: components["schemas"]["FocusWatchlistItem"][];
+      tier_c: components["schemas"]["FocusWatchlistItem"][];
+    };
+    ReviewMainlines: {
+      [key: string]: unknown;
+      mainlines: components["schemas"]["MainlineAnatomyItem"][];
     };
     ReviewPick: {
       [key: string]: unknown;
@@ -5592,7 +5754,7 @@ export interface paths {
   "/api/v1/admin/ops/agent-trigger": {
     post: {
       requestBody: components["schemas"]["AdminAgentTriggerRequest"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["AdminAgentTriggerResponse"];
     };
   };
   "/api/v1/admin/ops/alerts": {
@@ -5670,7 +5832,7 @@ export interface paths {
   "/api/v1/admin/quality/cases": {
     post: {
       requestBody: components["schemas"]["OpenCase"];
-      response: unknown;
+      response: components["schemas"]["QualityCase"];
     };
   };
   "/api/v1/admin/quality/cases/{case_id}/recheck": {
@@ -5694,7 +5856,7 @@ export interface paths {
   "/api/v1/admin/quality/runs": {
     post: {
       requestBody: never;
-      response: unknown;
+      response: components["schemas"]["QualityReport"];
     };
   };
   "/api/v1/admin/quality/runs/{run_id}": {
@@ -5716,7 +5878,7 @@ export interface paths {
     };
     post: {
       requestBody: components["schemas"]["StartAssessment"];
-      response: unknown;
+      response: components["schemas"]["AssessmentReport"];
     };
   };
   "/api/v1/admin/research/evaluations/{run_id}": {
@@ -6485,6 +6647,18 @@ export interface paths {
     post: {
       requestBody: components["schemas"]["DiffusionDeepDiveRequest"];
       response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/focus-watchlist/ai-judge": {
+    post: {
+      requestBody: components["schemas"]["FocusRequest"];
+      response: components["schemas"]["FocusProgress"];
+    };
+  };
+  "/api/v1/review/focus-watchlist/ai-judge/{run_id}": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["FocusProgress"];
     };
   };
   "/api/v1/review/hardware-anatomy": {
@@ -7512,6 +7686,7 @@ export type ApiActiveAnnouncementsResponse = components["schemas"]["ActiveAnnoun
 export type ApiAddRecord = components["schemas"]["AddRecord"];
 export type ApiAdminAgentConfigUpdateRequest = components["schemas"]["AdminAgentConfigUpdateRequest"];
 export type ApiAdminAgentTriggerRequest = components["schemas"]["AdminAgentTriggerRequest"];
+export type ApiAdminAgentTriggerResponse = components["schemas"]["AdminAgentTriggerResponse"];
 export type ApiAdminAiUsageResponse = components["schemas"]["AdminAiUsageResponse"];
 export type ApiAdminAnnouncementItem = components["schemas"]["AdminAnnouncementItem"];
 export type ApiAdminAnnouncementsListResponse = components["schemas"]["AdminAnnouncementsListResponse"];
@@ -7658,7 +7833,10 @@ export type ApiDecisionLog = components["schemas"]["DecisionLog"];
 export type ApiDecisionMark = components["schemas"]["DecisionMark"];
 export type ApiDeletedMemory = components["schemas"]["DeletedMemory"];
 export type ApiDiagnoseRequest = components["schemas"]["DiagnoseRequest"];
+export type ApiDiffusionBranch = components["schemas"]["DiffusionBranch"];
 export type ApiDiffusionDeepDiveRequest = components["schemas"]["DiffusionDeepDiveRequest"];
+export type ApiDiffusionLens = components["schemas"]["DiffusionLens"];
+export type ApiDiffusionMap = components["schemas"]["DiffusionMap"];
 export type ApiDirectionSummary = components["schemas"]["DirectionSummary"];
 export type ApiDisable = components["schemas"]["Disable"];
 export type ApiDisciplineCheck = components["schemas"]["DisciplineCheck"];
@@ -7675,6 +7853,7 @@ export type ApiDiscoveryReview = components["schemas"]["DiscoveryReview"];
 export type ApiDocket = components["schemas"]["Docket"];
 export type ApiDomesticLayout = components["schemas"]["DomesticLayout"];
 export type ApiDossier = components["schemas"]["Dossier"];
+export type ApiDragonTigerSection = components["schemas"]["DragonTigerSection"];
 export type ApiEmotionMinutePoint = components["schemas"]["EmotionMinutePoint"];
 export type ApiEmotionMinuteResponse = components["schemas"]["EmotionMinuteResponse"];
 export type ApiEntryReference = components["schemas"]["EntryReference"];
@@ -7696,6 +7875,16 @@ export type ApiExportSelection = components["schemas"]["ExportSelection"];
 export type ApiFiling = components["schemas"]["Filing"];
 export type ApiFill = components["schemas"]["Fill"];
 export type ApiFillDetails = components["schemas"]["FillDetails"];
+export type ApiFlowMap = components["schemas"]["FlowMap"];
+export type ApiFlowThemeNode = components["schemas"]["FlowThemeNode"];
+export type ApiFocusProgress = components["schemas"]["FocusProgress"];
+export type ApiFocusQuotaPolicy = components["schemas"]["FocusQuotaPolicy"];
+export type ApiFocusRejectedItem = components["schemas"]["FocusRejectedItem"];
+export type ApiFocusRequest = components["schemas"]["FocusRequest"];
+export type ApiFocusRisk = components["schemas"]["FocusRisk"];
+export type ApiFocusSummary = components["schemas"]["FocusSummary"];
+export type ApiFocusWatchlistAiJudge = components["schemas"]["FocusWatchlistAiJudge"];
+export type ApiFocusWatchlistItem = components["schemas"]["FocusWatchlistItem"];
 export type ApiFollowCreateRequest = components["schemas"]["FollowCreateRequest"];
 export type ApiFollowMarkReadRequest = components["schemas"]["FollowMarkReadRequest"];
 export type ApiForceLogoutRequest = components["schemas"]["ForceLogoutRequest"];
@@ -7744,6 +7933,8 @@ export type ApiLlmTierRoutePatch = components["schemas"]["LlmTierRoutePatch"];
 export type ApiLlmTierRouteRequest = components["schemas"]["LlmTierRouteRequest"];
 export type ApiLoginRequest = components["schemas"]["LoginRequest"];
 export type ApiLogoutResponse = components["schemas"]["LogoutResponse"];
+export type ApiMainlineAnatomyItem = components["schemas"]["MainlineAnatomyItem"];
+export type ApiMainlineTrendEvidence = components["schemas"]["MainlineTrendEvidence"];
 export type ApiMappedFill = components["schemas"]["MappedFill"];
 export type ApiMarketClose = components["schemas"]["MarketClose"];
 export type ApiMarketRegime = components["schemas"]["MarketRegime"];
@@ -7901,6 +8092,7 @@ export type ApiReusableReport = components["schemas"]["ReusableReport"];
 export type ApiReviewCase = components["schemas"]["ReviewCase"];
 export type ApiReviewChart = components["schemas"]["ReviewChart"];
 export type ApiReviewFocusWatchlist = components["schemas"]["ReviewFocusWatchlist"];
+export type ApiReviewMainlines = components["schemas"]["ReviewMainlines"];
 export type ApiReviewPick = components["schemas"]["ReviewPick"];
 export type ApiReviewPicks = components["schemas"]["ReviewPicks"];
 export type ApiRevisedQuarter = components["schemas"]["RevisedQuarter"];

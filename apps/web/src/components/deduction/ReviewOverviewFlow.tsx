@@ -10,7 +10,7 @@ import { validTicker } from "@/lib/routes";
 import { fmtPct, safeNum } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
-import { reviewHidden } from "./reviewGuards";
+import { reviewHidden, type RiskGuardState } from "./reviewGuards";
 import { IndustrySample } from "./IndustrySample";
 import { DailyReviewBriefing } from "./briefing/DailyReviewBriefing";
 
@@ -33,6 +33,10 @@ function softenJargonText(text: string): string {
 
 interface ReviewOverviewFlowProps {
   tradeDate: string;
+  selectedDay?: string;
+  changing?: boolean;
+  isAdmin?: boolean;
+  riskState?: RiskGuardState;
   historical: boolean;
   panoramic: HotmoneyReviewPayload;
   sopPicks: string[];
@@ -46,8 +50,18 @@ const head = "pgc-panel-head justify-between";
 const heading = "flex items-center gap-2 text-[13px] font-semibold";
 const jump = "shrink-0 text-[11px] font-semibold text-optic hover:underline";
 
-function tone(n?: number) {
-  return !n || !Number.isFinite(n) ? "text-ink2" : n > 0 ? "text-up" : "text-down";
+function tone(n?: number | null) {
+  return n == null || !Number.isFinite(n) || n === 0 ? "text-ink2" : n > 0 ? "text-up" : "text-down";
+}
+
+function nullablePct(n?: number | null): string {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+}
+
+function nullableNet(n?: number | null): string {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+  return `${n > 0 ? "+" : ""}${n.toFixed(1)}亿`;
 }
 
 function StockLink({ stock, onSelect, queue }: {
@@ -74,8 +88,21 @@ function Launch({ symbol, onTactical, pendingSymbol }: BriefingActions["tactical
   );
 }
 
+function nukeRiskTag(item: { is_limit_down?: boolean; risk_tag?: string; pct_chg: number }): string {
+  if (item.is_limit_down === true || item.risk_tag === "跌停核按钮" || item.risk_tag === "跌停重挫") {
+    return "跌停重挫";
+  }
+  if (item.risk_tag === "断板大阴警示") return "断板大阴警示";
+  if (item.risk_tag === "高标断板核" || item.is_limit_down === false) return "高标断板回落";
+  return item.pct_chg <= -9.5 ? "跌停重挫" : "高位回撤";
+}
+
 export function ReviewOverviewFlow({
   tradeDate,
+  selectedDay,
+  changing = false,
+  isAdmin = false,
+  riskState,
   historical,
   panoramic,
   sopPicks,
@@ -84,18 +111,40 @@ export function ReviewOverviewFlow({
   onAddToPlan,
   onJumpTheme,
 }: ReviewOverviewFlowProps) {
-  const actions = useBriefingActions(panoramic, historical, onSelectStock);
-  const { avoid, tactical } = actions;
-  const height = panoramic.mainline_and_height.height_battle;
-  const mainlines = (panoramic.mainline_and_height.mainlines ?? []).slice(0, 4);
+  const actions = useBriefingActions(panoramic, historical, onSelectStock, { selectedDay, changing, riskState });
+  const { avoid, softWarnings, tactical } = actions;
+  const riskReady = actions.riskReady !== false;
+  const rawHeight = panoramic.mainline_and_height?.height_battle;
+  const height = {
+    space_dragons: Array.isArray(rawHeight?.space_dragons) ? rawHeight.space_dragons : [],
+    yesterday_high_feedback: Array.isArray(rawHeight?.yesterday_high_feedback) ? rawHeight.yesterday_high_feedback : [],
+    ladder_gaps: Array.isArray(rawHeight?.ladder_gaps) ? rawHeight.ladder_gaps : [],
+    gap_alert: rawHeight?.gap_alert ?? "",
+    relay_difficulty: rawHeight?.relay_difficulty ?? "",
+    relay_verdict: rawHeight?.relay_verdict ?? "",
+  };
+  const mainlines = (Array.isArray(panoramic.mainline_and_height?.mainlines) ? panoramic.mainline_and_height.mainlines : []).slice(0, 4);
   const maxFlow = Math.max(0, ...mainlines.map((ml) => Math.abs(safeNum(ml.main_net_yi))));
-  const dragons = (height.space_dragons ?? []).slice(0, 3);
-  const nw = panoramic.noodle_warnings;
+  const dragons = height.space_dragons.slice(0, 3);
+  const rawNw = panoramic.noodle_warnings as Partial<HotmoneyReviewPayload["noodle_warnings"]> | undefined;
+  const rawStats = rawNw?.noodle_stats;
+  const nw = {
+    loss_summary: rawNw?.loss_summary ?? "",
+    noodle_stats: {
+      broken_count: rawStats?.broken_count ?? null,
+      dt_count: rawStats?.dt_count ?? null,
+      deep_retrace_count: rawStats?.deep_retrace_count ?? null,
+      high_nuke_count: rawStats?.high_nuke_count ?? 0,
+    },
+    broken_boards: Array.isArray(rawNw?.broken_boards) ? rawNw.broken_boards : [],
+    limit_downs_and_nukes: Array.isArray(rawNw?.limit_downs_and_nukes) ? rawNw.limit_downs_and_nukes : [],
+    deep_retrace_traps: Array.isArray(rawNw?.deep_retrace_traps) ? rawNw.deep_retrace_traps : [],
+  };
   const riskItems = [
     ...(nw.limit_downs_and_nukes ?? []).slice(0, 3).map((x) => ({
       symbol: x.symbol,
       name: x.name,
-      tag: "跌停重挫",
+      tag: nukeRiskTag(x),
       pct: x.pct_chg,
       reason: softenJargonText(x.trap_reason || x.risk_tag),
     })),
@@ -153,39 +202,63 @@ export function ReviewOverviewFlow({
               const total = Math.abs(safeNum(ml.main_net_yi));
               const catalyst = softenJargonText(ml.catalyst_reason);
               const recent = ml.trend_evidence?.cum_5d_pct;
+              const tenDay = ml.trend_evidence?.cum_10d_pct;
+              const coverageNote = ml.trend_evidence?.coverage_note;
               const accent = idx === 0 ? "var(--up)" : idx === 1 ? "var(--gold)" : "var(--line-strong)";
               return (
                 <article key={ml.theme_symbol || ml.theme_name}
                   className={"relative min-w-0 border-hairline p-3 md:odd:border-r " +
                     (mainlines.length > 2 && idx < 2 ? "md:border-b" : "")}>
                   <i aria-hidden className="absolute left-0 top-3.5 h-5 w-0.5" style={{ background: accent }} />
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-mono-num text-ink2">0{idx + 1}</span>
                     <h4 className="truncate text-sm font-bold" title={ml.theme_name}>{ml.theme_name}</h4>
                     {ml.tier_tag && <span className="truncate rounded-subtle bg-up/10 px-1.5 py-0.5 text-[10px] text-up">{ml.tier_tag}</span>}
+                    {ml.mainline_continuation && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-subtle border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-ink1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-gold" aria-hidden />
+                        <span>主升延续</span>
+                      </span>
+                    )}
+                    {ml.strength_source && (
+                      <span className="shrink-0 rounded-subtle border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+                        {ml.strength_source === "细分赛道" ? "高纯赛道" : ml.strength_source}
+                      </span>
+                    )}
                     <button className={"ml-auto " + jump} onClick={() => onJumpTheme(ml.theme_name)}>走势资金 →</button>
                   </div>
-                  <div className="font-mono-num my-1.5 flex flex-wrap justify-between gap-x-1 text-[11px] text-ink2">
+                  <div className="font-mono-num my-1.5 flex flex-wrap justify-between gap-x-2 text-[11px] text-ink2">
                     <span>今日 <b className={tone(ml.pct_chg)}>{fmtPct(ml.pct_chg)}</b></span>
-                    <span>近5日 <b className={tone(recent)}>{reviewMetric(recent, 2, "%", true)}</b></span>
+                    <span>近5日 <b className={tone(recent)}>{nullablePct(recent)}</b></span>
+                    {ml.trend_evidence && (
+                      <span>近10日 <b className={tone(tenDay)}>{nullablePct(tenDay)}</b></span>
+                    )}
                     <span>涨停 <b className="text-up">{reviewMetric(ml.zt_count)}</b></span>
-                    <span>净流 <b className={tone(ml.main_net_yi)}>{reviewMetric(ml.main_net_yi, 1, "亿", true)}</b></span>
+                    <span>净流 <b className={tone(ml.main_net_yi)}>{nullableNet(ml.main_net_yi)}</b></span>
                   </div>
                   <div className="h-0.5 bg-subtle" aria-hidden>
-                    <div className={ml.main_net_yi > 0 ? "h-full bg-up" : "h-full bg-down"}
-                      style={{ width: (maxFlow ? (total / maxFlow) * 100 : 0) + "%" }} />
+                    <div className={(ml.main_net_yi ?? 0) > 0 ? "h-full bg-up" : "h-full bg-down"}
+                      style={{ width: (maxFlow && ml.main_net_yi != null ? (total / maxFlow) * 100 : 0) + "%" }} />
                   </div>
                   {catalyst && <p className="my-1.5 line-clamp-1 text-[11px] text-ink2" title={catalyst}>{catalyst}</p>}
+                  {coverageNote && <p className="mb-1 text-[10px] text-ink2">{coverageNote}</p>}
                   <div className="divide-y divide-hairline border-t border-hairline">
                     {leaders.map((st) => {
-                      const added = sopPicks.includes(st.symbol.toUpperCase());
+                      const upper = st.symbol.toUpperCase();
+                      const added = sopPicks.includes(upper);
+                      const softWarn = softWarnings.has(upper);
                       return (
                         <div key={st.symbol} className="flex min-h-7 items-center gap-2">
                           <StockLink stock={st} onSelect={onSelectStock} queue={queue} />
                           <span className="max-w-[25%] truncate rounded-subtle bg-subtle px-1 text-[10px] text-ink2">{plainRoleLabel(st.role)}</span>
                           {st.boards > 0 && <span className="font-mono-num shrink-0 text-[10px] text-up">{st.boards}板</span>}
+                          {softWarn && (
+                            <span className="shrink-0 rounded-subtle border border-gold/45 bg-gold/10 px-1 text-[10px] font-semibold text-ink1">
+                              断板警示
+                            </span>
+                          )}
                           <b className={"font-mono-num ml-auto shrink-0 " + tone(st.pct_chg)}>{fmtPct(st.pct_chg)}</b>
-                          {!actions.hidden && !avoid.has(st.symbol.toUpperCase()) && <>
+                          {!actions.hidden && riskReady && !avoid.has(upper) && <>
                             <Launch symbol={st.symbol} {...tactical} />
                             <button disabled={added} onClick={() => !reviewHidden() && onAddToPlan(st.symbol, st.name)}
                               className="shrink-0 rounded-subtle border border-hairline px-1 py-0.5 text-[11px] text-ink2 enabled:hover:border-optic enabled:hover:text-optic disabled:bg-subtle">
@@ -215,7 +288,7 @@ export function ReviewOverviewFlow({
               <span className="font-mono-num shrink-0 rounded-subtle bg-up/10 px-1.5 py-0.5 text-[11px] text-up">{d.boards}连板</span>
               <StockLink stock={d} onSelect={onSelectStock} />
               <span className="ml-auto truncate text-[11px] text-ink2" title={d.seal_quality}>{d.seal_quality}</span>
-              {!actions.hidden && !avoid.has(d.symbol.toUpperCase()) && <Launch symbol={d.symbol} {...tactical} />}
+              {!actions.hidden && riskReady && !avoid.has(d.symbol.toUpperCase()) && <Launch symbol={d.symbol} {...tactical} />}
             </div>
           ))}
         </div>
@@ -253,7 +326,8 @@ export function ReviewOverviewFlow({
       <header className={head}>
         <h3 className={heading}><ShieldAlert size={15} className="text-down" />当日回撤与跌停</h3>
         <span className="font-mono-num text-[11px] text-ink2">
-          炸板 {reviewMetric(nw.noodle_stats.broken_count)} · 跌停 {reviewMetric(nw.noodle_stats.dt_count)}
+          炸板 {nw.noodle_stats.broken_count == null ? "—" : reviewMetric(nw.noodle_stats.broken_count)} · 跌停{" "}
+          {nw.noodle_stats.dt_count == null ? "—" : reviewMetric(nw.noodle_stats.dt_count)}
         </span>
       </header>
       {loss && <p className="truncate border-l-2 border-down bg-down/5 px-3 py-1.5" title={loss}>{loss}</p>}
@@ -273,7 +347,16 @@ export function ReviewOverviewFlow({
     </section>
   );
   return (
-    <DailyReviewBriefing data={panoramic} historical={historical} market={market} risk={risk}
-      onSelectDate={onSelectDate} actions={actions} />
+    <DailyReviewBriefing
+      data={panoramic}
+      selectedDay={selectedDay ?? tradeDate}
+      changing={changing}
+      historical={historical}
+      isAdmin={isAdmin}
+      market={market}
+      risk={risk}
+      onSelectDate={onSelectDate}
+      actions={actions}
+    />
   );
 }

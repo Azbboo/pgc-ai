@@ -122,15 +122,11 @@ def render_generated_ts(schema: dict[str, Any]) -> str:
                 .get("application/json", {})
                 .get("schema")
             )
-            resp_200 = (
-                op.get("responses", {})
-                .get("200", {})
-                .get("content", {})
-                .get("application/json", {})
-                .get("schema")
-            )
+            responses = op.get("responses", {})
+            success = next((responses[k] for k in sorted(responses) if k.isdigit() and 200 <= int(k) < 300), {})
+            resp_schema = success.get("content", {}).get("application/json", {}).get("schema")
             req_ts = _schema_to_ts(req_schema, indent=6) if req_schema else "never"
-            resp_ts = _schema_to_ts(resp_200, indent=6) if resp_200 else "unknown"
+            resp_ts = _schema_to_ts(resp_schema, indent=6) if resp_schema else "unknown"
             lines.append(f"    {method.lower()}: {{")
             lines.append(f"      requestBody: {req_ts};")
             lines.append(f"      response: {resp_ts};")

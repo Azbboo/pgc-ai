@@ -6,7 +6,14 @@ from app.domains.review.panoramic.capital_camps import build_capital_camps, stoc
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.focus_watchlist import build_focus_watchlist
-from app.domains.review.panoramic.lhb_loader import Row, local_lhb, selected
+from app.domains.review.panoramic.lhb_loader import (
+    Row,
+    local_lhb,
+    read_batch,
+    selected,
+    verified_feed,
+    verified_symbols,
+)
 from app.domains.review.panoramic.metadata import ReviewMetadata, review_metadata
 from app.storage.duckdb_client import DuckDBClient
 
@@ -28,16 +35,17 @@ def briefing_sections(
     limit_downs_and_nukes: list[Row], deep_retrace_traps: list[Row],
     metadata: ReviewMetadata | None = None, industries: dict[str, str] | None = None,
     lhb_stocks: list[Row] | None = None, lhb_seats: list[Row] | None = None,
-    hm_entries: list[tuple[str, str, str]] | None = None,
+    hm_entries: list[tuple[str, str, str]] | None = None, state=None,capture=None,
 ) -> Row:
     if industries is None:
         industries = industries_at(db, target_td)
     stocks, seats = selected(lhb_stocks or [], target_td), selected(lhb_seats or [], target_td)
     if not stocks or not seats:
-        if not seats:
-            hm_entries = []
-        local_stocks, local_seats = local_lhb(db, target_td, industries=industries)
-        stocks, seats = stocks or local_stocks, seats or local_seats
+        hm_entries = []
+        stocks, seats = local_lhb(db, target_td, industries=industries)
+        verified = verified_symbols(*read_batch(db, target_td)) & verified_feed(stocks, seats, archived=True)
+    else:
+        verified = verified_feed(stocks, seats)
     metadata = metadata or review_metadata(db, target_td)
     alias_rows = metadata.alias_rows
     detail = _build_dragon_tiger_section(
@@ -45,6 +53,8 @@ def briefing_sections(
         industries=industries, untrimmed=True, aliases_available=metadata.aliases_available,
     )
     flows = stock_flows(detail["listed_stocks"])
+    for symbol, flow in flows.items():
+        flow["seats_verified"] = metadata.aliases_available and symbol in verified
     camps = build_capital_camps(
         db, target_td, flows, metadata.prior_aliases, mainlines, mem_map, dir_map, snap_by_sym,
         aliases_available=metadata.aliases_available,
@@ -52,7 +62,7 @@ def briefing_sections(
     focus = build_focus_watchlist(
         db, target_td, capital_camps=camps, flows=flows, versions=metadata.versions, stage_key=stage_key, mainlines=mainlines,
         space_dragons=space_dragons, snap_by_sym=snap_by_sym, dir_map=dir_map, sealed=sealed,
-        broken_board_watch=broken_board_watch, noodle_warnings=dict(
+        broken_board_watch=broken_board_watch,state=state,capture=capture, noodle_warnings=dict(
             broken_boards=broken_boards, limit_downs_and_nukes=limit_downs_and_nukes,
             deep_retrace_traps=deep_retrace_traps,
         ),

@@ -1,6 +1,7 @@
 """Exercise all four scheduled paths and read the persisted report and per-pick evidence back."""
 
 import json
+from datetime import datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -27,7 +28,7 @@ REPORT = dict(
     watch_triggers="若缩量回踩则核验承接",
 )
 ELEMENTS = dict(
-    core_catalyst="中标与板块共振",
+    core_catalyst="量价与板块共振",
     structure_entry="低点上抬",
     capital_verify="机构买入",
     fatal_counterpoint="若跌破前低则失效",
@@ -42,9 +43,9 @@ def model(monkeypatch, open_gate):
     monkeypatch.setattr(synthesis, "should_degrade_llm_for_budget", lambda *a, **kw: (False, ""))
     payload = {
         **REPORT,
-        "refinements": [dict(symbol=LEADER, grade="S", summary="情绪回暖", four_elements=ELEMENTS)],
+        "refinements": [dict(symbol=LEADER, summary="情绪回暖", four_elements=ELEMENTS)],
     }
-    fake = AsyncMock(return_value=(FENCE + "json\n" + json.dumps(payload) + "\n" + FENCE, 120, 45))
+    fake = AsyncMock(return_value=(json.dumps(payload), 120, 45))
     monkeypatch.setattr(synthesis, "call_openai_chat_metered", fake)
     return fake
 
@@ -65,6 +66,8 @@ def camps(day):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("slot", SLOTS)
 async def test_scheduled_reports_persist_model_text_and_slot_evidence(monkeypatch, db, model, slot):
+    if slot == "POSTMARKET_1730":
+        monkeypatch.setattr(daily.sessions, "now_cn", lambda: datetime.fromisoformat(DAY + "T17:30:00+08:00"))
     market(db)
     db.execute(
         "INSERT INTO daily_auction_tick_features(trade_date,symbol,tail_pattern,tick_count) VALUES (?,?,'SEVERE_DUMP',9)",
@@ -310,6 +313,7 @@ async def test_missing_optional_flow_preserves_offline_close(db, monkeypatch, op
         return original(query, *args, **kwargs)
 
     monkeypatch.setattr(db, "fetchall_dicts", cropped)
+    monkeypatch.setattr(daily.sessions, "now_cn", lambda: datetime.fromisoformat(DAY + "T17:30:00+08:00"))
     result = await daily.run_scheduled_slot(
         db, slot_kind="POSTMARKET_1730", trade_date=DAY, offline_only=True, bypass_lock=True
     )

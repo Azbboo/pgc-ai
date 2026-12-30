@@ -22,6 +22,9 @@ export function SeatLeaderboardDetail({
   days,
   verifiedOnly,
   sopPicks = [],
+  riskReady = true,
+  riskReason = "",
+  blockedSymbols,
   inspectStock,
   onSelectStock,
   onAddToPlan,
@@ -32,6 +35,9 @@ export function SeatLeaderboardDetail({
   days: number;
   verifiedOnly: boolean;
   sopPicks?: string[];
+  riskReady?: boolean;
+  riskReason?: string;
+  blockedSymbols?: ReadonlySet<string>;
   inspectStock: (symbol: string, ctx?: QuickViewQueueContext) => void;
   onSelectStock: (symbol: string) => void;
   onAddToPlan?: (symbol: string, name: string) => void;
@@ -49,6 +55,11 @@ export function SeatLeaderboardDetail({
 
   return (
     <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto p-3 lg:col-span-7">
+      {!riskReady && (
+        <div role="status" className="rounded-subtle border border-gold/40 bg-gold/10 px-2.5 py-1.5 text-[11px] font-medium text-ink1">
+          {riskReason || "当日风险清单暂未就绪，已暂停加入计划与战术推演。"}
+        </div>
+      )}
       {loadingDetail && !detail ? (
         <div className="py-12 text-center text-ink2">正在读取席位交易记录…</div>
       ) : !detail ? (
@@ -138,6 +149,9 @@ export function SeatLeaderboardDetail({
           <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
             {detail.recent_trades.map((tr, idx) => {
               const inPlan = sopPicks.includes(tr.symbol);
+              const hardBlocked = Boolean(blockedSymbols?.has(tr.symbol.toUpperCase()));
+              const canWrite = riskReady && !hardBlocked;
+              const blockTitle = !riskReady ? (riskReason || "风险清单暂不可用") : hardBlocked ? "触发当日硬风控拦截" : undefined;
               return (
                 <div
                   key={`${tr.trade_date}-${tr.symbol}-${idx}`}
@@ -189,7 +203,7 @@ export function SeatLeaderboardDetail({
                         三日 {fmtPct(tr.t3_close_pct)}
                       </span>
                     )}
-                    {onTactical && validTicker(tr.symbol, "CN_A") && (
+                    {canWrite && onTactical && validTicker(tr.symbol, "CN_A") && (
                       <button
                         type="button"
                         disabled={pendingSymbol === tr.symbol}
@@ -208,11 +222,13 @@ export function SeatLeaderboardDetail({
                     {onAddToPlan && (
                       <button
                         type="button"
-                        onClick={() => onAddToPlan(tr.symbol, tr.name)}
-                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                        disabled={!canWrite}
+                        title={blockTitle}
+                        onClick={() => canWrite && onAddToPlan(tr.symbol, tr.name)}
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
                           inPlan
                             ? "border-gold/50 bg-gold/15 text-gold"
-                            : "border-hairline bg-panel text-optic hover:border-optic"
+                            : "border-hairline bg-panel text-optic enabled:hover:border-optic"
                         }`}
                       >
                         {inPlan ? "已加" : "+计划"}

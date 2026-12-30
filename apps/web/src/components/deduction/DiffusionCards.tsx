@@ -19,6 +19,19 @@ export function safeNum(v: number | undefined | null, fallback = 0): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
+function isFiniteNum(v: number | undefined | null): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function fmtCoveragePct(v: number | undefined | null): string {
+  return isFiniteNum(v) ? fmtPct(v) : "—";
+}
+
+function pctTone(v: number | undefined | null): string {
+  if (!isFiniteNum(v) || v === 0) return "text-ink2";
+  return v > 0 ? "text-up" : "text-down";
+}
+
 export function stageAccent(stage: DiffusionStageKey | "UNKNOWN"): {
   border: string;
   pill: string;
@@ -105,8 +118,8 @@ export function DiffusionParentCard({
   onHover,
 }: ParentCardProps) {
   const upToday = safeNum(p.pct_chg) >= 0;
-  const up5 = safeNum(p.cum_5d_pct) >= 0;
-  const up10 = safeNum(p.cum_10d_pct) >= 0;
+  const cum5Text = fmtCoveragePct(p.cum_5d_pct);
+  const cum10Text = fmtCoveragePct(p.cum_10d_pct);
 
   if (singleParentMode) {
     return (
@@ -115,7 +128,7 @@ export function DiffusionParentCard({
         onMouseEnter={() =>
           onHover(
             p.id,
-            `【母主线 · ${p.label}（${p.tier_tag}）】今日 ${fmtPct(p.pct_chg)}，5日 ${fmtPct(p.cum_5d_pct)} / 10日 ${fmtPct(p.cum_10d_pct)}，${p.zt_count}只涨停`
+            `【母主线 · ${p.label}（${p.tier_tag}）】今日 ${fmtPct(p.pct_chg)}，5日 ${cum5Text} / 10日 ${cum10Text}，${p.zt_count}只涨停`
           )
         }
         onMouseLeave={() => onHover(null, null)}
@@ -143,14 +156,14 @@ export function DiffusionParentCard({
           </div>
           <div className="rounded-lg border border-hairline bg-subtle/70 px-2.5 py-2">
             <div className="text-[10px] text-ink2">近 5 日累计</div>
-            <div className={`font-mono-num mt-0.5 text-sm font-bold ${up5 ? "text-up" : "text-down"}`}>
-              {fmtPct(p.cum_5d_pct)}
+            <div className={`font-mono-num mt-0.5 text-sm font-bold ${pctTone(p.cum_5d_pct)}`}>
+              {cum5Text}
             </div>
           </div>
           <div className="rounded-lg border border-hairline bg-subtle/70 px-2.5 py-2">
             <div className="text-[10px] text-ink2">近 10 日累计</div>
-            <div className={`font-mono-num mt-0.5 text-xs font-bold ${up10 ? "text-up" : "text-down"}`}>
-              {fmtPct(p.cum_10d_pct)}
+            <div className={`font-mono-num mt-0.5 text-xs font-bold ${pctTone(p.cum_10d_pct)}`}>
+              {cum10Text}
             </div>
           </div>
           <div className="rounded-lg border border-hairline bg-subtle/70 px-2.5 py-2">
@@ -158,6 +171,10 @@ export function DiffusionParentCard({
             <div className="font-mono-num mt-0.5 text-xs font-bold text-gold">{p.zt_count} 涨停</div>
           </div>
         </div>
+
+        {p.coverage_note && (
+          <p className="mt-2 text-[10px] leading-relaxed text-ink2">{p.coverage_note}</p>
+        )}
 
         {p.catalyst_reason && (
           <p className="mt-3 rounded-lg border border-hairline bg-rail/80 px-2.5 py-2 text-[11px] leading-relaxed text-ink2">
@@ -182,7 +199,7 @@ export function DiffusionParentCard({
       onMouseEnter={() =>
         onHover(
           p.id,
-          `【母主线 · ${p.label}】今日 ${fmtPct(p.pct_chg)} / 5日 ${fmtPct(p.cum_5d_pct)} · 点击聚焦查看单主线大图`
+          `【母主线 · ${p.label}】今日 ${fmtPct(p.pct_chg)} / 5日 ${cum5Text} · 点击聚焦查看单主线大图`
         )
       }
       onMouseLeave={() => onHover(null, null)}
@@ -198,7 +215,7 @@ export function DiffusionParentCard({
       </div>
       <div className="font-mono-num mt-1.5 flex items-center justify-between text-[11px]">
         <span className={upToday ? "font-bold text-up" : "font-bold text-down"}>今 {fmtPct(p.pct_chg)}</span>
-        <span className={up5 ? "text-up" : "text-down"}>5日 {fmtPct(p.cum_5d_pct)}</span>
+        <span className={pctTone(p.cum_5d_pct)}>5日 {cum5Text}</span>
         <span className="text-gold">{p.zt_count}板</span>
       </div>
       <div className="mt-1 flex items-center justify-between text-[10px] text-ink2">
@@ -229,7 +246,7 @@ export function DiffusionBranchCard({
   onHover,
 }: BranchCardProps) {
   const st = stageAccent(b.stage_key);
-  const lag5 = safeNum(b.lag_vs_parent_5d, 0);
+  const lag5 = isFiniteNum(b.lag_vs_parent_5d) ? b.lag_vs_parent_5d : null;
 
   return (
     <div
@@ -269,9 +286,11 @@ export function DiffusionBranchCard({
           今 {fmtPct(b.pct_chg)}
         </span>
         <span className="text-ink2">
-          5日 <b className={safeNum(b.cum_5d_pct) >= 0 ? "text-up" : "text-down"}>{fmtPct(b.cum_5d_pct)}</b>
+          5日 <b className={pctTone(b.cum_5d_pct)}>{fmtCoveragePct(b.cum_5d_pct)}</b>
         </span>
-        {lag5 >= 1.5 ? (
+        {lag5 == null ? (
+          <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">5日覆盖 —</span>
+        ) : lag5 >= 1.5 ? (
           <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-bold text-optic">
             落后主线 {lag5.toFixed(1)}%
           </span>
@@ -283,7 +302,14 @@ export function DiffusionBranchCard({
           <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">基本同步</span>
         )}
         {b.zt_count > 0 && <span className="font-bold text-gold">{b.zt_count}涨停</span>}
+        <span className="text-ink2">
+          净流{" "}
+          <b className={pctTone(b.main_net_yi)}>
+            {isFiniteNum(b.main_net_yi) ? `${b.main_net_yi > 0 ? "+" : ""}${b.main_net_yi.toFixed(1)}亿` : "—"}
+          </b>
+        </span>
       </div>
+      {b.coverage_note && <p className="mt-1 text-[10px] text-ink2">{b.coverage_note}</p>}
 
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-hairline/70 pt-1.5 text-[11px]">
         <span className="truncate text-ink2">{b.lens_badge || `重合 ${b.overlap_count} 股`}</span>
@@ -316,9 +342,12 @@ export function DiffusionStockCard({
   onHover,
 }: StockCardProps) {
   const rs = roleBadgeStyle(stk.role_type);
-  const cum5 = safeNum(stk.cum_5d_pct, stk.pct_chg);
-  const volM = safeNum(stk.vol_mult_5d, 1.0);
-  const ma5d = safeNum(stk.ma5_dev_pct, 0);
+  const cum5 = isFiniteNum(stk.cum_5d_pct) ? stk.cum_5d_pct : null;
+  const volM = isFiniteNum(stk.vol_mult_5d) ? stk.vol_mult_5d : null;
+  const ma5d = isFiniteNum(stk.ma5_dev_pct) ? stk.ma5_dev_pct : null;
+  const cum5Text = fmtCoveragePct(cum5);
+  const volText = volM != null ? `${volM.toFixed(1)}x` : "—";
+  const ma5Text = fmtCoveragePct(ma5d);
 
   return (
     <div
@@ -335,7 +364,7 @@ export function DiffusionStockCard({
       onMouseEnter={() =>
         onHover(
           stk.cardId,
-          `【${stk.name} ${stk.code} · ${stk.role}】今 ${fmtPct(stk.pct_chg)} / 5日 ${fmtPct(cum5)} / 量比 ${volM.toFixed(1)}x / 5日线 ${fmtPct(ma5d)} — ${stk.reason}`
+          `【${stk.name} ${stk.code} · ${stk.role}】今 ${fmtPct(stk.pct_chg)} / 5日 ${cum5Text} / 量比 ${volText} / 5日线 ${ma5Text} — ${stk.reason}`
         )
       }
       onMouseLeave={() => onHover(null, null)}
@@ -380,7 +409,7 @@ export function DiffusionStockCard({
         </span>
         <span
           className={
-            stk.role_type === "ANCHOR"
+            cum5 == null || stk.role_type === "ANCHOR"
               ? "text-ink2"
               : cum5 <= 8.0
               ? "font-semibold text-optic"
@@ -389,10 +418,10 @@ export function DiffusionStockCard({
               : "text-ink1"
           }
         >
-          5日 {fmtPct(cum5)}
+          5日 {cum5Text}
         </span>
-        <span className={volM >= 1.3 ? "font-semibold text-gold" : "text-ink2"}>量比 {volM.toFixed(1)}x</span>
-        <span className="text-ink2">5日线 {fmtPct(ma5d)}</span>
+        <span className={volM != null && volM >= 1.3 ? "font-semibold text-gold" : "text-ink2"}>量比 {volText}</span>
+        <span className="text-ink2">5日线 {ma5Text}</span>
         <span className="text-ink2">额 {safeNum(stk.amount_yi).toFixed(1)}亿</span>
       </div>
 

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.domains.market.pulse_fields import observed
+from app.engines.anomaly_space_engine import calc_limit_down, detect_board_spec
+from app.engines.call_auction.seal_state_machine import is_locked_lower
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.services.market_data_service import fmt_hhmm, normalize_symbol
 from app.utils.math_safe import safe_div, safe_float
@@ -113,6 +116,7 @@ def _dissect_theme_roles(
     members: list[dict[str, Any]],
     zt_by_sym: dict[str, dict[str, Any]],
     brk_by_sym: dict[str, dict[str, Any]],
+    *, stage: str = "",
 ) -> list[dict[str, Any]]:
     """Dissect a theme's stocks into veteran roles: 点火先锋 / 空间高度 / 容量中军 / 20cm弹性 / 跟风警示."""
     if not members:
@@ -186,13 +190,11 @@ def _dissect_theme_roles(
         used.add(sym)
         roles.append(_make_item(el, "20cm弹性", "purple", "大号高弹性先锋"))
 
-    # 4. 容量中军 (highest turnover >= 8亿 with positive gain)
-    cap_cands = [
-        m for m in members
-        if normalize_symbol(str(m["symbol"])) not in used and safe_float(m.get("pct_chg"), 0.0) >= 1.5
-    ]
+    from .focus_qualification import qualifies_b1
+    cap_cands = [m for m in members if m["symbol"] not in used and not m.get("soft")
+                 and not m.get("hard") and qualifies_b1(m,stage)]
     if cap_cands:
-        cap_cands.sort(key=lambda m: -safe_float(m.get("amount_yi"), 0.0))
+        cap_cands.sort(key=lambda m: (-m["amount_yi"], m["symbol"]))
         cap = cap_cands[0]
         sym = normalize_symbol(str(cap["symbol"]))
         used.add(sym)
@@ -236,6 +238,41 @@ def _compose_theme_battle_summary(
     return summary + "对照领涨股与板块的次日表现，检查强度能否延续。"
 
 
+def closing_limit(symbol: str, row: dict) -> bool | None:
+    """Raw daily prices only. Never reconstruct yesterday's price from a rounded return."""
+    prev, close, low = (
+        observed(row.get("raw_" + k, row.get(k)), positive=True) for k in ("prev_close", "close", "low")
+    )
+    if None in (prev, close, low) or low > close:
+        return None
+    spec = detect_board_spec(symbol, row.get("name") or "")
+    lower = calc_limit_down(prev, spec.limit_ratio)
+    if low < lower:
+        return None
+    if close != low or close != lower:
+        return False
+    if spec.board_kind in {"ST", "BSE"}:
+        return True
+    return is_locked_lower(symbol, dict(raw_prev_close=prev, raw_close=close, raw_low=low), at_close=True)
+
+
+def _locked_row(sym, snapshot, pool):
+    amount = observed(snapshot.get("amount_yi"), pool.get("amount_yi"))
+    trade = f"（成交{amount:.1f}亿）" if amount is not None else ""
+    pct = observed(snapshot.get("pct_chg"), pool.get("pct_chg"))
+    if pct is None and closing_limit(sym, snapshot):
+        close = observed(snapshot.get("raw_close"), snapshot.get("close"))
+        prev = observed(snapshot.get("raw_prev_close"), snapshot.get("prev_close"))
+        pct = round(100 * (close / prev - 1), 2)
+    return dict(
+        symbol=sym, code=sym.split(".")[0],
+        name=snapshot.get("name") or pool.get("name") or sym,
+        industry=snapshot.get("industry") or pool.get("industry") or "A股",
+        pct_chg=pct, amount_yi=amount, risk_tag="跌停核按钮", is_limit_down=True,
+        trap_reason=f"收盘封死跌停{trade}，退潮核按钮情绪源，切勿盲目接飞刀。",
+    )
+
+
 def _scan_noodles(
     lp_rows: list[dict[str, Any]],
     snap_rows: list[dict[str, Any]],
@@ -245,7 +282,6 @@ def _scan_noodles(
     snap_by_sym = {normalize_symbol(str(r["symbol"])): r for r in snap_rows}
 
     broken_boards: list[dict[str, Any]] = []
-    limit_downs_and_nukes: list[dict[str, Any]] = []
 
     for r in lp_rows:
         sym = normalize_symbol(str(r["symbol"]))
@@ -289,24 +325,20 @@ def _scan_noodles(
                     "risk_tag": rtag,
                 }
             )
-        elif r.get("limit_type") == "d" and not r.get("is_break"):
-            limit_downs_and_nukes.append(
-                {
-                    "symbol": sym,
-                    "code": sym.split(".")[0],
-                    "name": name,
-                    "industry": ind,
-                    "pct_chg": pct,
-                    "amount_yi": amt,
-                    "trap_reason": f"收盘封死跌停（成交{amt:.1f}亿），退潮核按钮情绪源，切勿盲目接飞刀。",
-                    "risk_tag": "跌停核按钮",
-                }
-            )
-
-    # Also add yesterday's >=2 board stocks that got nuked today (close_pct <= -4%)
-    seen_nukes = {x["symbol"] for x in limit_downs_and_nukes}
+    # A nonempty provider pool can still omit individual locked closes.
+    locked = {
+        normalize_symbol(str(r["symbol"])): r for r in lp_rows
+        if str(r.get("limit_type")).lower() == "d" and not r.get("is_break")
+    }
+    for sym, bar in snap_by_sym.items():
+        if closing_limit(sym, bar):
+            locked.setdefault(sym, {})
+    limit_downs_and_nukes = [_locked_row(s, snap_by_sym.get(s, {}), r) for s, r in locked.items()]
+    seen_nukes = set(locked)
     for yf in yes_high_feedback:
-        if yf["symbol"] not in seen_nukes and yf["close_pct"] <= -4.0:
+        if yf["symbol"] not in seen_nukes and not yf.get("promoted") and yf["close_pct"] < -3.0:
+            seen_nukes.add(yf["symbol"])
+            auction = f"（竞价 {yf['auc_pct']:+.1f}%）" if yf.get("auc_pct") is not None else ""
             limit_downs_and_nukes.append(
                 {
                     "symbol": yf["symbol"],
@@ -314,18 +346,23 @@ def _scan_noodles(
                     "name": yf["name"],
                     "industry": "昨日连板",
                     "pct_chg": yf["close_pct"],
-                    "amount_yi": 0.0,
-                    "trap_reason": f"昨日 {yf['pre_boards']} 板高标今日断板大跌 {yf['close_pct']:+.1f}%（竞价 {yf['auc_pct']:+.1f}%），高位接力负反馈明显。",
-                    "risk_tag": "高标断板核",
+                    "amount_yi": observed(snap_by_sym.get(yf["symbol"], {}).get("amount_yi"), yf.get("amount_yi")),
+                    "trap_reason": f"昨日 {yf['pre_boards']} 板高标今日断板大跌 {yf['close_pct']:+.1f}%{auction}，高位接力负反馈明显。",
+                    "risk_tag": "高标断板核" if yf["close_pct"] <= -4 else "断板大阴警示",
+                    "is_limit_down": False,
                 }
             )
 
     broken_boards.sort(key=lambda x: (x["high_drawdown_pct"], x["pct_chg"], -x["amount_yi"]))
-    limit_downs_and_nukes.sort(key=lambda x: (x["pct_chg"], -x["amount_yi"]))
+    limit_downs_and_nukes.sort(key=lambda x: (
+        x["pct_chg"] is None, x["pct_chg"], -(x["amount_yi"] or 0), x["symbol"]
+    ))
 
     # Full-market deep intraday retrace traps (冲高回落大面: reached >= +5% intraday, dropped >= 6.5% from high)
     deep_retrace_traps: list[dict[str, Any]] = []
     for sr in snap_rows:
+        if "ST" in str(sr.get("name")).upper() or "退" in str(sr.get("name")):
+            continue
         pre = safe_float(sr.get("prev_close"), 0.0)
         hi = safe_float(sr.get("high"), 0.0)
         cl = safe_float(sr.get("close"), 0.0)

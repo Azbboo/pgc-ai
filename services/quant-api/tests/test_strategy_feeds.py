@@ -167,7 +167,8 @@ def test_official_hot_feeds_and_independent_postmarket_refresh(db, monkeypatch):
         ("日出东方", 0),
     ]
     assert not hasattr(intel_sources, "FupanlaPublicAdapter")
-    assert sync.sync_postmarket_intel(db, cfg, DAY)["reason"] == "already_archived"
+    assert not sync.sync_postmarket_intel(db, cfg, DAY)["lhb_complete"]
+    assert sync.MeoZIntelFetcher.fetch_lhb_bundle.call_count == 2
 
 
 def test_hotstock_caches_forbidden(monkeypatch):

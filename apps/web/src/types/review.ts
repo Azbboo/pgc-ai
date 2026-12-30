@@ -125,12 +125,14 @@ export interface MainlineRoleStock {
 }
 
 export interface MainlineTrendEvidence {
-  cum_5d_pct: number;
-  cum_10d_pct: number;
-  prior_9d_pct: number;
-  net_5d_yi: number;
+  cum_5d_pct: number | null;
+  cum_10d_pct: number | null;
+  prior_4d_pct?: number | null;
+  prior_9d_pct: number | null;
+  net_5d_yi: number | null;
   top_days_5d: number;
   evidence_text: string;
+  coverage_note?: string;
 }
 
 export interface MainlineAnatomyItem {
@@ -141,11 +143,17 @@ export interface MainlineAnatomyItem {
   trend_pos?: string;
   trend_evidence?: MainlineTrendEvidence;
   pct_chg: number;
-  main_net_yi: number;
+  main_net_yi: number | null;
   zt_count: number;
   strength: number;
   catalyst_reason: string;
   battle_summary: string;
+  raw_member_count?: number;
+  clean_member_count?: number;
+  evidence_tier?: number;
+  valid_coverage_ok?: boolean;
+  strength_source?: string;
+  mainline_continuation?: boolean;
   roles: MainlineRoleStock[];
 }
 
@@ -172,7 +180,7 @@ export interface YesterdayHighFeedbackItem {
   code: string;
   name: string;
   pre_boards: number;
-  auc_pct: number;
+  auc_pct: number | null;
   close_pct: number;
   is_break: boolean;
   promoted: boolean;
@@ -297,9 +305,11 @@ export interface FlowThemeNode {
   tier_tag: string;
   trend_pos: string;
   pct_chg: number;
-  cum_5d_pct: number;
-  cum_10d_pct: number;
+  cum_5d_pct: number | null;
+  cum_10d_pct: number | null;
   net_wan: number;
+  main_net_yi?: number | null;
+  coverage_note?: string;
 }
 
 export interface FlowStockNode {
@@ -366,9 +376,10 @@ export interface NoodleNukeItem {
   name: string;
   industry: string;
   pct_chg: number;
-  amount_yi: number;
+  amount_yi: number | null;
   trap_reason: string;
   risk_tag: string;
+  is_limit_down?: boolean;
 }
 
 export interface NoodleRetraceItem {
@@ -436,6 +447,7 @@ export interface BrokenBoardWatchItem {
 export interface HotmoneyReviewPayload {
   capital_camps?: CapitalCampsSection;
   focus_watchlist?: FocusWatchlistSection;
+  market_regime?: Record<string, unknown>;
   industry_sample?: {
     name: string;
     total: number;

@@ -1112,6 +1112,118 @@
         "title": "AdminAgentTriggerRequest",
         "type": "object"
       },
+      "AdminAgentTriggerResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "asynchronous": {
+            "title": "Asynchronous",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "AUTO",
+              "MANUAL",
+              "REPLAY"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "offline_only": {
+            "title": "Offline Only",
+            "type": "boolean"
+          },
+          "picks_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picks Count"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "slot_kind": {
+            "enum": [
+              "PREMARKET_0845",
+              "AUCTION_0926",
+              "INTRADAY_ALERT",
+              "POSTMARKET_1525",
+              "POSTMARKET_1730"
+            ],
+            "title": "Slot Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "FAILED",
+              "COMPLETED",
+              "DEGRADED",
+              "BUDGET_CAPPED",
+              "SKIPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          }
+        },
+        "required": [
+          "slot_kind",
+          "run_id",
+          "status",
+          "kind",
+          "published_at",
+          "note",
+          "asynchronous",
+          "reused",
+          "picks_count",
+          "offline_only"
+        ],
+        "title": "AdminAgentTriggerResponse",
+        "type": "object"
+      },
       "AdminAiUsageResponse": {
         "properties": {
           "avg_latency_ms": {
@@ -9723,6 +9835,58 @@
         "title": "DiagnoseRequest",
         "type": "object"
       },
+      "DiffusionBranch": {
+        "additionalProperties": true,
+        "properties": {
+          "coverage_note": {
+            "default": "",
+            "title": "Coverage Note",
+            "type": "string"
+          },
+          "cum_10d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 10D Pct"
+          },
+          "cum_5d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 5D Pct"
+          },
+          "main_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Yi"
+          },
+          "theme_symbol": {
+            "title": "Theme Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme_symbol"
+        ],
+        "title": "DiffusionBranch",
+        "type": "object"
+      },
       "DiffusionDeepDiveRequest": {
         "properties": {
           "lens": {
@@ -9754,6 +9918,63 @@
           "theme_name"
         ],
         "title": "DiffusionDeepDiveRequest",
+        "type": "object"
+      },
+      "DiffusionLens": {
+        "additionalProperties": true,
+        "properties": {
+          "branch_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DiffusionBranch"
+            },
+            "title": "Branch Nodes",
+            "type": "array"
+          },
+          "parent_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/FlowThemeNode"
+            },
+            "title": "Parent Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parent_nodes",
+          "branch_nodes"
+        ],
+        "title": "DiffusionLens",
+        "type": "object"
+      },
+      "DiffusionMap": {
+        "additionalProperties": true,
+        "properties": {
+          "branch_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DiffusionBranch"
+            },
+            "title": "Branch Nodes",
+            "type": "array"
+          },
+          "lenses": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DiffusionLens"
+            },
+            "title": "Lenses",
+            "type": "object"
+          },
+          "parent_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/FlowThemeNode"
+            },
+            "title": "Parent Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parent_nodes",
+          "branch_nodes"
+        ],
+        "title": "DiffusionMap",
         "type": "object"
       },
       "DirectionSummary": {
@@ -10560,6 +10781,41 @@
           "catalyst"
         ],
         "title": "Dossier",
+        "type": "object"
+      },
+      "DragonTigerSection": {
+        "additionalProperties": true,
+        "properties": {
+          "active_traders": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Active Traders",
+            "type": "array"
+          },
+          "listed_stocks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Listed Stocks",
+            "type": "array"
+          },
+          "summary_stats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Summary Stats",
+            "type": "object"
+          }
+        },
+        "required": [
+          "listed_stocks",
+          "active_traders",
+          "summary_stats"
+        ],
+        "title": "DragonTigerSection",
         "type": "object"
       },
       "EmotionMinutePoint": {
@@ -11729,6 +11985,711 @@
           "reason"
         ],
         "title": "FillDetails",
+        "type": "object"
+      },
+      "FlowMap": {
+        "additionalProperties": true,
+        "properties": {
+          "theme_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/FlowThemeNode"
+            },
+            "title": "Theme Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "theme_nodes"
+        ],
+        "title": "FlowMap",
+        "type": "object"
+      },
+      "FlowThemeNode": {
+        "additionalProperties": true,
+        "properties": {
+          "coverage_note": {
+            "default": "",
+            "title": "Coverage Note",
+            "type": "string"
+          },
+          "cum_10d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 10D Pct"
+          },
+          "cum_5d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 5D Pct"
+          },
+          "main_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Yi"
+          }
+        },
+        "title": "FlowThemeNode",
+        "type": "object"
+      },
+      "FocusProgress": {
+        "properties": {
+          "cutoff_at": {
+            "title": "Cutoff At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "AUTO",
+              "MANUAL",
+              "REPLAY"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "offline_only": {
+            "title": "Offline Only",
+            "type": "boolean"
+          },
+          "picks_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picks Count"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewFocusWatchlist"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "FAILED",
+              "COMPLETED",
+              "DEGRADED",
+              "BUDGET_CAPPED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "trade_date",
+          "kind",
+          "status",
+          "offline_only",
+          "reused",
+          "picks_count",
+          "cutoff_at",
+          "published_at",
+          "note"
+        ],
+        "title": "FocusProgress",
+        "type": "object"
+      },
+      "FocusQuotaPolicy": {
+        "properties": {
+          "A": {
+            "title": "A",
+            "type": "integer"
+          },
+          "B": {
+            "title": "B",
+            "type": "integer"
+          },
+          "C": {
+            "title": "C",
+            "type": "integer"
+          },
+          "ban_1b_resonance_today": {
+            "title": "Ban 1B Resonance Today",
+            "type": "boolean"
+          },
+          "index_regime": {
+            "title": "Index Regime",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "stage_key": {
+            "title": "Stage Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "A",
+          "B",
+          "C",
+          "stage_key",
+          "index_regime",
+          "ban_1b_resonance_today",
+          "note"
+        ],
+        "title": "FocusQuotaPolicy",
+        "type": "object"
+      },
+      "FocusRejectedItem": {
+        "properties": {
+          "ai_reason": {
+            "title": "Ai Reason",
+            "type": "string"
+          },
+          "ai_verdict": {
+            "const": "REJECT",
+            "title": "Ai Verdict",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "mainline_tag": {
+            "title": "Mainline Tag",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "code",
+          "name",
+          "mainline_tag",
+          "ai_reason",
+          "ai_verdict"
+        ],
+        "title": "FocusRejectedItem",
+        "type": "object"
+      },
+      "FocusRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_request_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Client Request Id",
+            "type": "string"
+          },
+          "trade_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date",
+          "client_request_id"
+        ],
+        "title": "FocusRequest",
+        "type": "object"
+      },
+      "FocusRisk": {
+        "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "industry": {
+            "title": "Industry",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Chg"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "risk_line": {
+            "title": "Risk Line",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbol",
+          "code",
+          "name",
+          "industry",
+          "pct_chg",
+          "close",
+          "tags",
+          "reason",
+          "risk_line"
+        ],
+        "title": "FocusRisk",
+        "type": "object"
+      },
+      "FocusSummary": {
+        "properties": {
+          "avoid_count": {
+            "title": "Avoid Count",
+            "type": "integer"
+          },
+          "emotion_stance": {
+            "title": "Emotion Stance",
+            "type": "string"
+          },
+          "quota_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Note"
+          },
+          "tier_a_count": {
+            "title": "Tier A Count",
+            "type": "integer"
+          },
+          "tier_b_count": {
+            "title": "Tier B Count",
+            "type": "integer"
+          },
+          "tier_c_count": {
+            "title": "Tier C Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tier_a_count",
+          "tier_b_count",
+          "tier_c_count",
+          "avoid_count",
+          "emotion_stance"
+        ],
+        "title": "FocusSummary",
+        "type": "object"
+      },
+      "FocusWatchlistAiJudge": {
+        "properties": {
+          "as_of_cutoff_cn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Cutoff Cn"
+          },
+          "candidate_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Count"
+          },
+          "cutoff_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff At"
+          },
+          "empty_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RISK_TIGHTENED",
+                  "MODEL_ALL_REJECTED",
+                  "RULE_EMPTY",
+                  "NOT_PUBLISHED",
+                  "UNAVAILABLE",
+                  "UNARCHIVED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reason"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "market_mainline_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Mainline Summary"
+          },
+          "model_invoked": {
+            "title": "Model Invoked",
+            "type": "boolean"
+          },
+          "model_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Used"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "rejected_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected Count"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "model_invoked",
+          "empty_reason",
+          "candidate_count",
+          "rejected_count"
+        ],
+        "title": "FocusWatchlistAiJudge",
+        "type": "object"
+      },
+      "FocusWatchlistItem": {
+        "properties": {
+          "ai_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Reason"
+          },
+          "ai_verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "KEEP",
+                  "PROMOTE",
+                  "DEMOTE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Verdict"
+          },
+          "amount_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Yi"
+          },
+          "badges": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "catalyst_grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalyst Grade"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "invalidation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation"
+          },
+          "mainline_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mainline Role"
+          },
+          "mainline_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mainline Tag"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Chg"
+          },
+          "risk_line": {
+            "title": "Risk Line",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "watch_anchor": {
+            "title": "Watch Anchor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "code",
+          "tier",
+          "badges",
+          "evidence",
+          "watch_anchor",
+          "risk_line"
+        ],
+        "title": "FocusWatchlistItem",
         "type": "object"
       },
       "FollowCreateRequest": {
@@ -14258,6 +15219,68 @@
           "message"
         ],
         "title": "LogoutResponse",
+        "type": "object"
+      },
+      "MainlineAnatomyItem": {
+        "additionalProperties": true,
+        "properties": {
+          "main_net_yi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Net Yi"
+          },
+          "trend_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MainlineTrendEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "MainlineAnatomyItem",
+        "type": "object"
+      },
+      "MainlineTrendEvidence": {
+        "additionalProperties": true,
+        "properties": {
+          "coverage_note": {
+            "default": "",
+            "title": "Coverage Note",
+            "type": "string"
+          },
+          "cum_10d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 10D Pct"
+          },
+          "cum_5d_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cum 5D Pct"
+          }
+        },
+        "title": "MainlineTrendEvidence",
         "type": "object"
       },
       "MappedFill": {
@@ -17310,14 +18333,10 @@
             "type": "object"
           },
           "diffusion_map": {
-            "additionalProperties": true,
-            "title": "Diffusion Map",
-            "type": "object"
+            "$ref": "#/components/schemas/DiffusionMap"
           },
           "dragon_tiger": {
-            "additionalProperties": true,
-            "title": "Dragon Tiger",
-            "type": "object"
+            "$ref": "#/components/schemas/DragonTigerSection"
           },
           "emotion_header": {
             "additionalProperties": true,
@@ -17325,16 +18344,17 @@
             "type": "object"
           },
           "flow_map": {
-            "additionalProperties": true,
-            "title": "Flow Map",
-            "type": "object"
+            "$ref": "#/components/schemas/FlowMap"
           },
           "focus_watchlist": {
             "$ref": "#/components/schemas/ReviewFocusWatchlist"
           },
           "mainline_and_height": {
+            "$ref": "#/components/schemas/ReviewMainlines"
+          },
+          "market_regime": {
             "additionalProperties": true,
-            "title": "Mainline And Height",
+            "title": "Market Regime",
             "type": "object"
           },
           "noodle_warnings": {
@@ -17367,6 +18387,7 @@
           "trade_date",
           "quote_date",
           "emotion_header",
+          "market_regime",
           "mainline_and_height",
           "capital_camps",
           "focus_watchlist",
@@ -23280,12 +24301,20 @@
         "type": "object"
       },
       "ReviewFocusWatchlist": {
-        "additionalProperties": true,
         "properties": {
+          "ai_judge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FocusWatchlistAiJudge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "avoid_zone": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/FocusRisk"
             },
             "title": "Avoid Zone",
             "type": "array"
@@ -23297,31 +24326,98 @@
             "title": "Blocked Symbols",
             "type": "array"
           },
+          "hard_blocked_symbols": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hard Blocked Symbols"
+          },
+          "quota_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FocusQuotaPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rejected_items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FocusRejectedItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected Items"
+          },
+          "risk_status": {
+            "enum": [
+              "READY",
+              "UNAVAILABLE"
+            ],
+            "title": "Risk Status",
+            "type": "string"
+          },
+          "risk_version": {
+            "anyOf": [
+              {
+                "const": 2,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Version"
+          },
+          "soft_warning_symbols": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Soft Warning Symbols"
+          },
           "summary": {
-            "additionalProperties": true,
-            "title": "Summary",
-            "type": "object"
+            "$ref": "#/components/schemas/FocusSummary"
           },
           "tier_a": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/FocusWatchlistItem"
             },
             "title": "Tier A",
             "type": "array"
           },
           "tier_b": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/FocusWatchlistItem"
             },
             "title": "Tier B",
             "type": "array"
           },
           "tier_c": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/FocusWatchlistItem"
             },
             "title": "Tier C",
             "type": "array"
@@ -23329,6 +24425,7 @@
         },
         "required": [
           "blocked_symbols",
+          "risk_status",
           "tier_a",
           "tier_b",
           "tier_c",
@@ -23336,6 +24433,23 @@
           "summary"
         ],
         "title": "ReviewFocusWatchlist",
+        "type": "object"
+      },
+      "ReviewMainlines": {
+        "additionalProperties": true,
+        "properties": {
+          "mainlines": {
+            "items": {
+              "$ref": "#/components/schemas/MainlineAnatomyItem"
+            },
+            "title": "Mainlines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mainlines"
+        ],
+        "title": "ReviewMainlines",
         "type": "object"
       },
       "ReviewPick": {
@@ -37815,9 +38929,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Admin Trigger Agent Slot Api V1 Admin Ops Agent Trigger Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AdminAgentTriggerResponse"
                 }
               }
             },
@@ -46010,6 +47122,99 @@
         ]
       }
     },
+    "/api/v1/review/focus-watchlist/ai-judge": {
+      "post": {
+        "operationId": "request_focus_api_v1_review_focus_watchlist_ai_judge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Focus",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/focus-watchlist/ai-judge/{run_id}": {
+      "get": {
+        "operationId": "focus_progress_api_v1_review_focus_watchlist_ai_judge__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Focus Progress",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
     "/api/v1/review/hardware-anatomy": {
       "get": {
         "description": "Panoramic Structural, Geo-Event & Theme Teardown (21 curated + public + user-private + emerging radar).",
@@ -46499,7 +47704,6 @@
     },
     "/api/v1/review/hotmoney-panoramic": {
       "get": {
-        "description": "Veteran Hot-Money Panoramic Post-Market Review (Emotion Cycle / Mainlines / Height / Dragon-Tiger / Noodles / Script).",
         "operationId": "get_review_hotmoney_panoramic_api_v1_review_hotmoney_panoramic_get",
         "parameters": [
           {
@@ -46516,6 +47720,23 @@
                 }
               ],
               "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view_as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View As Of"
             }
           }
         ],

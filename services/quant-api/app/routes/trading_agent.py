@@ -39,6 +39,7 @@ from app.domains.trading_agent.runtime import stream_trading_advisor_chat
 from app.domains.trading_agent.schemas import (
     AdminAgentConfigUpdateRequest,
     AdminAgentTriggerRequest,
+    AdminAgentTriggerResponse,
     AdvisorChatRequest,
     MemoryStatusRequest,
     MissionRunRequest,
@@ -429,7 +430,7 @@ def admin_put_agent_ops_config(
     return after
 
 
-@router.post("/admin/ops/agent-trigger")
+@router.post("/admin/ops/agent-trigger", response_model=AdminAgentTriggerResponse)
 async def admin_trigger_agent_slot(
     body: AdminAgentTriggerRequest,
     request: Request,
@@ -439,15 +440,31 @@ async def admin_trigger_agent_slot(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
-    res = await run_scheduled_slot(
-        db,
-        slot_kind=body.slot_kind,
-        trade_date=body.trade_date,
-        style_mode=body.style_mode,
-        offline_only=body.offline_only,
-        settings=settings,
-        bypass_lock=True,
-    )
+    if body.slot_kind == "POSTMARKET_1730":
+        from uuid import uuid4
+
+        from app.domains.market import sessions
+        from app.domains.review.panoramic.focus_ai_store import request_judge
+
+        res = request_judge(
+            db, body.trade_date or str(sessions.now_cn().date()), uuid4().hex, whole=True, offline=body.offline_only
+        )
+    else:
+        res = await run_scheduled_slot(
+            db,
+            slot_kind=body.slot_kind,
+            trade_date=body.trade_date,
+            style_mode=body.style_mode,
+            offline_only=body.offline_only,
+            settings=settings,
+            bypass_lock=True,
+        )
+        res.update(asynchronous=False, reused=False, status="SKIPPED" if res.get("skipped") else "COMPLETED",
+                   kind="AUTO", offline_only=body.offline_only, published_at=None,
+                   note="本时段未触发任务" if res.get("skipped") else "本时段任务已完成")
+        res.setdefault("run_id", None)
+        res.setdefault("picks_count", None)
+    res["slot_kind"] = body.slot_kind
     write_audit_log(
         db,
         category="admin_action",

@@ -42,29 +42,6 @@ def _assemble_final_payload(
     oversold_rebounds = [m for m in mainlines if m.get("tier_tag") == "超跌反抽"]
     top_theme_names = [m["theme_name"] for m in (real_mainlines[:3] if real_mainlines else mainlines[:3])]
     top_theme_str = " + ".join(top_theme_names) if top_theme_names else "尚无同日题材记录"
-    top_dragon = space_dragons[0] if space_dragons else None
-
-    # Find top capacity core across top 2 mainlines for Anchor #2
-    top_cap_core: dict[str, Any] | None = None
-    for ml in mainlines[:3]:
-        for rl in ml.get("roles", []):
-            if rl["role"] == "容量中军":
-                top_cap_core = {**rl, "theme_name": ml["theme_name"]}
-                break
-        if top_cap_core:
-            break
-    if top_cap_core is None and mainlines and mainlines[0].get("roles"):
-        r0 = mainlines[0]["roles"][0]
-        top_cap_core = {**r0, "theme_name": mainlines[0]["theme_name"]}
-
-    # Find top hot-money attack stock for Anchor #3
-    top_hm_stock: dict[str, Any] | None = None
-    for ls in dragon_tiger.get("listed_stocks", []):
-        if ls["category"] in ("hotmoney", "inst") and ls["pct_chg"] >= 3.0:
-            if not top_dragon or ls["symbol"] != top_dragon["symbol"]:
-                top_hm_stock = ls
-                break
-
     pos_cap = EMOTION_CAP_MAP.get(stage_key)
     tomorrow_exp = {
         "climax": "留意涨停家数与次日红盘比例是否同时回落。",
@@ -113,7 +90,8 @@ def _assemble_final_payload(
         avoid_note_items.append(f"核对 {first['name']} 开板后能否收复当日高点")
     if limit_downs_and_nukes:
         first = limit_downs_and_nukes[0]
-        loss_parts.append(f"{first['name']} 收盘 {first['pct_chg']:+.1f}%")
+        move = first.get("pct_chg")
+        loss_parts.append(f"{first['name']} 收盘 {move:+.1f}%" if move is not None else f"{first['name']} 收盘跌停")
         avoid_note_items.append(f"观察 {first['name']} 的开盘承接")
     if deep_retrace_traps:
         first = deep_retrace_traps[0]
@@ -123,54 +101,7 @@ def _assemble_final_payload(
         avoid_note_items.append(f"核对「{oversold_rebounds[0]['theme_name']}」的反弹是否有持续成交支持")
     avoid_list_note = "，".join(avoid_note_items) + "。" if avoid_note_items else "尚无可核对的次日风险线索。"
 
-    # Build 09:25 call-auction concrete anchors
-    anchors: list[dict[str, Any]] = []
-    if top_dragon:
-        anchors.append(
-            {
-                "role": "最高空间龙锚定",
-                "symbol": top_dragon["symbol"],
-                "code": top_dragon["code"],
-                "name": top_dragon["name"],
-                "boards": top_dragon["boards"],
-                "pct_chg": top_dragon["pct_chg"],
-                "amount_yi": top_dragon["amount_yi"],
-                "watch_point": f"{top_dragon['boards']}板连板样本（{top_dragon['seal_quality']}）：比较次日开盘涨跌与同梯队表现。",
-            }
-        )
-    if top_cap_core and (not top_dragon or top_cap_core["symbol"] != top_dragon["symbol"]):
-        anchors.append(
-            {
-                "role": "主线容量中军锚定",
-                "symbol": top_cap_core["symbol"],
-                "code": top_cap_core["code"],
-                "name": top_cap_core["name"],
-                "boards": top_cap_core.get("boards", 0),
-                "pct_chg": top_cap_core["pct_chg"],
-                "amount_yi": top_cap_core["amount_yi"],
-                "watch_point": f"「{top_cap_core.get('theme_name', '主线')}」大成交核心（{top_cap_core['amount_yi']:.1f}亿）：观察次日早盘能否与板块同步走强。",
-            }
-        )
-    if top_hm_stock and all(a["symbol"] != top_hm_stock["symbol"] for a in anchors):
-        hm_label = top_hm_stock["hot_money_tags"][0] if top_hm_stock["hot_money_tags"] else top_hm_stock["structure_tag"]
-        anchors.append(
-            {
-                "role": "游资人气风向标",
-                "symbol": top_hm_stock["symbol"],
-                "code": top_hm_stock["code"],
-                "name": top_hm_stock["name"],
-                "boards": 0,
-                "pct_chg": top_hm_stock["pct_chg"],
-                "amount_yi": top_hm_stock["amount_yi"],
-                "watch_point": f"龙虎榜（{hm_label}）：观察次日量价变化，席位历史记录无法确认持仓。",
-            }
-        )
-
-    avoid_symbols = set(focus_watchlist["blocked_symbols"])
-    anchors = [a for a in anchors if a["symbol"] not in avoid_symbols]
-    anchor_lines = "\n".join(
-        f"  - [{a['role']}] {a['name']}({a['code']})：{a['watch_point']}" for a in anchors
-    ) or "  - 当日暂无可定位的锚点。"
+    anchors,anchor_lines = focus_anchors(focus_watchlist)
 
     hm_highlight = ""
     if dragon_tiger.get("active_traders"):
@@ -204,6 +135,8 @@ def _assemble_final_payload(
     return {
         "trade_date": target_td,
         "quote_date": quote_td,
+        "market_regime": {"stage_key": stage_key, "stage_label": stage_label, "position_cap_pct": pos_cap,
+                          "index_regime": (focus_watchlist.get("quota_policy") or {}).get("index_regime", "UNKNOWN")},
         "emotion_header": {
             "stage_key": stage_key,
             "stage_label": stage_label,
@@ -221,7 +154,7 @@ def _assemble_final_payload(
             "mainlines": mainlines,
             "height_battle": {
                 "space_dragons": space_dragons,
-                "yesterday_high_feedback": yesterday_high_feedback,
+                "yesterday_high_feedback": yesterday_high_feedback[:10],
                 "ladder_gaps": ladder_gaps,
                 "gap_alert": gap_alert,
                 "relay_difficulty": relay_diff,
@@ -275,3 +208,22 @@ def _assemble_final_payload(
     }
 
 
+
+def focus_anchors(focus):
+    anchors=[dict(role=r["badges"][0],symbol=r["symbol"],code=r["code"],name=r["name"],boards=0,
+                  pct_chg=r["pct_chg"],amount_yi=r.get("amount_yi"),watch_point=r["watch_anchor"])
+             for k in ("tier_a","tier_b","tier_c") for r in focus[k]]
+    lines="\n".join(f"  - [{a['role']}] {a['name']}({a['code']})：{a['watch_point']}" for a in anchors)
+    return anchors,lines or "  - 当日暂无可定位的锚点。"
+
+
+def replace_focus(payload,focus):
+    script=payload["play_script"]
+    start="四、次日 3+1 分层关注池与执行剧本"
+    end="五、当日回撤跌停与成交纪律"
+    before,_,tail=script["full_review_text"].partition(start)
+    anchors,points=focus_anchors(focus)
+    script.update(anchors=anchors,full_review_text=before+"\n".join(
+        [start,*focus_lines(focus),"次日 09:25 观察名单",points,script["second_hand_plan"],end])+tail.partition(end)[2])
+    payload["focus_watchlist"]=focus
+    return payload

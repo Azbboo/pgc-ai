@@ -152,22 +152,22 @@ def classify_days(days: list[Row], target: str, feedback: list[Row], *, local: b
 
 def high_feedback(feedback: list[Row], sealed_syms: set[str]) -> list[Row]:
     yes_high_raw = [r for r in feedback if (count(r.get("pre_limit_times")) or 0) >= 2
-                    and observed(r.get("auc_pct_chg")) is not None and observed(r.get("pct_chg_pub")) is not None]
+                    and observed(r.get("pct_chg_pub")) is not None]
     yes_high_raw.sort(key=lambda r: (-int(float(r["pre_limit_times"])), -float(r["pct_chg_pub"])))
     yesterday_high_feedback: list[dict[str, Any]] = []
-    for r in yes_high_raw[:10]:
+    for r in yes_high_raw:
         sym = normalize_symbol(str(r.get("symbol") or ""))
         pre_b = int(safe_float(r.get("pre_limit_times"), 2))
-        auc_p = round(safe_float(r.get("auc_pct_chg"), 0.0), 2)
+        auc_p = metric(r.get("auc_pct_chg"), digits=2)
         cls_p = round(safe_float(r.get("pct_chg_pub"), 0.0), 2)
         is_brk = bool(r.get("is_break"))
         promoted = sym in sealed_syms
         hot_rank_val = r.get("hot_ths_normal_rank")
         hot_rank = int(hot_rank_val) if hot_rank_val is not None and str(hot_rank_val).isdigit() else None
 
-        if promoted and auc_p >= 9.0:
+        if promoted and auc_p is not None and auc_p >= 9.0:
             ftag, ftone = "高开晋级", "up"
-        elif promoted and auc_p <= 1.5:
+        elif promoted and auc_p is not None and auc_p <= 1.5:
             ftag, ftone = "弱转强晋级", "up"
         elif promoted:
             ftag, ftone = "换手晋级", "up"

@@ -109,21 +109,73 @@
 .badge { display: inline-block; margin: 2px 5px 0 0; }
 .avoid .badge { background: rgb(var(--purple-rgb) / .09); color: var(--caution); }
 .empty { padding: 12px; color: var(--secondary); }
+.judgeBar {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-subtle);
+}
+.rejudgeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--subtle-radius);
+  background: var(--bg-panel);
+  color: var(--ink-1);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rejudgeBtn:enabled:hover { border-color: var(--accent); color: var(--accent); }
+.rejudgeBtn:disabled { opacity: 0.55; cursor: not-allowed; color: var(--secondary); }
+.vacuumNote {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  background: rgb(var(--gold-rgb) / .08);
+  color: var(--ink-1);
+  font-weight: 600;
+}
+.rejected { border-top: 1px solid var(--line); background: var(--bg-subtle); }
+.rejected summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: 38px;
+  padding: 8px 12px;
+  color: var(--ink-1);
+  font-weight: 650;
+  cursor: pointer;
+}
+.rejected summary::after { content: "展开 ↓"; margin-left: auto; color: var(--secondary); font-weight: 500; }
+.rejected[open] summary::after { content: "收起 ↑"; }
+.rejectedHint { color: var(--secondary); font-size: 11px; font-weight: 400; }
+.rejectedRow {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(220px, 2fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-panel);
+}
 @media (max-width: 1023px) {
   .camps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .focusRow { grid-template-columns: 1fr 1.5fr; }
+  .rejectedRow { grid-template-columns: minmax(0, 1fr) auto; }
 }
 @media (max-width: 720px) {
   .briefing { padding: 12px 12px 16px; }
   .head > div { width: 100%; gap: 8px; }
-  .head button, .filter button, .actions > *, .name { min-height: 36px; }
+  .head button, .filter button, .actions > *, .name, .rejudgeBtn { min-height: 36px; }
   .camps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .camps article:nth-child(odd), .highlights section + section { border-left: none; }
   .camps article:last-child { grid-column: 1 / -1; }
-  .camps article, .highlights section, .poolHead, .focusRow, .campHeader { padding: 8px 12px; }
-  .highlights, .focusRow { grid-template-columns: minmax(0,1fr); }
+  .camps article, .highlights section, .poolHead, .focusRow, .campHeader, .judgeBar, .rejectedRow { padding: 8px 12px; }
+  .highlights, .focusRow, .rejectedRow { grid-template-columns: minmax(0,1fr); }
   .focusRow { gap: 8px; }
   .actions { gap: 16px; }
   .filter button { padding-inline: 8px; }
-  .traps summary span { order: 1; width: 100%; }
+  .traps summary span, .rejectedHint { order: 1; width: 100%; }
 }

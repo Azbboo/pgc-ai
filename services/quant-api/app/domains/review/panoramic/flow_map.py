@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.utils.math_safe import safe_float
-
 
 def _build_flow_map(
     target_td: str,
@@ -32,8 +30,6 @@ def _build_flow_map(
             "links": [],
         }
 
-    # Build symbol -> mainline theme lookup (preferring real theme_members_cache, then industry fuzzy match)
-    ml_by_sym: dict[str, dict[str, Any]] = {m["theme_symbol"]: m for m in mainlines}
     stock_to_ml: dict[str, dict[str, Any]] = {}
     for ml in mainlines:
         tsym = ml["theme_symbol"]
@@ -53,31 +49,20 @@ def _build_flow_map(
                 "tier_tag": ml["tier_tag"],
                 "trend_pos": ml.get("trend_pos", "震荡整理"),
                 "pct_chg": ml["pct_chg"],
-                "cum_5d_pct": safe_float(te.get("cum_5d_pct"), ml["pct_chg"]),
-                "cum_10d_pct": safe_float(te.get("cum_10d_pct"), ml["pct_chg"]),
+                "main_net_yi": ml.get("main_net_yi"),
+                "cum_5d_pct": te.get("cum_5d_pct"),
+                "cum_10d_pct": te.get("cum_10d_pct"), "coverage_note":te.get("coverage_note",""),
             }
         ind = str(st.get("industry") or "其他轮动").strip() or "其他轮动"
-        for ml in ml_by_sym.values():
-            tname = ml["theme_name"]
-            if tname in ind or (len(ind) >= 2 and ind[:2] in tname):
-                te = ml.get("trend_evidence") or {}
-                return {
-                    "id": f"thm_{ml['theme_symbol']}",
-                    "label": tname,
-                    "tier_tag": ml["tier_tag"],
-                    "trend_pos": ml.get("trend_pos", "震荡整理"),
-                    "pct_chg": ml["pct_chg"],
-                    "cum_5d_pct": safe_float(te.get("cum_5d_pct"), ml["pct_chg"]),
-                    "cum_10d_pct": safe_float(te.get("cum_10d_pct"), ml["pct_chg"]),
-                }
         return {
             "id": f"thm_ind_{ind}",
             "label": ind,
             "tier_tag": "支线轮动",
             "trend_pos": "震荡整理",
             "pct_chg": st["pct_chg"],
-            "cum_5d_pct": st["pct_chg"],
-            "cum_10d_pct": st["pct_chg"],
+            "main_net_yi": None,
+            "cum_5d_pct": None,
+            "cum_10d_pct": None, "coverage_note":"无对应主线多日记录",
         }
 
     # Build raw links from seats (or fallback to net LHB flow if seats unavailable on that stock)
