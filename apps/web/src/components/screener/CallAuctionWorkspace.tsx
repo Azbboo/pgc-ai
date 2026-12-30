@@ -30,8 +30,8 @@ import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
 import {
   OBSERVATION_FILTERS, V5_BIG_MEAT_TIP, V6_BIG_MEAT_TIP, displayStockName, isObservationOnlyDay,
-  observationCategoryLabel, resolveEmptySnapshotNotice, resolveOutcomeDisplay, resolveScorerVersion,
-  summarizeObservations, type ObservationCategory,
+  isWarningsOnlyDay, observationCategoryLabel, resolveEmptySnapshotNotice, resolveOutcomeDisplay,
+  resolveScorerVersion, summarizeObservations, type ObservationCategory,
 } from "./auctionTableHelpers";
 
 interface CallAuctionWorkspaceProps {
@@ -64,8 +64,9 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   const outcomeView = resolveOutcomeDisplay(matrix, outcomes);
   const observationItems = matrix?.observation_items ?? [];
   const observationOnly = isObservationOnlyDay(matrix);
+  const warningsOnly = isWarningsOnlyDay(matrix);
   const obsSummary = summarizeObservations(observationItems, obsFilter);
-  const showObservationPanel = observationItems.length > 0 || observationOnly || scorerVersion === "v6";
+  const showObservationPanel = observationItems.length > 0 || observationOnly || (scorerVersion === "v6" && !warningsOnly);
   const bigMeatRuleText = scorerVersion === "v6" ? V6_BIG_MEAT_TIP : V5_BIG_MEAT_TIP;
   const accountDay = tradeDate + ":" + (hidePersonal ? "private" : (authUser?.user_id ?? "guest"));
   const inspect = (symbol: string) => (isReplay && tradeDate ? router.push(replayStock(symbol, tradeDate)) : onSelectStock(symbol));
@@ -212,7 +213,13 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                   strategyFilter={strategyFilter} onChangeStrategyFilter={setStrategyFilter} selectedSectorName={activeSectorName}
                   onClearSector={() => setSelectedSector(null)} strategyCounts={matrix?.strategy_counts ?? {}} candidates={matrix?.candidates ?? []}
                   tradeDate={matrix?.trade_date ?? ""} isHistoricalReplay={isReplay} preview={matrix?.phase === "PREVIEW_0920_0925"}
-                  emptyNotice={observationOnly ? "本日无主池可恢复冻结原件，仅展示观察与题材资料" : null}
+                  emptyNotice={
+                    observationOnly
+                      ? "本日无主池可恢复冻结原件，仅展示观察与题材资料"
+                      : warningsOnly
+                        ? "当日暂无入选主池标的，请查看上方风向预警"
+                        : null
+                  }
                   plans={comparison.plans} pool={comparison.pool} onSelectStock={inspect} onAddToPool={onAddToPool}
                 />
                 {showObservationPanel && (

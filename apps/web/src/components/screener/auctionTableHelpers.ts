@@ -308,6 +308,24 @@ export function isObservationOnlyDay(matrix?: AuctionMatrixPayload | null): bool
   return matrix.display_state === "observation_only";
 }
 
+export function isWarningsOnlyDay(matrix?: AuctionMatrixPayload | null): boolean {
+  if (!matrix) return false;
+  if (matrix.display_state === "warnings_only") return true;
+  const ds = matrix.display_state;
+  if (ds === "market_closed" || ds === "pre_open" || ds === "corrupted_archive" || isObservationOnlyDay(matrix)) {
+    return false;
+  }
+  const hasWarnings = Boolean((matrix.nuclear_warnings?.length ?? 0) > 0 || (matrix.overheat_warnings?.length ?? 0) > 0);
+  return (
+    hasWarnings &&
+    !matrix.candidates.length &&
+    !matrix.locked_limit_bellwethers.length &&
+    !matrix.sector_board.length &&
+    !(matrix.observation_items?.length) &&
+    !(matrix.strategy_counts?.all)
+  );
+}
+
 export type AuctionEmptyNotice = {
   state: AuctionDisplayState | "error";
   title: string;
@@ -328,16 +346,22 @@ export function resolveEmptySnapshotNotice(
   if (ds === "corrupted_archive") {
     return { state: "corrupted_archive", title: matrix.phase_label || "原始竞价记录不完整，暂不可用", description: "当日冻结原件校验未通过或修订暂不可用，未展示替代数据，可返回最新或查看其他交易日。" };
   }
+  const hasWarnings = Boolean((matrix.nuclear_warnings?.length ?? 0) > 0 || (matrix.overheat_warnings?.length ?? 0) > 0);
   if (ds === "pre_open") {
-    const hasPreview = Boolean(matrix.candidates.length || matrix.sector_board.length || matrix.locked_limit_bellwethers.length || matrix.observation_items?.length);
+    const hasPreview = Boolean(
+      matrix.candidates.length || matrix.sector_board.length || matrix.locked_limit_bellwethers.length ||
+      matrix.observation_items?.length || hasWarnings
+    );
     return hasPreview ? null : { state: "pre_open", title: matrix.phase_label || "盘前准备 · 等待竞价展示", description: "暂未到竞价展示时点，可回看最近交易日记录或等待盘前试盘。" };
   }
+  if (ds === "frozen" || ds === "recomputed" || ds === "warnings_only" || hasWarnings) return null;
   if (ds === "empty") {
     return { state: "empty", title: matrix.phase_label || "当日暂无竞价记录", description: "缺少当日竞价量价与观察资料，可返回最新或查看最近可用日。" };
   }
   const hasAny = Boolean(
+    (matrix.strategy_counts?.all ?? 0) > 0 ||
     matrix.sector_board.length || matrix.candidates.length || matrix.locked_limit_bellwethers.length ||
-    matrix.nuclear_warnings.length || matrix.overheat_warnings.length || matrix.observation_items?.length
+    matrix.observation_items?.length
   );
   return !hasAny && !selectedSector && !hasAvailableStockDay ? { state: "empty", title: "当日暂无竞价记录" } : null;
 }

@@ -9,15 +9,22 @@ import { strategyTimeline, type TimelineParams } from "./timelineApi";
 
 const policy = { staleTime: 30_000, retry: false };
 
-type DayAuthority = { signature: string; version: "v5" | "v6"; generation: number };
-type ClientAuctionState = { seq: number; byDay: Map<string, DayAuthority>; defaultDay: string | null };
+type DayAuthority = { signature: string; version: "v5" | "v6"; committedSeq: number };
+type InFlightEntry = { reqSeq: number; requestedDay: string };
+type ClientAuctionState = {
+  nextReqSeq: number;
+  byDay: Map<string, DayAuthority>;
+  defaultDay: string | null;
+  defaultDaySeq: number;
+  inFlight: Map<string, InFlightEntry>;
+};
 
 const auctionStateByClient = new WeakMap<QueryClient, ClientAuctionState>();
 
 function getAuctionState(client: QueryClient): ClientAuctionState {
   let state = auctionStateByClient.get(client);
   if (!state) {
-    state = { seq: 0, byDay: new Map(), defaultDay: null };
+    state = { nextReqSeq: 0, byDay: new Map(), defaultDay: null, defaultDaySeq: 0, inFlight: new Map() };
     auctionStateByClient.set(client, state);
   }
   return state;
@@ -63,9 +70,9 @@ function matchesLogicalDay(
   resolvedDay: string,
   defaultDay: string | null
 ): boolean {
+  if (cached?.trade_date) return cached.trade_date === resolvedDay;
   if (keyDay === resolvedDay) return true;
-  if (cached?.trade_date && cached.trade_date === resolvedDay) return true;
-  if (keyDay === "" && (!defaultDay || defaultDay === resolvedDay)) return true;
+  if (keyDay === "") return defaultDay === resolvedDay;
   return false;
 }
 
@@ -87,27 +94,41 @@ function reconcileAuctionMatrix(
   queryKey: QueryKey,
   requestedDay: string,
   payload: AuctionMatrixPayload,
-  startSeq: number
+  reqSeq: number
 ): void {
   const state = getAuctionState(client);
   const td = payload.trade_date || requestedDay;
   if (!td) return;
   const { version, signature } = matrixAuthoritySignature(payload);
-  const prev = state.byDay.get(td);
-  if (prev && prev.generation > startSeq && prev.signature !== signature) {
+
+  // Older default-day request returning a previous date after a newer default-day resolved must not overwrite.
+  if (!requestedDay && state.defaultDay && state.defaultDay !== td && reqSeq < state.defaultDaySeq) {
     throw abortError();
   }
+
+  const prev = state.byDay.get(td);
+  if (prev && reqSeq < prev.committedSeq) {
+    if (prev.signature !== signature) throw abortError();
+    return;
+  }
+
   const changed = Boolean(prev && prev.signature !== signature);
   const versionChanged = Boolean(prev && prev.version !== version);
   const defaultChanged = !requestedDay && Boolean(state.defaultDay && state.defaultDay !== td);
-  const generation = ++state.seq;
-  state.byDay.set(td, { signature, version, generation });
-  if (!requestedDay) state.defaultDay = td;
+  state.byDay.set(td, { signature, version, committedSeq: reqSeq });
+  if (!requestedDay && reqSeq >= state.defaultDaySeq) {
+    state.defaultDay = td;
+    state.defaultDaySeq = reqSeq;
+  }
 
   let sawSiblingVersionDrift = versionChanged;
   const queries = client.getQueryCache().findAll({ queryKey: ["auction", "matrix"] });
   for (const q of queries) {
     if (sameQueryKey(q.queryKey, queryKey)) continue;
+    const sibInFlight = state.inFlight.get(JSON.stringify(q.queryKey));
+    // Never cancel or evict a sibling request initiated AFTER this one.
+    if (sibInFlight && sibInFlight.reqSeq > reqSeq) continue;
+
     const keyDay = q.queryKey[2];
     const cached = q.state.data as AuctionMatrixPayload | undefined;
     const sameDay = matchesLogicalDay(keyDay, cached, td, state.defaultDay);
@@ -115,8 +136,8 @@ function reconcileAuctionMatrix(
     const staleCached = Boolean(cachedSig && cachedSig.signature !== signature);
     if (sameDay && cachedSig && cachedSig.version !== version) sawSiblingVersionDrift = true;
     const staleDefault = defaultChanged && keyDay === "" && (!cached || cached.trade_date !== td);
-    const staleFetching = changed && q.state.fetchStatus === "fetching";
-    if ((sameDay && (staleCached || staleFetching)) || staleDefault) {
+    const staleOlderFetching = Boolean(changed && sibInFlight && sibInFlight.reqSeq < reqSeq);
+    if ((sameDay && (staleCached || staleOlderFetching)) || staleDefault) {
       const hasLiveObservers = q.getObserversCount() > 0;
       void client.cancelQueries({ queryKey: q.queryKey, exact: true });
       if (hasLiveObservers) {
@@ -160,22 +181,31 @@ export function matrixQuery(day: string, strategy: AuctionStrategyFilter, sector
     ...policy,
     queryKey: ["auction", "matrix", day, strategy, sector] as const,
     queryFn: async ({ signal, client, queryKey }) => {
-      // Synchronously consume signal before awaiting so query-core aborts when observers leave.
+      // Synchronously consume signal and allocate monotonic initiation order before any await.
       if (signal.aborted) throw abortError();
-      const startSeq = getAuctionState(client).seq;
-      const sp = new URLSearchParams();
-      if (day) sp.set("trade_date", day);
-      if (strategy) sp.set("strategy", strategy);
-      if (sector) sp.set("sector", sector);
-      sp.set("include_preview", String(!day));
-      const raw = await raceWithAbort(
-        request<AuctionMatrixPayload>(`/auction/matrix?${sp.toString()}`, { signal }),
-        signal
-      );
-      if (signal.aborted) throw abortError();
-      const payload = exactDay(raw, day);
-      reconcileAuctionMatrix(client, queryKey, day, payload, startSeq);
-      return payload;
+      const state = getAuctionState(client);
+      const reqSeq = ++state.nextReqSeq;
+      const keyId = JSON.stringify(queryKey);
+      state.inFlight.set(keyId, { reqSeq, requestedDay: day });
+      try {
+        const sp = new URLSearchParams();
+        if (day) sp.set("trade_date", day);
+        if (strategy) sp.set("strategy", strategy);
+        if (sector) sp.set("sector", sector);
+        sp.set("include_preview", String(!day));
+        const raw = await raceWithAbort(
+          request<AuctionMatrixPayload>(`/auction/matrix?${sp.toString()}`, { signal }),
+          signal
+        );
+        if (signal.aborted) throw abortError();
+        const payload = exactDay(raw, day);
+        reconcileAuctionMatrix(client, queryKey, day, payload, reqSeq);
+        return payload;
+      } finally {
+        if (state.inFlight.get(keyId)?.reqSeq === reqSeq) {
+          state.inFlight.delete(keyId);
+        }
+      }
     },
   });
 }

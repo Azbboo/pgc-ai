@@ -35,6 +35,7 @@ export type AuctionDisplayState =
   | "frozen"
   | "recomputed"
   | "observation_only"
+  | "warnings_only"
   | "empty"
   | "corrupted_archive"
   | "market_closed"
