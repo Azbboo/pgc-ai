@@ -13,6 +13,7 @@ import {
   V6_STRATEGY_PILLS,
   auctionStrategyLabels,
   resolveAuctionQuantScore,
+  resolveAuctionRowRole,
 } from "./auctionPresentation";
 
 export type AuctionSortKey =
@@ -180,8 +181,16 @@ export function filterAndSortSectors(
   });
 }
 
-export function verdictBadge(item: AuctionCandidateItem): { label: string; cls: string } {
-  if (item.is_sector_supplement) return { label: "板块领涨", cls: "border-optic/45 bg-optic/10 text-optic" };
+export function verdictBadge(
+  item: AuctionCandidateItem,
+  version: AuctionScorerVersion = "v6"
+): { label: string; cls: string } {
+  const role = resolveAuctionRowRole(item, version);
+  if (role === "sector_supplement") return { label: "板块领涨", cls: "border-optic/45 bg-optic/10 text-optic" };
+  if (version === "v6" && role !== "v6_main") {
+    if (role === "locked_limit") return { label: "一字风向", cls: "border-gold/50 bg-gold/15 text-gold" };
+    return { label: "盘口观察", cls: "border-hairline bg-subtle text-ink2" };
+  }
   const t = item.verdict_tier;
   if (t === "CORE_MEAT" || t === "S_PICK") return { label: "核心抢筹", cls: "border-up/50 bg-up/15 text-up" };
   if (t === "A_PICK") return { label: "A级精选", cls: "border-gold/50 bg-gold/15 text-gold" };
@@ -221,9 +230,17 @@ export function sortAuctionCandidates(
 }
 
 export function mainPoolRankValue(
-  item: Pick<AuctionCandidateItem, "main_pool_rank" | "is_observation" | "is_sector_supplement">
+  item: Pick<
+    AuctionCandidateItem,
+    "main_pool_rank" | "is_observation" | "is_sector_supplement" | "strategy_tags" | "verdict_tier"
+  >,
+  version: AuctionScorerVersion = "v6"
 ): number | null {
-  if (item.is_observation || item.is_sector_supplement) return null;
+  const role = resolveAuctionRowRole(item, version);
+  if (version === "v6" && role !== "v6_main") return null;
+  if (role === "locked_limit" || role === "sector_supplement" || role === "observation" || role === "observation_low_open") {
+    return null;
+  }
   const rank = item.main_pool_rank;
   return typeof rank === "number" && Number.isInteger(rank) && rank >= 1 ? rank : null;
 }

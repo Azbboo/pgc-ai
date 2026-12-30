@@ -68,6 +68,57 @@ const V5_SHORT_BY_LABEL: Record<string, string> = {
   历史竞价: "历史竞价",
 };
 
+const TIMELINE_AUCTION_NAMES: Record<string, string> = {
+  竞价猎手: "竞价精选",
+  竞价猎手抢筹: "竞价精选",
+  "09:25 竞价猎手": "09:25 竞价精选",
+  auction_hunter: "竞价精选",
+  v6_steady: "竞价稳健",
+  r08_weak_to_strong: "弱转强共振",
+  r03_leader_relay: "主线龙头接力",
+  r09_anti_nuke: "低开观察",
+  locked_limit: "一字风向标",
+};
+
+export function normalizeAuctionSystemName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return name;
+  return TIMELINE_AUCTION_NAMES[trimmed] ?? TIMELINE_AUCTION_NAMES[trimmed.toLowerCase()] ?? name;
+}
+
+export function resolveAuctionAnchorPrice(
+  item: Pick<AuctionCandidateItem, "m_price" | "cur_price">
+): number | null {
+  if (typeof item.m_price === "number" && Number.isFinite(item.m_price) && item.m_price > 0) {
+    return item.m_price;
+  }
+  if (typeof item.cur_price === "number" && Number.isFinite(item.cur_price) && item.cur_price > 0) {
+    return item.cur_price;
+  }
+  return null;
+}
+
+export type AuctionRowActionSnapshot = {
+  symbol: string;
+  sourceStrategy: "r08_weak_to_strong" | "v6_steady";
+  anchorPrice: number | null;
+};
+
+export function leftAuctionTierBadge(
+  item: AuctionCandidateItem,
+  version: AuctionScorerVersion
+): { label: string; cls: string } {
+  const role = resolveAuctionRowRole(item, version);
+  if (role === "locked_limit") return { label: "一字", cls: "bg-gold/15 text-gold" };
+  if (role === "sector_supplement") return { label: "补充", cls: "bg-optic/15 text-optic" };
+  if (version === "v6" && role !== "v6_main") return { label: "观察", cls: "bg-subtle text-ink2" };
+  const tier = item.verdict_tier;
+  if (tier === "CORE_MEAT" || tier === "S_PICK") return { label: "核心", cls: "bg-up/20 text-up" };
+  if (tier === "A_PICK") return { label: "精选", cls: "bg-gold/20 text-gold" };
+  if (tier === "HIGH_RISK" || tier === "REJECT") return { label: "规避", cls: "bg-down/15 text-down" };
+  return { label: "观察", cls: "bg-subtle text-ink2" };
+}
+
 export function isValidIsoDay(day?: string | null): day is string {
   if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
   const parsed = new Date(`${day}T00:00:00Z`);
@@ -213,6 +264,33 @@ export function resolveAuctionPlanSource(
   return { sourceStrategy: "v6_steady", sourceTag: "09:25 竞价精选" };
 }
 
+export function auctionRowActionSnapshot(item: AuctionCandidateItem): AuctionRowActionSnapshot | null {
+  const source = resolveAuctionPlanSource(item);
+  if (!source) return null;
+  return {
+    symbol: item.symbol,
+    sourceStrategy: source.sourceStrategy,
+    anchorPrice: resolveAuctionAnchorPrice(item),
+  };
+}
+
+export function matchesAuctionRowSnapshot(
+  latest: AuctionCandidateItem | null | undefined,
+  expected: { symbol?: string; sourceStrategy?: string; anchorPrice?: number | null }
+): boolean {
+  if (!latest || !isV6MainPoolCandidate(latest)) return false;
+  if (expected.symbol !== undefined && latest.symbol !== expected.symbol) return false;
+  const latestSource = resolveAuctionPlanSource(latest);
+  if (!latestSource) return false;
+  if (expected.sourceStrategy !== undefined && latestSource.sourceStrategy !== expected.sourceStrategy) {
+    return false;
+  }
+  if (expected.anchorPrice !== undefined && resolveAuctionAnchorPrice(latest) !== expected.anchorPrice) {
+    return false;
+  }
+  return true;
+}
+
 export interface LiveAuctionActionContext {
   matrix?: AuctionMatrixPayload | null;
   expectedDate?: string;
@@ -261,19 +339,23 @@ export function verifyLiveCandidateFromCache(
   queryKey: QueryKey,
   selectedDate: string,
   expectedDate: string,
-  symbol: string
+  symbol: string,
+  expected?: { sourceStrategy?: string; anchorPrice?: number | null }
 ): AuctionCandidateItem | null {
   const live = verifyLiveMatrixFromCache(client, queryKey, selectedDate, expectedDate);
   if (!live) return null;
   const cand = (live.candidates ?? []).find((row) => row.symbol === symbol);
-  return cand && isV6MainPoolCandidate(cand) ? cand : null;
+  if (!cand || !isV6MainPoolCandidate(cand)) return null;
+  if (expected && !matchesAuctionRowSnapshot(cand, { symbol, ...expected })) return null;
+  return cand;
 }
 
 export function verifyLeftAuctionRowFromCache(
   client: QueryClient,
   queryKey: QueryKey,
   expectedDay: string,
-  symbol: string
+  symbol: string,
+  expected?: { sourceStrategy?: string; anchorPrice?: number | null }
 ): boolean {
   const q = client.getQueryCache().find({ queryKey, exact: true });
   if (!q || q.state.status !== "success" || q.state.error != null || q.state.fetchStatus === "fetching") {
@@ -292,7 +374,41 @@ export function verifyLeftAuctionRowFromCache(
   if (latest.display_state === "corrupted_archive") return false;
   if (!isValidIsoDay(latest.day) || !isValidIsoDay(expectedDay) || latest.day !== expectedDay) return false;
   const hit = latest.rows?.find((r) => r.symbol === symbol)?.item;
-  return Boolean(hit && isV6MainPoolCandidate(hit));
+  if (!hit || !isV6MainPoolCandidate(hit)) return false;
+  return expected ? matchesAuctionRowSnapshot(hit, { symbol, ...expected }) : true;
+}
+
+export function verifyLeftAuctionItemFromCache(
+  client: QueryClient,
+  queryKey: QueryKey,
+  expectedDay: string,
+  item: AuctionCandidateItem
+): boolean {
+  const snap = auctionRowActionSnapshot(item);
+  return Boolean(snap && verifyLeftAuctionRowFromCache(client, queryKey, expectedDay, snap.symbol, snap));
+}
+
+export function verifyActiveTodayPlanDay(
+  client: QueryClient,
+  expectedDay: string,
+  deskQueryKey?: QueryKey
+): boolean {
+  if (!isValidIsoDay(expectedDay)) return false;
+  const deskQueries = deskQueryKey
+    ? (() => {
+        const exact = client.getQueryCache().find({ queryKey: deskQueryKey, exact: true });
+        return exact ? [exact] : [];
+      })()
+    : client.getQueryCache().findAll({ queryKey: ["today-plan-desk"] });
+  if (deskQueryKey && deskQueries.length === 0) return false;
+  if (!deskQueryKey && deskQueries.length === 0) return true;
+  return deskQueries.every((q) => {
+    if (q.state.status !== "success" || q.state.error != null || q.state.fetchStatus === "fetching") {
+      return false;
+    }
+    const deskData = q.state.data as { trade_date?: string } | undefined;
+    return isValidIsoDay(deskData?.trade_date) && deskData.trade_date === expectedDay;
+  });
 }
 
 export function filterV6ImportCandidates(matrix?: AuctionMatrixPayload | null): AuctionCandidateItem[] {

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import type { IntradayTrace, StrategyTimelineItem, TimelineEvent } from "@/types/terminal";
+import { normalizeAuctionSystemName } from "./auctionPresentation";
 import styles from "./IntradayTimeline.module.css";
 
 export type SignalActions = {
@@ -17,17 +18,8 @@ const eventNames: Record<TimelineEvent["type"], string> = {
   FIRST_HIT: "首触", LIMIT_UP: "封板", REENTRY: "重入", FADED: "退出",
 };
 
-const legacyTrailNames: Record<string, string> = {
-  竞价猎手: "竞价精选",
-  竞价猎手抢筹: "竞价精选",
-  "09:25 竞价猎手": "09:25 竞价精选",
-  auction_hunter: "竞价精选",
-  v6_steady: "竞价稳健",
-};
-
 function normalizeTrailName(name: string) {
-  const trimmed = name.trim();
-  return legacyTrailNames[trimmed] ?? legacyTrailNames[trimmed.toLowerCase()] ?? name;
+  return normalizeAuctionSystemName(name);
 }
 
 export function signalTag(item: StrategyTimelineItem) {

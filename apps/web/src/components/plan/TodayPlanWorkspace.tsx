@@ -96,7 +96,8 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   const [detail, show] = useState(!!requested || !!focusPlan);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
-  const { data, refetch, isError, isFetching } = useQuery(todayPlanQuery(owner, token, day));
+  const deskQuery = todayPlanQuery(owner, token, day);
+  const { data, refetch, isError, isFetching } = useQuery(deskQuery);
   const activePlans = usePlans(false, true, true);
   const session = data?.trade_date;
   const refresh = useCallback(() => { void refetch(); }, [refetch]);
@@ -308,7 +309,7 @@ function Desk({ owner, token, day, requested, focusPlan, embedded }: {
   const showDetail = !small || (detail && (current || focusBlocked));
   return (
     <div className={(embedded ? "h-full " : "pgc-workspace-frame panel-card ") + css.desk}>
-      {(!small || !showDetail) && <TodayPlanToolbar data={data} save={save} busy={busy}
+      {(!small || !showDetail) && <TodayPlanToolbar data={data} deskQueryKey={deskQuery.queryKey} save={save} busy={busy}
         refresh={refresh} refreshing={isFetching}/>}
       {activeFocus && !focusPending && (
         <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-optic/[.08] px-3 py-1.5 text-xs">

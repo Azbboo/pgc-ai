@@ -16,7 +16,7 @@ interface AuctionStockDetailPanelProps {
   loading: boolean;
   historical: boolean;
   canLaunchTactical?: boolean;
-  onBeforeTactical?: (symbol: string) => boolean;
+  onBeforeTactical?: (item: AuctionCandidateItem) => boolean;
 }
 
 function patternToneCls(tone?: string): string {
@@ -96,7 +96,7 @@ export function AuctionStockDetailPanel({
                   {allowTactical && (
                     <span
                       onClickCapture={(e) => {
-                        if (!allowTactical || (onBeforeTactical && !onBeforeTactical(item.symbol))) {
+                        if (!allowTactical || (onBeforeTactical && !onBeforeTactical(item))) {
                           e.stopPropagation();
                           e.preventDefault();
                         }

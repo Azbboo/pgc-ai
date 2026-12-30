@@ -41,7 +41,7 @@ interface AuctionCandidateCardsProps {
   preview: boolean;
   scorerVersion?: AuctionScorerVersion;
   liveActionsEnabled?: boolean;
-  onVerifyTactical?: (symbol: string) => boolean;
+  onVerifyTactical?: (item: AuctionCandidateItem) => boolean;
   emptyNotice?: string | null;
   onSelectStock: (symbol: string) => void;
   onAddToPool: (symbol: string, stratLabel: string, sourceStrategy?: string) => void;
@@ -150,10 +150,10 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                 const labels = auctionStrategyLabels(item, scorerVersion);
                 const planSource = resolveAuctionPlanSource(item);
                 const allowRowTactical = liveActionsEnabled && (Boolean(planSource) || (props.liveActionsEnabled === undefined && item.strategy_tags === undefined && !item.is_observation && !item.is_sector_supplement && item.verdict_tier !== "LOCKED_LIMIT"));
-                const badge = verdictBadge(item);
+                const badge = verdictBadge(item, scorerVersion);
                 const risk = secondaryRiskReason(item);
                 const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
-                const poolRank = mainPoolRankValue(item);
+                const poolRank = mainPoolRankValue(item, scorerVersion);
                 const isOpen = expandedSym === item.symbol;
                 const cacheKey = `${tradeDate}:${item.symbol}`;
                 const afterPct = item.after_auc_pct;
@@ -298,7 +298,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                       <td className="py-2 pl-2 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1">
                           {allowRowTactical && (
-                            <span onClickCapture={(e) => { if (!liveActionsEnabled || (onVerifyTactical && !onVerifyTactical(item.symbol))) { e.stopPropagation(); e.preventDefault(); } }}>
+                            <span onClickCapture={(e) => { if (!liveActionsEnabled || (onVerifyTactical && !onVerifyTactical(item))) { e.stopPropagation(); e.preventDefault(); } }}>
                               <AuctionTacticalLaunch item={item} />
                             </span>
                           )}
@@ -313,7 +313,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                               title={!liveActionsEnabled ? "当前快照仅只读，暂不可加入待买预案" : undefined}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (!liveActionsEnabled || !planSource) return;
+                                if (!liveActionsEnabled || !planSource || (onVerifyTactical && !onVerifyTactical(item))) return;
                                 onAddToPool(item.symbol, planSource.sourceTag, planSource.sourceStrategy);
                               }}
                               className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"

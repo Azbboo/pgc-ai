@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Plus, RefreshCw, Search } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryKey } from "@tanstack/react-query";
 import type { ApiTodayPlanDeskPayload } from "@pgc-ai/api-contract";
 import { ClosePreparation } from "@/components/trade/ClosePreparation";
 import { usePlans } from "@/components/trade/usePlans";
@@ -87,8 +87,8 @@ function QuickSearch({ save, busy }: { save: Save; busy: boolean }) {
   );
 }
 
-export function TodayPlanToolbar({ data, save, busy, refresh, refreshing }: {
-  data: ApiTodayPlanDeskPayload; save: Save; busy: boolean; refresh: () => void; refreshing: boolean;
+export function TodayPlanToolbar({ data, deskQueryKey, save, busy, refresh, refreshing }: {
+  data: ApiTodayPlanDeskPayload; deskQueryKey?: QueryKey; save: Save; busy: boolean; refresh: () => void; refreshing: boolean;
 }) {
   const plans = usePlans(false, true, true);
   return (
@@ -99,7 +99,7 @@ export function TodayPlanToolbar({ data, save, busy, refresh, refreshing }: {
       </div>
       <QuickSearch save={save} busy={busy} />
       <div className={css.tools}>
-        <TodayPlanAuctionImportModal day={data.trade_date} busy={busy} save={save}/>
+        <TodayPlanAuctionImportModal day={data.trade_date} deskQueryKey={deskQueryKey} busy={busy} save={save}/>
         <ClosePreparation plans={plans.data ?? []} />
         <Link href="/trade?tab=plan&past=1">历史归档 <ArrowUpRight size={13}/></Link>
         <button onClick={refresh} aria-label="刷新预案" title="刷新预案" disabled={refreshing}>

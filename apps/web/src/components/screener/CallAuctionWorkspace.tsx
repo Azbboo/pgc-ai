@@ -19,7 +19,7 @@ import { Play, RefreshCw, Sunrise, X } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { FetchingBar } from "@/components/shared/FetchingBar";
-import type { AuctionStrategyFilter } from "@/types/callAuction";
+import type { AuctionCandidateItem, AuctionStrategyFilter } from "@/types/callAuction";
 import { auctionFilters } from "@/lib/screenerQueries";
 import { AuctionCandidateCards } from "./AuctionCandidateCards";
 import { AuctionAiBadge } from "./AuctionAiBadge";
@@ -29,7 +29,8 @@ import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
 import {
-  HISTORICAL_LEGACY_LABEL, canRunLiveAuctionActions, isValidIsoDay, resolveAuctionPlanSource,
+  HISTORICAL_LEGACY_LABEL, auctionRowActionSnapshot, canRunLiveAuctionActions, isValidIsoDay,
+  matchesAuctionRowSnapshot, resolveAuctionPlanSource,
 } from "./auctionPresentation";
 import {
   OBSERVATION_FILTERS, V5_BIG_MEAT_TIP, V6_BIG_MEAT_TIP, displayStockName, isObservationOnlyDay,
@@ -83,14 +84,29 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   const bigMeatRuleText = scorerVersion === "v6" ? V6_BIG_MEAT_TIP : V5_BIG_MEAT_TIP;
   const accountDay = tradeDate + ":" + (hidePersonal ? "private" : (authUser?.user_id ?? "guest"));
   const inspect = (symbol: string) => (isHistoricalDate && tradeDate ? router.push(replayStock(symbol, tradeDate)) : onSelectStock(symbol));
-  const verifyTactical = (symbol: string) =>
-    Boolean(liveActions && (verifyLiveCandidate ? verifyLiveCandidate(symbol) : (matrix?.candidates ?? []).find((c) => c.symbol === symbol && resolveAuctionPlanSource(c))));
-  const handleAddToPool = (symbol: string, stratLabel: string, sourceStrategy?: string) => {
-    if (!liveActions) return;
-    const cand = verifyLiveCandidate ? verifyLiveCandidate(symbol) : (matrix?.candidates ?? []).find((c) => c.symbol === symbol);
+  const isLiveNow = () => !selectedDate && isValidIsoDay(validMatrixDay) && validMatrixDay === shanghaiDay();
+  const verifyTactical = (item: AuctionCandidateItem) => {
+    if (!liveActions || !isLiveNow()) return false;
+    const snap = auctionRowActionSnapshot(item);
+    if (!snap) return false;
+    return Boolean(
+      verifyLiveCandidate
+        ? verifyLiveCandidate(snap.symbol, snap)
+        : (matrix?.candidates ?? []).find((c) => matchesAuctionRowSnapshot(c, snap))
+    );
+  };
+  const handleAddToPool = (symbol: string, _stratLabel: string, sourceStrategy?: string, anchorPrice?: number | null) => {
+    if (!liveActions || !isLiveNow()) return;
+    const expected = {
+      ...(sourceStrategy ? { sourceStrategy } : {}),
+      ...(anchorPrice !== undefined ? { anchorPrice } : {}),
+    };
+    const cand = verifyLiveCandidate
+      ? verifyLiveCandidate(symbol, expected)
+      : (matrix?.candidates ?? []).find((c) => matchesAuctionRowSnapshot(c, { symbol, ...expected }));
     const source = cand ? resolveAuctionPlanSource(cand) : null;
     if (!source) return;
-    onAddToPool(symbol, source.sourceTag || stratLabel, sourceStrategy || source.sourceStrategy);
+    onAddToPool(symbol, source.sourceTag, source.sourceStrategy);
   };
   const activeSectorObj = selectedSector
     ? ((matrix?.sector_board ?? []).find((s) => s.theme_code === selectedSector || s.theme_name === selectedSector) ?? null)

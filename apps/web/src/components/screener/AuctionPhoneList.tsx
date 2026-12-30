@@ -14,7 +14,7 @@ type Props = {
   pool: Set<string> | null;
   scorerVersion?: AuctionScorerVersion;
   liveActionsEnabled?: boolean;
-  onVerifyTactical?: (symbol: string) => boolean;
+  onVerifyTactical?: (item: AuctionCandidateItem) => boolean;
   historical: boolean;
   preview: boolean;
   sortKey: AuctionSortKey;
@@ -100,8 +100,8 @@ export function AuctionPhoneList({
         const quantScore = resolveAuctionQuantScore(item);
         const scoreVal = Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : quantScore;
         const risks = opened ? auctionRiskReasons(item) : [];
-        const badge = verdictBadge(item);
-        const poolRank = mainPoolRankValue(item);
+        const badge = verdictBadge(item, scorerVersion);
+        const poolRank = mainPoolRankValue(item, scorerVersion);
         const Chevron = opened ? ChevronUp : ChevronDown;
         const after = item.after_auc_pct;
         return (
@@ -188,7 +188,7 @@ export function AuctionPhoneList({
                     {historical ? "当日回放" : "查看个股"}
                   </button>
                   {canAct && planSource && (
-                    <span onClickCapture={(e) => { if (!canAct || (onVerifyTactical && !onVerifyTactical(item.symbol))) { e.stopPropagation(); e.preventDefault(); } }}>
+                    <span onClickCapture={(e) => { if (!canAct || (onVerifyTactical && !onVerifyTactical(item))) { e.stopPropagation(); e.preventDefault(); } }}>
                       <AuctionTacticalLaunch item={item} />
                     </span>
                   )}
@@ -198,7 +198,7 @@ export function AuctionPhoneList({
                       disabled={!canAct || !planSource}
                       className="desk-button h-9 disabled:cursor-not-allowed disabled:opacity-45"
                       onClick={() => {
-                        if (!canAct || !planSource) return;
+                        if (!canAct || !planSource || (onVerifyTactical && !onVerifyTactical(item))) return;
                         add(item.symbol, planSource.sourceTag, planSource.sourceStrategy);
                       }}
                     >

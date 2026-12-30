@@ -4,7 +4,7 @@ import Link from "next/link";
 import { displayStockName, resolveScorerVersion } from "@/components/screener/auctionTableHelpers";
 import {
   HISTORICAL_LEGACY_LABEL, auctionStrategyLabels, isV6MainPoolCandidate, isValidIsoDay,
-  leftAuctionShortStrategy, resolveAuctionQuantScore, verifyLeftAuctionRowFromCache,
+  leftAuctionShortStrategy, leftAuctionTierBadge, resolveAuctionQuantScore, verifyLeftAuctionItemFromCache,
 } from "@/components/screener/auctionPresentation";
 import { useAuctionPlan } from "@/components/screener/useAuctionPlan";
 import { auctionRefresh, shanghaiDay } from "@/components/screener/auctionPlan";
@@ -71,14 +71,6 @@ export function isCnAuctionWindow(): boolean {
   return auctionRefresh(new Date()) !== 60_000;
 }
 
-function matrixTierBadge(tier: string): { label: string; cls: string } {
-  if (tier === "CORE_MEAT" || tier === "S_PICK") return { label: "核心", cls: "bg-up/20 text-up" };
-  if (tier === "A_PICK") return { label: "精选", cls: "bg-gold/20 text-gold" };
-  if (tier === "HIGH_RISK" || tier === "REJECT") return { label: "规避", cls: "bg-down/15 text-down" };
-  if (tier === "LOCKED_LIMIT") return { label: "一字", cls: "bg-gold/15 text-gold" };
-  return { label: "观察", cls: "bg-subtle text-ink2" };
-}
-
 const auctionModes = [
   { id: "matrix", label: "精选" },
   { id: "all_strong", label: "强竞价" },
@@ -98,7 +90,7 @@ function matrixRow(item: AuctionCandidateItem, liveColumns: boolean, version: "v
     item,
     ...auctionQuote(item, liveColumns),
     strength: Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : (quantScore ?? Number.NaN),
-    tier: matrixTierBadge(item.verdict_tier),
+    tier: leftAuctionTierBadge(item, version),
     amount: item.auc_amt_yi,
     details: [item.sector_name, shortStrategy].filter(Boolean).join(" · "),
     tooltip: (item.m_price > 0 ? `撮合价 ${fmtPrice(item.m_price)} · ` : "") + buildAuctionTooltip({
@@ -189,9 +181,9 @@ export function LeftAuctionList({
     mode === "matrix" && !hidden && !isError && Boolean(data && day === today) &&
     !isLegacyMatrix && !history && data?.display_state !== "corrupted_archive";
   const verifyLeftTactical = useCallback(
-    (symbol: string) =>
+    (item: AuctionCandidateItem) =>
       mode === "matrix" && !hidden &&
-      verifyLeftAuctionRowFromCache(client, ["market", "auction-list", mode, broken], shanghaiDay(), symbol),
+      verifyLeftAuctionItemFromCache(client, ["market", "auction-list", mode, broken], shanghaiDay(), item),
     [broken, client, hidden, mode]
   );
   const { book, plans } = useAuctionPlan(day, history || isLegacyMatrix || !day, false);
@@ -287,10 +279,10 @@ export function LeftAuctionList({
         )}
         {rows.map((row) => {
           const rawAction = row.item && canTactical && isV6MainPoolCandidate(row.item) ? auctionAction(row.item) : null;
-          const guardedAction = rawAction
+          const guardedAction = rawAction && row.item
             ? cloneElement(rawAction, {
                 onClick: (event: MouseEvent<HTMLButtonElement>) => {
-                  if (!verifyLeftTactical(row.symbol)) { event.stopPropagation(); event.preventDefault(); return; }
+                  if (!row.item || !verifyLeftTactical(row.item)) { event.stopPropagation(); event.preventDefault(); return; }
                   rawAction.props.onClick?.(event);
                 },
               })

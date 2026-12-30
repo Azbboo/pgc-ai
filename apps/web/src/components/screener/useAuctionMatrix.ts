@@ -50,9 +50,11 @@ export function useAuctionMatrix(
     isCurrent: matrixCurrent,
   });
   const verifyLiveCandidate = useCallback(
-    (symbol: string) =>
-      changing ? null : verifyLiveCandidateFromCache(client, baseMatrix.queryKey, selectedDate, selectedDate || today, symbol),
-    [baseMatrix.queryKey, changing, client, selectedDate, today]
+    (symbol: string, expected?: { sourceStrategy?: string; anchorPrice?: number | null }) =>
+      changing || selectedDate
+        ? null
+        : verifyLiveCandidateFromCache(client, baseMatrix.queryKey, selectedDate, shanghaiDay(), symbol, expected),
+    [baseMatrix.queryKey, changing, client, selectedDate]
   );
   const readback = useRef<ReturnType<typeof manualAuctionReadback> | null>(null);
   const prevVersion = useRef<string | null>(null);

@@ -11,6 +11,7 @@ import {
   filterV6ImportCandidates,
   isValidIsoDay,
   resolveAuctionQuantScore,
+  verifyActiveTodayPlanDay,
 } from "@/components/screener/auctionPresentation";
 import type { AuctionCandidateItem, AuctionMatrixPayload } from "@/types/callAuction";
 import { code, pct, tone, type Save } from "./model";
@@ -18,6 +19,7 @@ import css from "./Plan.module.css";
 
 interface ImportBodyProps {
   day: string;
+  deskQueryKey?: QueryKey;
   snapshotKey: string;
   queryKey: QueryKey;
   rows: AuctionCandidateItem[];
@@ -36,6 +38,7 @@ interface ImportBodyProps {
 
 function TodayPlanAuctionImportBody({
   day,
+  deskQueryKey,
   snapshotKey,
   queryKey,
   rows,
@@ -112,6 +115,10 @@ function TodayPlanAuctionImportBody({
           disabled={!canSubmit}
           className={css.primary}
           onClick={async () => {
+            if (!verifyActiveTodayPlanDay(client, day, deskQueryKey)) {
+              setChosen([]);
+              return;
+            }
             const cachedQuery = client.getQueryCache().find({ queryKey, exact: true });
             if (
               !cachedQuery ||
@@ -154,8 +161,8 @@ function TodayPlanAuctionImportBody({
   );
 }
 
-export function TodayPlanAuctionImportModal({ day, busy, save }: {
-  day: string; busy: boolean; save: Save;
+export function TodayPlanAuctionImportModal({ day, deskQueryKey, busy, save }: {
+  day: string; deskQueryKey?: QueryKey; busy: boolean; save: Save;
 }) {
   const [open, setOpen] = useState(false);
   const queryOpts = matrixQuery(day, "all", null);
@@ -190,6 +197,7 @@ export function TodayPlanAuctionImportModal({ day, busy, save }: {
           <TodayPlanAuctionImportBody
             key={open ? snapshotKey : "closed"}
             day={day}
+            deskQueryKey={deskQueryKey}
             snapshotKey={snapshotKey}
             queryKey={queryOpts.queryKey}
             rows={rows}
