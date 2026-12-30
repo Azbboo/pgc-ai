@@ -3,20 +3,17 @@
 import Link from "next/link";
 import { displayStockName, resolveScorerVersion } from "@/components/screener/auctionTableHelpers";
 import {
-  HISTORICAL_LEGACY_LABEL,
-  auctionStrategyLabels,
-  isV6MainPoolCandidate,
-  leftAuctionShortStrategy,
-  resolveAuctionQuantScore,
+  HISTORICAL_LEGACY_LABEL, auctionStrategyLabels, isV6MainPoolCandidate, isValidIsoDay,
+  leftAuctionShortStrategy, resolveAuctionQuantScore, verifyLeftAuctionRowFromCache,
 } from "@/components/screener/auctionPresentation";
 import { useAuctionPlan } from "@/components/screener/useAuctionPlan";
 import { auctionRefresh, shanghaiDay } from "@/components/screener/auctionPlan";
-import { useCallback, useState } from "react";
+import { cloneElement, useCallback, useState, type MouseEvent } from "react";
 import { AuctionAiBadge } from "@/components/screener/AuctionAiBadge";
 import { useAuctionRefresh } from "@/components/screener/useAuctionRefresh";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { auctionAction, AuctionRowDetails } from "./AuctionRowDetails";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
@@ -178,16 +175,26 @@ export function LeftAuctionList({
 }) {
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const [filter, setFilter] = useState<"all" | "planned" | "rising">("all");
+  const client = useQueryClient();
+  const queryKey = ["market", "auction-list", mode, broken] as const;
   const { data, isPending, isError, isFetching, refetch } = useQuery({
-    queryKey: ["market", "auction-list", mode, broken],
+    queryKey,
     queryFn: () => getAuctionRows(mode, broken),
   });
-  const day = data?.day || "";
+  const today = shanghaiDay();
+  const day = isValidIsoDay(data?.day) ? data.day : "";
   const isLegacyMatrix = mode === "matrix" && Boolean(data && data.scorer_version !== "v6");
-  const history = Boolean((day && day !== shanghaiDay()) || data?.is_historical_replay);
+  const history = Boolean((day && day !== today) || data?.is_historical_replay);
   const canTactical =
-    mode === "matrix" && !hidden && !isError && Boolean(data) && !isLegacyMatrix && !history && data?.display_state !== "corrupted_archive";
-  const { book, plans } = useAuctionPlan(day, history || isLegacyMatrix, false);
+    mode === "matrix" && !hidden && !isError && Boolean(data && day === today) &&
+    !isLegacyMatrix && !history && data?.display_state !== "corrupted_archive";
+  const verifyLeftTactical = useCallback(
+    (symbol: string) =>
+      mode === "matrix" && !hidden &&
+      verifyLeftAuctionRowFromCache(client, ["market", "auction-list", mode, broken], shanghaiDay(), symbol),
+    [broken, client, hidden, mode]
+  );
+  const { book, plans } = useAuctionPlan(day, history || isLegacyMatrix || !day, false);
   const all = data?.rows ?? [];
   const live = all.some((row) => row.live);
   const planned = all.filter((row) => !hidden && plans?.has(row.symbol));
@@ -278,7 +285,17 @@ export function LeftAuctionList({
             )}
           </ListMessage>
         )}
-        {rows.map((row) => (
+        {rows.map((row) => {
+          const rawAction = row.item && canTactical && isV6MainPoolCandidate(row.item) ? auctionAction(row.item) : null;
+          const guardedAction = rawAction
+            ? cloneElement(rawAction, {
+                onClick: (event: MouseEvent<HTMLButtonElement>) => {
+                  if (!verifyLeftTactical(row.symbol)) { event.stopPropagation(); event.preventDefault(); return; }
+                  rawAction.props.onClick?.(event);
+                },
+              })
+            : null;
+          return (
           <QuoteRow
             key={row.symbol}
             symbol={row.symbol}
@@ -287,7 +304,7 @@ export function LeftAuctionList({
             change={row.change}
             onSelect={onSelect}
             title={`${row.name}  ${row.details}\n${row.tooltip}`}
-            action={row.item && canTactical && isV6MainPoolCandidate(row.item) ? auctionAction(row.item) : null}
+            action={guardedAction}
             badge={
               row.strength != null &&
               Number.isFinite(row.strength) && (
@@ -319,7 +336,8 @@ export function LeftAuctionList({
               <span className="font-mono-num tabular-nums shrink-0">{fmtPrice(row.amount)}亿</span>
             )}
           </QuoteRow>
-        ))}
+          );
+        })}
       </QuoteScroll>
     </>
   );

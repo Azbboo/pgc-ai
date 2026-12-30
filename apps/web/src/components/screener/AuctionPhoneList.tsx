@@ -14,6 +14,7 @@ type Props = {
   pool: Set<string> | null;
   scorerVersion?: AuctionScorerVersion;
   liveActionsEnabled?: boolean;
+  onVerifyTactical?: (symbol: string) => boolean;
   historical: boolean;
   preview: boolean;
   sortKey: AuctionSortKey;
@@ -55,6 +56,7 @@ export function AuctionPhoneList({
   pool,
   scorerVersion = "v6",
   liveActionsEnabled,
+  onVerifyTactical,
   historical,
   sortKey,
   ascending,
@@ -185,7 +187,11 @@ export function AuctionPhoneList({
                   <button className="desk-button h-9 text-optic" onClick={() => inspect(item.symbol)}>
                     {historical ? "当日回放" : "查看个股"}
                   </button>
-                  {canAct && planSource && <AuctionTacticalLaunch item={item} />}
+                  {canAct && planSource && (
+                    <span onClickCapture={(e) => { if (!canAct || (onVerifyTactical && !onVerifyTactical(item.symbol))) { e.stopPropagation(); e.preventDefault(); } }}>
+                      <AuctionTacticalLaunch item={item} />
+                    </span>
+                  )}
                   {!historical && (
                     <button
                       type="button"
@@ -200,7 +206,15 @@ export function AuctionPhoneList({
                     </button>
                   )}
                 </div>
-                <AuctionStockDetailPanel historical={historical} item={item} history={history} trace={trace} loading={loading} />
+                <AuctionStockDetailPanel
+                  historical={historical}
+                  canLaunchTactical={canAct && Boolean(planSource)}
+                  onBeforeTactical={onVerifyTactical}
+                  item={item}
+                  history={history}
+                  trace={trace}
+                  loading={loading}
+                />
               </>
             )}
           </article>

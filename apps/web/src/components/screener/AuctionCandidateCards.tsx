@@ -41,6 +41,7 @@ interface AuctionCandidateCardsProps {
   preview: boolean;
   scorerVersion?: AuctionScorerVersion;
   liveActionsEnabled?: boolean;
+  onVerifyTactical?: (symbol: string) => boolean;
   emptyNotice?: string | null;
   onSelectStock: (symbol: string) => void;
   onAddToPool: (symbol: string, stratLabel: string, sourceStrategy?: string) => void;
@@ -48,7 +49,7 @@ interface AuctionCandidateCardsProps {
 
 export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
   const { strategyFilter, onChangeStrategyFilter, selectedSectorName, onClearSector, strategyCounts } = props;
-  const { candidates, tradeDate, plans, pool, isHistoricalReplay, preview, emptyNotice, onSelectStock, onAddToPool } = props;
+  const { candidates, tradeDate, plans, pool, isHistoricalReplay, preview, emptyNotice, onSelectStock, onAddToPool, onVerifyTactical } = props;
   const scorerVersion = props.scorerVersion ?? "v6";
   const liveActionsEnabled = props.liveActionsEnabled ?? (!isHistoricalReplay && scorerVersion === "v6");
   const small = useSmallWorkspace();
@@ -96,6 +97,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
           pool={pool}
           scorerVersion={scorerVersion}
           liveActionsEnabled={liveActionsEnabled}
+          onVerifyTactical={onVerifyTactical}
           historical={isHistoricalReplay}
           preview={preview}
           sortKey={sortKey}
@@ -147,6 +149,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                 const stockName = displayStockName(item);
                 const labels = auctionStrategyLabels(item, scorerVersion);
                 const planSource = resolveAuctionPlanSource(item);
+                const allowRowTactical = liveActionsEnabled && (Boolean(planSource) || (props.liveActionsEnabled === undefined && item.strategy_tags === undefined && !item.is_observation && !item.is_sector_supplement && item.verdict_tier !== "LOCKED_LIMIT"));
                 const badge = verdictBadge(item);
                 const risk = secondaryRiskReason(item);
                 const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
@@ -294,7 +297,11 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
 
                       <td className="py-2 pl-2 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1">
-                          {liveActionsEnabled && planSource && <AuctionTacticalLaunch item={item} />}
+                          {allowRowTactical && (
+                            <span onClickCapture={(e) => { if (!liveActionsEnabled || (onVerifyTactical && !onVerifyTactical(item.symbol))) { e.stopPropagation(); e.preventDefault(); } }}>
+                              <AuctionTacticalLaunch item={item} />
+                            </span>
+                          )}
                           {isHistoricalReplay ? (
                             <button type="button" className="desk-button whitespace-nowrap text-optic" onClick={(e) => { e.stopPropagation(); onSelectStock(item.symbol); }}>
                               当日回放
@@ -323,11 +330,8 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                       <tr>
                         <td colSpan={8} className="p-0">
                           <AuctionStockDetailPanel
-                            historical={isHistoricalReplay}
-                            item={item}
-                            history={historyMap[cacheKey] ?? null}
-                            trace={traceMap[cacheKey] ?? null}
-                            loading={detailLoading === cacheKey}
+                            historical={isHistoricalReplay} canLaunchTactical={liveActionsEnabled && Boolean(planSource)} onBeforeTactical={onVerifyTactical}
+                            item={item} history={historyMap[cacheKey] ?? null} trace={traceMap[cacheKey] ?? null} loading={detailLoading === cacheKey}
                           />
                         </td>
                       </tr>

@@ -20,10 +20,14 @@ const eventNames: Record<TimelineEvent["type"], string> = {
 const legacyTrailNames: Record<string, string> = {
   竞价猎手: "竞价精选",
   竞价猎手抢筹: "竞价精选",
+  "09:25 竞价猎手": "09:25 竞价精选",
+  auction_hunter: "竞价精选",
+  v6_steady: "竞价稳健",
 };
 
 function normalizeTrailName(name: string) {
-  return legacyTrailNames[name.trim()] ?? name;
+  const trimmed = name.trim();
+  return legacyTrailNames[trimmed] ?? legacyTrailNames[trimmed.toLowerCase()] ?? name;
 }
 
 export function signalTag(item: StrategyTimelineItem) {
@@ -59,7 +63,7 @@ function SignalTrail({ item, aggregate }: { item: StrategyTimelineItem; aggregat
   if (!aggregate || !item.strategy_trail.length) {
     return (
       <div className="text-ink2" title={item.first_reason}>
-        {item.first_signal_tag} <span className="font-mono-num tabular-nums">{fmtPrice(item.first_score, 0)}分</span>
+        {normalizeTrailName(item.first_signal_tag)} <span className="font-mono-num tabular-nums">{fmtPrice(item.first_score, 0)}分</span>
       </div>
     );
   }

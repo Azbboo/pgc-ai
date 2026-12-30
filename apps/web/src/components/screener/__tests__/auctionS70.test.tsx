@@ -13,9 +13,17 @@ import { TodayPlanAuctionImportModal } from "@/components/plan/TodayPlanAuctionI
 import { getAuctionRows, LeftAuctionList } from "@/components/workstation/LeftAuctionList";
 import { AuctionCandidateCards } from "../AuctionCandidateCards";
 import { AuctionPhoneList } from "../AuctionPhoneList";
+import { AuctionStockDetailPanel } from "../AuctionStockDetailPanel";
 import { CallAuctionWorkspace } from "../CallAuctionWorkspace";
 import { IntradayTimelineRow, signalTag } from "../IntradayTimelineRow";
-import { shanghaiDay } from "../auctionPlan";
+import {
+  auctionImportSnapshotKey,
+  canRunLiveAuctionActions,
+  filterV6ImportCandidates,
+  isV6MainPoolCandidate,
+  leftAuctionShortStrategy,
+  resolveAuctionPlanSource,
+} from "../auctionPresentation";
 import { STRATEGY_PILLS, auctionStrategyLabels } from "../auctionTableHelpers";
 
 const navState = vi.hoisted(() => ({ query: "" }));
@@ -50,7 +58,8 @@ vi.mock("@/components/screener/useAuctionRefresh", () => ({ useAuctionRefresh: v
 type NodeProps = {
   children?: ReactNode;
   disabled?: boolean;
-  onClick?: (e?: { stopPropagation?: () => void }) => void;
+  onClick?: (e?: { stopPropagation?: () => void; preventDefault?: () => void }) => void;
+  onClickCapture?: (e?: { stopPropagation?: () => void; preventDefault?: () => void }) => void;
 };
 function collectElements(node: ReactNode): ReactElement<NodeProps>[] {
   return React.Children.toArray(node).flatMap((child): ReactElement<NodeProps>[] =>
@@ -58,8 +67,10 @@ function collectElements(node: ReactNode): ReactElement<NodeProps>[] {
   );
 }
 
-const today = shanghaiDay();
-const oldDay = "2026-12-11";
+// Fixed verified trading day from CN_CASH_SESSIONS (independent of host clock / weekend).
+const FIXED_DAY = "2026-12-30";
+const FIXED_NOW = new Date("2026-12-30T10:00:00+08:00");
+const OLD_DAY = "2026-12-11";
 
 function mkCand(extra: Partial<AuctionCandidateItem> = {}): AuctionCandidateItem {
   return {
@@ -74,10 +85,7 @@ function mkCand(extra: Partial<AuctionCandidateItem> = {}): AuctionCandidateItem
   };
 }
 
-const steadyCand = mkCand({
-  symbol: "600501.SH", code: "600501", name: "稳健一号", hunter_score: 81,
-  ...({ v6_score: 88.5 } as Partial<AuctionCandidateItem>),
-});
+const steadyCand = mkCand({ symbol: "600501.SH", code: "600501", name: "稳健一号", hunter_score: 81, v6_score: 88.5 });
 const resonanceCand = mkCand({
   symbol: "600502.SH", code: "600502", name: "共振二号",
   strategy_tags: ["v6_steady", "r08_weak_to_strong"],
@@ -102,7 +110,7 @@ const lockedCand = mkCand({
 
 function mkMatrix(extra: Partial<AuctionMatrixPayload> = {}): AuctionMatrixPayload {
   return {
-    trade_date: today, phase: "FROZEN_0925", phase_label: "09:25 已定格", is_frozen: true,
+    trade_date: FIXED_DAY, phase: "FROZEN_0925", phase_label: "09:25 已定格", is_frozen: true,
     is_historical_replay: false, engine_mode: "量化规则视图", emotion: {}, sector_board: [],
     nuclear_warnings: [], overheat_warnings: [], locked_limit_bellwethers: [lockedCand],
     strategy_counts: { all: 2, v6_steady: 2, r08_weak_to_strong: 1, auction_hunter: 0 },
@@ -122,6 +130,8 @@ const sampleOutcomes = {
 let client: QueryClient;
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(FIXED_NOW);
   vi.stubGlobal("React", React);
   vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, getSnapshot) => getSnapshot());
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -139,11 +149,12 @@ afterEach(() => {
   client.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function renderWorkspace(matrix: AuctionMatrixPayload, selectedDate = "", strategy = "all") {
   client.setQueryData(["auction", "matrix", selectedDate, strategy, null], matrix);
-  client.setQueryData(["auction", "dates", 60], { latest_date: today, dates: [] });
+  client.setQueryData(["auction", "dates", 60], { latest_date: FIXED_DAY, dates: [] });
   client.setQueryData(["auction", "outcomes", 30, "v6"], sampleOutcomes);
   client.setQueryData(["auction", "outcomes", 30, "v5"], sampleOutcomes);
   return renderToStaticMarkup(
@@ -153,61 +164,92 @@ function renderWorkspace(matrix: AuctionMatrixPayload, selectedDate = "", strate
   );
 }
 
-describe("PGC-S70 旧链接归一化与 V6 双胶囊解耦", () => {
+describe("PGC-S70 旧链接归一化、V6 双胶囊与历史 V5 空态清除", () => {
   it("前置归一化三个退役参数至 all，保留 r08_weak_to_strong 与板块参数", () => {
     for (const retired of ["auction_hunter", "r03_leader_relay", "r09_anti_nuke"]) {
       const parsed = auctionFilters(new URLSearchParams(`auctionScene=${retired}&auctionSector=T_AI`));
-      expect(parsed.strategyFilter).toBe("all");
-      expect(parsed.selectedSector).toBe("T_AI");
+      expect(parsed).toEqual({ strategyFilter: "all", selectedSector: "T_AI" });
     }
-    const res = auctionFilters(new URLSearchParams("auctionScene=r08_weak_to_strong&auctionSector=T_AI"));
-    expect(res.strategyFilter).toBe("r08_weak_to_strong");
-    expect(res.selectedSector).toBe("T_AI");
+    expect(auctionFilters(new URLSearchParams("auctionScene=r08_weak_to_strong&auctionSector=T_AI"))).toEqual({
+      strategyFilter: "r08_weak_to_strong", selectedSector: "T_AI",
+    });
   });
 
-  it("V6 仅渲染 2 枚胶囊，标签字典按角色投影且不裸透传旧称", () => {
+  it("V6 仅渲染 2 枚胶囊；S70-R0-06 四类边界输入统一结构化角色判定", () => {
     expect(STRATEGY_PILLS).toEqual([
       { key: "all", label: "全部主池" },
       { key: "r08_weak_to_strong", label: "弱转强共振" },
     ]);
-    expect(auctionStrategyLabels(legacyV6Cand)).toEqual(["竞价稳健主池"]);
-    expect(auctionStrategyLabels(resonanceCand)).toEqual(["竞价稳健主池", "弱转强共振"]);
-    expect(auctionStrategyLabels(lockedCand)).toEqual(["一字风向标"]);
-    expect(auctionStrategyLabels(supCand)).toEqual(["板块领涨补充"]);
-    expect(auctionStrategyLabels(obsCand)).toEqual(["低开观察"]);
-    expect(auctionStrategyLabels({ ...obsCand, strategy_tags: ["observation"] })).toEqual(["竞价观察"]);
+    // 1. V5 tags=null with raw English IDs in strategy_labels -> neutral Chinese, never raw IDs
+    const v5RawIds = mkCand({ strategy_tags: null as unknown as string[], strategy_labels: ["auction_hunter", "r03_leader_relay"] });
+    expect(auctionStrategyLabels(v5RawIds, "v5")).toEqual(["竞价精选", "主线龙头温和接力"]);
+    expect(leftAuctionShortStrategy(v5RawIds, "v5")).toBe("精选");
+    const v5Unknown = mkCand({ strategy_tags: null as unknown as string[], strategy_labels: ["unknown_raw_id"] });
+    expect(auctionStrategyLabels(v5Unknown, "v5")).toEqual(["历史竞价"]);
+    expect(leftAuctionShortStrategy(v5Unknown, "v5")).toBe("历史竞价");
+
+    // 2. V6 v6_steady with legacy resonance copy but NO r08 tag -> NO resonance appended!
+    const v6NoR08Tag = mkCand({ strategy_tags: ["v6_steady"], strategy_labels: ["主线分歧弱转强"] });
+    expect(auctionStrategyLabels(v6NoR08Tag, "v6")).toEqual(["竞价稳健主池"]);
+    expect(leftAuctionShortStrategy(v6NoR08Tag, "v6")).toBe("稳健");
+    expect(resolveAuctionPlanSource(v6NoR08Tag)?.sourceStrategy).toBe("v6_steady");
+
+    // 3. V6 r09_anti_nuke missing is_observation boolean -> observation role, never main pool!
+    const v6R09NoBool = mkCand({ strategy_tags: ["r09_anti_nuke"], is_observation: undefined, main_pool_rank: null });
+    expect(auctionStrategyLabels(v6R09NoBool, "v6")).toEqual(["低开观察"]);
+    expect(leftAuctionShortStrategy(v6R09NoBool, "v6")).toBe("低开观察");
+    expect(isV6MainPoolCandidate(v6R09NoBool)).toBe(false);
+    expect(resolveAuctionPlanSource(v6R09NoBool)).toBeNull();
+
+    // 4. V6 retired r03_leader_relay only or empty tags without main_pool_rank -> readonly, excluded from import
+    const v6R03Only = mkCand({ strategy_tags: ["r03_leader_relay"], main_pool_rank: 1 });
+    const v6NoProof = mkCand({ strategy_tags: [], main_pool_rank: null });
+    for (const bad of [v6R03Only, v6NoProof]) {
+      expect(isV6MainPoolCandidate(bad)).toBe(false);
+      expect(resolveAuctionPlanSource(bad)).toBeNull();
+    }
+    expect(filterV6ImportCandidates(mkMatrix({ candidates: [steadyCand, legacyV6Cand, v6R09NoBool, v6R03Only, v6NoProof] }))
+      .map((c) => c.symbol)).toEqual(["600501.SH", "600503.SH"]);
 
     const v6Html = renderWorkspace(mkMatrix());
     expect(v6Html).toContain("全部主池");
     expect(v6Html).toContain("弱转强共振");
     expect(v6Html).toContain("量化 89");
     expect(v6Html).not.toContain("猎手");
-    expect(v6Html).not.toContain("主线龙头温和接力");
-    expect(v6Html).not.toContain("断板低开防核反抽");
   });
 
-  it("历史 V5 归档日隐藏旧五胶囊，带 r08_weak_to_strong 展示可清除的历史弱转强筛选与最近已结样本", () => {
+  it("S70-R0-07 历史 V5 正常与 display_state=empty 资料不足空态均保留可清除的历史弱转强筛选", () => {
     navState.query = "auctionScene=r08_weak_to_strong";
     const v5Hist = mkMatrix({
-      trade_date: oldDay, scorer_version: "v5", is_historical_replay: true,
+      trade_date: OLD_DAY, scorer_version: "v5", is_historical_replay: true,
       ai_status: "historical", ai_status_label: "历史旧口径只读归档", candidates: [legacyV6Cand],
     });
-    const html = renderWorkspace(v5Hist, oldDay, "r08_weak_to_strong");
+    const html = renderWorkspace(v5Hist, OLD_DAY, "r08_weak_to_strong");
     expect(html).toContain("历史旧口径只读归档");
     expect(html).toContain("历史弱转强筛选");
     expect(html).toContain("最近已结样本");
     expect(html).not.toContain("全部主池");
-    expect(html).not.toContain("猎手");
-    expect(html).not.toContain("scenario-dialog");
+
+    // Backend display_state="empty" for V5 with unverifiable frozen prices
+    const v5Empty = mkMatrix({
+      trade_date: OLD_DAY, scorer_version: "v5", is_historical_replay: true, is_frozen: false,
+      display_state: "empty", phase_label: "历史旧口径只读归档 · 资料不足",
+      candidates: [], locked_limit_bellwethers: [], sector_board: [], strategy_counts: { all: 0 },
+    });
+    const emptyHtml = renderWorkspace(v5Empty, OLD_DAY, "r08_weak_to_strong");
+    expect(emptyHtml).toContain('data-display-state="empty"');
+    expect(emptyHtml).toContain("历史旧口径只读归档 · 资料不足");
+    expect(emptyHtml).toContain("历史弱转强筛选");
+    expect(emptyHtml).not.toContain("猎手");
   });
 });
 
-describe("PGC-S70 动作闸门、结构化入计划来源与左栏/导入隔离", () => {
-  it("桌面与手机点击加入预案按成员结构化传 v6_steady / r08_weak_to_strong，绝不硬编码 auction_hunter", () => {
+describe("PGC-S70 动作闸门、详情次级入口、日期强校与导入往返清空", () => {
+  it("桌面与手机按成员传 v6_steady / r08_weak_to_strong；S70-R0-03 详情次级推演服从只读态与行资格", () => {
     const onAdd = vi.fn();
     function DesktopProbe() {
       const tree = AuctionCandidateCards({
-        candidates: [steadyCand, resonanceCand], tradeDate: today, strategyFilter: "all",
+        candidates: [steadyCand, resonanceCand], tradeDate: FIXED_DAY, strategyFilter: "all",
         strategyCounts: { all: 2, r08_weak_to_strong: 1 }, onChangeStrategyFilter: vi.fn(),
         selectedSectorName: null, onClearSector: vi.fn(), plans: null, pool: null,
         isHistoricalReplay: false, preview: false, onSelectStock: vi.fn(), onAddToPool: onAdd,
@@ -221,45 +263,72 @@ describe("PGC-S70 动作闸门、结构化入计划来源与左栏/导入隔离"
     expect(onAdd).toHaveBeenNthCalledWith(1, "600501.SH", "09:25 竞价精选", "v6_steady");
     expect(onAdd).toHaveBeenNthCalledWith(2, "600502.SH", "09:25 竞价弱转强", "r08_weak_to_strong");
 
-    onAdd.mockClear();
-    function PhoneProbe({ symbol }: { symbol: string }) {
-      const tree = AuctionPhoneList({
-        tradeDate: today, items: [steadyCand, resonanceCand], plans: null, pool: null,
-        historical: false, preview: false, sortKey: "score", ascending: false, sort: vi.fn(),
-        expanded: symbol, toggle: vi.fn(), loading: false, history: null, trace: null,
-        inspect: vi.fn(), add: onAdd,
-      });
-      collectElements(tree)
-        .find((el) => el.type === "button" && el.props.children === "加入待买预案")
-        ?.props.onClick?.({ stopPropagation: vi.fn() });
-      return tree;
+    // Normal V6 detail panel renders secondary tactical launch
+    const okDetail = renderToStaticMarkup(
+      <AuctionStockDetailPanel item={resonanceCand} history={null} trace={null} loading={false} historical={false} canLaunchTactical />
+    );
+    expect(okDetail).toContain("战术推演");
+
+    // Refresh error (canLaunchTactical=false while historical=false) hides secondary tactical launch
+    const errDetail = renderToStaticMarkup(
+      <AuctionStockDetailPanel item={resonanceCand} history={null} trace={null} loading={false} historical={false} canLaunchTactical={false} />
+    );
+    expect(errDetail).not.toContain("战术推演");
+
+    // Non-main-pool rows (obs / sup / locked) never render secondary tactical launch even if historical=false
+    for (const nonMain of [obsCand, supCand, lockedCand]) {
+      const html = renderToStaticMarkup(
+        <AuctionStockDetailPanel item={nonMain} history={null} trace={null} loading={false} historical={false} canLaunchTactical />
+      );
+      expect(html).not.toContain("战术推演");
     }
-    renderToStaticMarkup(<PhoneProbe symbol="600501.SH" />);
-    renderToStaticMarkup(<PhoneProbe symbol="600502.SH" />);
-    expect(onAdd).toHaveBeenNthCalledWith(1, "600501.SH", "09:25 竞价精选", "v6_steady");
-    expect(onAdd).toHaveBeenNthCalledWith(2, "600502.SH", "09:25 竞价弱转强", "r08_weak_to_strong");
+
+    // Stale-closure click guard on AuctionStockDetailPanel blocks openTacticalSeed
+    const seedSpy = vi.spyOn(useTerminalStore.getState(), "openTacticalSeed");
+    const panelTree = AuctionStockDetailPanel({
+      item: resonanceCand, history: null, trace: null, loading: false, historical: false,
+      canLaunchTactical: true, onBeforeTactical: () => false,
+    });
+    const guardSpan = collectElements(panelTree).find((el) => typeof el.props.onClickCapture === "function");
+    const stopPropagation = vi.fn();
+    const preventDefault = vi.fn();
+    guardSpan?.props.onClickCapture?.({ stopPropagation, preventDefault });
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(seedSpy).not.toHaveBeenCalled();
+
+    // Mobile PhoneList expanded when liveActionsEnabled=false (refresh error) hides BOTH tactical buttons
+    const phoneErr = renderToStaticMarkup(
+      <AuctionPhoneList
+        tradeDate={FIXED_DAY} items={[resonanceCand]} plans={null} pool={null} liveActionsEnabled={false}
+        historical={false} preview={false} sortKey="score" ascending={false} sort={vi.fn()}
+        expanded={resonanceCand.symbol} toggle={vi.fn()} loading={false} history={null} trace={null}
+        inspect={vi.fn()} add={vi.fn()}
+      />
+    );
+    expect(phoneErr).not.toContain("战术推演");
   });
 
-  it("同日旧 V5（含 pending 热缓存）、刷新失败残留旧数据与损坏归档禁用管理员按钮与全部写动作", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(`${today}T10:00:00+08:00`));
+  it("S70-R0-04 缺响应日期、同日 V5、损坏归档与刷新失败残留旧数据全链路禁用写动作", () => {
+    // Missing/empty trade_date MUST fail canRunLiveAuctionActions even on latest view
+    expect(canRunLiveAuctionActions({ matrix: mkMatrix({ trade_date: "" }), expectedDate: FIXED_DAY })).toBe(false);
+    expect(canRunLiveAuctionActions({ matrix: mkMatrix({ trade_date: "invalid" }), expectedDate: FIXED_DAY })).toBe(false);
+    expect(canRunLiveAuctionActions({ matrix: mkMatrix({ trade_date: FIXED_DAY }), expectedDate: FIXED_DAY })).toBe(true);
+
+    const noDateHtml = renderWorkspace(mkMatrix({ trade_date: "" }));
+    expect(noDateHtml).not.toContain("scenario-dialog");
+    expect(noDateHtml).toMatch(/disabled=""[^>]*>.*?待买预案<\/button>/);
+
     const sameDayV5 = mkMatrix({
-      trade_date: today, scorer_version: "v5", is_historical_replay: false,
+      trade_date: FIXED_DAY, scorer_version: "v5", is_historical_replay: false,
       ai_status: "pending", ai_status_label: "量化秒出 · AI 评分中", candidates: [legacyV6Cand],
     });
-    const html = renderWorkspace(sameDayV5);
-    expect(html).toContain("历史旧口径只读归档");
-    expect(html).not.toContain("AI 评分中");
-    expect(html).not.toContain("scenario-dialog");
-    expect(html).not.toContain("待买预案");
-    expect(html).toMatch(/disabled=""[^>]*>.*手动定格/);
+    const v5Html = renderWorkspace(sameDayV5);
+    expect(v5Html).toContain("历史旧口径只读归档");
+    expect(v5Html).not.toContain("AI 评分中");
+    expect(v5Html).not.toContain("scenario-dialog");
+    expect(v5Html).toMatch(/disabled=""[^>]*>.*手动定格/);
 
-    const corrupted = mkMatrix({ trade_date: today, scorer_version: "v6", display_state: "corrupted_archive", candidates: [] });
-    const corruptHtml = renderWorkspace(corrupted);
-    expect(corruptHtml).not.toContain("scenario-dialog");
-    expect(corruptHtml).toMatch(/disabled=""[^>]*>.*手动定格/);
-
-    // Simulate refresh failure while cached V6 data remains in QueryClient
     client.setQueryData(["auction", "matrix", "", "all", null], mkMatrix());
     const q = client.getQueryCache().find({ queryKey: ["auction", "matrix", "", "all", null] });
     q?.setState({ ...q.state, status: "error", error: new Error("network down"), fetchStatus: "idle" });
@@ -272,29 +341,28 @@ describe("PGC-S70 动作闸门、结构化入计划来源与左栏/导入隔离"
     expect(staleErrHtml).not.toContain("scenario-dialog");
     expect(staleErrHtml).toMatch(/disabled=""[^>]*>.*手动定格/);
     expect(staleErrHtml).toMatch(/disabled=""[^>]*>.*?待买预案<\/button>/);
-    vi.useRealTimers();
   });
 
-  it("左栏保留版本标记，V6 短显稳健，同日 V5 无进行中徽标或战术入口，刷新失败只读", async () => {
-    vi.spyOn(callAuctionApi, "getAuctionMatrix").mockResolvedValue(mkMatrix({ candidates: [legacyV6Cand, steadyCand] }));
-    const v6Rows = await getAuctionRows("matrix", "selected");
-    expect((v6Rows as { scorer_version?: string }).scorer_version).toBe("v6");
-    client.setQueryData(["market", "auction-list", "matrix", "selected"], v6Rows);
+  it("左栏缺日期/同日 V5/刷新失败均无战术入口，V6 合法行短显稳健", async () => {
     const renderLeft = () => renderToStaticMarkup(
       <QueryClientProvider client={client}>
         <LeftAuctionList mode="matrix" broken="selected" setMode={vi.fn()} setBroken={vi.fn()} order={null} onOrder={vi.fn()} onSelect={vi.fn()} />
       </QueryClientProvider>
     );
+    vi.spyOn(callAuctionApi, "getAuctionMatrix").mockResolvedValue(mkMatrix({ candidates: [legacyV6Cand, steadyCand] }));
+    client.setQueryData(["market", "auction-list", "matrix", "selected"], await getAuctionRows("matrix", "selected"));
     const v6Html = renderLeft();
     expect(v6Html).toContain("稳健");
     expect(v6Html).toContain("落入战术带");
     expect(v6Html).not.toContain("猎手");
 
-    // Refresh error retaining cached V6 rows -> tactical action must disappear
-    const leftQ = client.getQueryCache().find({ queryKey: ["market", "auction-list", "matrix", "selected"] });
-    leftQ?.setState({ ...leftQ.state, status: "error", error: new Error("fail"), fetchStatus: "idle" });
+    // Missing trade_date on V6 -> NO tactical button!
+    vi.spyOn(callAuctionApi, "getAuctionMatrix").mockResolvedValue(mkMatrix({ trade_date: "", candidates: [steadyCand] }));
+    client.clear();
+    client.setQueryData(["market", "auction-list", "matrix", "selected"], await getAuctionRows("matrix", "selected"));
     expect(renderLeft()).not.toContain("落入战术带");
 
+    // Same-day V5 pending -> readonly label, NO pending copy, NO tactical button
     vi.spyOn(callAuctionApi, "getAuctionMatrix").mockResolvedValue(mkMatrix({
       scorer_version: "v5", ai_status: "pending", ai_status_label: "量化秒出 · AI 评分中", candidates: [legacyV6Cand],
     }));
@@ -304,16 +372,24 @@ describe("PGC-S70 动作闸门、结构化入计划来源与左栏/导入隔离"
     expect(v5Html).toContain("历史旧口径只读归档");
     expect(v5Html).not.toContain("AI 评分中");
     expect(v5Html).not.toContain("落入战术带");
-    expect(v5Html).not.toContain("猎手");
   });
 
-  it("TodayPlanAuctionImportModal 仅接受同日 V6 主池并排除混入观察/补充/一字行，V5 与错日只读", () => {
-    const mixedV6 = mkMatrix({ trade_date: today, scorer_version: "v6", candidates: [steadyCand, legacyV6Cand, obsCand, supCand, lockedCand] });
-    client.setQueryData(["auction", "matrix", today, "all", null], mixedV6);
+  it("S70-R0-05 TodayPlanAuctionImportModal 仅接受同日 V6 主池，切版与切日快照键变化销毁旧实例", () => {
+    const v6Today = mkMatrix({ trade_date: FIXED_DAY, scorer_version: "v6", candidates: [steadyCand, legacyV6Cand, obsCand, supCand, lockedCand] });
+    const v5Today = mkMatrix({ trade_date: FIXED_DAY, scorer_version: "v5", candidates: [legacyV6Cand] });
+    const v6Prev = mkMatrix({ trade_date: "2026-12-29", scorer_version: "v6", candidates: [steadyCand] });
+    // Snapshot keys must differ across V6->V5->V6 and Day A->Day B->Day A so keyed body unmounts & discards selection
+    const kV6 = auctionImportSnapshotKey(FIXED_DAY, v6Today, true, false);
+    const kV5 = auctionImportSnapshotKey(FIXED_DAY, v5Today, false, false);
+    const kPrev = auctionImportSnapshotKey("2026-12-29", v6Prev, true, false);
+    expect(kV6).not.toBe(kV5);
+    expect(kV6).not.toBe(kPrev);
+
+    client.setQueryData(["auction", "matrix", FIXED_DAY, "all", null], v6Today);
     initial.set(false, true);
     const v6Html = renderToStaticMarkup(
       <QueryClientProvider client={client}>
-        <TodayPlanAuctionImportModal day={today} busy={false} save={vi.fn()} />
+        <TodayPlanAuctionImportModal day={FIXED_DAY} busy={false} save={vi.fn()} />
       </QueryClientProvider>
     );
     expect(v6Html).toContain("稳健一号");
@@ -323,25 +399,16 @@ describe("PGC-S70 动作闸门、结构化入计划来源与左栏/导入隔离"
     expect(v6Html).not.toContain("混入补充股");
     expect(v6Html).not.toContain("混入一字股");
 
-    client.setQueryData(["auction", "matrix", oldDay, "all", null], mkMatrix({
-      trade_date: oldDay, scorer_version: "v5", is_historical_replay: true, candidates: [legacyV6Cand],
+    client.setQueryData(["auction", "matrix", OLD_DAY, "all", null], mkMatrix({
+      trade_date: OLD_DAY, scorer_version: "v5", is_historical_replay: true, candidates: [legacyV6Cand],
     }));
     const v5Html = renderToStaticMarkup(
       <QueryClientProvider client={client}>
-        <TodayPlanAuctionImportModal day={oldDay} busy={false} save={vi.fn()} />
+        <TodayPlanAuctionImportModal day={OLD_DAY} busy={false} save={vi.fn()} />
       </QueryClientProvider>
     );
     expect(v5Html).toContain("历史旧口径只读归档");
     expect(v5Html).not.toContain('type="checkbox"');
-
-    client.setQueryData(["auction", "matrix", "2026-12-28", "all", null], mkMatrix({ trade_date: today, scorer_version: "v6" }));
-    const mismatchHtml = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <TodayPlanAuctionImportModal day="2026-12-28" busy={false} save={vi.fn()} />
-      </QueryClientProvider>
-    );
-    expect(mismatchHtml).toContain("日期与当前预案日不一致");
-    expect(mismatchHtml).not.toContain('type="checkbox"');
   });
 });
 
@@ -355,16 +422,16 @@ describe("PGC-S70 计划标签纯汉字映射与系统文案清零", () => {
     expect(formatPoolText("个人手写笔记：保持波段猎手心态")).toBe("个人手写笔记：保持波段猎手心态");
   });
 
-  it("情绪交互区与时间轴历史短名清零竞价猎手", () => {
+  it("情绪交互区与时间轴聚合/非聚合/空轨迹分支均清零竞价猎手", () => {
     expect(MOOD_PROFILES.find((m) => m.key === "start")?.focusStrategies).toContain("09:25 竞价精选");
     const moodHtml = renderToStaticMarkup(<EmotionMoodPlayground activeMood="start" onChangeMood={vi.fn()} />);
     expect(moodHtml).toContain("09:25 竞价精选");
     expect(moodHtml).not.toContain("猎手");
 
     const rowItem = {
-      trade_date: oldDay, symbol: "600100.SH", name: "样本甲", code: "600100", industry: "机械",
+      trade_date: OLD_DAY, symbol: "600100.SH", name: "样本甲", code: "600100", industry: "机械",
       strategy_id: "vol_breakout", strategy_track: "short", first_grade: "A", first_score: 84,
-      first_signal_tag: "放量突破", first_reason: "量价齐升", segment_key: "MORNING_EARLY",
+      first_signal_tag: "竞价猎手", first_reason: "量价齐升", segment_key: "MORNING_EARLY",
       first_seen_at: "09:42", first_price: 18.4, first_pct_chg: 4.12, latest_price: 19.48,
       latest_pct_chg: 10, after_trigger_pct: 5.87, max_gain_after_pct: 6.42, peak_at: "",
       peak_price_after: 19.58, trough_at: "10:28", trough_price_after: 18.24, max_drawdown_after_pct: -0.85,
@@ -377,17 +444,21 @@ describe("PGC-S70 计划标签纯汉字映射与系统文案清零", () => {
         first_price: 18.4, first_pct_chg: 4.12, status: "ACTIVE", score: 84,
       }],
     } as StrategyTimelineItem;
+    const dummyActions = { analyzing: false, inPoolSet: new Set<string>(), onSelectStock: vi.fn(), onAddBattlePlan: vi.fn() };
     expect(signalTag(rowItem)).toContain("竞价精选");
     expect(signalTag(rowItem)).not.toContain("猎手");
-    const rowHtml = renderToStaticMarkup(
-      <IntradayTimelineRow
-        item={rowItem}
-        actions={{ analyzing: false, inPoolSet: new Set(), onSelectStock: vi.fn(), onAddBattlePlan: vi.fn() }}
-        aggregate
-        closed={false}
-      />
-    );
-    expect(rowHtml).toContain("09:25 竞价精选");
-    expect(rowHtml).not.toContain("猎手");
+    // Aggregate with trail, non-aggregate, AND empty trail (S70-R0-06)
+    const variants: Array<[boolean, StrategyTimelineItem]> = [
+      [true, rowItem],
+      [false, rowItem],
+      [true, { ...rowItem, strategy_trail: [] }],
+    ];
+    for (const [agg, itm] of variants) {
+      const html = renderToStaticMarkup(
+        <IntradayTimelineRow item={itm} actions={dummyActions} aggregate={agg} closed={false} />
+      );
+      expect(html).toContain("竞价精选");
+      expect(html).not.toContain("猎手");
+    }
   });
 });

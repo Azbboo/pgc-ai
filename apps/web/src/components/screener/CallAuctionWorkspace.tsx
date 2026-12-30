@@ -15,7 +15,7 @@ import { useSmallWorkspace } from "@/hooks/useNarrowScreen";
 import { AuctionScenarioDialog } from "@/components/deduction/AuctionJudgePanel";
 import { useAuctionPlan } from "./useAuctionPlan";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { Play, RefreshCw, Sunrise } from "lucide-react";
+import { Play, RefreshCw, Sunrise, X } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { FetchingBar } from "@/components/shared/FetchingBar";
@@ -29,7 +29,7 @@ import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
 import {
-  HISTORICAL_LEGACY_LABEL, canRunLiveAuctionActions, resolveAuctionPlanSource,
+  HISTORICAL_LEGACY_LABEL, canRunLiveAuctionActions, isValidIsoDay, resolveAuctionPlanSource,
 } from "./auctionPresentation";
 import {
   OBSERVATION_FILTERS, V5_BIG_MEAT_TIP, V6_BIG_MEAT_TIP, displayStockName, isObservationOnlyDay,
@@ -58,15 +58,18 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   const [obsFilter, setObsFilter] = useState<ObservationCategory>("all");
   const {
     availableDates, latestDate, matrix, allMarketCount, changing, fetching, outcomes,
-    sectorHistory, sectorHistoryLoading, stale, hasError, liveActionsEnabled, loading, runningManual, fetchMatrix, handleManualRun,
+    sectorHistory, sectorHistoryLoading, stale, hasError, liveActionsEnabled, verifyLiveCandidate,
+    loading, runningManual, fetchMatrix, handleManualRun,
   } = useAuctionMatrix(selectedDate, selectedSector, strategyFilter);
-  const tradeDate = matrix?.trade_date || selectedDate || (!loading ? shanghaiDay() : "");
-  const isHistoricalDate = Boolean(selectedDate || matrix?.is_historical_replay || (tradeDate && tradeDate !== shanghaiDay()));
+  const today = shanghaiDay();
+  const validMatrixDay = isValidIsoDay(matrix?.trade_date) ? matrix.trade_date : "";
+  const tradeDate = validMatrixDay || selectedDate || (!loading && !matrix ? today : "");
+  const isHistoricalDate = Boolean(selectedDate || matrix?.is_historical_replay || (validMatrixDay && validMatrixDay !== today));
   const scorerVersion = matrix ? resolveScorerVersion(matrix) : null;
   const isLegacyV5 = Boolean(matrix && matrix.scorer_version !== "v6");
   const isReplay = isHistoricalDate || isLegacyV5;
   const liveActions = liveActionsEnabled ?? canRunLiveAuctionActions({
-    matrix, expectedDate: selectedDate || undefined, isHistoricalView: isHistoricalDate,
+    matrix, expectedDate: selectedDate || today, isHistoricalView: isHistoricalDate,
     isPlaceholderData: Boolean(changing), isError: Boolean(stale || hasError),
   });
   useEffect(() => { setObsFilter("all"); }, [selectedDate, tradeDate, scorerVersion]);
@@ -80,9 +83,11 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   const bigMeatRuleText = scorerVersion === "v6" ? V6_BIG_MEAT_TIP : V5_BIG_MEAT_TIP;
   const accountDay = tradeDate + ":" + (hidePersonal ? "private" : (authUser?.user_id ?? "guest"));
   const inspect = (symbol: string) => (isHistoricalDate && tradeDate ? router.push(replayStock(symbol, tradeDate)) : onSelectStock(symbol));
+  const verifyTactical = (symbol: string) =>
+    Boolean(liveActions && (verifyLiveCandidate ? verifyLiveCandidate(symbol) : (matrix?.candidates ?? []).find((c) => c.symbol === symbol && resolveAuctionPlanSource(c))));
   const handleAddToPool = (symbol: string, stratLabel: string, sourceStrategy?: string) => {
     if (!liveActions) return;
-    const cand = (matrix?.candidates ?? []).find((c) => c.symbol === symbol);
+    const cand = verifyLiveCandidate ? verifyLiveCandidate(symbol) : (matrix?.candidates ?? []).find((c) => c.symbol === symbol);
     const source = cand ? resolveAuctionPlanSource(cand) : null;
     if (!source) return;
     onAddToPool(symbol, source.sourceTag || stratLabel, sourceStrategy || source.sourceStrategy);
@@ -162,7 +167,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
             <AuctionScenarioDialog key={accountDay} day={tradeDate}
               anchors={[...(matrix?.locked_limit_bellwethers ?? []), ...(matrix?.candidates ?? []), ...(comparison.book?.items ?? [])]} />
           )}
-          {authUser?.role === "admin" && matrix && !selectedDate && tradeDate === shanghaiDay() && cnSession(new Date()).minute >= 565 && cnSession(new Date()).state === "trading" && (
+          {authUser?.role === "admin" && matrix && !selectedDate && validMatrixDay === today && cnSession(new Date()).minute >= 565 && cnSession(new Date()).state === "trading" && (
             <button type="button" disabled={runningManual || !liveActions}
               title={liveActions ? "触发当日竞价定格与核对" : "当前批次仅只读，不可触发重算"}
               onClick={() => { if (liveActions) void handleManualRun(); }}
@@ -178,6 +183,12 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
 
         {emptySnapshot ? (
           <section role="status" data-display-state={emptySnapshot.state} className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-3 p-4 text-center">
+            {isLegacyV5 && strategyFilter === "r08_weak_to_strong" && (
+              <button type="button" onClick={() => setStrategyFilter("all")} title="点击清除历史弱转强筛选"
+                className="flex items-center gap-1 rounded-md border border-optic/50 bg-optic/10 px-2.5 py-1 text-xs font-semibold text-optic hover:border-optic">
+                <span>历史弱转强筛选</span><X className="h-3.5 w-3.5" />
+              </button>
+            )}
             <EmptyState title={emptySnapshot.title} icon={<Sunrise size={16} />}
               action={selectedDate ? <button className="desk-button" onClick={() => setSelectedDate("")}>回到最新竞价</button> : undefined} />
             {emptySnapshot.description && <p className="max-w-md text-xs text-ink2">{emptySnapshot.description}</p>}
@@ -235,7 +246,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                 )}
                 <AuctionCandidateCards
                   key={accountDay + ":" + (scorerVersion ?? "pending") + ":" + matrix?.is_frozen + ":" + matrix?.phase + ":" + (matrix?.display_state ?? "")}
-                  scorerVersion={scorerVersion ?? "v5"} liveActionsEnabled={liveActions}
+                  scorerVersion={scorerVersion ?? "v5"} liveActionsEnabled={liveActions} onVerifyTactical={verifyTactical}
                   strategyFilter={strategyFilter} onChangeStrategyFilter={setStrategyFilter} selectedSectorName={activeSectorName}
                   onClearSector={() => setSelectedSector(null)} strategyCounts={matrix?.strategy_counts ?? {}} candidates={matrix?.candidates ?? []}
                   tradeDate={matrix?.trade_date ?? ""} isHistoricalReplay={isReplay} preview={matrix?.phase === "PREVIEW_0920_0925"}

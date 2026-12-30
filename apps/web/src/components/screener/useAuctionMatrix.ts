@@ -8,7 +8,12 @@ import { isAuctionMatrixCurrent, matrixQuery, raceWithAbort } from "@/lib/screen
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
 import { shanghaiDay } from "./auctionPlan";
-import { canRunLiveAuctionActions } from "./auctionPresentation";
+import {
+  canRunLiveAuctionActions,
+  isValidIsoDay,
+  verifyLiveCandidateFromCache,
+  verifyLiveMatrixFromCache,
+} from "./auctionPresentation";
 import { resolveScorerVersion } from "./auctionTableHelpers";
 import { useAuctionRefresh } from "./useAuctionRefresh";
 
@@ -29,19 +34,26 @@ export function useAuctionMatrix(
         : undefined,
   });
   const { refetch, data: matrix, isPlaceholderData: changing } = query;
-  const date = selectedDate || matrix?.trade_date;
+  const today = shanghaiDay();
+  const validMatrixDay = isValidIsoDay(matrix?.trade_date) ? matrix.trade_date : "";
+  const date = selectedDate || validMatrixDay;
   const scorerVersion = matrix ? resolveScorerVersion(matrix) : null;
   const hasError = query.isError || query.isRefetchError;
-  const isHistorical = Boolean(selectedDate || matrix?.is_historical_replay || (date && date !== shanghaiDay()));
+  const isHistorical = Boolean(selectedDate || matrix?.is_historical_replay || (validMatrixDay && validMatrixDay !== today));
   const matrixCurrent = isAuctionMatrixCurrent(client, matrix, selectedDate);
   const liveActionsEnabled = canRunLiveAuctionActions({
     matrix,
-    expectedDate: selectedDate || undefined,
+    expectedDate: selectedDate || today,
     isHistoricalView: isHistorical,
     isPlaceholderData: changing,
     isError: hasError,
     isCurrent: matrixCurrent,
   });
+  const verifyLiveCandidate = useCallback(
+    (symbol: string) =>
+      changing ? null : verifyLiveCandidateFromCache(client, baseMatrix.queryKey, selectedDate, selectedDate || today, symbol),
+    [baseMatrix.queryKey, changing, client, selectedDate, today]
+  );
   const readback = useRef<ReturnType<typeof manualAuctionReadback> | null>(null);
   const prevVersion = useRef<string | null>(null);
   useEffect(() => () => {
@@ -112,14 +124,16 @@ export function useAuctionMatrix(
   };
 
   const handleManualRun = async () => {
-    if (changing || runningManual || hasError || (matrix != null && !liveActionsEnabled)) return;
+    if (changing || runningManual || hasError || !matrix || !liveActionsEnabled) return;
+    const liveMatrix = verifyLiveMatrixFromCache(client, baseMatrix.queryKey, selectedDate, shanghaiDay());
+    if (!liveMatrix) return;
     setRunningManual(true);
     readback.current?.stop();
     const request = manualAuctionReadback(client);
     readback.current = request;
     try {
       const res = await callAuctionApi.triggerManualAuctionRun({
-        trade_date: selectedDate || undefined,
+        trade_date: liveMatrix.trade_date,
         is_frozen: true,
         run_dual_ai: true,
       });
@@ -161,6 +175,7 @@ export function useAuctionMatrix(
     stale: query.isRefetchError,
     hasError,
     liveActionsEnabled,
+    verifyLiveCandidate,
     loading: query.isPending,
     fetching: query.isFetching,
     changing,
