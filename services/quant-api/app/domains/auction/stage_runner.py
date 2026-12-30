@@ -30,7 +30,7 @@ from .scorer_version import scorer_version
 from .time_rules import AI_CUTOFF as _AI_CUTOFF
 from .time_rules import created_at_call, in_commit_window, in_freeze_window, require_run_day, session_day
 from .time_rules import in_ai_window as _can_score
-from .v6_evidence import freeze_inputs
+from .v6_evidence import freeze_inputs, guard_orphan
 from .v6_recovery import _summary, valid_hot
 
 
@@ -144,6 +144,7 @@ def _freeze(db, cfg, td, expect_ai):
             "message": "已只读保留既有定格记录，拒绝重写",
         }
 
+    guard_orphan(db, td, at)
     token = freeze_start.set(at)
     reset_last_input_meta()
     try:
@@ -176,6 +177,7 @@ def _freeze(db, cfg, td, expect_ai):
             tx_existing = frozen_rows(tx, td, now)
             tx_raw_frozen = any_frozen_rows(tx, td)
             if not tx_raw_frozen:
+                guard_orphan(tx, td, now)
                 want_freeze = (
                     in_freeze_window(td, at)
                     and in_commit_window(td, after_compute)
@@ -258,6 +260,8 @@ def _freeze(db, cfg, td, expect_ai):
         result.update(recoverable_original=False)
         if data.get("observation_items") or data["themes"]:
             result.update(outcome_state="observation_only", message="仅有观察标的或题材，未生成定格记录")
+        elif data.get("nuclear_warnings") or data.get("overheat_warnings"):
+            result.update(outcome_state="warnings_only", message="仅有竞价预警，未生成定格记录")
     if recorded and (data["candidates"] or data["themes"] or data["bellwethers"]):
         return (
             _publish(cfg, td, data, type="auction_matrix_ready", core_count=len(cores), top_symbols=cores[:5])
@@ -471,7 +475,7 @@ def run_manual_pipeline(db, settings, trade_date, is_frozen, run_dual_ai, sample
     enriched = run_0925_ai_enrichment(db, cfg, trade_date=td, samples=samples)
     if enriched.get("ai_status"):
         result.update(enriched)
-        hot = load_hot_auction_matrix(cfg, td)
+        hot = valid_hot(db, td, pipeline._cst_now(), load_hot_auction_matrix(cfg, td))
         if hot:
             result["core_count"] = _summary(td, hot, True)[0]["core_count"]
     elif enriched.get("reason") == "hot_cache_publish_failed":

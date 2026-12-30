@@ -21,6 +21,7 @@ from app.storage.duckdb_client import DuckDBClient
 
 from .archive import committed_revision, read_archive
 from .hot_cache import AI_MODES, QUANT, format_ai_status_label, load_hot_auction_matrix, visible_at
+from .input_rows import local_generation
 from .outcomes import get_auction_outcomes_summary as get_auction_outcomes_summary
 from .pipeline_service import opening_context
 from .scorer_version import RULES, scorer_version, short_key
@@ -72,6 +73,14 @@ def _public(value):
     return value
 
 
+def _warnings(matrix):
+    return any(
+        isinstance(w, dict) and w.get("symbol") and w.get("name")
+        for key in ("overheat_warnings", "nuclear_warnings")
+        for w in matrix.get(key, [])
+    )
+
+
 def _format_matrix_response(
     *,
     td: str,
@@ -101,6 +110,8 @@ def _format_matrix_response(
             display_state = "recomputed"
         elif observations or matrix.get("themes", themes):
             display_state = "observation_only"
+        elif _warnings(matrix):
+            display_state = "warnings_only"
         else:
             display_state = "empty"
     if version == "v6":
@@ -236,11 +247,13 @@ def get_auction_matrix_payload(
         )
 
     def nonempty(value):
-        return bool(isinstance(value, dict) and (value.get("candidates") or value.get("themes") or value.get("observation_items") or value.get("bellwethers")))
+        return bool(isinstance(value, dict) and (value.get("candidates") or value.get("themes") or value.get("observation_items") or value.get("bellwethers") or _warnings(value)))
 
-    def realtime(key, ttl, *, remote=True):
+    def realtime(key, ttl, *, remote=True, projection=None):
         # A freshly published file supersedes any cached local recomputation.
-        generation = getattr(db, "snapshot_version", None) if not remote and scorer_version() == "v6" else None
+        generation = None
+        if not remote and scorer_version() == "v6":
+            generation = [getattr(db, "snapshot_version", None), local_generation(rt, td, at, projection)]
 
         def observed(value):
             if (isinstance(value, dict) and value.get("trade_date") == td and value.get("_generation") == generation and
@@ -272,6 +285,8 @@ def get_auction_matrix_payload(
 
         def visible(value):
             stamp = observed(value)
+            if generation is not None and generation[1] is None:
+                return value is fresh
             return nonempty(value) and stamp is not None and (value is fresh or stamp <= at.astimezone(UTC))
 
         def store(value):
@@ -311,7 +326,7 @@ def get_auction_matrix_payload(
         phase_label = "缺少当日竞价量价记录"
 
     if not (data["candidates"] or data["bellwethers"]) and data["matched_auctions"]:
-        computed = realtime(short_key("localmtx", td), 60.0 if is_live_today else 600.0, remote=False)
+        computed = realtime(short_key("localmtx", td), 60.0 if is_live_today else 600.0, remote=False, projection=data.get("_projection"))
         if isinstance(computed, dict):
             data = {**data, **computed, "themes": computed.get("themes", []) if computed.get("scorer_version") == "v6" else computed.get("themes") or data["themes"]}
 

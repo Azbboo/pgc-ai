@@ -82,7 +82,7 @@ def select_v6(db, td, previous, contexts, valuation, stage, params, meta, pool, 
     resonance = {
         c["symbol"]
         for c in eval_r08_weak_to_strong_auction(
-            deepcopy(rows),
+            deepcopy([r for r in rows if not r.get("_display_only")]),
             sector_result=deepcopy(sectors),
             fd_map=deepcopy(frames),
             prev_ctx=deepcopy(contexts),
@@ -134,7 +134,7 @@ def select_v6(db, td, previous, contexts, valuation, stage, params, meta, pool, 
             baseline = score_stock(*args, tail_evidence(sym, []))
         else:
             baseline = item
-        if baseline and baseline.get("main_pool_eligible"):
+        if baseline and baseline.get("main_pool_eligible") and not row.get("_display_only"):
             pre.append(baseline)
         if not item:
             continue
@@ -142,7 +142,7 @@ def select_v6(db, td, previous, contexts, valuation, stage, params, meta, pool, 
             observations[sym] = item
         elif item.get("is_locked_yizi"):
             bells.append(item)
-        else:
+        elif not row.get("_display_only"):
             main.append(item)
     main.sort(key=order)
     pre.sort(key=order)

@@ -78,6 +78,10 @@ def test_pending_auction_response_keeps_legacy_fields_and_private_trace_out(publ
             saved = hot_cache.load_hot_auction_matrix(Settings(), day)
             assert saved is not None
             stamp = datetime.fromisoformat(saved["recorded_at_utc"]).replace(tzinfo=None)
+            saved["observed_matches"] = {
+                "600410.SH": dict(m_price=10.1, auc_pct_chg=1, auc_vol=100, auc_amt=1.2e8,
+                                  auc_vol_ratio=3, auc_to_pre_vol_pct=1.1)
+            }
             with db.oltp_transaction():
                 write_candidates(db, day, saved, stamp, recorded=True)
             response = client.get("/api/v1/auction/matrix", params={"strategy": "auction_hunter"})

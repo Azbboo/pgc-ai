@@ -8,7 +8,7 @@ from test_auction_fast_loop import DAY, SYM, SYMS
 from test_auction_fast_loop import desk as desk
 from test_s69_contract import market as market
 from test_s69_freeze import freeze
-from test_s69_settlement import DUE
+from test_s69_settlement import DUE, traded
 
 from app.domains.auction import calibration_service as cal
 from app.domains.auction.v6_calibration import calibration_snapshot
@@ -128,7 +128,7 @@ def test_decimal_equality_after_exchange_split_matches_reader(market, monkeypatc
     assert fv["t1_high_from_auc_pct"] == 5 and fv["t1_close_from_auc_pct"] == 2
     for high, close in ((10.4999, 10.2), (10.5, 10.1999)):
         assert not observe(
-            10.02, dict(close=10.02), dict(open=10, high=high, close=close, prev_close=10, pct_chg=2)
+            10.02, traded(DAY, close=10.02), traded(DUE, open=10, high=high, close=close, prev_close=10, pct_chg=2)
         )["is_big_meat"]
 
 

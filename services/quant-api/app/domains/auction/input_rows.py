@@ -1,7 +1,7 @@
 """Collect the requested auction only. Never fall back to a pre-loaded close during preview."""
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings
@@ -15,7 +15,7 @@ from app.utils.math_safe import safe_float
 
 from .auction_writes import write_slice
 from .case_evidence import case_digest
-from .scorer_version import scorer_version, short_key
+from .scorer_version import RULES_VERSION, scorer_version, short_key
 from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts, venue_symbol
 from .time_rules import in_commit_window, in_freeze_window, now_cn, opening_limit, prior_session
 
@@ -35,84 +35,111 @@ _ROUNDED = ("auc_pct_chg", "auc_vol_ratio", "auc_to_pre_vol_pct", "open_bid_pct"
 _RAW = (*_ROUNDED, "prev_close")
 
 
-def _fingerprint(rows):
-    return case_digest(
-        sorted(
-            [
-                r["symbol"],
-                r["name"],
-                *[value_of(r.get(k)) for k in ("m_price", "auc_vol", "auc_amt")],
-                *[round(safe_float(r.get(k)), 3) for k in _ROUNDED],
-            ]
-            for r in rows
-        )
-    )
+def _projection(row, *, fresh=False):
+    nums = [value_of(row.get(k)) for k in ("m_price", "auc_vol", "auc_amt", "auc_net", "auc_buy", "auc_sell")]
+    for key in (*_ROUNDED, "auc_turnover_rate", "auc_to_pre_auc_vol_ratio"):
+        nums.append(round(safe_float(row.get(key)), 3) if fresh else value_of(row.get(key)))
+    return [row["symbol"], row.get("name"), *nums, row.get("kp_nuke_flag")]
 
 
-def _remember(cfg, td, rows, raw, ambiguous, observed):
-    """The shared writer rounds and fills zeros. Bind original inputs to that exact day slice."""
+def _header(data):
+    return {k: data[k] for k in ("day", "source", "observed", "ambiguous")}
+
+
+def _recent(stamp, now):
+    observed = datetime.fromisoformat(stamp)
+    return observed <= now < observed + timedelta(hours=36)
+
+
+def _evidence(rt, td, now):
+    data = rt.get_json(short_key("original_inputs", td))
+    try:
+        if (
+            isinstance(data, dict) and data["day"] == td and data["source"] == "daily_auc"
+            and _recent(data["observed"], now)
+            and isinstance(data["inputs"], dict)
+            and isinstance(data["ambiguous"], list)
+            and all(isinstance(code, str) and len(code) == 6 for code in data["ambiguous"])
+            and data["digest"] == case_digest(_header(data))
+        ):
+            return data
+    except (KeyError, TypeError, ValueError, OverflowError):
+        pass
+    return {}
+
+
+def _verify(entry, row, td, now):
+    try:
+        if not isinstance(entry, dict) or not _recent(entry["observed"], now):
+            return None
+        values = entry["values"]
+        if entry["digest"] != case_digest([td, _projection(row), entry["observed"], values]):
+            return None
+        if not isinstance(values, list) or len(values) != 1 + len(_RAW):
+            return None
+        if any(v is not None and value_of(v) is None for v in values[1:]):
+            return None
+        return dict(row, **dict(zip(("name", *_RAW), values, strict=True)))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _remember(cfg, td, rows, raw, ambiguous, observed, *, replace=False):
+    """A partial write owns only the rows it observed. Old records keep their own clocks."""
     rt = get_redis_runtime(cfg)
-    evidence = {
-        "observed": observed.isoformat(),
-        "day": td,
-        "source": "daily_auc",
-        "projection": _fingerprint(rows),
-        "ambiguous": sorted(ambiguous),
-        "inputs": {
-            s: [
-                r.get("name") if isinstance(r.get("name"), str) else None,
-                *[value_of(r.get(k)) for k in _RAW],
-            ]
-            for s, r in raw.items()
-        },
-    }
+    prior = {} if replace else _evidence(rt, td, observed)
+    ambiguous.update(prior.get("ambiguous", ()))
+    inputs = {}
+    stamp = observed.isoformat()
+    for row in rows:
+        sym = row["symbol"]
+        if sym in raw:
+            r = raw[sym]
+            name = r.get("name") if isinstance(r.get("name"), str) else None
+            values = [name, *[value_of(r.get(k)) for k in _RAW]]
+            digest = case_digest([td, _projection(row, fresh=replace), stamp, values])
+            inputs[sym] = dict(observed=stamp, values=values, digest=digest)
+        else:
+            old = prior.get("inputs", {}).get(sym)
+            if _verify(old, row, td, observed):
+                inputs[sym] = old
+    data = dict(day=td, source="daily_auc", observed=stamp, ambiguous=sorted(ambiguous), inputs=inputs)
+    data["digest"] = case_digest(_header(data))
     rt.delete_key(short_key("localmtx", td))
-    rt.set_json(
-        short_key("original_inputs", td),
-        dict(evidence, digest=case_digest(evidence)),
-        ttl_seconds=36 * 3600,
-        shared=True,
-    )
+    rt.delete_key(short_key("live_fallback", td))
+    rt.set_json(short_key("original_inputs", td), data, ttl_seconds=36 * 3600, shared=True)
 
 
 def _local_rows(cfg, td, rows, ambiguous, now):
     if not rows or scorer_version() != "v6":
         return rows
-    evidence = get_redis_runtime(cfg).get_json(short_key("original_inputs", td))
-    if isinstance(evidence, dict):
-        try:
-            digest = evidence.get("digest")
-            if (
-                digest == case_digest({k:v for k,v in evidence.items() if k != "digest"})
-                and evidence["source"] == "daily_auc"
-                and evidence["day"] == td
-                and datetime.fromisoformat(evidence["observed"]) <= now
-                and evidence["projection"] == _fingerprint(rows)
-            ):
-                restored = [
-                    dict(r, **dict(zip(("name", *_RAW), evidence["inputs"][r["symbol"]], strict=True)))
-                    for r in rows
-                ]
-                ambiguous.update(evidence["ambiguous"])
-                return restored
-        except (TypeError, KeyError, ValueError, OverflowError):
-            pass
-    # Without evidence, 0/1 may be the writer's projection of a null or boolean.
-    def unproven(value):
-        return value if value not in (0, 1) else None
-
-
-    # Unattested live rows may still supply sector/observation context, never a buyable candidate.
+    data = _evidence(get_redis_runtime(cfg), td, now)
+    ambiguous.update(data.get("ambiguous", ()))
     return [
-        dict(
-            r,
-            auc_to_pre_vol_pct=unproven(r.get("auc_to_pre_vol_pct"))
-            if r.get("auc_pct_chg") and td < now.date().isoformat()
-            else None,
-            open_bid_pct=unproven(r.get("open_bid_pct")),
-        )
+        _verify(data.get("inputs", {}).get(r["symbol"]), r, td, now)
+        or dict(r, _display_only=True, auc_vol_ratio=None, auc_to_pre_vol_pct=None, open_bid_pct=None)
         for r in rows
     ]
+
+
+def local_generation(rt, td, now, projection):
+    """Any proof deletion, mutation, individual expiry or changed shared slice invalidates a short read."""
+    data = _evidence(rt, td, now)
+    if not data:
+        return [projection, None]
+    try:
+        expired = []
+        for sym, entry in data["inputs"].items():
+            try:
+                if _recent(entry["observed"], now):
+                    continue
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
+            expired.append(sym)
+        return [projection, case_digest(data), sorted(expired)]
+    except (TypeError, ValueError, OverflowError):
+        # Do not reuse an unbound short projection for malformed evidence.
+        return None
 
 
 def _fetch_live_auction_inputs(
@@ -317,13 +344,24 @@ def _fetch_live_auction_inputs(
             read_merged_auction=not replace,
         )
         if scorer_version() == "v6" and not frozen:
-            _remember(cfg, td, merged if merged is not None else auc_rows, raw_rows, ambiguous, observed_at)
+            _remember(cfg, td, merged if merged is not None else auc_rows, raw_rows, ambiguous, observed_at, replace=replace)
+        elif not frozen:
+            # A V5 writer has no V6 admission proof, even when rounding produces the same values.
+            get_redis_runtime(cfg).delete_key(f"pgc:auction:original_inputs:v6:{RULES_VERSION}:{td}")
         if replace and in_commit_window(td, now_cn()):
             fresh_freeze_eligible = True
         elif merged is not None:
             auc_rows = merged
         elif frozen:
             auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date=?", [td])
+    if scorer_version() == "v6" and not fresh_matches and ambiguous and persist_olap and not preview:
+        # An unmatched conflicting alias alone may be the only new observation.
+        if not getattr(db, "read_only", False):
+            existing = auc_rows or db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date=?", [td])
+            _remember(cfg, td, existing, {}, ambiguous, observed_at)
+    if scorer_version() == "v6" and fresh_matches and not persist_olap and not preview:
+        # A read-only live fallback can also be a partial response.
+        ambiguous.update(_evidence(get_redis_runtime(cfg), td, observed_at).get("ambiguous", ()))
     valid_rows = [row for row in auc_rows if has_match(row)]
     _LAST_INPUT_META.set(
         {

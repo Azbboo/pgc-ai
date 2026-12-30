@@ -7,7 +7,7 @@ from app.utils.auction_observations import value_of
 from .case_evidence import decode_routing
 from .time_rules import next_session, utc_stamp
 from .v6_evidence import BatchChanged, original_batch
-from .v6_settlement import BASE, FIELDS, RETURNS, calculate, positive
+from .v6_settlement import BASE, FIELDS, RETURNS, calculate, positive, valid_trade
 
 
 def _complete(row, td, due, fv, origin):
@@ -45,8 +45,11 @@ def _complete(row, td, due, fv, origin):
     closing = fv.get("closing")
     if not isinstance(closing, list) or len(closing) != 2:
         return False
-    for day, proof in zip((td, due), closing, strict=True):
+    closes = (fv["basis"]["t0_close"], fv["t1_bar"]["close"])
+    for day, proof, close in zip((td, due), closing, closes, strict=True):
         if not isinstance(proof, dict) or proof.get("symbol") != sym or proof.get("day") != day:
+            return False
+        if not valid_trade(proof) or proof["close"] != close:
             return False
         if proof.get("source") == "historical_before_receipts":
             if proof.get("receipt_id") is not None or row["audited_at"] < utc_stamp(day, 0, 0) + timedelta(

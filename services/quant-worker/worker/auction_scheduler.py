@@ -145,7 +145,7 @@ class CallAuctionScheduler:
             return cls._quant_outcome(result, stamp=stamp) in (
                 "frozen_candidates",
                 "themes_only_unsettleable",
-                "observation_only",
+                "observation_only", "warnings_only",
                 "recomputed",
             )
         if slot == AI:
@@ -165,11 +165,11 @@ class CallAuctionScheduler:
         if slot == QUANT:
             outcome = cls._quant_outcome(result, stamp=stamp)
             if stamp and stamp < "09:26:00":
-                return outcome in ("frozen_candidates", "themes_only_unsettleable", "observation_only", "preserved_readonly")
+                return outcome in ("frozen_candidates", "themes_only_unsettleable", "observation_only", "warnings_only", "preserved_readonly")
             return outcome in (
                 "frozen_candidates",
                 "themes_only_unsettleable",
-                "observation_only",
+                "observation_only", "warnings_only",
                 "recomputed",
                 "preserved_readonly",
             )
@@ -227,7 +227,7 @@ class CallAuctionScheduler:
             self._retry_after[slot] = (clock() if clock else now) + timedelta(seconds=seconds)
 
     def _log_first_freeze_miss(self, td: str) -> None:
-        if td in self._miss_logged or self._quant_state.get(td) in ("frozen_candidates", "themes_only_unsettleable", "observation_only"):
+        if td in self._miss_logged or self._quant_state.get(td) in ("frozen_candidates", "themes_only_unsettleable", "observation_only", "warnings_only"):
             return
         self._miss_logged.add(td)
         diag = self._last_quant_diag.get(td) or {}

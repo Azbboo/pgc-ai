@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime
 
 from app.engines.call_auction.dual_scorer import _lookup_band_adjust
+from app.engines.call_auction.v6_scorer import qualify_v6_verdict
 from app.utils.auction_observations import has_match
 
 from .case_evidence import case_digest, decode_routing
@@ -125,6 +126,50 @@ def original_batch(db, td, at, rows=None):
         raise BatchChanged("Invalid V6 frozen evidence") from exc
 
 
+def guard_orphan(db, td, at):
+    """A visible V6 receipt cannot coexist with an empty or legacy candidate set."""
+    until = at.astimezone(UTC).replace(tzinfo=None)
+    traces = db.fetchall_dicts(
+        """SELECT model_routing_json FROM auction_ai_score_traces
+        WHERE trade_date=? AND created_at<=?""",
+        [td, until],
+    )
+    for trace in traces:
+        route = decode_routing(trace.get("model_routing_json")) or {}
+        if (
+            "v6_original" in route
+            or "v6_batch" in route
+            or (
+                "frozen_match" in route
+                and (
+                    route.get("scorer_version") == "v6"
+                    or route.get("rules_version") == RULES_VERSION
+                    or (
+                        isinstance(route["frozen_match"], dict)
+                        and route["frozen_match"].get("source") == "daily_auc"
+                    )
+                )
+            )
+        ):
+            raise BatchChanged("Orphaned V6 original")
+
+
+def _check_tier(original, row, revision, eligible):
+    votes = ("dual_ai_prob", "dual_ai_raw", "pro_score", "k3_risk", "dual_veto")
+    current = dict(original, **{k: row[k] for k in votes})
+    if (
+        type(eligible) is not bool
+        or original.get("main_pool_eligible", False) is not eligible
+        or bool(original.get("is_locked_yizi")) == eligible
+        or original.get("scorer_version") != "v6"
+        or original["verdict_tier"] != qualify_v6_verdict(original)
+        or row["verdict_tier"] != qualify_v6_verdict(current)
+        or (not revision and any(original[k] != row[k] for k in votes))
+        or (eligible and original["v6_score"] != original["hunter_score"])
+    ):
+        raise BatchChanged("Inconsistent frozen verdict")
+
+
 def _check_calibration(shared, row, trace):
     raw = round(0.5 * row["pro_score"] + 0.5 * (100 - row["k3_risk"]), 1)
     cap = 15.0 if row["dual_veto"] else 100.0
@@ -197,6 +242,7 @@ def _validate(td, at, rows, traces):
             > row["created_at"]
         ):
             raise BatchChanged("Invalid revision or observation clock")
+        _check_tier(original, row, routing["revision"], eligible)
         if eligible:
             _check_calibration(shared, row, trace)
             if (

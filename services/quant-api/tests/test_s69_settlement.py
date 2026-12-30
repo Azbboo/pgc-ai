@@ -17,6 +17,11 @@ from app.engines.strategy_arena import load_evolution_feedback_context
 DUE = "2026-12-07"
 
 
+def traded(day, **prices):
+    receipt = dict(day=day, symbol="600001.SH", receipt_id=day, source="full_batch")
+    return dict(prices, vol=100, is_suspended=False, amount_yi=1, close_proof=receipt)
+
+
 def bars(db, clock, monkeypatch):
     clock.at = datetime(2026, 12, 7, 16, tzinfo=CN)
     monkeypatch.setattr(cal, "now_cn", lambda: clock.at)
@@ -77,13 +82,13 @@ def test_cold_first_legacy_isolation_idempotence(market, monkeypatch):
     "high,close,expected", [(10.5, 10.2, True), (10.4999999, 10.2, False), (10.5, 10.199999, False)]
 )
 def test_exact_thresholds(high, close, expected):
-    obs = observe(10, dict(close=10), dict(open=10, high=high, close=close, prev_close=10, pct_chg=2))
+    obs = observe(10, traded(DAY, close=10), traded(DUE, open=10, high=high, close=close, prev_close=10, pct_chg=2))
     assert obs["is_big_meat"] is expected
 
 
 def test_basis_conflicts_and_sparse():
-    prev = dict(close=10, adj_factor=1, factor_observed=True)
-    bar = dict(open=10, high=11, close=10.2, prev_close=10, pct_chg=2)
+    prev = traded(DAY, close=10, adj_factor=1, factor_observed=True)
+    bar = traded(DUE, open=10, high=11, close=10.2, prev_close=10, pct_chg=2)
     assert proven_ratio(prev, dict(bar, prev_close=None, adj_factor=1)) is None
     assert proven_ratio(prev, dict(bar, prev_close=0, adj_factor=2, factor_observed=True, close=5.1)) == (0.5, "adjustment")
     assert proven_ratio(prev, dict(bar, pct_chg=0, close=15)) is None

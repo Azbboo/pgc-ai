@@ -45,6 +45,12 @@ def write_slice(
     return merged
 
 
+def legacy_digest(row, match):
+    # Case inputs are checked against the committed trace at enrichment time.
+    transient = {"_diagnostics", "_original_updated_at", "ai_degraded_reason", "similar_cases"}
+    return case_digest([match, {k: v for k, v in row.items() if k not in transient}])
+
+
 def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None, match=None, prior=None) -> None:
     tp = c.get("trace_payload")
     if not isinstance(tp, dict):
@@ -72,6 +78,8 @@ def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, membe
 
     if match:
         routing["frozen_match"] = match
+        if "v6_original" not in routing:
+            routing["legacy_projection"] = legacy_digest(c, match)
 
     cases = checked_inputs(td, tp.get("fewshot_ids_json", []), c.get("similar_cases", []))
     if cases is None:
@@ -263,5 +271,7 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
                 now,
             ],
         )
+        if not recorded:
+            c.pop("_evidence", None)
         match = res.get("observed_matches", {}).get(c["symbol"]) if recorded else None
         _write_trace(db, td, c, now, rank, res.get("theme_members"), match)

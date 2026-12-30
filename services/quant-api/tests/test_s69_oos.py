@@ -11,8 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.config import DEFAULT_SCHEMA_PATH, Settings
+from app.domains.auction import input_rows, v6_pipeline
 from app.domains.auction import pipeline_service as pipeline
-from app.domains.auction import v6_pipeline
 from app.domains.auction.time_rules import next_session
 from app.domains.auction.v6_settlement import _bars, observe
 from app.engines.call_auction import v6_scorer as rules
@@ -31,11 +31,16 @@ def left_join(ranks, bars, day, due):
 
 def test_missing_leader_never_promotes_reserve():
     ranks = [dict(symbol=str(i), main_pool_rank=i, m_price=10) for i in range(1, 32)]
+
+    def traded(day, **prices):
+        receipt = dict(day=day, symbol="2", receipt_id=day, source="full_batch")
+        return dict(prices, vol=100, is_suspended=False, amount_yi=1, close_proof=receipt)
+
     bars = {
-        ("T", "2"): {"close": 10},
-        ("T1", "2"): dict(open=10, close=10.2, prev_close=10, pct_chg=2, high=10.5),
+        ("2026-12-04", "2"): traded("2026-12-04", close=10),
+        ("2026-12-07", "2"): traded("2026-12-07", open=10, close=10.2, prev_close=10, pct_chg=2, high=10.5),
     }
-    result = left_join(ranks[:30], bars, "T", "T1")
+    result = left_join(ranks[:30], bars, "2026-12-04", "2026-12-07")
     assert result[0]["status"] == "missing_bar" and result[1]["is_big_meat"]
     assert [r["main_pool_rank"] for r in result] == list(range(1, 31))
 
@@ -58,6 +63,22 @@ async def controlled_channels(db, head, td, data):
             samples=1,
             llm_caller=model,
         )
+
+
+def _research_projection(cfg, td, rows, ambiguous, now):
+    """Replicate the earlier lossy historical proxy only in this offline runner."""
+
+    def unproven(value):
+        return value if value not in (0, 1) else None
+
+    return [
+        dict(
+            row,
+            auc_to_pre_vol_pct=unproven(row.get("auc_to_pre_vol_pct")) if row.get("auc_pct_chg") else None,
+            open_bid_pct=unproven(row.get("open_bid_pct")),
+        )
+        for row in rows
+    ]
 
 
 def replay(root, dest):
@@ -117,15 +138,15 @@ def replay(root, dest):
         evidence.clear()
         full.clear()
         with patch.object(v6_pipeline, "score_stock", capture):
-            strict = original(*args)
-            full["strict_order"] = [
+            projected = original(*args)
+            full["projected_order"] = [
                 r["symbol"]
                 for r in sorted(
                     [r for r in evidence.values() if isinstance(r, dict) and "main_pool_rank" in r],
                     key=rules.order,
                 )
             ]
-            assert full["strict_order"][:30] == [r["symbol"] for r in strict[0]]
+            assert full["projected_order"][:30] == [r["symbol"] for r in projected[0]]
             evidence.clear()
             with patch.object(rules, "risk_ok", lambda risk, p: not risk or risk_ok(risk, p)):
                 diagnostic[:] = original(*args)[0]
@@ -139,10 +160,10 @@ def replay(root, dest):
             assert full["diagnostic_order"][:30] == [r["symbol"] for r in diagnostic]
             full["rejected"] = {k: v for k, v in evidence.items() if isinstance(v, str)}
             full["shortlist"] = len(pool)
-            full["mapped"] = len(strict[3]["sym_themes"])
+            full["mapped"] = len(projected[3]["sym_themes"])
             full["matched"] = len(meta["raw_rows"])
             full["verified_seals"] = len(meta["frames"])
-        return strict
+        return projected
 
     fields = (
         "symbol",
@@ -163,18 +184,30 @@ def replay(root, dest):
         "tail_pattern",
         "tail_hard_block",
     )
-    with (dest / "ranks.jsonl").open("w") as f, patch.object(pipeline, "select_v6", contrast):
+
+    def run_day(td):
+        return pipeline.run_matrix_computation(
+            db,
+            cfg,
+            td,
+            is_frozen=False,
+            run_dual_ai=False,
+            samples=1,
+            fetch_remote=False,
+            fetch_live_ticks=False,
+        )
+
+    with (dest / "ranks.jsonl").open("w") as f:
         for td in days:
-            data = pipeline.run_matrix_computation(
-                db,
-                cfg,
-                td,
-                is_frozen=False,
-                run_dual_ai=False,
-                samples=1,
-                fetch_remote=False,
-                fetch_live_ticks=False,
-            )
+            production = run_day(td)
+            assert production["scorer_version"] == "v6"
+            # The 0400 export contains neither private inputs nor confirmed originals.
+            assert not production["candidates"]
+            with (
+                patch.object(input_rows, "_local_rows", _research_projection),
+                patch.object(pipeline, "select_v6", contrast),
+            ):
+                data = run_day(td)
             assert data["scorer_version"] == "v6"
             head = data["candidates"][:15]
             dual = asyncio.run(controlled_channels(db, head, td, data))
@@ -182,6 +215,8 @@ def replay(root, dest):
             prev = data["_prev_td"]
             day = dict(
                 **full,
+                strict_order=[r["symbol"] for r in production["candidates"]],
+                strict_coverage=production["_coverage"]["main_top30"],
                 td=td,
                 prev=prev,
                 themes=len(data["themes"]),
@@ -196,9 +231,13 @@ def replay(root, dest):
                 ),
                 dual=[c["symbol"] for c in dual if c["verdict_tier"] == "CORE_MEAT"],
             )
-            for key, rows in (("prod", data["candidates"]), ("diagnostic", diagnostic)):
+            for key, rows in (
+                ("prod", production["candidates"]),
+                ("projected", data["candidates"]),
+                ("diagnostic", diagnostic),
+            ):
                 day[key] = [{k: c[k] for k in fields if k in c} for c in rows]
-            print(td, len(day["prod"]), len(diagnostic), flush=True)
+            print(td, len(day["prod"]), len(day["projected"]), len(diagnostic), flush=True)
             f.write(json.dumps(day, allow_nan=False) + "\n")
             f.flush()
     with (dest / "returns.jsonl").open("w") as f:
@@ -208,7 +247,7 @@ def replay(root, dest):
             day.pop("rejected")
             due = next_session(td)
             bars = _bars(db, td, due)
-            for key in ("prod", "diagnostic"):
+            for key in ("prod", "projected", "diagnostic"):
                 day[key] = left_join(day[key], bars, td, due)
             f.write(json.dumps(day, allow_nan=False) + "\n")
     db.close()

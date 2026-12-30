@@ -1,8 +1,11 @@
 """Restore V6 directly from transactional evidence, independent of current rules or data."""
 
+import json
 from datetime import UTC, datetime
 
+from .auction_writes import legacy_digest
 from .case_evidence import decode_routing
+from .frozen_quotes import frozen_quote
 from .hot_cache import AI_MODES, QUANT, matrix_engine
 from .time_rules import frozen_row_at_call
 from .v6_evidence import BatchChanged, original_batch
@@ -70,7 +73,7 @@ def restore(db, td, at, rows=None):
 def _legacy_matches(db, td, at, hot):
     """A legacy key has no manifest. Verify every rank and revision in a single PG view."""
     rows = db.fetchall_dicts(
-        """SELECT c.*, t.model_routing_json, t.created_at trace_at
+        """SELECT c.*, t.model_routing_json, t.briefs_json, t.created_at trace_at
            FROM auction_candidates_daily c LEFT JOIN auction_ai_score_traces t
              ON c.trade_date=t.trade_date AND c.symbol=t.symbol
            WHERE c.trade_date=? AND c.is_frozen""",
@@ -95,6 +98,27 @@ def _legacy_matches(db, td, at, hot):
             return False
         slots.add(rank)
         c = cached[rank]
+        trace = dict(r, created_at=r["trace_at"])
+        quote = frozen_quote(td, at, r, trace)
+        for key in ("strategy_tags", "veto_reasons"):
+            stored = r[key + "_json"]
+            if (c.get(key) or []) != (json.loads(stored) if isinstance(stored, str) else stored):
+                return False
+        if (
+            not quote
+            or route.get("legacy_projection") != legacy_digest(c, route["frozen_match"])
+            or c.get("m_price") != round(quote["m_price"], 2)
+            or c.get("name") != r["name"]
+            or c.get("hunter_grade", "B") != r["hunter_grade"]
+            or c.get("gate_passed", True) != r["gate_passed"]
+            or bool(c.get("chg_risk_flag")) != r["chg_risk_flag"]
+            or (c.get("seal_state") or "none") != r["seal_state"]
+            or (c.get("sector_name") or "")[:120] != r["sector_name"]
+            or c.get("sector_score") != r["sector_score"]
+            or c.get("peer_rank") != r["peer_rank"]
+            or ("brief" in c and c["brief"] != decode_routing(r["briefs_json"]))
+        ):
+            return False
         if (rank >= len(hot["candidates"])) != (r["verdict_tier"] == "LOCKED_LIMIT") or any(
             c.get(k) != r[k]
             for k in (
@@ -138,43 +162,28 @@ def valid_hot(db, td, at, hot):
         current = restore(db, td, at)
     except BatchChanged:
         return None
+    # Never decorate or score a cache-supplied row. Bind all public fields (including
+    # bells) and the private decision inputs, then use the validated PG revision.
     if any(
         current.get(k) != hot.get(k)
-        for k in (
-            "batch_id",
-            "recorded_at_utc",
-            "ai_updated_at_utc",
-            "ai_status",
-            "ordered_symbols",
-            "_calibration",
-            "observation_items",
-        )
+        for k in current
+        if k not in ("candidates", "bellwethers", "failover", "expect_ai", "count", "row_digests")
     ):
         return None
-    if len(current["candidates"]) != len(hot["candidates"]):
-        return None
-    for row, cached in zip(current["candidates"], hot["candidates"], strict=True):
-        if any(
-            row[k] != cached.get(k)
-            for k in (
-                "symbol",
-                "dual_ai_raw",
-                "dual_ai_prob",
-                "band_adjust",
-                "hunter_score",
-                "pro_score",
-                "k3_risk",
-                "dual_veto",
-                "main_pool_rank",
-                "tail_pattern",
-                "verdict_tier",
-                "gate_passed",
-                "_parts",
-                "_raw",
-            )
-        ):
+    transient = {"trace_payload", "_original_updated_at", "_diagnostics", "ai_degraded_reason"}
+
+    def payload(rows):
+        return [{k: v for k, v in row.items() if k not in transient} for row in rows]
+
+    for key in ("candidates", "bellwethers"):
+        if payload(current[key]) != payload(hot[key]):
             return None
-    return hot
+    if hot.get("_retry_reason") == "temporary" and current["ai_status"] == "pending":
+        current["_retry_reason"] = "temporary"
+        for row, cached in zip(current["candidates"], hot["candidates"], strict=True):
+            if "_diagnostics" in cached:
+                row["_diagnostics"] = cached["_diagnostics"]
+    return current
 
 
 def _summary(td, data, recorded, *, missed_reason="", timings=None):

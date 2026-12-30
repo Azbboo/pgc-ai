@@ -53,7 +53,7 @@ def test_corrupted_day_is_not_observation_only(market):
     state(public(db, cfg), "corrupted_archive")
 
 
-@pytest.mark.parametrize("kind", ["theme", "bj"])
+@pytest.mark.parametrize("kind", ["theme", "bj", "r09", "overheat", "nuclear"])
 @pytest.mark.parametrize("retry", [False, True])
 def test_generated_readonly_is_published_without_placeholder_or_enrichment(
     market, monkeypatch, tmp_path, kind, retry
@@ -64,7 +64,35 @@ def test_generated_readonly_is_published_without_placeholder_or_enrichment(
     _, cfg, clock, adapter, rt = market
     target = tmp_path / "reader.duckdb"
     writer = DuckDBClient(tmp_path / "writer.duckdb", DEFAULT_SCHEMA_PATH)
-    if kind == "bj":
+    warning = kind in ("overheat", "nuclear")
+    if kind == "r09" or warning:
+        from test_s69_micro import ticks
+
+        from app.domains.auction import pipeline_service
+
+        symbols = [SYM]
+        change = {"r09": -2, "overheat": 7, "nuclear": -5}[kind]
+        adapter.fetch_daily_auc.return_value = [
+            dict(
+                adapter.fetch_daily_auc.return_value[0],
+                auc_pct_chg=change,
+                m_price=10 + change / 10,
+                auc_to_pre_vol_pct=3,
+                open_bid_pct=0,
+            )
+        ]
+        if kind == "nuclear":
+            adapter.fetch_auc_kp_down.return_value = [dict(symbol=SYM, tradedate=DAY)]
+        if kind == "r09":
+            writer.execute(
+                """INSERT INTO limit_pool_history(trade_date,symbol,name,limit_type,is_break)
+                VALUES (?,?,'样本股','u',TRUE)""",
+                [PREV, SYM],
+            )
+            monkeypatch.setattr(
+                pipeline_service, "fetch_auction_tick_evolution_batch", lambda *a, **kw: {SYM: ticks(-4, -2)}
+            )
+    elif kind == "bj":
         symbols = ["920001.BJ"]
         adapter.fetch_daily_auc.return_value = [
             dict(adapter.fetch_daily_auc.return_value[0], symbol=symbols[0])
@@ -84,6 +112,8 @@ def test_generated_readonly_is_published_without_placeholder_or_enrichment(
         writer.execute(
             "INSERT INTO daily_valuation(trade_date,symbol,circ_mv_yi) VALUES (?,?,50)", [PREV, symbol]
         )
+        if warning:
+            writer.execute("UPDATE screener_daily_snapshot SET high=10.1")
         if kind == "theme":
             writer.execute(
                 "INSERT INTO theme_kpl_members(trade_date,theme_code,theme_name,symbol) VALUES (?,'T','测试板块',?)",
@@ -107,16 +137,24 @@ def test_generated_readonly_is_published_without_placeholder_or_enrichment(
             result = runner.tick_once(clock.at)["actions"][scheduler.QUANT]
         reader.check_published_snapshot(force=True)
         assert reader.fetch_scalar("SELECT count(*) FROM daily_auction") == len(symbols)
-        assert result["outcome_state"] == "observation_only" and not result.get("preserved_readonly")
+        expected = "warnings_only" if warning else "observation_only"
+        assert result["outcome_state"] == expected and not result.get("preserved_readonly")
         assert not result["core_count"] and not rt.get_json(KEY)
         assert rt.publish_event.call_count == 1
         assert rt.publish_event.call_args.args[0]["type"] == "auction_snapshot_ready"
         monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _: False)
         payload = public(reader, cfg)
-        assert bool(payload["observation_items"]) is (kind == "bj")
+        assert bool(payload["observation_items"]) is (kind in ("bj", "r09"))
+        if warning:
+            assert payload[kind + "_warnings"][0]["symbol"] == SYM
+        if kind == "r09":
+            assert reader.fetch_scalar("SELECT tail_pattern FROM daily_auction_tick_features") == "TAIL_SURGE"
+            (item,) = payload["observation_items"]
+            assert item["strategy_tags"] == ["r09_anti_nuke"]
+            assert item["tail_pattern"] == "DATA_MISSING" and item["tail_v6"] == 0
         assert bool(payload["sector_board"]) is (kind == "theme")
         assert not payload["candidates"] and not payload["locked_limit_bellwethers"]
-        state(payload, "observation_only")
+        state(payload, expected)
         ai.assert_not_called()
         adapter.fetch_daily_auc.assert_called_once()
         assert not writer.fetch_scalar("SELECT count(*) FROM auction_candidates_daily")

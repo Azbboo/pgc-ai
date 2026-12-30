@@ -7,13 +7,14 @@ from typing import Any
 from app.engines.call_auction import apply_tail_guard_to_candidate, compute_sector_strength_v3
 from app.utils.math_safe import safe_float
 
-from .case_evidence import decode_routing, verified_cases
+from .case_evidence import case_digest, decode_routing, verified_cases
 from .frozen_quotes import LOCKED_DISPLAY, frozen_quote
 from .hot_cache import AI_MODES, QUANT, auction_context, matrix_engine
 from .pipeline_service import _load_or_fetch_tick_features
 from .scorer_version import scorer_version
 from .sector_members_helper import load_theme_members_for_date
 from .time_rules import created_at_call, frozen_at_call, frozen_row_at_call
+from .v6_evidence import guard_orphan
 from .v6_recovery import is_v6, restore
 
 
@@ -159,6 +160,8 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
             for r in cand_rows
             if r.get("is_frozen") and frozen_row_at_call(td, r.get("created_at"), r.get("updated_at"), at)
         ]
+    if not originals or not is_v6(originals):
+        guard_orphan(db, td, at)
     if originals:
         if is_v6(originals):
             return restore(db, td, at, originals)
@@ -294,6 +297,10 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
         "engine_mode": matrix_engine(candidates),
         **auction_context(list(auc_map.values())),
     }
+    if not is_frozen and result["scorer_version"] == "v6" and auc_map:
+        from .input_rows import _projection
+
+        result["_projection"] = case_digest([_projection(auc_map[key]) for key in sorted(auc_map)])
     if is_frozen:
         latest = max(r["updated_at"] for r in cand_rows)
         originals_created = [

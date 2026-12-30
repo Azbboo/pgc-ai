@@ -99,16 +99,60 @@ def calculate(match, raw, proof):
     return out
 
 
+def valid_trade(proof):
+    """Same positive trade and suspension proof for either side of a settled sample."""
+    suspended = proof.get("is_suspended", True)
+    return bool(
+        (suspended is False or suspended is None)
+        and positive(proof.get("vol"))
+        and "amount_yi" in proof
+        and all(proof.get(k) is None or positive(proof[k]) for k in ("amount", "amount_yi"))
+        and positive(proof.get("close"))
+    )
+
+
+def _closing(bar, close):
+    receipt = bar.get("close_proof")
+    if not isinstance(receipt, dict) or not receipt.get("day") or not receipt.get("symbol"):
+        return None
+    if receipt["day"] != str(bar.get("trade_date", receipt["day"]))[:10] or (
+        bar.get("symbol", receipt["symbol"]) != receipt["symbol"]
+    ):
+        return None
+    if receipt.get("source") == "historical_before_receipts":
+        if receipt.get("receipt_id") is not None:
+            return None
+    elif receipt.get("source") not in ("full_batch", "verified_symbol") or not receipt.get("receipt_id"):
+        return None
+    return dict(
+        receipt,
+        vol=bar.get("vol"),
+        amount_yi=bar.get("amount_yi", bar.get("amount")),
+        is_suspended=bar.get("is_suspended"),
+        close=close,
+    )
+
+
 def observe(match, b0, b1, prior=None):
     prior = prior or {}
     out = dict.fromkeys(RETURNS)
     out.update(status="missing_bar", is_big_meat=False)
     if not b0 or not b1:
         return out
-    if any("close_proof" in b and not b["close_proof"] for b in (b0, b1)):
+    old = prior.get("t1_bar", {})
+    closing = [
+        _closing(b0, positive(b0.get("close"))),
+        _closing(b1, positive(b1.get("close")) or old.get("close")),
+    ]
+    if (
+        not all(closing)
+        or closing[0]["symbol"] != closing[1]["symbol"]
+        or next_session(closing[0]["day"]) != closing[1]["day"]
+    ):
         return dict(out, status="unconfirmed_close")
-    if b1.get("is_suspended") or ("vol" in b1 and not positive(b1["vol"])):
-        return dict(out, status="no_trade")
+    for index, bar in enumerate((b0, b1)):
+        if not valid_trade(closing[index]) or (bar.get("amount") is not None and not positive(bar["amount"])):
+            return dict(out, status="no_trade" if index else "t0_unconfirmed_trade")
     proof = dict(
         t0_close=positive(b0.get("close")),
         t1_prev_close=positive(b1.get("prev_close")),
@@ -117,7 +161,6 @@ def observe(match, b0, b1, prior=None):
     for i, b in enumerate((b0, b1)):
         factor = positive(b.get("adj_factor")) if b.get("factor_observed") is True else None
         proof.update({f"factor{i}": factor, f"observed{i}": factor is not None})
-    old = prior.get("t1_bar", {})
     raw = {k: positive(b1.get(k)) for k in FIELDS}
 
     def conflict(reason):
@@ -143,8 +186,8 @@ def observe(match, b0, b1, prior=None):
         return conflict("conflicting_basis")
     if result["status"] == "unverified_ratio":
         result["basis"] = proof
-    if "close_proof" in b1 and result.get("t1_bar"):
-        result["closing"] = [b0["close_proof"], b1["close_proof"]]
+    if result.get("t1_bar"):
+        result["closing"] = closing
     return result
 
 
@@ -196,7 +239,7 @@ def _bars(db, td, due, at=None, symbols=None):
            ), quotes AS (
              SELECT *,count(*) OVER (PARTITION BY trade_date) total FROM screener_daily_snapshot
              WHERE trade_date IN (?,?))
-        SELECT s.trade_date,s.symbol,s.open,s.high,s.close,s.prev_close,s.pct_chg,s.vol,s.total,
+        SELECT s.trade_date,s.symbol,s.open,s.high,s.close,s.prev_close,s.pct_chg,s.vol,s.amount_yi,s.total,
                a.adj_factor,a.adj_factor>0 AS factor_observed,f.is_suspended,
                b.receipt_id,b.requested_at,b.received_at,b.is_close,b.accepted,b.n,
                (SELECT min(trade_date) FROM market_feed_receipts) first_receipt
