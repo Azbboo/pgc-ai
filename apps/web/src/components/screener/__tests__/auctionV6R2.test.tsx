@@ -139,7 +139,9 @@ describe("R1-07 仅预警日保留风向预警栏，明确状态筛空绝不误�
       });
       expect(resolveEmptySnapshotNotice(filteredEmpty, false, null)).toBeNull();
       const html = renderWorkspace(filteredEmpty, td, []);
-      expect(html).toContain("全部精选");
+      expect(html).toContain("全部主池");
+      expect(html).toContain("弱转强共振");
+      expect(html).not.toContain("竞价猎手");
       expect(html).toContain("此策略暂无满足条件的竞价候选");
       expect(html).not.toContain("当日暂无竞价记录");
       expect(html).not.toContain("本日仅有观察/题材展示");

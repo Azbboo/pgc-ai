@@ -1,9 +1,10 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
+import type { AuctionCandidateItem, AuctionScorerVersion, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
+import { resolveAuctionPlanSource, resolveAuctionQuantScore } from "./auctionPresentation";
 import { auctionRiskReasons, auctionStrategyLabels, displayStockName, mainPoolRankValue, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
@@ -11,6 +12,8 @@ type Props = {
   items: AuctionCandidateItem[];
   plans: Set<string> | null;
   pool: Set<string> | null;
+  scorerVersion?: AuctionScorerVersion;
+  liveActionsEnabled?: boolean;
   historical: boolean;
   preview: boolean;
   sortKey: AuctionSortKey;
@@ -22,7 +25,7 @@ type Props = {
   history: AuctionStockHistoryPayload | null;
   trace: Record<string, unknown> | null;
   inspect: (symbol: string) => void;
-  add: (symbol: string, reason: string) => void;
+  add: (symbol: string, reason: string, sourceStrategy?: string) => void;
 };
 
 const metrics = [
@@ -50,6 +53,8 @@ export function AuctionPhoneList({
   items,
   plans,
   pool,
+  scorerVersion = "v6",
+  liveActionsEnabled,
   historical,
   sortKey,
   ascending,
@@ -65,6 +70,7 @@ export function AuctionPhoneList({
 }: Props) {
   const Arrow = ascending ? ArrowUp : ArrowDown;
   const reordered = sortKey !== "score" || ascending;
+  const canAct = liveActionsEnabled ?? (!historical && scorerVersion === "v6");
   return (
     <div
       data-preview-list="竞价候选"
@@ -87,7 +93,10 @@ export function AuctionPhoneList({
       {items.map((item, idx) => {
         const opened = item.symbol === expanded;
         const stockName = displayStockName(item);
-        const labels = auctionStrategyLabels(item);
+        const labels = auctionStrategyLabels(item, scorerVersion);
+        const planSource = resolveAuctionPlanSource(item);
+        const quantScore = resolveAuctionQuantScore(item);
+        const scoreVal = Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : quantScore;
         const risks = opened ? auctionRiskReasons(item) : [];
         const badge = verdictBadge(item);
         const poolRank = mainPoolRankValue(item);
@@ -154,7 +163,7 @@ export function AuctionPhoneList({
                 <span className={"rounded px-1 py-0.5 " + badge.cls}>{badge.label}</span>
                 {!item.is_sector_supplement && (
                   <span className="font-mono-num tabular-nums">
-                    {fmtPrice(item.dual_ai_prob ?? item.hunter_score, 0)}分
+                    {scoreVal != null ? fmtPrice(scoreVal, 0) + "分" : "--"}
                   </span>
                 )}
                 <span className="font-mono-num tabular-nums">
@@ -176,11 +185,16 @@ export function AuctionPhoneList({
                   <button className="desk-button h-9 text-optic" onClick={() => inspect(item.symbol)}>
                     {historical ? "当日回放" : "查看个股"}
                   </button>
-                  {!historical && <AuctionTacticalLaunch item={item} />}
+                  {canAct && planSource && <AuctionTacticalLaunch item={item} />}
                   {!historical && (
                     <button
-                      className="desk-button h-9"
-                      onClick={() => add(item.symbol, labels[0] || "早盘竞价精选")}
+                      type="button"
+                      disabled={!canAct || !planSource}
+                      className="desk-button h-9 disabled:cursor-not-allowed disabled:opacity-45"
+                      onClick={() => {
+                        if (!canAct || !planSource) return;
+                        add(item.symbol, planSource.sourceTag, planSource.sourceStrategy);
+                      }}
                     >
                       加入待买预案
                     </button>

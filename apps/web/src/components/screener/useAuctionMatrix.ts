@@ -7,6 +7,8 @@ import { invalidateAuctionQueries, manualAuctionReadback } from "@/lib/auctionUp
 import { isAuctionMatrixCurrent, matrixQuery, raceWithAbort } from "@/lib/screenerQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
+import { shanghaiDay } from "./auctionPlan";
+import { canRunLiveAuctionActions } from "./auctionPresentation";
 import { resolveScorerVersion } from "./auctionTableHelpers";
 import { useAuctionRefresh } from "./useAuctionRefresh";
 
@@ -29,6 +31,17 @@ export function useAuctionMatrix(
   const { refetch, data: matrix, isPlaceholderData: changing } = query;
   const date = selectedDate || matrix?.trade_date;
   const scorerVersion = matrix ? resolveScorerVersion(matrix) : null;
+  const hasError = query.isError || query.isRefetchError;
+  const isHistorical = Boolean(selectedDate || matrix?.is_historical_replay || (date && date !== shanghaiDay()));
+  const matrixCurrent = isAuctionMatrixCurrent(client, matrix, selectedDate);
+  const liveActionsEnabled = canRunLiveAuctionActions({
+    matrix,
+    expectedDate: selectedDate || undefined,
+    isHistoricalView: isHistorical,
+    isPlaceholderData: changing,
+    isError: hasError,
+    isCurrent: matrixCurrent,
+  });
   const readback = useRef<ReturnType<typeof manualAuctionReadback> | null>(null);
   const prevVersion = useRef<string | null>(null);
   useEffect(() => () => {
@@ -99,7 +112,7 @@ export function useAuctionMatrix(
   };
 
   const handleManualRun = async () => {
-    if (changing || runningManual) return;
+    if (changing || runningManual || hasError || (matrix != null && !liveActionsEnabled)) return;
     setRunningManual(true);
     readback.current?.stop();
     const request = manualAuctionReadback(client);
@@ -146,6 +159,8 @@ export function useAuctionMatrix(
     sectorHistory: sector.data ?? null,
     sectorHistoryLoading: sector.isLoading,
     stale: query.isRefetchError,
+    hasError,
+    liveActionsEnabled,
     loading: query.isPending,
     fetching: query.isFetching,
     changing,

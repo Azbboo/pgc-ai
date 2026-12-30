@@ -17,8 +17,18 @@ const eventNames: Record<TimelineEvent["type"], string> = {
   FIRST_HIT: "首触", LIMIT_UP: "封板", REENTRY: "重入", FADED: "退出",
 };
 
+const legacyTrailNames: Record<string, string> = {
+  竞价猎手: "竞价精选",
+  竞价猎手抢筹: "竞价精选",
+};
+
+function normalizeTrailName(name: string) {
+  return legacyTrailNames[name.trim()] ?? name;
+}
+
 export function signalTag(item: StrategyTimelineItem) {
-  const name = item.strategy_trail[0]?.short_name || item.first_signal_tag || "盘中信号";
+  const rawName = item.strategy_trail[0]?.short_name || item.first_signal_tag || "盘中信号";
+  const name = normalizeTrailName(rawName);
   const tag = `首触${item.first_seen_at}·${fmtPrice(item.first_price)}·${name}`;
   return Array.from(tag).slice(0, 32).join("");
 }
@@ -53,7 +63,7 @@ function SignalTrail({ item, aggregate }: { item: StrategyTimelineItem; aggregat
       </div>
     );
   }
-  const trail = item.strategy_trail.map((entry) => `${entry.first_seen_at} ${entry.short_name}`);
+  const trail = item.strategy_trail.map((entry) => `${entry.first_seen_at} ${normalizeTrailName(entry.short_name)}`);
   return (
     <div className={`font-mono-num tabular-nums text-ink2 ${styles.trail}`} title={trail.join(" → ")}>
       {trail.slice(0, 3).map((label, i) => <span key={item.strategy_trail[i].strategy_id}>{i ? " → " : ""}{label}</span>)}

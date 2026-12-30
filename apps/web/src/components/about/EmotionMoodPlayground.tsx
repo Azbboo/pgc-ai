@@ -47,7 +47,7 @@ export const MOOD_PROFILES: readonly MoodProfile[] = [
     toneBar: "bg-gold",
     toneBadge: "border-gold/45 bg-gold/15 text-gold",
     headline: "主线破冰共振 · 竞价弱转强与前排进攻",
-    focusStrategies: ["主线分歧弱转强", "09:25 竞价猎手", "今日首板精选"],
+    focusStrategies: ["主线分歧弱转强", "09:25 竞价精选", "今日首板精选"],
     disciplineNote: "板块涨停梯队形成、赚钱效应回暖，围绕主线前排温和红开分批低吸，单票严控 20% 内并配结构止损。",
     forbiddenAction: "回避尾盘孤立拉升的跟风股",
     icon: Sparkles,

@@ -8,11 +8,12 @@ import { Fragment, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useAuctionDetail } from "./useAuctionDetail";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import type { AuctionCandidateItem, AuctionStrategyFilter } from "@/types/callAuction";
+import type { AuctionCandidateItem, AuctionScorerVersion, AuctionStrategyFilter } from "@/types/callAuction";
 import { MiniAuctionSpark } from "./AuctionCharts";
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
+import { resolveAuctionPlanSource, resolveAuctionQuantScore } from "./auctionPresentation";
 import {
   SEAL_LABELS,
   auctionStrategyLabels,
@@ -38,14 +39,18 @@ interface AuctionCandidateCardsProps {
   pool: Set<string> | null;
   isHistoricalReplay: boolean;
   preview: boolean;
+  scorerVersion?: AuctionScorerVersion;
+  liveActionsEnabled?: boolean;
   emptyNotice?: string | null;
   onSelectStock: (symbol: string) => void;
-  onAddToPool: (symbol: string, stratLabel: string) => void;
+  onAddToPool: (symbol: string, stratLabel: string, sourceStrategy?: string) => void;
 }
 
 export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
   const { strategyFilter, onChangeStrategyFilter, selectedSectorName, onClearSector, strategyCounts } = props;
   const { candidates, tradeDate, plans, pool, isHistoricalReplay, preview, emptyNotice, onSelectStock, onAddToPool } = props;
+  const scorerVersion = props.scorerVersion ?? "v6";
+  const liveActionsEnabled = props.liveActionsEnabled ?? (!isHistoricalReplay && scorerVersion === "v6");
   const small = useSmallWorkspace();
   const [group, setGroup] = useState<PlanGroup>("both");
   const [sortKey, setSortKey] = useState<AuctionSortKey>("score");
@@ -69,6 +74,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
       <AuctionFilters
         sortKey={sortKey}
         toggleSort={toggleSort}
+        scorerVersion={scorerVersion}
         {...{ group, setGroup, partition, strategyCounts, strategyFilter, onChangeStrategyFilter, selectedSectorName, onClearSector }}
         total={sortedCandidates.length}
       />
@@ -88,6 +94,8 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
           items={sortedCandidates}
           plans={plans}
           pool={pool}
+          scorerVersion={scorerVersion}
+          liveActionsEnabled={liveActionsEnabled}
           historical={isHistoricalReplay}
           preview={preview}
           sortKey={sortKey}
@@ -137,7 +145,8 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
             <tbody className="[&>tr:nth-child(even)]:bg-subtle/25">
               {sortedCandidates.map((item, idx) => {
                 const stockName = displayStockName(item);
-                const labels = auctionStrategyLabels(item);
+                const labels = auctionStrategyLabels(item, scorerVersion);
+                const planSource = resolveAuctionPlanSource(item);
                 const badge = verdictBadge(item);
                 const risk = secondaryRiskReason(item);
                 const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
@@ -146,7 +155,8 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                 const cacheKey = `${tradeDate}:${item.symbol}`;
                 const afterPct = item.after_auc_pct;
                 const curPct = item.cur_pct_chg;
-                const scoreVal = item.dual_ai_prob ?? item.hunter_score;
+                const quantScore = resolveAuctionQuantScore(item);
+                const scoreVal = Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : quantScore;
                 const secScore100 = resolveSectorStrengthScore({
                   strength_score: item.sector_strength_score,
                   sector_score: item.sector_score,
@@ -276,24 +286,30 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                           <span className="text-[10px] text-ink2">第{item.peer_rank}名</span>
                         ) : (
                           <>
-                            <div className="font-bold text-ink1">{fmtPrice(scoreVal, 0)}分</div>
-                            <div className="text-[11px] text-ink2">猎手 {fmtPrice(item.hunter_score, 0)}</div>
+                            <div className="font-bold text-ink1">{scoreVal != null ? fmtPrice(scoreVal, 0) + "分" : "--"}</div>
+                            <div className="text-[11px] text-ink2">量化 {quantScore != null ? fmtPrice(quantScore, 0) : "--"}</div>
                           </>
                         )}
                       </td>
 
                       <td className="py-2 pl-2 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1">
-                          {!isHistoricalReplay && <AuctionTacticalLaunch item={item} />}
+                          {liveActionsEnabled && planSource && <AuctionTacticalLaunch item={item} />}
                           {isHistoricalReplay ? (
-                            <button className="desk-button whitespace-nowrap text-optic" onClick={(e) => { e.stopPropagation(); onSelectStock(item.symbol); }}>
+                            <button type="button" className="desk-button whitespace-nowrap text-optic" onClick={(e) => { e.stopPropagation(); onSelectStock(item.symbol); }}>
                               当日回放
                             </button>
                           ) : (
                             <button
                               type="button"
-                              onClick={(e) => { e.stopPropagation(); onAddToPool(item.symbol, labels[0] || "早盘竞价精选"); }}
-                              className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90"
+                              disabled={!liveActionsEnabled || !planSource}
+                              title={!liveActionsEnabled ? "当前快照仅只读，暂不可加入待买预案" : undefined}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!liveActionsEnabled || !planSource) return;
+                                onAddToPool(item.symbol, planSource.sourceTag, planSource.sourceStrategy);
+                              }}
+                              className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[11px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                             >
                               <Plus className="h-3 w-3" />
                               待买预案

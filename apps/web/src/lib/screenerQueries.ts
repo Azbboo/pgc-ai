@@ -169,7 +169,7 @@ export function auctionFilters(params: Pick<URLSearchParams, "get">) {
   return {
     strategyFilter: option<AuctionStrategyFilter>(
       params.get("auctionScene"),
-      ["r08_weak_to_strong", "r03_leader_relay", "r09_anti_nuke", "auction_hunter"],
+      ["r08_weak_to_strong"],
       "all"
     ),
     selectedSector: params.get("auctionSector")?.slice(0, 80) || null,

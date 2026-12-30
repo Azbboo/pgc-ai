@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { InfoTip } from "@/components/shared/InfoTip";
 
@@ -29,6 +29,9 @@ import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
 import {
+  HISTORICAL_LEGACY_LABEL, canRunLiveAuctionActions, resolveAuctionPlanSource,
+} from "./auctionPresentation";
+import {
   OBSERVATION_FILTERS, V5_BIG_MEAT_TIP, V6_BIG_MEAT_TIP, displayStockName, isObservationOnlyDay,
   isWarningsOnlyDay, observationCategoryLabel, resolveEmptySnapshotNotice, resolveOutcomeDisplay,
   resolveScorerVersion, summarizeObservations, type ObservationCategory,
@@ -39,7 +42,7 @@ interface CallAuctionWorkspaceProps {
   selectedDate: string;
   setSelectedDate: (next: string) => void;
   onSelectStock: (symbol: string) => void;
-  onAddToPool: (symbol: string, stratLabel: string) => void;
+  onAddToPool: (symbol: string, stratLabel: string, sourceStrategy?: string) => void;
 }
 
 export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, setSelectedDate, onAddToPool }: CallAuctionWorkspaceProps) {
@@ -55,12 +58,19 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   const [obsFilter, setObsFilter] = useState<ObservationCategory>("all");
   const {
     availableDates, latestDate, matrix, allMarketCount, changing, fetching, outcomes,
-    sectorHistory, sectorHistoryLoading, stale, loading, runningManual, fetchMatrix, handleManualRun,
+    sectorHistory, sectorHistoryLoading, stale, hasError, liveActionsEnabled, loading, runningManual, fetchMatrix, handleManualRun,
   } = useAuctionMatrix(selectedDate, selectedSector, strategyFilter);
   const tradeDate = matrix?.trade_date || selectedDate || (!loading ? shanghaiDay() : "");
-  const isReplay = Boolean(selectedDate || matrix?.is_historical_replay || (tradeDate && tradeDate !== shanghaiDay()));
-  const comparison = useAuctionPlan(tradeDate, isReplay);
-  const scorerVersion = resolveScorerVersion(matrix);
+  const isHistoricalDate = Boolean(selectedDate || matrix?.is_historical_replay || (tradeDate && tradeDate !== shanghaiDay()));
+  const scorerVersion = matrix ? resolveScorerVersion(matrix) : null;
+  const isLegacyV5 = Boolean(matrix && matrix.scorer_version !== "v6");
+  const isReplay = isHistoricalDate || isLegacyV5;
+  const liveActions = liveActionsEnabled ?? canRunLiveAuctionActions({
+    matrix, expectedDate: selectedDate || undefined, isHistoricalView: isHistoricalDate,
+    isPlaceholderData: Boolean(changing), isError: Boolean(stale || hasError),
+  });
+  useEffect(() => { setObsFilter("all"); }, [selectedDate, tradeDate, scorerVersion]);
+  const comparison = useAuctionPlan(tradeDate, isReplay || !liveActions);
   const outcomeView = resolveOutcomeDisplay(matrix, outcomes);
   const observationItems = matrix?.observation_items ?? [];
   const observationOnly = isObservationOnlyDay(matrix);
@@ -69,7 +79,14 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
   const showObservationPanel = observationItems.length > 0 || observationOnly || (scorerVersion === "v6" && !warningsOnly);
   const bigMeatRuleText = scorerVersion === "v6" ? V6_BIG_MEAT_TIP : V5_BIG_MEAT_TIP;
   const accountDay = tradeDate + ":" + (hidePersonal ? "private" : (authUser?.user_id ?? "guest"));
-  const inspect = (symbol: string) => (isReplay && tradeDate ? router.push(replayStock(symbol, tradeDate)) : onSelectStock(symbol));
+  const inspect = (symbol: string) => (isHistoricalDate && tradeDate ? router.push(replayStock(symbol, tradeDate)) : onSelectStock(symbol));
+  const handleAddToPool = (symbol: string, stratLabel: string, sourceStrategy?: string) => {
+    if (!liveActions) return;
+    const cand = (matrix?.candidates ?? []).find((c) => c.symbol === symbol);
+    const source = cand ? resolveAuctionPlanSource(cand) : null;
+    if (!source) return;
+    onAddToPool(symbol, source.sourceTag || stratLabel, sourceStrategy || source.sourceStrategy);
+  };
   const activeSectorObj = selectedSector
     ? ((matrix?.sector_board ?? []).find((s) => s.theme_code === selectedSector || s.theme_name === selectedSector) ?? null)
     : null;
@@ -99,7 +116,13 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
           <span className={`font-mono-num tabular-nums rounded-subtle px-2 py-0.5 text-[11px] max-lg:order-3 font-semibold ${phaseTone}`}>
             {matrix?.phase_label || (noSnapshot ? "竞价记录待补充" : "正在读取竞价…")}
           </span>
-          <AuctionAiBadge status={matrix?.ai_status} label={matrix?.ai_status_label} />
+          {isLegacyV5 ? (
+            <span role="status" data-legacy-readonly="true" className="rounded-subtle border border-purpleWarn/45 bg-purpleWarn/15 px-2 py-0.5 text-[11px] font-semibold text-purpleWarn max-lg:order-3">
+              {HISTORICAL_LEGACY_LABEL}
+            </span>
+          ) : (
+            <AuctionAiBadge status={matrix?.ai_status} label={matrix?.ai_status_label} />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -110,7 +133,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
               {outcomeView.hasSamples ? (
                 <>
                   <span title={outcomeView.rangeTitle}>
-                    近 <span className="font-mono-num tabular-nums">{outcomeView.days}</span> 个样本日 <b className="font-mono-num tabular-nums text-ink1">{outcomeView.total}</b> 笔
+                    {isReplay ? "最近已结样本 · " : ""}近 <span className="font-mono-num tabular-nums">{outcomeView.days}</span> 个样本日 <b className="font-mono-num tabular-nums text-ink1">{outcomeView.total}</b> 笔
                   </span>
                   <span className="inline-flex items-center">
                     强势占比 <b className="font-mono-num tabular-nums text-gold">{fmtPct(outcomeView.bigMeatRate, 1, false)}</b>
@@ -135,12 +158,14 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
             <RefreshCw className={`h-3 w-3 ${fetching ? "animate-spin" : ""}`} />刷新
           </button>
 
-          {tradeDate && !changing && (
+          {tradeDate && liveActions && (
             <AuctionScenarioDialog key={accountDay} day={tradeDate}
               anchors={[...(matrix?.locked_limit_bellwethers ?? []), ...(matrix?.candidates ?? []), ...(comparison.book?.items ?? [])]} />
           )}
-          {authUser?.role === "admin" && matrix && !isReplay && cnSession(new Date()).minute >= 565 && cnSession(new Date()).state === "trading" && (
-            <button type="button" disabled={runningManual || changing} onClick={() => void handleManualRun()}
+          {authUser?.role === "admin" && matrix && !selectedDate && tradeDate === shanghaiDay() && cnSession(new Date()).minute >= 565 && cnSession(new Date()).state === "trading" && (
+            <button type="button" disabled={runningManual || !liveActions}
+              title={liveActions ? "触发当日竞价定格与核对" : "当前批次仅只读，不可触发重算"}
+              onClick={() => { if (liveActions) void handleManualRun(); }}
               className="flex items-center gap-1 rounded-subtle bg-gold px-2 py-1 font-semibold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50">
               <Play className="h-3 w-3" />{runningManual ? "重算中..." : "手动定格"}
             </button>
@@ -170,7 +195,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
           <div className="p-4"><TableRowsSkeleton rows={8} cols={6} /></div>
         ) : (
           <>
-            {matrix && (
+            {matrix && scorerVersion && (
               <div data-big-meat-rule={scorerVersion} className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-subtle border border-hairline bg-panel/70 px-3 py-1.5 text-[11px] text-ink2">
                 <span className="min-w-0 break-words">
                   <b className="text-ink1">{scorerVersion === "v6" ? "强势口径" : "历史口径"}</b>：{bigMeatRuleText}
@@ -178,7 +203,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                 {outcomeView && (
                   <span className="font-mono-num tabular-nums shrink-0 xl:hidden">
                     {outcomeView.hasSamples
-                      ? `样本 ${outcomeView.total} 笔 · 强势 ${fmtPct(outcomeView.bigMeatRate, 1, false)} · ${outcomeView.t1Label} ${fmtPct(outcomeView.avgT1Close)}`
+                      ? `${isReplay ? "最近已结样本 " : "样本 "}${outcomeView.total} 笔 · 强势 ${fmtPct(outcomeView.bigMeatRate, 1, false)} · ${outcomeView.t1Label} ${fmtPct(outcomeView.avgT1Close)}`
                       : "强势统计 0 样本 · 待沉淀"}
                   </span>
                 )}
@@ -209,7 +234,8 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                   </div>
                 )}
                 <AuctionCandidateCards
-                  key={accountDay + ":" + scorerVersion + ":" + matrix?.is_frozen + ":" + matrix?.phase}
+                  key={accountDay + ":" + (scorerVersion ?? "pending") + ":" + matrix?.is_frozen + ":" + matrix?.phase + ":" + (matrix?.display_state ?? "")}
+                  scorerVersion={scorerVersion ?? "v5"} liveActionsEnabled={liveActions}
                   strategyFilter={strategyFilter} onChangeStrategyFilter={setStrategyFilter} selectedSectorName={activeSectorName}
                   onClearSector={() => setSelectedSector(null)} strategyCounts={matrix?.strategy_counts ?? {}} candidates={matrix?.candidates ?? []}
                   tradeDate={matrix?.trade_date ?? ""} isHistoricalReplay={isReplay} preview={matrix?.phase === "PREVIEW_0920_0925"}
@@ -220,7 +246,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
                         ? "当日暂无入选主池标的，请查看上方风向预警"
                         : null
                   }
-                  plans={comparison.plans} pool={comparison.pool} onSelectStock={inspect} onAddToPool={onAddToPool}
+                  plans={comparison.plans} pool={comparison.pool} onSelectStock={inspect} onAddToPool={handleAddToPool}
                 />
                 {showObservationPanel && (
                   <section aria-label="独立只读观察区" data-observation-panel="true" className="max-h-52 shrink-0 overflow-auto border-t border-hairline bg-rail/70 px-3 py-2 text-[11px]">

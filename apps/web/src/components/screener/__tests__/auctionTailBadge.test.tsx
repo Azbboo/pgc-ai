@@ -181,7 +181,8 @@ describe("竞价候选列表与分时轨迹", () => {
         const html = render([{ ...base, strategy_labels: bad as unknown as string[] }]);
         expectClean(html);
         expect(html).toContain(base.name);
-        expect(html).toContain("竞价猎手抢筹");
+        expect(html).toContain("竞价稳健主池");
+        expect(html).not.toContain("猎手");
         expect(html).not.toContain("错误");
       }
     },

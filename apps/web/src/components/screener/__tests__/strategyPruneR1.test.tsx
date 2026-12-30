@@ -33,7 +33,10 @@ it("normalizes retired live bookmarks before prefetch while preserving dated sce
       expect(load).toHaveBeenLastCalledWith(target, date || undefined, expect.any(Object));
     }
   }
-  expect(auctionFilters(new URLSearchParams("auctionScene=auction_hunter")).strategyFilter).toBe("auction_hunter");
+  for (const scene of ["auction_hunter", "r03_leader_relay", "r09_anti_nuke"]) {
+    expect(auctionFilters(new URLSearchParams(`auctionScene=${scene}`)).strategyFilter).toBe("all");
+  }
+  expect(auctionFilters(new URLSearchParams("auctionScene=r08_weak_to_strong")).strategyFilter).toBe("r08_weak_to_strong");
   for (const scene of ["first_board", "inst_vcp_breakout", "vol_breakout", "resonance", "opportunities"]) {
     expect(readScreen(new URLSearchParams({ scene }), false).selectionId).toBe(scene);
   }
