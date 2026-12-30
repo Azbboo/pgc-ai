@@ -51,7 +51,8 @@ def test_bj_solo_read_only(market):
         db.execute(f"UPDATE {name} SET symbol=? WHERE symbol=?", [sym, SYM])
     adapter.fetch_daily_auc.return_value = [dict(adapter.fetch_daily_auc.return_value[0], symbol=sym)]
     result = stage_runner.run_0925_quant_freeze(db, cfg)
-    assert result["preserved_readonly"] and not result["recoverable_original"]
+    assert result["outcome_state"] == "observation_only" and not result["recoverable_original"]
+    assert not result.get("preserved_readonly")
     assert not db.fetch_scalar("SELECT count(*) FROM auction_candidates_daily")
     assert not rt.get_json(KEY)
     public = query_service.get_auction_matrix_payload(db, settings=cfg)

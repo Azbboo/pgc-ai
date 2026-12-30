@@ -1,14 +1,13 @@
 """Page first, validate original, maturity and completeness before applying any quota."""
 
-from datetime import UTC
-from decimal import Decimal
+from datetime import UTC, timedelta
 
 from app.utils.auction_observations import value_of
 
 from .case_evidence import decode_routing
 from .time_rules import next_session, utc_stamp
 from .v6_evidence import BatchChanged, original_batch
-from .v6_settlement import BASE, FIELDS, RETURNS, positive, proven_ratio
+from .v6_settlement import BASE, FIELDS, RETURNS, calculate, positive
 
 
 def _complete(row, td, due, fv, origin):
@@ -43,27 +42,21 @@ def _complete(row, td, due, fv, origin):
         or not positive(fv.get("buy_base"))
     ):
         return False
-    raw = fv["t1_bar"]
-    proof = fv.get("basis")
-    if not isinstance(proof, dict) or proven_ratio(
-        dict(close=proof.get("t0_close"), adj_factor=proof.get("factor0")),
-        dict(
-            close=raw.get("close"),
-            prev_close=proof.get("t1_prev_close"),
-            adj_factor=proof.get("factor1"),
-            pct_chg=proof.get("pct_chg"),
-        ),
-    ) != (fv["ratio"], fv["ratio_source"]):
+    closing = fv.get("closing")
+    if not isinstance(closing, list) or len(closing) != 2:
         return False
-    base = Decimal(str(fv["m_price"])) * Decimal(str(fv["ratio"]))
-    if float(base) != fv["buy_base"] or not all(positive(raw.get(k)) for k in FIELDS):
-        return False
-    prices = [Decimal(str(raw[k])) for k in FIELDS]
-    if prices[1] < max(prices) or any(
-        float(100 * (v / base - 1)) != fv[k] for k, v in zip(RETURNS, prices, strict=True)
-    ):
-        return False
-    return (prices[1] >= base * Decimal("1.05") and prices[2] >= base * Decimal("1.02")) == row["is_big_meat"]
+    for day, proof in zip((td, due), closing, strict=True):
+        if not isinstance(proof, dict) or proof.get("symbol") != sym or proof.get("day") != day:
+            return False
+        if proof.get("source") == "historical_before_receipts":
+            if proof.get("receipt_id") is not None or row["audited_at"] < utc_stamp(day, 0, 0) + timedelta(
+                days=1
+            ):
+                return False
+        elif proof.get("source") not in ("full_batch", "verified_symbol") or not proof.get("receipt_id"):
+            return False
+    computed = calculate(fv["m_price"], fv["t1_bar"], fv["basis"])
+    return all(fv.get(k) == v for k, v in computed.items())
 
 
 def samples(db, *, before_day, closed, cutoff, limit=None, days=None, inclusive=False):

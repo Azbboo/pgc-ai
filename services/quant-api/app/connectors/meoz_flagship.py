@@ -256,9 +256,14 @@ def fetch_minute_emotion_curve(
     return curve
 
 
-def _parse_auction_tick_rows(
-    rows: list[dict[str, Any]], sym: str, trade_date: str
-) -> list[dict[str, Any]]:
+class _AuctionTicks(list):
+    """The iterable and JSON stay rounded. Only the scorer reads precision evidence."""
+    def __init__(self, rows):
+        super().__init__({k: v for k, v in t.items() if not k.startswith("_")} for t in rows)
+        self._originals = [t for t in rows if t.get("_pct_source") == "daily_auc_detail"]
+
+
+def _parse_auction_tick_rows(rows: list[dict[str, Any]], sym: str, trade_date: str) -> list[dict[str, Any]]:
     iso_td = _iso_td(trade_date)
     ticks: list[dict[str, Any]] = []
     for r in rows:
@@ -287,7 +292,7 @@ def _parse_auction_tick_rows(
                 "time": t_str,
                 "price": price_val,
                 "m_price": price_val,
-                "auc_pct_chg": pct_val,
+                "auc_pct_chg": pct_val, "_raw_pct": pct, "_pct_source": "daily_auc_detail",
                 "vol": vol_val,
                 "auc_amt_wan": round(amt_val / 1e4, 1),
                 "unmatched_vol": um_vol,
@@ -299,11 +304,7 @@ def _parse_auction_tick_rows(
 
 
 def fetch_auction_tick_evolution_batch(
-    symbols: list[str],
-    trade_date: str,
-    *,
-    settings: Settings | None = None,
-    chunk_size: int = 15,
+    symbols: list[str], trade_date: str, *, settings: Settings | None = None, chunk_size: int = 15,
 ) -> dict[str, list[dict[str, Any]]]:
     """Share the single-stock cache and keep successful chunks on partial failure."""
     cfg = settings or get_settings()
@@ -329,7 +330,7 @@ def fetch_auction_tick_evolution_batch(
     for sym, key in keys.items():
         cached = cache.get(key)
         if isinstance(cached, list) and cached and (not freezing or cached[-1].get("time") == "09:25:00"):
-            result[sym] = cached
+            result[sym] = _AuctionTicks(cached)
         else:
             missing.append(sym)
     if not missing or not cfg.has_meoz_api_key():
@@ -363,19 +364,18 @@ def fetch_auction_tick_evolution_batch(
         for sym, group in grouped.items():
             ticks = _parse_auction_tick_rows(group, sym, iso_td)
             if ticks:
-                result[sym] = ticks
+                result[sym] = _AuctionTicks(ticks)
                 rt.set_json(keys[sym], ticks, ttl_seconds=15.0 if _is_cn_intraday() else 12 * 3600.0)
     return result
 
 
 def fetch_auction_tick_evolution(
-    symbol: str,
-    trade_date: str,
-    settings: Settings | None = None,
+    symbol: str, trade_date: str, settings: Settings | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch validated, time-ordered auction detail ticks for one symbol."""
     sym = normalize_symbol(symbol)
-    return fetch_auction_tick_evolution_batch([sym], trade_date, settings=settings).get(sym, [])
+    ticks = fetch_auction_tick_evolution_batch([sym], trade_date, settings=settings).get(sym, [])
+    return list(ticks)
 
 
 def fetch_stock_risk_and_fundamentals(

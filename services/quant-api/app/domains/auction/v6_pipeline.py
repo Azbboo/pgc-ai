@@ -12,13 +12,13 @@ from app.utils.auction_observations import session_symbol
 
 from .case_evidence import case_digest
 from .scorer_version import RULES_VERSION
-from .sector_members_helper import load_theme_members_for_date
+from .sector_members_helper import load_theme_members_for_date, venue_symbol
 from .time_rules import prior_session, session_day
 
 
 def historical_members(db, previous, contexts, ambiguous):
     mapping = {s[:6]: s for s in contexts if s[:6] not in ambiguous}
-    members = load_theme_members_for_date(db, previous, code_to_sym=mapping)
+    members = load_theme_members_for_date(db, previous, code_to_sym=mapping, preserve_venue=True)
     ambiguous.update(
         m["symbol"][:6]
         for m in members
@@ -65,7 +65,8 @@ def select_v6(db, td, previous, contexts, valuation, stage, params, meta, pool, 
     }
     names = defaultdict(set)
     for sym in (*contexts, *risks, *valuation, *(r["symbol"] for r in rows)):
-        names[sym[:6]].add(sym)
+        if venue := venue_symbol(sym):
+            names[venue[:6]].add(venue)
     ambiguous = {k for k, v in names.items() if len(v) > 1} | set(meta.get("ambiguous", ()))
     rows = sorted(
         (r for r in rows if r["symbol"][:6] not in ambiguous and session_symbol(r, td) == r["symbol"]),
@@ -93,13 +94,25 @@ def select_v6(db, td, previous, contexts, valuation, stage, params, meta, pool, 
         )
     }
     pre, main, bells, tails = [], [], [], {}
-    observations = {
-        r["symbol"]: dict(
-            r, strategy_tags=["r09_anti_nuke"], verdict_tier="WATCH", is_observation=True, main_pool_rank=None
-        )
-        for r in r09
-    }
+    observations = {}
     covered = set(pool)
+    for row in r09:
+        sym = row["symbol"]
+        tail = tail_evidence(sym, raw_ticks.get(sym, []), features.get(sym), in_pool=sym in covered)
+        score = round(max(0, min(100, row["hunter_score"] + tail["tail_v6"])), 1)
+        observations[sym] = dict(
+            row,
+            **tail,
+            tail_summary="",
+            strategy_tags=["r09_anti_nuke"],
+            hunter_score=score,
+            score=score,
+            scorer_version="v6",
+            hunter_grade="A" if score >= 70 and not tail["tail_hard_block"] else "B",
+            verdict_tier="WATCH",
+            is_observation=True,
+            main_pool_rank=None,
+        )
     for row in rows:
         sym = row["symbol"]
         tail = tail_evidence(sym, raw_ticks.get(sym, []), features.get(sym), in_pool=sym in covered)

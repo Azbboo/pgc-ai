@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, datetime
 
+from app.engines.call_auction.dual_scorer import _lookup_band_adjust
 from app.utils.auction_observations import has_match
 
 from .case_evidence import case_digest, decode_routing
@@ -124,6 +125,22 @@ def original_batch(db, td, at, rows=None):
         raise BatchChanged("Invalid V6 frozen evidence") from exc
 
 
+def _check_calibration(shared, row, trace):
+    raw = round(0.5 * row["pro_score"] + 0.5 * (100 - row["k3_risk"]), 1)
+    cap = 15.0 if row["dual_veto"] else 100.0
+    raw = min(raw, cap)
+    adjust = round(_lookup_band_adjust(raw, shared["_calibration"]["adjustments"]), 1)
+    calibrated = round(max(0, min(raw + adjust, cap)), 1)
+    if (
+        not 0 <= raw <= cap
+        or not -18 <= adjust <= 3
+        or row["dual_ai_raw"] != raw
+        or trace["band_adjust"] != adjust
+        or row["dual_ai_prob"] != calibrated
+    ):
+        raise BatchChanged("Inconsistent calibration revision")
+
+
 def _validate(td, at, rows, traces):
     trace_map = {t["symbol"]: t for t in traces}
     if not rows or len(trace_map) != len(traces) or len(rows) != len(traces):
@@ -181,6 +198,7 @@ def _validate(td, at, rows, traces):
         ):
             raise BatchChanged("Invalid revision or observation clock")
         if eligible:
+            _check_calibration(shared, row, trace)
             if (
                 any(
                     row[k] != trace[v]

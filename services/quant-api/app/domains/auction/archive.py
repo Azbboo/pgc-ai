@@ -144,10 +144,16 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
     cand_rows = []
     if originals is None:
         cand_rows = db.fetchall_dicts(
-            """SELECT * FROM auction_candidates_daily WHERE trade_date=? AND updated_at<=?
+            """SELECT * FROM auction_candidates_daily WHERE trade_date=?
+            AND (updated_at<=? OR (is_frozen AND LEFT(candidate_id,5)='auc6_'))
             ORDER BY dual_ai_prob DESC,hunter_score DESC""",
             [td, until],
         )
+        # A newer revision can have replaced every visible row after the request clock.
+        # Validate the full V6 group, never substitute recalculated or partial rows.
+        frozen = [r for r in cand_rows if r.get("is_frozen")]
+        if is_v6(frozen):
+            return restore(db,td,at,frozen)
         originals = [
             r
             for r in cand_rows
@@ -276,6 +282,7 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
             ]
     if originals:
         candidates.sort(key=lambda c: ranks[c["symbol"]])
+        bellwethers.sort(key=lambda c: ranks[c["symbol"]])
     result = {
         "trade_date": td,
         "theme_members": members_at_call,

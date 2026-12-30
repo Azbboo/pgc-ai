@@ -12,6 +12,7 @@ from test_auction_fast_loop import desk as desk
 
 from app.config import DEFAULT_SCHEMA_PATH, Settings
 from app.domains.auction import hot_cache, live_overlay_service, pipeline_service, stage_runner
+from app.domains.auction.auction_writes import write_candidates
 from app.domains.market.sessions import CN
 from app.infra.redis_keys import auction_frozen_matrix_key
 from app.main import create_app
@@ -43,7 +44,7 @@ def test_pending_auction_response_keeps_legacy_fields_and_private_trace_out(publ
                     "trade_date": day,
                     "is_frozen": True,
                     "ai_status": "pending",
-                    "recorded_at_utc": "2026-12-04T01:25:08Z",
+                    "recorded_at_utc": "2026-12-04T01:25:08+00:00",
                     "candidates": [
                         {
                             "symbol": "600410.SH",
@@ -56,6 +57,8 @@ def test_pending_auction_response_keeps_legacy_fields_and_private_trace_out(publ
                             "dual_ai_raw": 66,
                             "pro_score": 70,
                             "k3_risk": 12,
+                            "dual_veto": False,
+                            "verdict_tier": "WATCH",
                             "peer_rank": 1,
                             "sector_score": 12,
                             "auc_amt_yi": 1.2,
@@ -71,6 +74,12 @@ def test_pending_auction_response_keeps_legacy_fields_and_private_trace_out(publ
                     ],
                 },
             )
+            # Back the legacy cache with the same frozen row and its rank-zero trace.
+            saved = hot_cache.load_hot_auction_matrix(Settings(), day)
+            assert saved is not None
+            stamp = datetime.fromisoformat(saved["recorded_at_utc"]).replace(tzinfo=None)
+            with db.oltp_transaction():
+                write_candidates(db, day, saved, stamp, recorded=True)
             response = client.get("/api/v1/auction/matrix", params={"strategy": "auction_hunter"})
             assert response.status_code == 200
             result = response.json()

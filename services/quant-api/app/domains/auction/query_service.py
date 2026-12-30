@@ -89,12 +89,23 @@ def _format_matrix_response(
     matrix: dict | None = None,
     ai_status: str | None = None,
     ai_status_label: str | None = None,
+    display_state: str | None = None,
 ) -> dict[str, Any]:
     matrix = matrix or {}
     version = matrix.get("scorer_version") or scorer_version()
     observations = list(matrix.get("observation_items", []))
+    if not display_state:
+        if is_frozen:
+            display_state = "frozen"
+        elif matrix.get("candidates", candidates) or matrix.get("bellwethers", bellwethers):
+            display_state = "recomputed"
+        elif observations or matrix.get("themes", themes):
+            display_state = "observation_only"
+        else:
+            display_state = "empty"
     if version == "v6":
-        observations.extend(c for c in candidates if c.get("is_sector_supplement"))
+        existing = {r["symbol"] for r in observations}
+        observations.extend(c for c in candidates if c.get("is_sector_supplement") and c["symbol"] not in existing)
         candidates = [c for c in candidates if not c.get("is_sector_supplement") and not c.get("is_observation")]
     candidates = [_strategy_fields(c) for c in candidates]
     counts: dict[str, int] = {"all": len(candidates)}
@@ -122,6 +133,8 @@ def _format_matrix_response(
     elif not ai_status and phase in ("FROZEN_0925", "AFTER_MARKET"):
         ai_status = "recomputed"
     return _public({
+        "display_state": display_state,
+        "is_observation_only_day": display_state == "observation_only",
         "scorer_version": version, "recoverable_original": bool(is_frozen and matrix.get("recoverable_original", True)),
         "observation_items": [_strategy_fields(dict(c, is_observation=True, main_pool_rank=None, verdict_tier="WATCH"))
                               for c in {r["symbol"]: r for r in observations}.values()],
@@ -176,12 +189,13 @@ def get_auction_matrix_payload(
     waiting = date.fromisoformat(td) > opening_limit(at) or (
         td == at.date().isoformat() and not is_live_today
     )
-    if date.fromisoformat(td).year in CONFIRMED and not session_day(date.fromisoformat(td)):
+    closed = date.fromisoformat(td).year in CONFIRMED and not session_day(date.fromisoformat(td))
+    if closed:
         phase_label = "当日休市"
         waiting = True
     rt = get_redis_runtime(cfg)
 
-    def render(matrix: dict, label: str, status=None, status_label=None):
+    def render(matrix: dict, label: str, status=None, status_label=None, *, state=None):
         candidates, themes, bells = (
             matrix.get("candidates", []),
             matrix.get("themes", []),
@@ -218,14 +232,18 @@ def get_auction_matrix_payload(
             matrix=matrix,
             ai_status=status,
             ai_status_label=status_label,
+            display_state=state,
         )
 
     def nonempty(value):
         return bool(isinstance(value, dict) and (value.get("candidates") or value.get("themes") or value.get("observation_items") or value.get("bellwethers")))
 
     def realtime(key, ttl, *, remote=True):
+        # A freshly published file supersedes any cached local recomputation.
+        generation = getattr(db, "snapshot_version", None) if not remote and scorer_version() == "v6" else None
+
         def observed(value):
-            if (isinstance(value, dict) and value.get("trade_date") == td and
+            if (isinstance(value, dict) and value.get("trade_date") == td and value.get("_generation") == generation and
                     value.get("scorer_version") == scorer_version() and value.get("rules_version") == RULES[scorer_version()]):
                 try:
                     stamp = datetime.fromisoformat(value["observed_at_utc"])
@@ -249,7 +267,7 @@ def get_auction_matrix_payload(
                 fetch_remote=remote,
                 fetch_live_ticks=remote or is_live_today,
             )
-            fresh.update(trade_date=td, observed_at_utc=_cst_now().astimezone(UTC).isoformat())
+            fresh.update(trade_date=td, _generation=generation, observed_at_utc=_cst_now().astimezone(UTC).isoformat())
             return fresh
 
         def visible(value):
@@ -264,26 +282,28 @@ def get_auction_matrix_payload(
     if is_live_today and phase in ("FROZEN_0925", "AFTER_MARKET"):
         hot = valid_hot(db, td, at, load_hot_auction_matrix(cfg, td))
         if hot and visible_at(hot, at):
-            if hot["ai_status"] == "pending":
-                hot = committed_revision(db, td, at, hot) or hot
-                if hot["ai_status"] == "pending" and at.time() >= time(9, 30):
-                    hot = {**hot, "ai_status": "degraded"}
+            # valid_hot has already checked the committed revision at this request's clock.
+            if hot["ai_status"] == "pending" and at.time() >= time(9, 30):
+                hot = {**hot, "ai_status": "degraded"}
             return render(hot, "09:25 已定格", hot["ai_status"])
 
     if waiting:
         if is_live_today and include_preview and phase == "PREVIEW_0920_0925" and cfg.has_meoz_api_key():
             preview = realtime(short_key("preview", td), 15.0)
             if nonempty(preview):
-                return render({**preview, "nuclear_warnings": [], "overheat_warnings": []}, phase_label)
-        return render({}, phase_label)
+                return render({**preview, "nuclear_warnings": [], "overheat_warnings": []}, phase_label, state="pre_open")
+        return render({}, phase_label, state="market_closed" if closed else "pre_open")
 
     try:
         data = read_archive(db, cfg, td, at, is_live_today=is_live_today)
+        if data["is_frozen"] and is_live_today:
+            if data.get("scorer_version") != "v6":
+                data = committed_revision(db, td, at, data) or data
+            elif data.get("ai_status") == "pending" and at.time() >= time(9, 30):
+                data["ai_status"] = "degraded"
     except BatchChanged:
-        return render({"scorer_version": "v6", "emotion": {}}, "原始竞价记录不完整，暂不可用")
+        return render({"scorer_version": "v6", "emotion": {}}, "原始竞价记录不完整，暂不可用", state="corrupted_archive")
     if data["is_frozen"]:
-        if is_live_today:
-            data = committed_revision(db, td, at, data) or data
         phase_label = ("历史回看 · " if not is_live_today else "") + "09:25 已定格"
     elif data["matched_auctions"]:
         phase_label = "当日资料复算 · 无开盘前定格" if is_live_today else "历史资料复算 · 无开盘前定格"

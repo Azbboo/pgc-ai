@@ -342,6 +342,8 @@ def run_matrix_computation(
     ) if symbols else {}
     r08 = rank_auction_candidates(r08, tick_features, 25)
     r03 = rank_auction_candidates(r03, tick_features, 20)
+    # Retain the legacy selection/order but start the V6 display from its unadjusted scores.
+    before_tail = {c["symbol"]: dict(c) for c in r09}
     r09 = rank_auction_candidates(r09, tick_features, 20)
     hunter_buyable = finalize_hunter_candidates(
         hunter_raw, tick_features, active_auc_params.get("auction_hunter", {}),
@@ -364,7 +366,7 @@ def run_matrix_computation(
     if version == "v6":
         merged_list, bellwethers, aux, sec_res = select_v6(
             db, td, prev_td, prev_ctx, val_map, stage, active_auc_params.get("r08_weak_to_strong", {}),
-            get_last_input_meta() or {}, symbols, tick_features, r09)
+            get_last_input_meta() or {}, symbols, tick_features, [before_tail[c["symbol"]] for c in r09])
         extra.update(aux)
         extra["_calibration"], sample_rows = calibration_snapshot(db, td)
     gate_verdicts = evaluate_unified_batch(db, [{"symbol": x["symbol"], "base_score": x["hunter_score"]} for x in (merged_list + bellwethers[:10])], trade_date=prev_td or before(td), settings=cfg, point_in_time=True)

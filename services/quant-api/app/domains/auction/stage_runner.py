@@ -144,10 +144,6 @@ def _freeze(db, cfg, td, expect_ai):
             "message": "已只读保留既有定格记录，拒绝重写",
         }
 
-    hot = load_hot_auction_matrix(cfg, td) if td == at.date().isoformat() else None
-    if hot and not hot["candidates"] and hot["themes"] and visible_at(hot, at):
-        return {**_summary(td, hot, True)[0], "unchanged": True}
-
     token = freeze_start.set(at)
     reset_last_input_meta()
     try:
@@ -261,7 +257,7 @@ def _freeze(db, cfg, td, expect_ai):
     if v6 and not (data["candidates"] or data["bellwethers"]):
         result.update(recoverable_original=False)
         if data.get("observation_items") or data["themes"]:
-            result.update(preserved_readonly=True, outcome_state="preserved_readonly")
+            result.update(outcome_state="observation_only", message="仅有观察标的或题材，未生成定格记录")
     if recorded and (data["candidates"] or data["themes"] or data["bellwethers"]):
         return (
             _publish(cfg, td, data, type="auction_matrix_ready", core_count=len(cores), top_symbols=cores[:5])

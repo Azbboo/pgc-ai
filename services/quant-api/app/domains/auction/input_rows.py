@@ -1,19 +1,22 @@
 """Collect the requested auction only. Never fall back to a pre-loaded close during preview."""
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from app.config import Settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.engines.call_auction.v6_micro import seal_frames
+from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.auction_observations import has_match, session_matches, session_symbol
+from app.utils.auction_observations import has_match, session_matches, session_symbol, value_of
 from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
 from .auction_writes import write_slice
-from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts
+from .case_evidence import case_digest
+from .scorer_version import scorer_version, short_key
+from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts, venue_symbol
 from .time_rules import in_commit_window, in_freeze_window, now_cn, opening_limit, prior_session
 
 freeze_start = ContextVar("auction_start", default=None)
@@ -28,6 +31,90 @@ def get_last_input_meta() -> dict[str, Any] | None:
     return _LAST_INPUT_META.get()
 
 
+_ROUNDED = ("auc_pct_chg", "auc_vol_ratio", "auc_to_pre_vol_pct", "open_bid_pct")
+_RAW = (*_ROUNDED, "prev_close")
+
+
+def _fingerprint(rows):
+    return case_digest(
+        sorted(
+            [
+                r["symbol"],
+                r["name"],
+                *[value_of(r.get(k)) for k in ("m_price", "auc_vol", "auc_amt")],
+                *[round(safe_float(r.get(k)), 3) for k in _ROUNDED],
+            ]
+            for r in rows
+        )
+    )
+
+
+def _remember(cfg, td, rows, raw, ambiguous, observed):
+    """The shared writer rounds and fills zeros. Bind original inputs to that exact day slice."""
+    rt = get_redis_runtime(cfg)
+    evidence = {
+        "observed": observed.isoformat(),
+        "day": td,
+        "source": "daily_auc",
+        "projection": _fingerprint(rows),
+        "ambiguous": sorted(ambiguous),
+        "inputs": {
+            s: [
+                r.get("name") if isinstance(r.get("name"), str) else None,
+                *[value_of(r.get(k)) for k in _RAW],
+            ]
+            for s, r in raw.items()
+        },
+    }
+    rt.delete_key(short_key("localmtx", td))
+    rt.set_json(
+        short_key("original_inputs", td),
+        dict(evidence, digest=case_digest(evidence)),
+        ttl_seconds=36 * 3600,
+        shared=True,
+    )
+
+
+def _local_rows(cfg, td, rows, ambiguous, now):
+    if not rows or scorer_version() != "v6":
+        return rows
+    evidence = get_redis_runtime(cfg).get_json(short_key("original_inputs", td))
+    if isinstance(evidence, dict):
+        try:
+            digest = evidence.get("digest")
+            if (
+                digest == case_digest({k:v for k,v in evidence.items() if k != "digest"})
+                and evidence["source"] == "daily_auc"
+                and evidence["day"] == td
+                and datetime.fromisoformat(evidence["observed"]) <= now
+                and evidence["projection"] == _fingerprint(rows)
+            ):
+                restored = [
+                    dict(r, **dict(zip(("name", *_RAW), evidence["inputs"][r["symbol"]], strict=True)))
+                    for r in rows
+                ]
+                ambiguous.update(evidence["ambiguous"])
+                return restored
+        except (TypeError, KeyError, ValueError, OverflowError):
+            pass
+    # Without evidence, 0/1 may be the writer's projection of a null or boolean.
+    def unproven(value):
+        return value if value not in (0, 1) else None
+
+
+    # Unattested live rows may still supply sector/observation context, never a buyable candidate.
+    return [
+        dict(
+            r,
+            auc_to_pre_vol_pct=unproven(r.get("auc_to_pre_vol_pct"))
+            if r.get("auc_pct_chg") and td < now.date().isoformat()
+            else None,
+            open_bid_pct=unproven(r.get("open_bid_pct")),
+        )
+        for r in rows
+    ]
+
+
 def _fetch_live_auction_inputs(
     db: DuckDBClient,
     cfg: Settings,
@@ -35,7 +122,13 @@ def _fetch_live_auction_inputs(
     *,
     persist_olap: bool,
     fetch_remote: bool = True,
-) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[
+    list[dict[str, Any]],
+    dict[str, dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+]:
     now = now_cn()
     preview = date.fromisoformat(td) > opening_limit(now)
     require_remote = persist_olap and fetch_remote and in_freeze_window(td, freeze_start.get() or now)
@@ -98,8 +191,11 @@ def _fetch_live_auction_inputs(
                 merged_auc: list[dict[str, Any]] = []
                 for r in remote_auc:
                     if session_matches(r, td):
-                        venue = str(r.get("symbol") or "").strip().upper()
-                        if "." in venue and venues.setdefault(venue[:6], venue) != venue:
+                        venue = venue_symbol(r.get("symbol"))
+                        if venue and (
+                            venue != normalize_symbol(venue[:6])
+                            or venues.setdefault(venue[:6], venue) != venue
+                        ):
                             ambiguous.add(venue[:6])
                     sym = session_symbol(r,td)
                     if not sym or not has_match(r):
@@ -220,6 +316,8 @@ def _fetch_live_auction_inputs(
             replace_day="daily_auction" if replace else "",
             read_merged_auction=not replace,
         )
+        if scorer_version() == "v6" and not frozen:
+            _remember(cfg, td, merged if merged is not None else auc_rows, raw_rows, ambiguous, observed_at)
         if replace and in_commit_window(td, now_cn()):
             fresh_freeze_eligible = True
         elif merged is not None:
@@ -230,7 +328,7 @@ def _fetch_live_auction_inputs(
     _LAST_INPUT_META.set(
         {
             "td": td,
-            "raw_rows": list(raw_rows.values()) if fresh_matches else [dict(r) for r in valid_rows],
+            "raw_rows": list(raw_rows.values()) if fresh_matches else _local_rows(cfg,td,valid_rows,ambiguous,now),
             "ambiguous": sorted(ambiguous),
             "frames": frames_v6, "ticks": {},
             "observed_at": observed_at.isoformat(),

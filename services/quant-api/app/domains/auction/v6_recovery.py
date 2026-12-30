@@ -2,7 +2,9 @@
 
 from datetime import UTC, datetime
 
+from .case_evidence import decode_routing
 from .hot_cache import AI_MODES, QUANT, matrix_engine
+from .time_rules import frozen_row_at_call
 from .v6_evidence import BatchChanged, original_batch
 
 
@@ -15,7 +17,7 @@ def restore(db, td, at, rows=None):
     main, bells = [], []
     status = "pending" if shared["expect_ai"] else "quant_only"
     stamp, failover = None, False
-    for _, row, _trace, routing in ordered:
+    for _, row, trace, routing in ordered:
         part = routing["v6_original"]
         c = dict(part["origin"], _batch_id=routing["batch_id"])
         if not part["main_pool_eligible"]:
@@ -28,6 +30,7 @@ def restore(db, td, at, rows=None):
             }
         )
         c.update(
+            band_adjust=trace["band_adjust"],
             _original_updated_at=row["updated_at"].replace(tzinfo=UTC).isoformat(),
             _original_hunter_score=row["hunter_score"],
             trace_payload={"market_ctx_json": part["market_ctx"]},
@@ -64,23 +67,88 @@ def restore(db, td, at, rows=None):
     )
 
 
+def _legacy_matches(db, td, at, hot):
+    """A legacy key has no manifest. Verify every rank and revision in a single PG view."""
+    rows = db.fetchall_dicts(
+        """SELECT c.*, t.model_routing_json, t.created_at trace_at
+           FROM auction_candidates_daily c LEFT JOIN auction_ai_score_traces t
+             ON c.trade_date=t.trade_date AND c.symbol=t.symbol
+           WHERE c.trade_date=? AND c.is_frozen""",
+        [td],
+    )
+    cached = hot["candidates"] + hot["bellwethers"]
+    if not rows or len(rows) != len(cached) or is_v6(rows):
+        return False
+    slots = set()
+    status, revision = None, None
+    for r in rows:
+        route = decode_routing(r["model_routing_json"]) or {}
+        rank = route.get("quant_rank")
+        if (
+            type(rank) is not int
+            or rank in slots
+            or not 0 <= rank < len(rows)
+            or not frozen_row_at_call(td, r["created_at"], r["updated_at"], at)
+            or r["created_at"].replace(tzinfo=UTC).isoformat() != hot["recorded_at_utc"]
+            or r["updated_at"] != r["trace_at"]
+        ):
+            return False
+        slots.add(rank)
+        c = cached[rank]
+        if (rank >= len(hot["candidates"])) != (r["verdict_tier"] == "LOCKED_LIMIT") or any(
+            c.get(k) != r[k]
+            for k in (
+                "symbol",
+                "hunter_score",
+                "dual_ai_raw",
+                "dual_ai_prob",
+                "dual_veto",
+                "pro_score",
+                "k3_risk",
+                "verdict_tier",
+            )
+        ):
+            return False
+        if route.get("decision_at_utc"):
+            decision = datetime.fromisoformat(route["decision_at_utc"])
+            if (
+                not route.get("ai_degraded_reason")
+                or not r["updated_at"].replace(tzinfo=UTC) <= decision <= at
+            ):
+                return False
+            status, revision = "degraded", route["decision_at_utc"]
+        elif route.get("mode") in AI_MODES:
+            status, revision = "ready", r["updated_at"].replace(tzinfo=UTC).isoformat()
+        elif r["created_at"] != r["updated_at"] and not route.get("mode"):
+            return False
+    return hot.get("ai_updated_at_utc") == revision and (
+        hot["ai_status"] == status if status else hot["ai_status"] in ("pending", "quant_only")
+    )
+
+
 def valid_hot(db, td, at, hot):
     if not hot:
         return None
     if hot.get("scorer_version") != "v6":
-        if db.fetch_scalar(
-            "SELECT 1 FROM auction_candidates_daily WHERE trade_date=? AND is_frozen AND LEFT(candidate_id,5)='auc6_'",
-            [td],
-        ):
+        try:
+            return hot if _legacy_matches(db, td, at, hot) else None
+        except (KeyError, TypeError, ValueError, OverflowError):
             return None
-        return hot
     try:
         current = restore(db, td, at)
     except BatchChanged:
         return None
     if any(
         current.get(k) != hot.get(k)
-        for k in ("batch_id", "recorded_at_utc", "ai_updated_at_utc", "ai_status", "ordered_symbols")
+        for k in (
+            "batch_id",
+            "recorded_at_utc",
+            "ai_updated_at_utc",
+            "ai_status",
+            "ordered_symbols",
+            "_calibration",
+            "observation_items",
+        )
     ):
         return None
     if len(current["candidates"]) != len(hot["candidates"]):
@@ -92,6 +160,13 @@ def valid_hot(db, td, at, hot):
                 "symbol",
                 "dual_ai_raw",
                 "dual_ai_prob",
+                "band_adjust",
+                "hunter_score",
+                "pro_score",
+                "k3_risk",
+                "dual_veto",
+                "main_pool_rank",
+                "tail_pattern",
                 "verdict_tier",
                 "gate_passed",
                 "_parts",

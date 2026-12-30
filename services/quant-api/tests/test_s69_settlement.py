@@ -21,6 +21,10 @@ def bars(db, clock, monkeypatch):
     clock.at = datetime(2026, 12, 7, 16, tzinfo=CN)
     monkeypatch.setattr(cal, "now_cn", lambda: clock.at)
     monkeypatch.setattr(outcomes, "now_cn", lambda: clock.at)
+    for day in (DAY, DUE):
+        stamp = datetime.fromisoformat(day).replace(hour=15, minute=10, tzinfo=CN)
+        db.execute("""INSERT INTO market_feed_receipts VALUES
+            (?,?,?, ?,TRUE,5,5,0,0,0,'[]')""", [day, day, stamp, stamp])
     for sym in SYMS:
         db.execute(
             "INSERT INTO screener_daily_snapshot VALUES (?,?, '原价',9,10,9,10,10,0,100,10,1)", [DAY, sym]
@@ -78,10 +82,10 @@ def test_exact_thresholds(high, close, expected):
 
 
 def test_basis_conflicts_and_sparse():
-    prev = dict(close=10, adj_factor=1)
+    prev = dict(close=10, adj_factor=1, factor_observed=True)
     bar = dict(open=10, high=11, close=10.2, prev_close=10, pct_chg=2)
     assert proven_ratio(prev, dict(bar, prev_close=None, adj_factor=1)) is None
-    assert proven_ratio(prev, dict(bar, prev_close=0, adj_factor=2, close=5.1)) == (0.5, "adjustment")
+    assert proven_ratio(prev, dict(bar, prev_close=0, adj_factor=2, factor_observed=True, close=5.1)) == (0.5, "adjustment")
     assert proven_ratio(prev, dict(bar, pct_chg=0, close=15)) is None
     assert observe(10, prev, dict(bar, high=9))["status"] == "invalid_high"
     assert observe(10, prev, dict(bar, vol=0))["status"] == "no_trade"

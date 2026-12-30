@@ -92,9 +92,12 @@ def test_pending_hot_matrix_on_reader_before_snapshot_and_sector_premium(desk, m
     monkeypatch.setattr(
         overlay, "_fetch_fresh_intraday_quotes", lambda *_: {SYM: {"close": 11.33, "pct_chg": 13.3}}
     )
+    from app.infra.oltp_store import DualLayerStorageClient
+
     reader = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     try:
-        data = query_service.get_auction_matrix_payload(reader, settings=cfg, sector="T")
+        # The reader has a stale analytical snapshot but shares the committed candidate ledger.
+        data = query_service.get_auction_matrix_payload(DualLayerStorageClient(reader, db), settings=cfg, sector="T")
         assert data["is_frozen"] and data["ai_status"] == "degraded"
         row = next(c for c in data["candidates"] if c["symbol"] == SYM)
         assert row["cur_price"] == 11.33 and row["after_auc_pct"] == 10

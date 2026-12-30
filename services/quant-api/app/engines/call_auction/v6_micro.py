@@ -41,9 +41,12 @@ def seal_score(frames, norm, prev_amount):
 def tail_evidence(sym, ticks, summary=None, *, in_pool=True):
     summary = summary or {}
     points = {}
-    for tick in ticks:
+    for tick in getattr(ticks, "_originals", ticks):
         when = str(tick.get("time") or "")
-        value = value_of(tick.get("auc_pct_chg"))
+        if "_pct_source" in tick:
+            value = value_of(tick.get("_raw_pct")) if tick["_pct_source"] == "daily_auc_detail" else None
+        else:
+            value = value_of(tick.get("auc_pct_chg"))
         if TIME.fullmatch(when) and value is not None:
             points[when] = Decimal(str(value))
     times = sorted(points)

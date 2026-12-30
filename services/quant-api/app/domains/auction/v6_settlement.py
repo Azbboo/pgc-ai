@@ -2,14 +2,17 @@
 
 import json
 from datetime import UTC
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
+from app.domains.market.marks import receipt_binding
+from app.domains.market.sessions import CN, now_cn
 from app.engines.strategy_arena.signal_prices import step_split_ratio
+from app.infra.redis_client import get_redis_runtime
 from app.utils.auction_observations import value_of
 
 from .case_evidence import decode_routing
 from .lease import lock_target_day
-from .time_rules import next_session
+from .time_rules import next_session, utc_stamp
 from .v6_evidence import BatchChanged, original_batch
 
 FIELDS = ("open", "high", "close")
@@ -23,7 +26,7 @@ def positive(v):
 
 
 def proven_ratio(b0, b1):
-    """Recheck which branch of step_split_ratio supplied a ratio, including a true 1."""
+    """Verify the selected branch. A neutral fallback alone cannot prove a 1:1 basis."""
     prev, close = positive(b0.get("close")), positive(b1.get("close"))
     pc, pct = positive(b1.get("prev_close")), value_of(b1.get("pct_chg"))
     if not prev:
@@ -41,74 +44,177 @@ def proven_ratio(b0, b1):
         and f1
         and close
         and pct is not None
+        and b0.get("factor_observed") is True
+        and b1.get("factor_observed") is True
         and 0.05 <= f0 / f1 <= 5
         and ratio == f0 / f1
-        and abs(ratio - 1) > 0.0001
         and abs(100 * (close / (prev * ratio) - 1) - pct) <= 2.5
     ):
         return ratio, "adjustment"
     return None
 
 
+def calculate(match, raw, proof):
+    """Shared write and read validation, including merged partial quotes."""
+    out = dict.fromkeys(RETURNS)
+    out.update(status="unverified_ratio", is_big_meat=False)
+    b0 = dict(close=proof["t0_close"], adj_factor=proof["factor0"], factor_observed=proof["observed0"])
+    b1 = dict(
+        close=raw["close"],
+        prev_close=proof["t1_prev_close"],
+        adj_factor=proof["factor1"],
+        factor_observed=proof["observed1"],
+        pct_chg=proof["pct_chg"],
+    )
+    if any((positive(proof[f"factor{i}"]) is not None) is not proof[f"observed{i}"] for i in (0, 1)):
+        return out
+    checked = proven_ratio(b0, b1)
+    if not positive(match) or not checked:
+        return out
+    if raw["high"] and raw["high"] < max(raw["open"] or 0, raw["close"] or 0):
+        return dict(out, status="invalid_high")
+    ratio, source = checked
+    if source == "adjustment":
+        num, den = proof["factor0"], proof["factor1"]
+    elif ratio == 1.0:
+        num, den = 1, 1
+    else:
+        num, den = proof["t1_prev_close"], proof["t0_close"]
+    with localcontext() as ctx:
+        ctx.prec = 64
+        numerator = Decimal(str(match)) * Decimal(str(num))
+        denominator = Decimal(str(den))
+        base = positive(numerator / denominator)
+        if not base:
+            return dict(out, status="invalid_base")
+        out.update(buy_base=base, ratio=ratio, ratio_source=source, basis=proof, t1_bar=raw, status="partial")
+        prices = {}
+        for key, field in zip(RETURNS, FIELDS, strict=True):
+            if positive(raw[field]):
+                prices[field] = Decimal(str(raw[field])) * denominator
+                out[key] = value_of(100 * (prices[field] - numerator) / numerator)
+        if value_of(proof["pct_chg"]) is not None and all(out[k] is not None for k in RETURNS):
+            meat = prices["high"] * 100 >= numerator * 105 and prices["close"] * 100 >= numerator * 102
+            out.update(status="complete", is_big_meat=meat)
+    return out
+
+
 def observe(match, b0, b1, prior=None):
     prior = prior or {}
     out = dict.fromkeys(RETURNS)
     out.update(status="missing_bar", is_big_meat=False)
-    if not b1:
+    if not b0 or not b1:
         return out
+    if any("close_proof" in b and not b["close_proof"] for b in (b0, b1)):
+        return dict(out, status="unconfirmed_close")
     if b1.get("is_suspended") or ("vol" in b1 and not positive(b1["vol"])):
         return dict(out, status="no_trade")
-    proof = proven_ratio(b0 or {}, b1)
-    if not proof or not positive(match):
-        return dict(out, status="unverified_ratio")
-    ratio, source = proof
-    base = Decimal(str(match)) * Decimal(str(ratio))
-    if not positive(base):
-        return dict(out, status="invalid_base")
-    if prior.get("buy_base") and prior["buy_base"] != float(base):
-        return dict(out, status="conflicting_basis")
-    old = prior.get("t1_bar", {})
-    raw = {k: positive(b1.get(k)) for k in FIELDS}
-    if old and any(v and old.get(k) and old[k] != v for k, v in raw.items()):
-        return dict(out, status="conflicting_prices")
-    raw = {k: v or positive(old.get(k)) for k, v in raw.items()}
-    if raw["high"] and raw["high"] < max(raw["open"] or 0, raw["close"] or 0):
-        return dict(out, status="invalid_high")
-    evidence = dict(
+    proof = dict(
         t0_close=positive(b0.get("close")),
         t1_prev_close=positive(b1.get("prev_close")),
-        factor0=positive(b0.get("adj_factor")),
-        factor1=positive(b1.get("adj_factor")),
         pct_chg=value_of(b1.get("pct_chg")),
     )
-    out.update(
-        buy_base=float(base), ratio=ratio, ratio_source=source, basis=evidence, t1_bar=raw, status="partial"
-    )
-    for key, field in zip(RETURNS, FIELDS, strict=True):
-        if raw[field]:
-            out[key] = value_of(100 * (Decimal(str(raw[field])) / base - 1))
-    if all(out[k] is not None for k in RETURNS):
-        meat = Decimal(str(raw["high"])) >= base * Decimal("1.05") and Decimal(
-            str(raw["close"])
-        ) >= base * Decimal("1.02")
-        out.update(status="complete", is_big_meat=meat)
-    return out
+    for i, b in enumerate((b0, b1)):
+        factor = positive(b.get("adj_factor")) if b.get("factor_observed") is True else None
+        proof.update({f"factor{i}": factor, f"observed{i}": factor is not None})
+    old = prior.get("t1_bar", {})
+    raw = {k: positive(b1.get(k)) for k in FIELDS}
+
+    def conflict(reason):
+        return dict(prior, status=reason, is_big_meat=False)
+
+    if old:
+        for k in ("t0_close", "t1_prev_close", "pct_chg", "factor0", "factor1"):
+            v = prior["basis"].get(k)
+            if k.startswith("factor") and prior["basis"].get("observed" + k[-1]) is not True:
+                continue
+            if v is None:
+                continue
+            if proof[k] is not None and proof[k] != v:
+                return conflict("conflicting_basis")
+            proof[k] = v
+            if k.startswith("factor"):
+                proof["observed" + k[-1]] = True
+        if any(v and old.get(k) and old[k] != v for k, v in raw.items()):
+            return conflict("conflicting_prices")
+        raw = {k: v or positive(old.get(k)) for k, v in raw.items()}
+    result = calculate(match, raw, proof)
+    if old and (result.get("buy_base") != prior.get("buy_base") or not result.get("t1_bar")):
+        return conflict("conflicting_basis")
+    if result["status"] == "unverified_ratio":
+        result["basis"] = proof
+    if "close_proof" in b1 and result.get("t1_bar"):
+        result["closing"] = [b0["close_proof"], b1["close_proof"]]
+    return result
 
 
-def _bars(db, td, due):
-    return {
-        (str(r["trade_date"])[:10], r["symbol"]): r
-        for r in db.fetchall_dicts(
-            """
-        SELECT s.trade_date,s.symbol,s.open,s.high,s.close,s.prev_close,s.pct_chg,s.vol,
-               coalesce(a.adj_factor,s.adj_factor) AS adj_factor,f.is_suspended
-        FROM screener_daily_snapshot s LEFT JOIN stock_adj_factors a
+def _confirmed(row, day, at, meta):
+    """A full replacement proves all rows. Partial batches require their exact symbol list."""
+    proof = dict(day=day, symbol=row["symbol"], receipt_id=row["receipt_id"])
+    if not row["receipt_id"]:
+        first = row["first_receipt"]
+        if day < at.astimezone(CN).date().isoformat() and (not first or day < str(first)[:10]):
+            return dict(proof, source="historical_before_receipts")
+        return None
+    started, received = row["requested_at"], row["received_at"]
+    if not (
+        row["is_close"]
+        and row["accepted"]
+        and utc_stamp(day, 15, 0).replace(tzinfo=UTC) <= started <= received <= at
+    ):
+        return None
+    if row["accepted"] == row["total"]:
+        return dict(proof, source="full_batch")
+    if not isinstance(meta, dict) or meta.get("trade_date") != day or meta.get("is_closed_final") is not True:
+        return None
+    verified = meta.get("verified_symbols")
+    if (
+        isinstance(verified, list)
+        and all(isinstance(s, str) for s in verified)
+        and meta.get("receipt_id") == row["receipt_id"]
+        and meta.get("receipt_count") == row["n"]
+        and meta.get("accepted") == row["accepted"] == len(set(verified)) == len(verified)
+        and row["symbol"] in verified
+        and meta.get("receipt_binding") == receipt_binding(meta)
+    ):
+        return dict(proof, source="verified_symbol")
+    return None
+
+
+def _bars(db, td, due, at=None, symbols=None):
+    at = at or now_cn()
+    # One DuckDB statement binds prices, scope and latest receipt to one snapshot generation.
+    args = [td, due or td, td, due or td]
+    restriction = ""
+    if symbols is not None:
+        restriction = " WHERE s.symbol IN (SELECT unnest(?::VARCHAR[]))"
+        args.append(symbols)
+    rows = getattr(db, "olap", db).fetchall_dicts(
+        """WITH receipts AS (
+             SELECT *,count(*) OVER (PARTITION BY trade_date) n FROM market_feed_receipts
+             WHERE trade_date IN (?,?) QUALIFY row_number() OVER (PARTITION BY trade_date ORDER BY rowid DESC)=1
+           ), quotes AS (
+             SELECT *,count(*) OVER (PARTITION BY trade_date) total FROM screener_daily_snapshot
+             WHERE trade_date IN (?,?))
+        SELECT s.trade_date,s.symbol,s.open,s.high,s.close,s.prev_close,s.pct_chg,s.vol,s.total,
+               a.adj_factor,a.adj_factor>0 AS factor_observed,f.is_suspended,
+               b.receipt_id,b.requested_at,b.received_at,b.is_close,b.accepted,b.n,
+               (SELECT min(trade_date) FROM market_feed_receipts) first_receipt
+        FROM quotes s LEFT JOIN stock_adj_factors a
           ON s.trade_date=a.trade_date AND s.symbol=a.symbol
         LEFT JOIN stock_fundamental_risk f ON s.trade_date=f.as_of_date AND s.symbol=f.symbol
-        WHERE s.trade_date IN (?,?)""",
-            [td, due or td],
-        )
-    }
+        LEFT JOIN receipts b ON s.trade_date=b.trade_date"""
+        + restriction,
+        args,
+    )
+    batches, results = {}, {}
+    for row in rows:
+        day = str(row["trade_date"])[:10]
+        if day not in batches and row["is_close"] and row["accepted"] != row["total"]:
+            batches[day] = get_redis_runtime().get_json(f"pgc:screener:last_sync:{day}")
+        row["close_proof"] = _confirmed(row, day, at, batches.get(day))
+        results[(day, row["symbol"])] = row
+    return results
 
 
 def _save(tx, td, due, row, routing, bars, sealed, stamp):
@@ -153,6 +259,21 @@ def _save(tx, td, due, row, routing, bars, sealed, stamp):
         prev_boards=origin["brief"]["prev_boards"],
     )
     pending = fv["status"] != "complete"
+    if not pending:
+        # A completed record will never be overwritten. Require the exact reader's validation first.
+        from .v6_samples import _complete
+
+        sample = dict(
+            outcome_id=oid,
+            symbol=sym,
+            audited_at=stamp,
+            is_big_meat=fv["is_big_meat"],
+            t1_open_pct=None,
+            t1_high_pct=None,
+            t1_close_pct=None,
+        )
+        if not _complete(sample, td, due, fv, (row, routing)):
+            raise BatchChanged("Inconsistent settlement evidence")
     if prev == fv:
         return False, pending
     data = json.dumps(fv, ensure_ascii=False, allow_nan=False)
@@ -206,7 +327,13 @@ def settle_v6(db, end, at):
         due = next_session(td)
         if not due or due > end.isoformat():
             continue
-        bars = _bars(db, td, due)
+        symbols = [
+            sym
+            for (sym,) in db.fetchall_tuples(
+                "SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen", [td]
+            )
+        ]
+        bars = _bars(db, td, due, at, symbols)
         sealed = {
             s
             for (s,) in db.fetchall_tuples(

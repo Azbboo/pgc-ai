@@ -233,11 +233,22 @@ def _build_theme_name_map(db: DuckDBClient, td: str) -> dict[str, str]:
     return out
 
 
+def venue_symbol(raw, mapping=None):
+    """Preserve even inconsistent explicit exchanges for the V6 historical cross-check."""
+    value = str(raw or "").strip().upper()
+    if len(value) == 8 and value[:2] in ("SH", "SZ", "BJ") and value[2:].isdigit():
+        return value[2:] + "." + value[:2]
+    if len(value) == 6 and value.isdigit():
+        return (mapping or {}).get(value) or normalize_symbol(value)
+    return value if value[:6].isdigit() and value[6:7] == "." else ""
+
+
 def load_theme_members_for_date(
     db: DuckDBClient,
     td: str,
     *,
     code_to_sym: dict[str, str] | None = None,
+    preserve_venue: bool = False,
 ) -> list[dict[str, str]]:
     """Resolve concept theme -> constituent stock rows for `td` with zero future lookahead.
 
@@ -256,7 +267,7 @@ def load_theme_members_for_date(
                 {
                     "theme_code": str(r["theme_code"]),
                     "theme_name": str(r["theme_name"]),
-                    "symbol": str(r["symbol"]).upper(),
+                    "symbol": venue_symbol(r["symbol"], code_to_sym) if preserve_venue else str(r["symbol"]).upper(),
                 }
                 for r in rows
                 if r.get("theme_code") and r.get("symbol")
@@ -282,7 +293,8 @@ def load_theme_members_for_date(
                 raw_syms = []
             for rs in raw_syms:
                 code6 = str(rs or "").strip().upper().split(".")[0]
-                sym = c_map.get(code6) or normalize_symbol(str(rs or ""))
+                sym = (venue_symbol(rs, c_map) if preserve_venue
+                       else c_map.get(code6) or normalize_symbol(str(rs or "")))
                 if sym:
                     members.append({"theme_code": tcode, "theme_name": tname, "symbol": sym})
         if members:
